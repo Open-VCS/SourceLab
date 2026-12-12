@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Open-VCS/SourceLab/internal/previewplugins"
+	"github.com/Open-VCS/VersionLab/internal/previewplugins"
 )
 
 // Only the filename suggests a viewer. The contents and MIME are not

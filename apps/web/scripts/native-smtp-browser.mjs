@@ -5,8 +5,8 @@ const [origin, rawWidth, colorScheme] = process.argv.slice(2);
 const expect = baseExpect.configure({ timeout: 12_000 });
 const browser = await chromium.launch({
   args: ['--no-sandbox'],
-  ...(process.env.SOURCELAB_TEST_CHROMIUM
-    ? { executablePath: process.env.SOURCELAB_TEST_CHROMIUM }
+  ...(process.env.VERSIONLAB_TEST_CHROMIUM
+    ? { executablePath: process.env.VERSIONLAB_TEST_CHROMIUM }
     : {}),
 });
 const device = { viewport: { width: Number(rawWidth), height: 850 }, colorScheme };
@@ -29,7 +29,7 @@ try {
   await member.goto(`${origin}/admin/settings`);
   await expect(member.getByRole('alert')).toContainText('Only an instance administrator');
   await expect(member.getByRole('button', { name: 'Send test email' })).toHaveCount(0);
-  const csrf = (await member.context().cookies()).find((cookie) => cookie.name === 'sourcelab_csrf');
+  const csrf = (await member.context().cookies()).find((cookie) => cookie.name === 'versionlab_csrf');
   assert.ok(csrf);
   const denial = await member.request.post(origin + path, {
     headers: { Origin: origin, 'X-CSRF-Token': csrf.value },
@@ -52,7 +52,7 @@ try {
   assert.deepEqual(submitted.request().postDataJSON(), { confirm_email: 'operator@example.test' });
   await expect(admin.getByRole('status').filter({ hasText: 'The SMTP relay accepted the test message.' })).toBeVisible();
   assert.equal(await admin.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
-  console.log(`Real SourceLab SMTP consent and relay acceptance verified at ${rawWidth}px ${colorScheme}.`);
+  console.log(`Real VersionLab SMTP consent and relay acceptance verified at ${rawWidth}px ${colorScheme}.`);
 } finally {
   await browser.close();
 }

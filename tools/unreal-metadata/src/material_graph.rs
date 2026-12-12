@@ -405,7 +405,7 @@ mod tests {
 
     #[test]
     fn pin_saved_material_expression_connections() {
-        let Ok(fixtures) = std::env::var("SOURCELAB_TEST_UNREAL_FIXTURES") else {
+        let Ok(fixtures) = std::env::var("VERSIONLAB_TEST_UNREAL_FIXTURES") else {
             return;
         };
         let path = Path::new(&fixtures).join("M_GRT_ImportedModel.uasset");

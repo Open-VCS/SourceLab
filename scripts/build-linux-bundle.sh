@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build a native SourceLab release from this checkout using pre-staged inputs.
+# Build a native VersionLab release from this checkout using pre-staged inputs.
 set -euo pipefail
 
 die() { printf 'build-linux-bundle: %s\n' "$*" >&2; exit 1; }
@@ -43,7 +43,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-bundle="$work/sourcelab-linux-$arch"
+bundle="$work/versionlab-linux-$arch"
 mkdir -p "$bundle/bin" "$work/apps/web" "$work/scripts" "$work/tools"
 # Reuse the production archive allowlist; both stock archive checksums must
 # match before obtaining and executing either packaged binary.
@@ -59,8 +59,8 @@ done
 
 (
     cd "$root"
-    go build -mod=readonly -buildvcs=false -trimpath -ldflags='-s -w' -o "$bundle/bin/sourcelab" ./cmd/sourcelab
-    go build -mod=readonly -buildvcs=false -trimpath -ldflags='-s -w' -o "$bundle/bin/sourcelabctl" ./cmd/sourcelabctl
+    go build -mod=readonly -buildvcs=false -trimpath -ldflags='-s -w' -o "$bundle/bin/versionlab" ./cmd/versionlab
+    go build -mod=readonly -buildvcs=false -trimpath -ldflags='-s -w' -o "$bundle/bin/versionlabctl" ./cmd/versionlabctl
 )
 
 # Use the same build entry points and inputs as the production image.
@@ -76,7 +76,7 @@ CARGO_TARGET_DIR="$work/cargo-target" bash "$work/scripts/build-unreal-metadata-
     # Include production source and build inputs rather than build time.
     fingerprint="$(LC_ALL=C find . -path ./node_modules -prune -o -type f -print0 |
         LC_ALL=C sort -z | xargs -0 -r sha256sum | sha256sum)"
-    SOURCELAB_WEB_BUILD_VERSION="${fingerprint%% *}" npm run build
+    VERSIONLAB_WEB_BUILD_VERSION="${fingerprint%% *}" npm run build
 )
 mv -- "$work/apps/web/build" "$bundle/web"
 test -s "$bundle/web/index.html"

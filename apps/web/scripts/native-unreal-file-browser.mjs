@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { chromium, expect } from '@playwright/test';
 
-// Run from TestOfficialUnrealPreviewOwnExactRevision against compiled SourceLab.
+// Run from TestOfficialUnrealPreviewOwnExactRevision against compiled VersionLab.
 const [origin, revision] = process.argv.slice(2);
 const browser = await chromium.launch({
-  ...(process.env.SOURCELAB_TEST_CHROMIUM ? { executablePath: process.env.SOURCELAB_TEST_CHROMIUM } : {}),
+  ...(process.env.VERSIONLAB_TEST_CHROMIUM ? { executablePath: process.env.VERSIONLAB_TEST_CHROMIUM } : {}),
   args: ['--no-sandbox'],
 });
 

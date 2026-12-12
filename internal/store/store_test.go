@@ -35,9 +35,9 @@ func TestNormalizeSQLiteURL(t *testing.T) {
 		},
 		{
 			name:     "relative with query",
-			url:      "sqlite://./.data/sourcelab.db?mode=rwc",
-			wantDSN:  "file:./.data/sourcelab.db?mode=rwc",
-			wantPath: "./.data/sourcelab.db",
+			url:      "sqlite://./.data/versionlab.db?mode=rwc",
+			wantDSN:  "file:./.data/versionlab.db?mode=rwc",
+			wantPath: "./.data/versionlab.db",
 		},
 		{
 			name:     "absolute triple slash",
@@ -124,7 +124,7 @@ func TestOpenMemoryAppliesPragmas(t *testing.T) {
 func TestOpenCreatesParentDirectoryAndPersists(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()
-	dbPath := filepath.Join(dir, "nested", "deeper", "sourcelab.db")
+	dbPath := filepath.Join(dir, "nested", "deeper", "versionlab.db")
 	url := "sqlite://" + dbPath + "?mode=rwc"
 
 	db, err := Open(ctx, url)
@@ -172,20 +172,20 @@ func TestNormalizeDatabaseURLRecognizesSupportedDialects(t *testing.T) {
 		{url: "sqlite::memory:", wantDialect: DialectSQLite, wantDSN: ":memory:"},
 		{url: "sqlite:///tmp/x.db", wantDialect: DialectSQLite, wantDSN: "file:/tmp/x.db"},
 		{
-			url:         "postgres" + "://localhost:5432/sourcelab?sslmode=disable",
+			url:         "postgres" + "://localhost:5432/versionlab?sslmode=disable",
 			wantDialect: DialectPostgres,
-			wantDSN:     "postgres" + "://localhost:5432/sourcelab?sslmode=disable",
+			wantDSN:     "postgres" + "://localhost:5432/versionlab?sslmode=disable",
 		},
 		{url: "postgresql" + "://localhost/db", wantDialect: DialectPostgres, wantDSN: "postgresql" + "://localhost/db"},
 		{
-			url:         "mysql" + "://" + "root:pass" + "@localhost:3306/sourcelab",
+			url:         "mysql" + "://" + "root:pass" + "@localhost:3306/versionlab",
 			wantDialect: DialectMySQL,
-			wantDSN:     "root:pass" + "@tcp(localhost:3306)/sourcelab?loc=UTC&parseTime=true",
+			wantDSN:     "root:pass" + "@tcp(localhost:3306)/versionlab?loc=UTC&parseTime=true",
 		},
 		{
-			url:         "mariadb" + "://" + "root:pass" + "@localhost/sourcelab",
+			url:         "mariadb" + "://" + "root:pass" + "@localhost/versionlab",
 			wantDialect: DialectMySQL,
-			wantDSN:     "root:pass" + "@tcp(localhost:3306)/sourcelab?loc=UTC&parseTime=true",
+			wantDSN:     "root:pass" + "@tcp(localhost:3306)/versionlab?loc=UTC&parseTime=true",
 		},
 	}
 
@@ -331,7 +331,7 @@ func TestMigrateRepositoriesFinalSchema(t *testing.T) {
 func TestMigratePreservesExistingData(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()
-	url := "sqlite://" + filepath.Join(dir, "sourcelab.db") + "?mode=rwc"
+	url := "sqlite://" + filepath.Join(dir, "versionlab.db") + "?mode=rwc"
 
 	db, err := Open(ctx, url)
 	if err != nil {
@@ -500,16 +500,16 @@ func quoteIdentifier(name string) string {
 
 // TestLiveEngineMatrix runs the migration and persistence contract against
 // whatever live engines the operator supplies. It is skipped when
-// SOURCELAB_TEST_DATABASE_URLS is unset, so regular unit test runs never need a
-// database server. URLs are comma-separated SourceLab DSNs, for example:
+// VERSIONLAB_TEST_DATABASE_URLS is unset, so regular unit test runs never need a
+// database server. URLs are comma-separated VersionLab DSNs, for example:
 //
-//	SOURCELAB_TEST_DATABASE_URLS='sqlite:///tmp/sl.db,[REDACTED:connection_string]localhost:5432/sl?sslmode=disable,[REDACTED:connection_string]localhost:3306/sl'
+//	VERSIONLAB_TEST_DATABASE_URLS='sqlite:///tmp/sl.db,[REDACTED:connection_string]localhost:5432/sl?sslmode=disable,[REDACTED:connection_string]localhost:3306/sl'
 //
 // SQLite, PostgreSQL, MySQL, and MariaDB are expected to pass the same checks.
 func TestLiveEngineMatrix(t *testing.T) {
-	raw := strings.TrimSpace(os.Getenv("SOURCELAB_TEST_DATABASE_URLS"))
+	raw := strings.TrimSpace(os.Getenv("VERSIONLAB_TEST_DATABASE_URLS"))
 	if raw == "" {
-		t.Skip("SOURCELAB_TEST_DATABASE_URLS not set; skipping live database engine matrix")
+		t.Skip("VERSIONLAB_TEST_DATABASE_URLS not set; skipping live database engine matrix")
 	}
 
 	ctx := context.Background()

@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
+	"github.com/Open-VCS/VersionLab/internal/instanceconfig"
 )
 
 func TestInstanceIconAccessPersistenceAndReset(t *testing.T) {
@@ -23,7 +23,7 @@ func TestInstanceIconAccessPersistenceAndReset(t *testing.T) {
 	assertError(t, env.request(http.MethodGet, iconPath, empty, nil), http.StatusNotFound, "")
 	manifest := env.request(http.MethodGet, "/manifest.webmanifest", empty, nil)
 	assertError(t, manifest, http.StatusOK, "")
-	if !strings.Contains(manifest.Body.String(), "branding/sourcelab-192.png") {
+	if !strings.Contains(manifest.Body.String(), "branding/versionlab-192.png") {
 		t.Fatal("default manifest did not include packaged icons")
 	}
 

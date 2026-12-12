@@ -1,12 +1,12 @@
-# SourceLab Product Vision
+# VersionLab Product Vision
 
 ## Summary
 
-SourceLab is a source-hosting and software-collaboration platform built specifically for Lore.
+VersionLab is a source-hosting and software-collaboration platform built specifically for Lore.
 
 It is available as both a managed service and a self-hosted application. The same core product should power both deployment forms.
 
-SourceLab does not attempt to hide Lore behind generic source-control terminology. Its purpose is to give Lore a first-class web home and collaboration workflow.
+VersionLab does not attempt to hide Lore behind generic source-control terminology. Its purpose is to give Lore a first-class web home and collaboration workflow.
 
 ## Problem
 
@@ -22,11 +22,11 @@ Teams also need:
 - releases and downloadable artefacts;
 - webhooks, automation, auditability, backup, and operational tooling.
 
-Building these concerns directly into Lore would unnecessarily couple the repository engine to a large web application. SourceLab supplies that platform layer while Lore remains responsible for source-control behaviour.
+Building these concerns directly into Lore would unnecessarily couple the repository engine to a large web application. VersionLab supplies that platform layer while Lore remains responsible for source-control behaviour.
 
 ## Product proposition
 
-SourceLab provides:
+VersionLab provides:
 
 - hosted Lore repositories;
 - repository creation and administration;
@@ -45,12 +45,12 @@ SourceLab provides:
 | Product | Responsibility |
 |---|---|
 | Lore | Repository format, history, revisions, change operations, and remote source-control behaviour |
-| SourceLab | Hosting, web experience, collaboration, identity, permissions, administration, and operations |
+| VersionLab | Hosting, web experience, collaboration, identity, permissions, administration, and operations |
 | OpenVCS | Optional local desktop client for working with Lore repositories |
 
-SourceLab must not depend on the OpenVCS desktop application.
+VersionLab must not depend on the OpenVCS desktop application.
 
-SourceLab should integrate with stable Lore libraries or Lore server APIs rather than reimplementing Lore internals.
+VersionLab should integrate with stable Lore libraries or Lore server APIs rather than reimplementing Lore internals.
 
 ## Target users
 
@@ -68,17 +68,17 @@ Individuals and studios that want control over repository storage, backups, upgr
 
 ### Hosted-service users
 
-Teams that want the SourceLab experience without operating their own infrastructure.
+Teams that want the VersionLab experience without operating their own infrastructure.
 
 ## Product principles
 
 ### Lore is first-class
 
-SourceLab should use Lore's real concepts and strengths rather than forcing them into an artificial compatibility model.
+VersionLab should use Lore's real concepts and strengths rather than forcing them into an artificial compatibility model.
 
 ### Clear ownership boundaries
 
-Lore owns repository behaviour. SourceLab owns hosting and collaboration. Shared contracts should remain explicit and versioned.
+Lore owns repository behaviour. VersionLab owns hosting and collaboration. Shared contracts should remain explicit and versioned.
 
 ### Self-hosting is a first-class product
 
@@ -131,4 +131,4 @@ Potential later capabilities include:
 
 ## Positioning
 
-> SourceLab is the hosted and self-managed collaboration platform for Lore repositories.
+> VersionLab is the hosted and self-managed collaboration platform for Lore repositories.

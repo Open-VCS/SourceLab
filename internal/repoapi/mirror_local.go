@@ -6,8 +6,8 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/Open-VCS/SourceLab/internal/mirrorbridge"
-	"github.com/Open-VCS/SourceLab/internal/mirrorjob"
+	"github.com/Open-VCS/VersionLab/internal/mirrorbridge"
+	"github.com/Open-VCS/VersionLab/internal/mirrorjob"
 )
 
 // localMirrorEndpoint never uses the shared browse workspace for a write. The
@@ -57,7 +57,7 @@ func (e localMirrorEndpoint) pinnedCloneMode(ctx context.Context, repo *reposito
 	s := e.server
 	parent := e.workspace
 	if parent == "" {
-		parent = filepath.Join(s.root, ".sourcelab-mirrors")
+		parent = filepath.Join(s.root, ".versionlab-mirrors")
 	}
 	if err := os.MkdirAll(parent, 0o700); err != nil {
 		return "", nil, errors.New("cannot open private mirror workspace")

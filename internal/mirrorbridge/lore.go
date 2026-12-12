@@ -5,7 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
-	"github.com/Open-VCS/SourceLab/internal/processlease"
+	"github.com/Open-VCS/VersionLab/internal/processlease"
 	"io"
 	"io/fs"
 	"math"
@@ -218,7 +218,7 @@ func loreSnapshot(ctx context.Context, binary, dir, revision, parent string, env
 	if err != nil {
 		return Snapshot{}, err
 	}
-	scratch, err := os.MkdirTemp(parent, "sourcelab-mirror-lore-read-")
+	scratch, err := os.MkdirTemp(parent, "versionlab-mirror-lore-read-")
 	if err != nil {
 		return Snapshot{}, err
 	}

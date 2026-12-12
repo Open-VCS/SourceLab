@@ -11,8 +11,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Open-VCS/SourceLab/internal/store"
-	"github.com/Open-VCS/SourceLab/internal/workaccess"
+	"github.com/Open-VCS/VersionLab/internal/store"
+	"github.com/Open-VCS/VersionLab/internal/workaccess"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 )

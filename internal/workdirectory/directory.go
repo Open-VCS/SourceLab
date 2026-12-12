@@ -9,7 +9,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/Open-VCS/SourceLab/internal/teamprofile"
+	"github.com/Open-VCS/VersionLab/internal/teamprofile"
 	"gorm.io/gorm"
 )
 
@@ -157,7 +157,7 @@ func teamNamespaceRepos(db *gorm.DB, userID, id string, offset int) ([]entry, er
 		Joins("JOIN teams AS teamNamespace ON teamNamespace.id = p.team_id").
 		Where(`p.team_id = ? AND EXISTS (SELECT 1 FROM memberships m
 			WHERE m.team_id = p.team_id AND m.user_id = ? AND m.role IN ?)`, id, userID, membershipRoles).
-		Select("r.id, r.slug AS title, r.description, p.name AS context, r.visibility AS state, CASE WHEN r.slug IN ? THEN teamNamespace.slug ELSE u.username END AS owner, r.slug", []string{teamprofile.PublicRepository, teamprofile.PrivateRepository}).
+		Select("r.id, r.slug AS title, r.description, p.name AS context, r.visibility AS state, CASE WHEN r.slug IN ? THEN teamNamespace.slug ELSE u.username END AS owner, r.slug", teamprofile.ReservedSlugs()).
 		Order("p.name ASC, r.slug ASC, r.id ASC").Limit(pageSize + 1).Offset(offset).Scan(&rows).Error
 	items := make([]entry, 0, len(rows))
 	for _, row := range rows {

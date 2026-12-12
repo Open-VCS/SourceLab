@@ -73,7 +73,7 @@ func TestVariableExpansionStaysInScopedGraph(t *testing.T) {
 			t.Fatalf("dangerous or ambiguous expansion passed: %s", invalid.Key)
 		}
 	}
-	for _, reserved := range []string{"PATH", "ENV", "BASH_FUNC_TEST", "LD_PRELOAD", "CI_JOB_ID", "SOURCELAB_ARTIFACT_DIR"} {
+	for _, reserved := range []string{"PATH", "ENV", "BASH_FUNC_TEST", "LD_PRELOAD", "CI_JOB_ID", "VERSIONLAB_ARTIFACT_DIR"} {
 		if ValidateKey(reserved) == nil {
 			t.Fatalf("bootstrap key %s was permitted", reserved)
 		}

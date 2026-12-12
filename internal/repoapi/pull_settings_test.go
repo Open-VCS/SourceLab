@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Open-VCS/SourceLab/internal/store"
+	"github.com/Open-VCS/VersionLab/internal/store"
 	"github.com/google/uuid"
 )
 
@@ -127,7 +127,7 @@ func TestRenderMergeMessageDoesNotReinterpretVariables(t *testing.T) {
 	if err != nil || got != want {
 		t.Fatalf("render got %q want %q (%v)", got, want, err)
 	}
-	if got, err := renderMergeMessage("", pull); err != nil || got != "Merge SourceLab pull request 123" {
+	if got, err := renderMergeMessage("", pull); err != nil || got != "Merge VersionLab pull request 123" {
 		t.Fatalf("default rendered %q (%v)", got, err)
 	}
 	pull.Title = strings.Repeat("a", 1000)

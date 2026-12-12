@@ -9,7 +9,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/Open-VCS/SourceLab/internal/loreauth"
+	"github.com/Open-VCS/VersionLab/internal/loreauth"
 	"github.com/google/uuid"
 )
 

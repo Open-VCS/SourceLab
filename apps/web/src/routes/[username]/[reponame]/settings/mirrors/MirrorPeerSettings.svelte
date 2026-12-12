@@ -135,7 +135,7 @@
 </script>
 
 <SettingsSection id="mirror-destinations" title="Mirror destinations">
-  <p class="section-intro">Add a destination for this repository using its clone URL and a scoped credential. SourceLab won’t display the credential after saving.</p>
+  <p class="section-intro">Add a destination for this repository using its clone URL and a scoped credential. VersionLab won’t display the credential after saving.</p>
   {#if error}<p role="alert" class="message message--error">{error}</p>{/if}
   {#if notice}<p role="status" class="message message--ok">{notice}</p>{/if}
   {#if canAdd && formOpen}

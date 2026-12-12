@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Open-VCS/SourceLab/internal/accountnamespace"
+	"github.com/Open-VCS/VersionLab/internal/accountnamespace"
 	"github.com/google/uuid"
 )
 

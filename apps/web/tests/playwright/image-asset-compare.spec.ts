@@ -38,7 +38,7 @@ for (const [width, scheme, route] of [
       plugins: ['raster', 'media', 'glb', 'unreal'].map((id) => ({ id, name: id, description: id, enabled: id === 'raster' && rasterEnabled })),
     } }));
     await page.route('**/api/v1/auth/me', (req) => req.fulfill({ json: { user: { id: actor, username: 'river', email: 'river@example.test' } } }));
-    await page.route('**/api/v1/instance', (req) => req.fulfill({ json: { name: 'SourceLab', default_repository_visibility: 'private', allow_public_registration: true } }));
+    await page.route('**/api/v1/instance', (req) => req.fulfill({ json: { name: 'VersionLab', default_repository_visibility: 'private', allow_public_registration: true } }));
     await page.route('**/api/v1/user/work/**', (req) => req.fulfill({ json: { items: [], counts: {}, total: 0, next_offset: null, saved: false } }));
     await page.route(work, (req) => req.fulfill({ json: {
       id: pull, kind: 'pull', state: 'open', title: 'Review renderer textures', description: '',

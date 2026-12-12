@@ -24,7 +24,7 @@ function currentAuthenticatorCode(secret) {
 }
 const browser = await chromium.launch({
   args: ['--no-sandbox'],
-  ...(process.env.SOURCELAB_TEST_CHROMIUM ? { executablePath: process.env.SOURCELAB_TEST_CHROMIUM } : {}),
+  ...(process.env.VERSIONLAB_TEST_CHROMIUM ? { executablePath: process.env.VERSIONLAB_TEST_CHROMIUM } : {}),
 });
 try {
   const context = await browser.newContext({ baseURL: origin, viewport: { width: Number(width), height: 850 }, colorScheme });
@@ -42,7 +42,7 @@ try {
   });
   assert.equal(issued.status(), 201, await issued.text());
   async function csrfHeaders() {
-    const csrf = (await context.cookies()).find(c => c.name === 'sourcelab_csrf');
+    const csrf = (await context.cookies()).find(c => c.name === 'versionlab_csrf');
     assert.ok(csrf);
     return { ...headers, 'X-CSRF-Token': csrf.value };
   }
@@ -146,7 +146,7 @@ try {
   const stillSignedIn = await context.request.get('/api/v1/auth/me');
   assert.equal(stillSignedIn.status(), 200);
   console.log(`Shared settings styling and account modal dismissal verified at ${width}px ${colorScheme}.`);
-  console.log(`Real SourceLab passkey enrollment, passwordless sign-in${recoveryCodes ? ' with required second factor' : ''}, replay rejection and removal verified at ${width}px ${colorScheme}.`);
+  console.log(`Real VersionLab passkey enrollment, passwordless sign-in${recoveryCodes ? ' with required second factor' : ''}, replay rejection and removal verified at ${width}px ${colorScheme}.`);
 } finally {
   await browser.close();
 }

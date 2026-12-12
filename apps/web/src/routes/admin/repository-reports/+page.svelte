@@ -79,7 +79,7 @@
   }
 </script>
 
-<svelte:head><title>Abuse reports · SourceLab</title></svelte:head>
+<svelte:head><title>Abuse reports · VersionLab</title></svelte:head>
 
 <section class="queue" aria-labelledby="queue-title">
   <header>

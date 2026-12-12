@@ -13,7 +13,7 @@ for (const { width, theme } of [{ width: 390, theme: 'dark' }, { width: 1440, th
     if (!baseURL) throw Error('Preview URL is required');
     await page.setViewportSize({ width, height: 850 });
     await page.emulateMedia({ colorScheme: theme });
-    await context.addCookies([{ name: 'sourcelab_csrf', value: 'invitation-csrf', url: baseURL }]);
+    await context.addCookies([{ name: 'versionlab_csrf', value: 'invitation-csrf', url: baseURL }]);
     let actor = owner;
     let pending: TeamInvitation | undefined;
     let accepted = 0;
@@ -21,7 +21,7 @@ for (const { width, theme } of [{ width: 390, theme: 'dark' }, { width: 1440, th
       user: { id: actor, username: actor === owner ? 'fern' : 'river', email: 'fixture@example.test' },
     } }));
     await page.route('**/api/v1/instance', (route) => route.fulfill({ json: {
-      name: 'SourceLab', default_repository_visibility: 'private', allow_public_registration: true,
+      name: 'VersionLab', default_repository_visibility: 'private', allow_public_registration: true,
     } }));
     await page.route('**/api/v1/user/work/**', (route) => route.fulfill({ json: { items: [], next_offset: null, total: 0, counts: {} } }));
     await page.route('**/api/v1/teams?ownership=owned', (route) => route.fulfill({ json: actor === owner ? [{

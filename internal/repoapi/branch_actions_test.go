@@ -13,7 +13,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
+	"github.com/Open-VCS/VersionLab/internal/instanceconfig"
 )
 
 func TestBranchDivergenceWalksBothParents(t *testing.T) {

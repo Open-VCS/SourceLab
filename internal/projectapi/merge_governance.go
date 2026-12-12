@@ -7,8 +7,8 @@ import (
 	"log"
 	"net/http"
 
-	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
-	"github.com/Open-VCS/SourceLab/internal/teamcreation"
+	"github.com/Open-VCS/VersionLab/internal/instanceconfig"
+	"github.com/Open-VCS/VersionLab/internal/teamcreation"
 	"gorm.io/gorm"
 )
 
@@ -73,7 +73,7 @@ func (a mergeGovernanceAPI) handle(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if changed {
-			log.Printf("sourcelab: team_audit action=change_merge_governance teamNamespace=%s actor=%s", org, actor)
+			log.Printf("versionlab: team_audit action=change_merge_governance teamNamespace=%s actor=%s", org, actor)
 		}
 	}
 

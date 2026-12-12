@@ -20,13 +20,13 @@ describe('showcase data', () => {
     expect(landingPreviewFixture.entries.length).toBeGreaterThan(0);
     expect(landingPreviewFixture.details.every((detail) => detail.value !== '')).toBe(true);
   });
-  it('contains a sourcelab/sourcelab entry with a route target', () => {
+  it('contains a versionlab/versionlab entry with a route target', () => {
     const repo = showcaseRepositories.find(
-      (r) => r.owner === 'sourcelab' && r.name === 'sourcelab',
+      (r) => r.owner === 'versionlab' && r.name === 'versionlab',
     );
 
     expect(repo).toBeDefined();
-    expect(repo?.routeTarget).toBe('/sourcelab/sourcelab');
+    expect(repo?.routeTarget).toBe('/versionlab/versionlab');
   });
 
   it('marks at least one repository as unavailable (routeTarget null)', () => {
@@ -37,12 +37,12 @@ describe('showcase data', () => {
     expect(unavailable.length).toBeGreaterThanOrEqual(1);
   });
 
-  it('only sourcelab/sourcelab has a non-null route target', () => {
+  it('only versionlab/versionlab has a non-null route target', () => {
     const routeTargets = showcaseRepositories
       .filter((r) => r.routeTarget !== null)
       .map((r) => r.routeTarget);
 
-    expect(routeTargets).toEqual(['/sourcelab/sourcelab']);
+    expect(routeTargets).toEqual(['/versionlab/versionlab']);
   });
 
   it('every entry satisfies the Repository shape', () => {
@@ -69,7 +69,7 @@ describe('showcase data', () => {
 describe('Repository model immutability', () => {
   it('repository objects have readonly properties', () => {
     const repo = showcaseRepositories.find(
-      (r) => r.owner === 'sourcelab' && r.name === 'sourcelab',
+      (r) => r.owner === 'versionlab' && r.name === 'versionlab',
     );
     expect(repo).toBeDefined();
     if (repo === undefined) return;
@@ -78,7 +78,7 @@ describe('Repository model immutability', () => {
 
   it('topics array is frozen', () => {
     const repo = showcaseRepositories.find(
-      (r) => r.owner === 'sourcelab' && r.name === 'sourcelab',
+      (r) => r.owner === 'versionlab' && r.name === 'versionlab',
     );
     expect(repo).toBeDefined();
     if (repo === undefined) return;
@@ -92,22 +92,22 @@ describe('Repository model immutability', () => {
 
 describe('searchRepositories', () => {
   it('matches by owner (case-insensitive)', () => {
-    const results = searchRepositories(showcaseRepositories, 'SOurceLab');
+    const results = searchRepositories(showcaseRepositories, 'VersionLab');
 
     expect(results.length).toBeGreaterThanOrEqual(1);
     expect(
       results.every(
         (r) =>
-          r.owner.toLowerCase().includes('sourcelab') ||
-          r.name.toLowerCase().includes('sourcelab') ||
-          r.description.toLowerCase().includes('sourcelab') ||
-          r.topics.some((t) => t.toLowerCase().includes('sourcelab')),
+          r.owner.toLowerCase().includes('versionlab') ||
+          r.name.toLowerCase().includes('versionlab') ||
+          r.description.toLowerCase().includes('versionlab') ||
+          r.topics.some((t) => t.toLowerCase().includes('versionlab')),
       ),
     ).toBe(true);
   });
 
   it('matches by repository name', () => {
-    const results = searchRepositories(showcaseRepositories, 'sourcelab');
+    const results = searchRepositories(showcaseRepositories, 'versionlab');
 
     expect(results.length).toBeGreaterThanOrEqual(1);
   });
@@ -152,9 +152,9 @@ describe('searchRepositories', () => {
   });
 
   it('is case-insensitive for all search axes', () => {
-    const lower = searchRepositories(showcaseRepositories, 'sourcelab');
-    const upper = searchRepositories(showcaseRepositories, 'SOURCELAB');
-    const mixed = searchRepositories(showcaseRepositories, 'SoUrCeLaB');
+    const lower = searchRepositories(showcaseRepositories, 'versionlab');
+    const upper = searchRepositories(showcaseRepositories, 'VERSIONLAB');
+    const mixed = searchRepositories(showcaseRepositories, 'VersionLab');
 
     expect(lower.length).toBe(upper.length);
     expect(lower.length).toBe(mixed.length);

@@ -1,5 +1,5 @@
 // Package plugincatalog installs signed, data-only extensions for the existing
-// SourceLab renderer. It intentionally has no network or plugin execution API.
+// VersionLab renderer. It intentionally has no network or plugin execution API.
 package plugincatalog
 
 import (
@@ -19,6 +19,7 @@ import (
 	"unicode/utf8"
 
 	"filippo.io/edwards25519"
+	"github.com/Open-VCS/VersionLab/internal/brandmigration"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 	"gorm.io/gorm/logger"
@@ -31,7 +32,7 @@ const (
 	maxPublishers       = 32
 	maxExtensions       = 8
 	MaxActiveExtensions = 64
-	signingPrefix       = "SourceLab preview-plugin v1\x00"
+	signingPrefix       = "VersionLab preview-plugin v1\x00"
 )
 
 var (
@@ -217,7 +218,8 @@ func verify(key ed25519.PublicKey, data []byte, signature string) bool {
 		return false
 	}
 	sig, err := hex.DecodeString(signature)
-	return err == nil && ed25519.Verify(key, append([]byte(signingPrefix), data...), sig)
+	return err == nil && (ed25519.Verify(key, append([]byte(signingPrefix), data...), sig) ||
+		ed25519.Verify(key, append([]byte(brandmigration.PluginSigningContext), data...), sig))
 }
 
 func (s Store) Trust(ctx context.Context, publicKey, name string) error {

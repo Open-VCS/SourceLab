@@ -5,14 +5,14 @@ const repository = {
   id: '11111111-1111-4111-8111-111111111111',
   project_id: '22222222-2222-4222-8222-222222222222',
   owner: 'alice',
-  slug: 'source-lab',
-  description: 'The SourceLab forge application',
+  slug: 'versionlab',
+  description: 'The VersionLab forge application',
   visibility: 'private',
   archived: false,
   issues_enabled: true,
   pulls_enabled: true,
   provisioning_state: 'active',
-  lore_remote_name: 'source-lab',
+  lore_remote_name: 'versionlab',
   lore_remote_url: null,
   created_at: '2026-07-23T12:00:00Z',
 };
@@ -124,12 +124,12 @@ describe('explore page', () => {
 
     const view = render(ExplorePage);
 
-    const firstLink = await view.findByRole('link', { name: /source-lab/ });
-    expect(firstLink.getAttribute('href')).toBe('/alice/source-lab');
+    const firstLink = await view.findByRole('link', { name: /versionlab/ });
+    expect(firstLink.getAttribute('href')).toBe('/alice/versionlab');
     expect(
       view.getByRole('link', { name: /lore-notes/ }).getAttribute('href'),
     ).toBe('/alice/lore-notes');
-    expect(view.getByText('The SourceLab forge application')).toBeTruthy();
+    expect(view.getByText('The VersionLab forge application')).toBeTruthy();
     expect(view.getByText('Field notes for Lore adapters')).toBeTruthy();
     expect(fetchUserRepos).toHaveBeenCalledOnce();
   });
@@ -141,12 +141,12 @@ describe('explore page', () => {
     });
 
     const view = render(ExplorePage);
-    await view.findByRole('link', { name: /source-lab/ });
+    await view.findByRole('link', { name: /versionlab/ });
 
     const filter = view.getByLabelText('Filter repositories');
     await fireEvent.input(filter, { target: { value: 'lore' } });
 
-    expect(view.queryByRole('link', { name: /source-lab/ })).toBeNull();
+    expect(view.queryByRole('link', { name: /versionlab/ })).toBeNull();
     expect(view.getByRole('link', { name: /lore-notes/ })).toBeTruthy();
 
     await fireEvent.input(filter, { target: { value: 'no-such-repository' } });
@@ -170,16 +170,16 @@ describe('explore page', () => {
       'Filter repositories',
     ) as HTMLInputElement;
     expect(filter.value).toBe('bob');
-    expect(view.queryByRole('link', { name: /source-lab/ })).toBeNull();
+    expect(view.queryByRole('link', { name: /versionlab/ })).toBeNull();
     expect(view.queryByRole('link', { name: /lore-notes/ })).toBeNull();
 
-    await fireEvent.input(filter, { target: { value: 'source' } });
-    expect(view.getByRole('link', { name: /source-lab/ })).toBeTruthy();
+    await fireEvent.input(filter, { target: { value: 'version' } });
+    expect(view.getByRole('link', { name: /versionlab/ })).toBeTruthy();
     expect(view.queryByRole('link', { name: /bob-tools/ })).toBeNull();
 
     await fireEvent.input(filter, { target: { value: '' } });
     expect(view.getByRole('link', { name: /bob-tools/ })).toBeTruthy();
-    expect(view.getByRole('link', { name: /source-lab/ })).toBeTruthy();
+    expect(view.getByRole('link', { name: /versionlab/ })).toBeTruthy();
   });
 
   it('shows an honest empty state and a create link', async () => {
@@ -225,7 +225,7 @@ describe('explore page', () => {
     await fireEvent.click(view.getByRole('button', { name: 'Retry' }));
 
     expect(
-      await view.findByRole('link', { name: /source-lab/ }),
+      await view.findByRole('link', { name: /versionlab/ }),
     ).toBeTruthy();
     expect(repos).toHaveBeenCalledTimes(2);
   });

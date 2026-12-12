@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Open-VCS/SourceLab/internal/codesearch"
+	"github.com/Open-VCS/VersionLab/internal/codesearch"
 )
 
 func TestCodeSearchManifestProvesNativePinAndOrdinaryAncestors(t *testing.T) {

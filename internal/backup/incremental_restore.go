@@ -2,7 +2,6 @@ package backup
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -12,8 +11,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Open-VCS/SourceLab/internal/packageblob"
-	"github.com/Open-VCS/SourceLab/internal/store"
+	"github.com/Open-VCS/VersionLab/internal/packageblob"
+	"github.com/Open-VCS/VersionLab/internal/store"
 )
 
 // ExtractedIncrementalOptions restores a single package-aware full Restic
@@ -71,7 +70,7 @@ func incrementalManifestFromExtraction(root, relative string) (incrementalSnapsh
 	if len(raw) > maxManifestBytes {
 		return meta, errors.New("backup: extracted incremental manifest exceeds limits")
 	}
-	if err := json.Unmarshal(raw, &meta); err != nil {
+	if err := readArchivedVersion(raw, &meta, &meta.VersionLabVersion); err != nil {
 		return meta, fmt.Errorf("backup: invalid extracted incremental manifest: %w", err)
 	}
 	if err := meta.validatePackageSnapshot(); err != nil {
@@ -195,7 +194,7 @@ func RestoreExtractedIncremental(ctx context.Context, opts ExtractedIncrementalO
 	type treeInstall struct{ source, destination string }
 	var installs []treeInstall
 	manifest := &Manifest{FormatVersion: PackageFormatVersion, Scope: ScopeFull, CreatedAt: time.Now().UTC(),
-		SourceLabVersion: meta.SourceLabVersion, LoreVersion: meta.LoreVersion,
+		VersionLabVersion: meta.VersionLabVersion, LoreVersion: meta.LoreVersion,
 		Database:       DatabaseManifest{Backend: meta.DatabaseBackend, Method: databaseMethod(dialect), Path: meta.DatabaseFile},
 		PackageObjects: meta.PackageObjects,
 	}

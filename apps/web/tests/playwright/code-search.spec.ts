@@ -10,11 +10,11 @@ test(`production surface scopes exact-pinned code search at ${width}px (${theme}
   if (!baseURL) throw Error('Preview URL required');
   await page.setViewportSize({ width, height: 850 });
   await page.emulateMedia({ colorScheme: theme });
-  await context.addCookies([{ name: 'sourcelab_csrf', value: 'search-fixture', url: baseURL }]);
+  await context.addCookies([{ name: 'versionlab_csrf', value: 'search-fixture', url: baseURL }]);
   const api = `**/api/v1/repos/${repo}`;
   await page.route('**/api/v1/auth/me', (route) => route.fulfill({ json: { user: { id: user, username: 'river', email: 'river@example.test' } } }));
   await page.route('**/api/v1/instance', (route) => route.fulfill({ json: {
-    name: 'SourceLab', default_repository_visibility: 'private', allow_public_registration: true,
+    name: 'VersionLab', default_repository_visibility: 'private', allow_public_registration: true,
   } }));
   await page.route('**/api/v1/user/work/recent', (route) => route.fulfill({ status: 204 }));
   await page.route('**/api/v1/repos/by-path/river/search-fixture', (route) => route.fulfill({ json: {

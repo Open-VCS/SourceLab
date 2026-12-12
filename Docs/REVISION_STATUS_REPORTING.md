@@ -1,13 +1,13 @@
 # Report a Lore revision status from external CI
 
-This endpoint receives statuses; the SourceLab server does not run the
+This endpoint receives statuses; the VersionLab server does not run the
 build or send code to a CI provider. Use a custom external CI system or
-[the self-hosted Lore runner](https://github.com/Open-VCS/sourcelab-runner). Repository administrators
+[the self-hosted Lore runner](VERSIONLAB_RUNNER_QUEUE.md). Repository administrators
 can [require reported statuses for web merges](REQUIRED_REVISION_CHECKS.md).
 
 1. In **Repository Settings → Revision status**, create a credential for a
    check context such as `ci/build`. Use one credential per check context.
-   Store the token as a CI secret; SourceLab shows it only once.
+   Store the token as a CI secret; VersionLab shows it only once.
 2. After checking out an exact native Lore revision, send its complete
    64-character revision ID and immutable 32-character branch ID. The check
    context and repository come from the credential. The optional
@@ -27,16 +27,16 @@ Example `report.json`:
 ```
 
 ```sh
-printf 'Authorization: Bearer %s\n' "$SOURCELAB_STATUS_TOKEN" |
+printf 'Authorization: Bearer %s\n' "$VERSIONLAB_STATUS_TOKEN" |
   curl --fail-with-body --request POST --header @- \
     --header 'Content-Type: application/json' --data-binary @report.json \
-    https://sourcelab.example.com/api/v1/ci/revision-status
+    https://versionlab.example.com/api/v1/ci/revision-status
 ```
 
 - States: `pending`, `running`, `success`, `failure`, and `cancelled`. Plain
   text descriptions (up to 512 bytes) and HTTPS build links (up to 1,024 bytes)
   are optional. Links may not contain credentials, queries, or fragments.
-  SourceLab never fetches them. Anyone who can read a revision’s repository
+  VersionLab never fetches them. Anyone who can read a revision’s repository
   can see its reported descriptions and links, including anonymous visitors
   on public repositories when the instance allows anonymous browsing. Don't
   include secrets, private project names, or private build details in public
@@ -47,7 +47,7 @@ printf 'Authorization: Bearer %s\n' "$SOURCELAB_STATUS_TOKEN" |
   Reports for unrelated repositories, unverified history or archived branches
   are not accepted.
 - Each context has one **last accepted** result per exact repository and
-  revision. SourceLab does not use the pipeline's clock or run number; if
+  revision. VersionLab does not use the pipeline's clock or run number; if
   several builds report against the same revision and context, make sure an
   older build cannot report after a newer one if this matters to your pipeline.
   Moving a pull request's source pin shows only reports for the new revision.
@@ -79,8 +79,8 @@ credential format do not change. Previously issued standalone credentials
 continue to work.
 
 A bot is only a repository-scoped identity for this reporting endpoint. It
-has no SourceLab user, web login, API management privileges, or native
-Lore access. It cannot decide merge policy. SourceLab verifies exact native
+has no VersionLab user, web login, API management privileges, or native
+Lore access. It cannot decide merge policy. VersionLab verifies exact native
 branch/revision membership using its own short-lived reader scoped to that
 repository and still requires the credential's issuing user to be an
 active repository administrator. Choose names safe to display to anyone

@@ -18,8 +18,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Open-VCS/SourceLab/internal/mfa"
-	"github.com/Open-VCS/SourceLab/internal/store"
+	"github.com/Open-VCS/VersionLab/internal/mfa"
+	"github.com/Open-VCS/VersionLab/internal/store"
 	"github.com/pquerna/otp/totp"
 )
 
@@ -42,7 +42,7 @@ func TestDurableTOTPProofAcrossIndependentServers(t *testing.T) {
 		t.Fatal("cannot verify database version")
 	}
 	t.Logf("database: %s", version)
-	if (os.Getenv("SOURCELAB_TEST_TOTP_DB_ENGINE") == "mariadb") != strings.Contains(strings.ToLower(version), "mariadb") {
+	if (os.Getenv("VERSIONLAB_TEST_TOTP_DB_ENGINE") == "mariadb") != strings.Contains(strings.ToLower(version), "mariadb") {
 		t.Fatal("unexpected engine")
 	}
 	if e := store.Migrate(t.Context(), db); e != nil {
@@ -217,18 +217,18 @@ func TestDurableTOTPProofAcrossIndependentServers(t *testing.T) {
 }
 func durableMFAFixture(t *testing.T) (string, string) {
 	t.Helper()
-	engine := os.Getenv("SOURCELAB_TEST_TOTP_DB_ENGINE")
+	engine := os.Getenv("VERSIONLAB_TEST_TOTP_DB_ENGINE")
 	if engine == "" || engine == "sqlite" {
 		return "sqlite://" + filepath.Join(t.TempDir(), "mfa.db"), "SELECT sqlite_version()"
 	}
 	if engine != "postgres" && engine != "mysql" && engine != "mariadb" {
 		t.Fatal("select a supported disposable engine")
 	}
-	port, e := strconv.ParseUint(os.Getenv("SOURCELAB_TEST_TOTP_DB_PORT"), 10, 16)
+	port, e := strconv.ParseUint(os.Getenv("VERSIONLAB_TEST_TOTP_DB_PORT"), 10, 16)
 	if e != nil || port < 1024 {
 		t.Fatal("expected unprivileged loopback fixture port")
 	}
-	dsn := url.URL{Scheme: engine, Host: fmt.Sprintf("127.0.0.1:%d", port), Path: "/sourcelab_totp_ci", User: url.UserPassword("sourcelab_test", "sourcelab_test")}
+	dsn := url.URL{Scheme: engine, Host: fmt.Sprintf("127.0.0.1:%d", port), Path: "/versionlab_totp_ci", User: url.UserPassword("versionlab_test", "versionlab_test")}
 	if engine == "postgres" {
 		dsn.RawQuery = "sslmode=disable"
 		return dsn.String(), "SHOW server_version"

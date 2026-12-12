@@ -157,36 +157,36 @@ describe('Repository', () => {
       size: 0,
     };
     const repo: Repository = {
-      owner: 'sourcelab',
-      name: 'sourcelab',
-      description: 'The SourceLab platform',
+      owner: 'versionlab',
+      name: 'versionlab',
+      description: 'The VersionLab platform',
       visibility: 'public',
       language: 'TypeScript',
       license: 'MIT',
-      topics: ['sourcelab', 'forgejo'],
+      topics: ['versionlab', 'forgejo'],
       counts,
       defaultBranch: 'main',
       latestRevision: revision,
       treeEntries: [treeEntry],
-      readme: '# SourceLab',
+      readme: '# VersionLab',
       updatedAt: '2026-07-27T12:00:00Z',
-      routeTarget: '/sourcelab/sourcelab',
+      routeTarget: '/versionlab/versionlab',
     };
 
-    expect(repo.owner).toBe('sourcelab');
-    expect(repo.name).toBe('sourcelab');
-    expect(repo.description).toBe('The SourceLab platform');
+    expect(repo.owner).toBe('versionlab');
+    expect(repo.name).toBe('versionlab');
+    expect(repo.description).toBe('The VersionLab platform');
     expect(repo.visibility).toBe('public');
     expect(repo.language).toBe('TypeScript');
     expect(repo.license).toBe('MIT');
-    expect(repo.topics).toEqual(['sourcelab', 'forgejo']);
+    expect(repo.topics).toEqual(['versionlab', 'forgejo']);
     expect(repo.counts).toBe(counts);
     expect(repo.defaultBranch).toBe('main');
     expect(repo.latestRevision).toBe(revision);
     expect(repo.treeEntries).toEqual([treeEntry]);
-    expect(repo.readme).toBe('# SourceLab');
+    expect(repo.readme).toBe('# VersionLab');
     expect(repo.updatedAt).toBe('2026-07-27T12:00:00Z');
-    expect(repo.routeTarget).toBe('/sourcelab/sourcelab');
+    expect(repo.routeTarget).toBe('/versionlab/versionlab');
   });
 
   it('allows nullable fields to be null', () => {

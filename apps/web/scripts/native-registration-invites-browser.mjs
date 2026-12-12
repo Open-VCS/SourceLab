@@ -5,7 +5,7 @@ const [origin, rawWidth, colorScheme] = process.argv.slice(2);
 const expect = baseExpect.configure({ timeout: 12_000 });
 const browser = await chromium.launch({
   args: ['--no-sandbox'],
-  ...(process.env.SOURCELAB_TEST_CHROMIUM ? { executablePath: process.env.SOURCELAB_TEST_CHROMIUM } : {}),
+  ...(process.env.VERSIONLAB_TEST_CHROMIUM ? { executablePath: process.env.VERSIONLAB_TEST_CHROMIUM } : {}),
 });
 const device = { viewport: { width: Number(rawWidth), height: 850 }, colorScheme };
 const password = 'disposable-account-invitation-password';
@@ -46,7 +46,7 @@ try {
   const invitee = await browser.newPage(device);
   assert.equal((await register(admin, 'operator')).is_admin, true);
   assert.equal((await register(member, 'member')).is_admin, false);
-  const csrf = (await admin.context().cookies()).find((cookie) => cookie.name === 'sourcelab_csrf');
+  const csrf = (await admin.context().cookies()).find((cookie) => cookie.name === 'versionlab_csrf');
   assert.ok(csrf);
   const configuration = await admin.request.get(origin + settingsPath);
   const revision = (await configuration.json()).revision;
@@ -86,7 +86,7 @@ try {
   assert.ok(!metadata.includes(code) && !metadata.includes('digest'));
   assert.equal(await admin.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   await invitee.goto(`${origin}/sign-in`);
-  const signInAppearance = await authAppearance(invitee, 'Sign in to SourceLab', 'Sign in');
+  const signInAppearance = await authAppearance(invitee, 'Sign in to VersionLab', 'Sign in');
   assert.equal(signInAppearance.card[0], '400px');
   assert.equal(signInAppearance.email[0], '40px');
   assert.equal(signInAppearance.submit[3], colorScheme === 'dark' ? 'rgb(100, 216, 203)' : 'rgb(7, 94, 88)');
@@ -119,7 +119,7 @@ try {
   assert.ok(!invitee.url().includes(code));
   await admin.getByRole('button', { name: 'Refresh invitations' }).click();
   await expect(admin.getByRole('list', { name: 'Registration invitations' }).getByText('used', { exact: true })).toBeVisible();
-  console.log(`SourceLab invite-only registration passed end to end at ${rawWidth}px ${colorScheme}.`);
+  console.log(`VersionLab invite-only registration passed end to end at ${rawWidth}px ${colorScheme}.`);
 } finally {
   await browser.close();
 }

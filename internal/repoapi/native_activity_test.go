@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Open-VCS/SourceLab/internal/store"
+	"github.com/Open-VCS/VersionLab/internal/store"
 )
 
 const remoteList = `{"tagName":"branchListBegin","data":{"location":"remote"}}

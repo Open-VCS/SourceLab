@@ -2,8 +2,8 @@ import { expect, test, type BrowserContext } from '@playwright/test';
 
 for (const viewport of [{ width: 390, height: 860, mode: 'dark' }, { width: 1440, height: 920, mode: 'light' }] as const) {
   test(`real server: govern team repository creation and deletion at ${viewport.width}px`, async ({ browser, baseURL }, info) => {
-    test.skip(info.project.name !== 'api', 'Requires a disposable SourceLab server with built web assets and stock Lore.');
-    if (!baseURL) throw new Error('SourceLab URL is required');
+    test.skip(info.project.name !== 'api', 'Requires a disposable VersionLab server with built web assets and stock Lore.');
+    if (!baseURL) throw new Error('VersionLab URL is required');
     test.setTimeout(30_000);
     const origin = baseURL;
     const tag = Date.now().toString(36) + viewport.width;
@@ -15,7 +15,7 @@ for (const viewport of [{ width: 390, height: 860, mode: 'dark' }, { width: 1440
         data: { username, email: `${username}@example.test`, password: 'disposable-governed-creation-passphrase' },
       });
       expect(response.status()).toBe(201);
-      const csrf = (await context.cookies()).find(({ name }) => name === 'sourcelab_csrf')?.value;
+      const csrf = (await context.cookies()).find(({ name }) => name === 'versionlab_csrf')?.value;
       if (!csrf) throw new Error('Expected authenticated session CSRF cookie');
       return { Origin: origin, 'X-CSRF-Token': csrf };
     }

@@ -7,13 +7,13 @@ import (
 )
 
 func TestPassiveMarkdownSVG(t *testing.T) {
-	diagram, err := os.Open("../../Docs/assets/sourcelab-architecture.svg")
+	diagram, err := os.Open("../../Docs/assets/versionlab-architecture.svg")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer diagram.Close()
 	if !passiveMarkdownSVG(diagram) {
-		t.Fatal("the SourceLab README architecture diagram must render")
+		t.Fatal("the VersionLab README architecture diagram must render")
 	}
 
 	const opening = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16">`

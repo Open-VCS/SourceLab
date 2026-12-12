@@ -1,16 +1,16 @@
 # Source hosting concurrency drill
 
-Run this small, repeatable check before comparing changes to SourceLab's
+Run this small, repeatable check before comparing changes to VersionLab's
 repository serving and permissions. Use the Go version in `go.mod` and the
 official, unmodified Lore CLI and daemon pinned by `config/lore.version`.
 
 ```sh
-SOURCELAB_TEST_LORE=/absolute/path/to/lore \
-SOURCELAB_TEST_LORESERVER=/absolute/path/to/loreserver \
+VERSIONLAB_TEST_LORE=/absolute/path/to/lore \
+VERSIONLAB_TEST_LORESERVER=/absolute/path/to/loreserver \
 bash scripts/test-source-load.sh
 ```
 
-The drill starts the current SourceLab code, a real supervised Lore daemon
+The drill starts the current VersionLab code, a real supervised Lore daemon
 and SQLite on loopback. It creates **two private repositories**, each with a
 different 256 KiB asset, and four disposable identities: owner, reader,
 writer and nonmember. An isolated certificate trust path, native credentials,
@@ -21,7 +21,7 @@ on the first run; no fixture data is sent to an external service.
 
 ## Larger synthetic asset and merge profile
 
-Run the same script with `SOURCELAB_SOURCE_LOAD_PROFILE=large` to use two 64 MiB
+Run the same script with `VERSIONLAB_SOURCE_LOAD_PROFILE=large` to use two 64 MiB
 binary fixtures, 256 synthetic 8 KiB file entries under `Content`, and a
 separate 16 MiB change on a native review branch. It runs 50 operations at up
 to six concurrent operations. Allocate at least 2 GiB of disposable scratch
@@ -29,11 +29,11 @@ disk. The `.uasset` filenames model the shape of a content folder; the bytes
 are deterministic test data, not serialized Unreal assets.
 
 In addition to the smoke checks, the larger profile validates the exact
-directory listing and immutable pin, and times a real SourceLab pull-request
+directory listing and immutable pin, and times a real VersionLab pull-request
 merge alongside pinned reads and a native write to a separate repository. It
 checks that stock Lore reports the resulting native target tip, the source
 branch did not change and the merged asset can be read at the reported
-revision. If SourceLab's final branch-tip fence reports a blocked merge with
+revision. If VersionLab's final branch-tip fence reports a blocked merge with
 no push attempted, the drill checks that both native tips are unchanged and
 retries once after all concurrent readers finish. The concurrent attempt
 and serial retry are reported separately. A merge timing is an observation,
@@ -51,7 +51,7 @@ batches, not a recursive workspace scan. The result is a local small-file
 measurement, not a prediction for large binaries or a production latency SLA.
 
 For a deployment rehearsal, use a disposable copy of a representative
-Unreal project on separate test storage. Record Lore and SourceLab versions,
+Unreal project on separate test storage. Record Lore and VersionLab versions,
 working-tree and native storage sizes, asset size distribution, warm versus
 cold cache, and concurrent user count. Repeat pinned directory browse, raw
 download, native clone, and a two-branch asset merge without overlap at
@@ -106,8 +106,8 @@ Use the same two stock-Lore binary variables with:
 bash scripts/test-source-navigation.sh
 ```
 
-This serial baseline reuses the isolated SourceLab, SQLite and managed Lore
-harness, but creates three distinct private repositories via SourceLab and seeds
+This serial baseline reuses the isolated VersionLab, SQLite and managed Lore
+harness, but creates three distinct private repositories via VersionLab and seeds
 their content via the official Lore client. Each has one root README and one
 directory with 32, 256, or 1,024 small files. No existing instance or credential
 input is accepted. The script prints the checkout and exact binary versions.

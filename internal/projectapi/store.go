@@ -7,9 +7,9 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/Open-VCS/SourceLab/internal/repositoryhook"
-	"github.com/Open-VCS/SourceLab/internal/store"
-	"github.com/Open-VCS/SourceLab/internal/teamcreation"
+	"github.com/Open-VCS/VersionLab/internal/repositoryhook"
+	"github.com/Open-VCS/VersionLab/internal/store"
+	"github.com/Open-VCS/VersionLab/internal/teamcreation"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )

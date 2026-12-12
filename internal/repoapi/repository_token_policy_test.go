@@ -8,14 +8,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
+	"github.com/Open-VCS/VersionLab/internal/instanceconfig"
 )
 
 func TestRepositoryTokenPolicyAppliesToNewReadAndMirrorWriteTokens(t *testing.T) {
 	db := newTestDB(t)
 	seed := seedBase(t, db)
 	repo, _ := insertActiveRepository(t, db, seed, "private")
-	m, err := instanceconfig.Open(filepath.Join(t.TempDir(), "sourcelab.toml"), instanceconfig.Options{})
+	m, err := instanceconfig.Open(filepath.Join(t.TempDir(), "versionlab.toml"), instanceconfig.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

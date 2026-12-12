@@ -13,7 +13,7 @@ are required, including for public repositories. Each result links to the
 first matching line in the exact indexed revision. Search is literal and
 case-sensitive, and accepts 3–128 characters on one line. At most 50 files
 are returned. Branch movement requires choosing the new revision and
-building again; SourceLab never substitutes an older index.
+building again; VersionLab never substitutes an older index.
 
 An index only covers UTF-8 text files in the repository's own ordinary
 tree. Linked and layered content, symlinks, unsupported native nodes, binary
@@ -25,7 +25,7 @@ out to be binary. Ambiguous or oversized native manifests, read errors and
 job timeouts fail the build rather than producing unmarked partial results.
 
 The build uses stock native Lore branch and immutable tree/file reads, not
-a working checkout. SourceLab verifies the repository identity, exact
+a working checkout. VersionLab verifies the repository identity, exact
 revision, ordinary ancestor nodes and expected file sizes. It rechecks
 current web and native rights before starting and publishing. Every status
 and query request rechecks the active branch and authorization; a warm

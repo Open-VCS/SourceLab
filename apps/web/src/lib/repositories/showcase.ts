@@ -52,10 +52,10 @@ export const landingPreviewFixture: LandingPreviewFixture = Object.freeze({
 
 const entries = [
   {
-    owner: 'sourcelab',
-    name: 'sourcelab',
+    owner: 'versionlab',
+    name: 'versionlab',
     description:
-      'SourceLab is a hosted and self-managed web platform for creating, hosting, browsing, and collaborating on Lore repositories.',
+      'VersionLab is a hosted and self-managed web platform for creating, hosting, browsing, and collaborating on Lore repositories.',
     visibility: 'public',
     language: 'Rust',
     license: 'MIT',
@@ -66,7 +66,7 @@ const entries = [
       id: 'a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2',
       shortId: 'a1b2c3d',
       message: 'Implement repository showcase module',
-      author: 'sourcelab-bot',
+      author: 'versionlab-bot',
       committedAt: '2026-07-21T10:00:00Z',
     },
     treeEntries: [
@@ -79,14 +79,14 @@ const entries = [
         size: 0,
       },
     ],
-    readme: '# SourceLab\n\nA platform for Lore repositories.',
+    readme: '# VersionLab\n\nA platform for Lore repositories.',
     updatedAt: '2026-07-21T10:00:00Z',
-    routeTarget: '/sourcelab/sourcelab',
+    routeTarget: '/versionlab/versionlab',
   },
   {
-    owner: 'sourcelab',
+    owner: 'versionlab',
     name: 'website',
-    description: 'SourceLab marketing website and documentation.',
+    description: 'VersionLab marketing website and documentation.',
     visibility: 'public',
     language: 'TypeScript',
     license: 'MIT',
@@ -109,7 +109,7 @@ const entries = [
         size: 0,
       },
     ],
-    readme: '# SourceLab Website\n\nPublic-facing website.',
+    readme: '# VersionLab Website\n\nPublic-facing website.',
     updatedAt: '2026-07-20T15:30:00Z',
     routeTarget: null,
   },

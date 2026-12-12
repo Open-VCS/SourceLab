@@ -161,7 +161,7 @@
   }
 </script>
 
-<svelte:head><title>Code search · SourceLab</title></svelte:head>
+<svelte:head><title>Code search · VersionLab</title></svelte:head>
 
 <section class="search-page" aria-labelledby="code-search-title">
   <header>

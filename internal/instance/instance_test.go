@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Open-VCS/SourceLab/internal/store"
+	"github.com/Open-VCS/VersionLab/internal/store"
 	_ "github.com/glebarez/go-sqlite"
 	"gorm.io/gorm"
 )
@@ -262,7 +262,7 @@ func TestSettingsDefaultsRoundTripAndValidation(t *testing.T) {
 	}
 
 	custom := Settings{
-		InstanceName:                "Acme SourceLab",
+		InstanceName:                "Acme VersionLab",
 		AllowPublicRegistration:     false,
 		RequireAuthentication:       true,
 		DefaultRepositoryVisibility: "public",
@@ -301,7 +301,7 @@ func TestDefaultRepositoryVisibilityFallsBack(t *testing.T) {
 		t.Fatalf("default visibility = %q, want private", got)
 	}
 	if err := SaveSettings(ctx, orm, Settings{
-		InstanceName:                "SourceLab",
+		InstanceName:                "VersionLab",
 		AllowPublicRegistration:     true,
 		RequireAuthentication:       false,
 		DefaultRepositoryVisibility: "public",

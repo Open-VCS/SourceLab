@@ -12,7 +12,7 @@ import (
 // publishing, and renames it over path. It never chmods or truncates the old
 // file; the caller needs write access to the directory, not inode ownership.
 func Replace(path string, data []byte, mode fs.FileMode) error {
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".sourcelab-tmp-*")
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".versionlab-tmp-*")
 	if err != nil {
 		return err
 	}

@@ -63,10 +63,10 @@
       if (document.visibilityState === 'visible') refreshViewerRoute(true);
     }
     document.addEventListener('visibilitychange', refreshOnReturn);
-    window.addEventListener('sourcelab:web-policy-required', requirePolicy);
+    window.addEventListener('versionlab:web-policy-required', requirePolicy);
     return () => {
       document.removeEventListener('visibilitychange', refreshOnReturn);
-      window.removeEventListener('sourcelab:web-policy-required', requirePolicy);
+      window.removeEventListener('versionlab:web-policy-required', requirePolicy);
     };
   });
 

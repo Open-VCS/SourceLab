@@ -8,7 +8,7 @@ import (
 )
 
 func TestWebSessionLifetimeIsValidatedLiveAndEnvironmentOwned(t *testing.T) {
-	const override = "SOURCELAB_WEB_SESSION_LIFETIME_MINUTES"
+	const override = "VERSIONLAB_WEB_SESSION_LIFETIME_MINUTES"
 	values := map[string]string{}
 	options := Options{Getenv: func(key string) (string, bool) { value, found := values[key]; return value, found }}
 	path := filepath.Join(t.TempDir(), "instance.toml")

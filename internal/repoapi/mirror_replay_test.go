@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Open-VCS/SourceLab/internal/mirrorjob"
+	"github.com/Open-VCS/VersionLab/internal/mirrorjob"
 )
 
 func TestParseMirrorReplayRange(t *testing.T) {

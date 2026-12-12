@@ -8,9 +8,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Open-VCS/SourceLab/internal/accountnamespace"
-	"github.com/Open-VCS/SourceLab/internal/clientip"
-	"github.com/Open-VCS/SourceLab/internal/store"
+	"github.com/Open-VCS/VersionLab/internal/accountnamespace"
+	"github.com/Open-VCS/VersionLab/internal/clientip"
+	"github.com/Open-VCS/VersionLab/internal/store"
 )
 
 type accountCredentialStatus struct {

@@ -8,8 +8,8 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/Open-VCS/SourceLab/internal/issuelabel"
-	"github.com/Open-VCS/SourceLab/internal/store"
+	"github.com/Open-VCS/VersionLab/internal/issuelabel"
+	"github.com/Open-VCS/VersionLab/internal/store"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
@@ -130,10 +130,10 @@ func (s *server) writeDefaultLabel(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, gorm.ErrDuplicatedKey):
 		writeError(w, http.StatusConflict, "a default label with this name already exists")
 	case err != nil:
-		log.Print("sourcelab: default label write failed")
+		log.Print("versionlab: default label write failed")
 		writeError(w, http.StatusInternalServerError, "could not save the default label")
 	default:
-		log.Printf("sourcelab: instance_admin_audit actor=%s action=default_label_%s target=%s", actor, strings.ToLower(r.Method), id)
+		log.Printf("versionlab: instance_admin_audit actor=%s action=default_label_%s target=%s", actor, strings.ToLower(r.Method), id)
 		switch r.Method {
 		case http.MethodDelete:
 			w.WriteHeader(http.StatusNoContent)

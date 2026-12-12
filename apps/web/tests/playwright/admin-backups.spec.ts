@@ -23,7 +23,7 @@ test('production surface saves backup scope, mode, time, retention and destinati
   let saved = false;
   await page.route('**/api/v1/auth/me', (route) => route.fulfill({ json: { user } }));
   await page.route('**/api/v1/instance', (route) => route.fulfill({
-    json: { name: 'SourceLab', allow_public_registration: false, default_repository_visibility: 'private' },
+    json: { name: 'VersionLab', allow_public_registration: false, default_repository_visibility: 'private' },
   }));
   await page.route('**/api/v1/admin/configuration', (route) => {
     if (route.request().method() === 'PATCH') {
@@ -65,7 +65,7 @@ test('production surface saves backup scope, mode, time, retention and destinati
   await page.getByLabel('Backup destination').fill('daily');
   await page.getByRole('button', { name: 'Save changes' }).click();
   await expect(page.getByLabel('Full archives to keep')).toHaveValue('7');
-  await expect(status.getByText('Host scheduler (SourceLab stopped)')).toBeVisible();
+  await expect(status.getByText('Host scheduler (VersionLab stopped)')).toBeVisible();
   await expect(status.getByText('Incremental (restic)', { exact: true })).toBeVisible();
   await expect(status.getByText('A host scheduler must be configured.', { exact: false })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
@@ -82,7 +82,7 @@ test('database backup status and monthly settings are separate from additional b
   }));
   await page.route('**/api/v1/auth/me', (route) => route.fulfill({ json: { user } }));
   await page.route('**/api/v1/instance', (route) => route.fulfill({
-    json: { name: 'SourceLab', allow_public_registration: false, default_repository_visibility: 'private' },
+    json: { name: 'VersionLab', allow_public_registration: false, default_repository_visibility: 'private' },
   }));
   await page.route('**/api/v1/admin/configuration', (route) => {
     if (route.request().method() === 'PATCH') {
@@ -99,14 +99,14 @@ test('database backup status and monthly settings are separate from additional b
   } }));
   await page.route('**/api/v1/admin/backups/database', (route) => route.fulfill({ json: {
     enabled: true, scope: 'database', mode: 'full', runner: 'online', result: 'verified',
-    archive: 'sourcelab-sql-database-20261208T020000Z.tar.gz',
+    archive: 'versionlab-sql-database-20261208T020000Z.tar.gz',
   } }));
   await page.goto('/admin/settings?section=backups');
   await expect(page.getByRole('region', { name: 'Backup status', exact: true }).getByText('Disabled', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Database Backups' }).click();
   const status = page.getByRole('region', { name: 'Database backup status' });
   await expect(status.getByText('Enabled', { exact: true })).toBeVisible();
-  await expect(status.getByText('sourcelab-sql-database-20261208T020000Z.tar.gz')).toBeVisible();
+  await expect(status.getByText('versionlab-sql-database-20261208T020000Z.tar.gz')).toBeVisible();
   await expect(page.getByLabel('Backup frequency')).toHaveValue('daily');
   await expect(page.getByLabel('Monthly backup day (UTC)')).toHaveCount(0);
   await page.getByLabel('Backup frequency').selectOption('monthly');

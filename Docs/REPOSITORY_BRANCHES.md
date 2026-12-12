@@ -23,11 +23,11 @@ server checks the user's permissions, clones the pinned source into an
 isolated temporary workspace, verifies the repository and branch identities,
 and uses a normal Lore push for the new branch only. It never force-pushes
 or changes the source. The remote must confirm the published tip before
-SourceLab reports success. Local-only deployments cannot publish branches.
+VersionLab reports success. Local-only deployments cannot publish branches.
 ## Branch actions
 
 Branch rows show exact behind/ahead counts against the default branch when
-SourceLab can verify both ancestry graphs. Both parents of merge revisions
+VersionLab can verify both ancestry graphs. Both parents of merge revisions
 are followed. Comparisons are capped at 1,024 revisions, 16 bounded native
 queries and six seconds; unresolved results are left blank instead of
 guessing. This bound includes shared ancestors, so a large shared history may
@@ -35,7 +35,7 @@ leave counts unavailable even for a small divergence. New pull request, ZIP snap
 counts. The menu includes Browse and, for differing tips, Compare.
 
 The browser downloads the ZIP for the displayed immutable Lore revision;
-it does not buffer the archive in page memory. SourceLab checks the remote
+it does not buffer the archive in page memory. VersionLab checks the remote
 manifest and exact native checkout first. It rejects unsupported links and
 unsafe or aliased paths, and excludes Lore's administrative metadata. If
 preparation fails, the download tab shows the error instead of a partial ZIP.
@@ -60,10 +60,10 @@ Path metadata remains bounded (16 MiB at the default path limit, up to
 writer also caps the archive itself using verified manifest bytes plus a
 bounded allowance for compression and entry headers.
 
-SourceLab prepares the ZIP in private operation scratch (normally beside
+VersionLab prepares the ZIP in private operation scratch (normally beside
 the repository root, outside managed backup trees). Two downloads at
-most can prepare or send concurrently per SourceLab process. Before
-checkout, SourceLab checks there is room for the working tree, temporary
+most can prepare or send concurrently per VersionLab process. Before
+checkout, VersionLab checks there is room for the working tree, temporary
 Lore objects, the whole ZIP, and 1 GiB of free space; concurrent snapshots
 are counted against this estimate. It cancels staging if free space drops
 below that reserve. Insufficient scratch space returns **507**. These are
@@ -79,7 +79,7 @@ instance's practical capacity.
 
 Repository administrators can archive a non-default, unprotected native
 branch after confirming its revision. The archive removes the branch from
-the active listing without deleting its revision history. SourceLab
+the active listing without deleting its revision history. VersionLab
 checks the default branch, protection and unchanged tip before using
 stock Lore's non-forced archive operation. Lore itself rejects protected
 branches. The native API does not offer an atomic compare-and-archive by

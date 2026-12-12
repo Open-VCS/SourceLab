@@ -13,15 +13,15 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Open-VCS/SourceLab/internal/lore"
-	"github.com/Open-VCS/SourceLab/internal/previewplugins"
-	"github.com/Open-VCS/SourceLab/internal/store"
-	"github.com/Open-VCS/SourceLab/internal/workqueue"
+	"github.com/Open-VCS/VersionLab/internal/lore"
+	"github.com/Open-VCS/VersionLab/internal/previewplugins"
+	"github.com/Open-VCS/VersionLab/internal/store"
+	"github.com/Open-VCS/VersionLab/internal/workqueue"
 	"github.com/google/uuid"
 )
 
 func TestOfficialUnrealPreviewOwnExactRevision(t *testing.T) {
-	fixtures := os.Getenv("SOURCELAB_TEST_UNREAL_FIXTURES")
+	fixtures := os.Getenv("VERSIONLAB_TEST_UNREAL_FIXTURES")
 	if fixtures == "" {
 		t.Skip("download Unreal fixtures with scripts/fetch-unreal-metadata-fixtures.sh")
 	}
@@ -126,8 +126,8 @@ func TestOfficialUnrealPreviewOwnExactRevision(t *testing.T) {
 			t.Fatalf("%s preview: %d, want %d (headers %v)", item.name, got.Code, item.status, got.Header())
 		}
 	}
-	extra := os.Getenv("SOURCELAB_TEST_PULL_UNREAL_BROWSER")
-	script := os.Getenv("SOURCELAB_TEST_UNREAL_BROWSER")
+	extra := os.Getenv("VERSIONLAB_TEST_PULL_UNREAL_BROWSER")
+	script := os.Getenv("VERSIONLAB_TEST_UNREAL_BROWSER")
 	if script != "" || extra != "" {
 		pullID := uuid.NewString()
 		if extra != "" {
@@ -139,12 +139,12 @@ func TestOfficialUnrealPreviewOwnExactRevision(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		root := os.Getenv("SOURCELAB_TEST_UNREAL_WEB_ROOT")
+		root := os.Getenv("VERSIONLAB_TEST_UNREAL_WEB_ROOT")
 		mux.HandleFunc("GET /api/v1/auth/me", func(w http.ResponseWriter, _ *http.Request) {
 			writeJSON(w, http.StatusOK, map[string]any{"user": map[string]string{"id": seed.OwnerID, "username": "owner", "email": "owner@example.com"}})
 		})
 		mux.HandleFunc("GET /api/v1/instance", func(w http.ResponseWriter, _ *http.Request) {
-			writeJSON(w, http.StatusOK, map[string]any{"name": "SourceLab", "default_repository_visibility": "private"})
+			writeJSON(w, http.StatusOK, map[string]any{"name": "VersionLab", "default_repository_visibility": "private"})
 		})
 		mux.HandleFunc("POST /fixture/unreal", func(w http.ResponseWriter, r *http.Request) {
 			enabled := r.URL.Query().Get("enabled")

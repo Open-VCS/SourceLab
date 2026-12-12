@@ -15,14 +15,14 @@ const repository = (overrides: Partial<Repository> = {}): Repository => ({
   id: '11111111-1111-4111-8111-111111111111',
   project_id: '22222222-2222-4222-8222-222222222222',
   owner: 'alice',
-  slug: 'source-lab',
-  description: 'The SourceLab forge application',
+  slug: 'versionlab',
+  description: 'The VersionLab forge application',
   visibility: 'private',
   archived: false,
   issues_enabled: true,
   pulls_enabled: true,
   provisioning_state: 'active',
-  lore_remote_name: 'source-lab',
+  lore_remote_name: 'versionlab',
   lore_remote_url: null,
   created_at: '2026-07-23T12:00:00Z',
   ...overrides,
@@ -94,7 +94,7 @@ describe('computeDashboardStats', () => {
 
 describe('repositoryPath', () => {
   it('builds the canonical owner and repository path', () => {
-    expect(repositoryPath(repository())).toBe('/alice/source-lab');
+    expect(repositoryPath(repository())).toBe('/alice/versionlab');
   });
 });
 
@@ -112,8 +112,8 @@ describe('findRepositoryByQuery', () => {
   });
 
   it('matches an exact slug case-insensitively', () => {
-    expect(findRepositoryByQuery(repositories, 'SOURCE-LAB')?.slug).toBe(
-      'source-lab',
+    expect(findRepositoryByQuery(repositories, 'VERSIONLAB')?.slug).toBe(
+      'versionlab',
     );
   });
 

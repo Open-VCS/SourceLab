@@ -9,7 +9,7 @@ import (
 )
 
 func TestRegistrationEmailLivePolicy(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "sourcelab.toml")
+	path := filepath.Join(t.TempDir(), "versionlab.toml")
 	readEnv := func(string) (string, bool) { return "", false }
 	manager := open(t, path, Options{Getenv: readEnv})
 	if !manager.AllowsRegistrationEmail("legacy login identifier") {
@@ -44,7 +44,7 @@ func TestRegistrationEmailLivePolicy(t *testing.T) {
 		}
 	}
 	overridden := open(t, path, Options{Getenv: func(name string) (string, bool) {
-		if name == "SOURCELAB_REGISTRATION_EMAIL_PATTERN" {
+		if name == "VERSIONLAB_REGISTRATION_EMAIL_PATTERN" {
 			return `.*`, true
 		}
 		return "", false
@@ -59,7 +59,7 @@ func TestRegistrationEmailLivePolicy(t *testing.T) {
 }
 
 func TestRegistrationEmailRejectsMalformedPolicy(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "sourcelab.toml")
+	path := filepath.Join(t.TempDir(), "versionlab.toml")
 	manager := open(t, path, Options{Getenv: func(string) (string, bool) { return "", false }})
 	for _, test := range []struct{ key, literal string }{
 		{RegistrationEmailAllowDomainsKey, `["*.example.com"]`},

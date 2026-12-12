@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Open-VCS/SourceLab/internal/mirrorbridge"
-	"github.com/Open-VCS/SourceLab/internal/mirrorpolicy"
+	"github.com/Open-VCS/VersionLab/internal/mirrorbridge"
+	"github.com/Open-VCS/VersionLab/internal/mirrorpolicy"
 	"github.com/glebarez/sqlite"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"

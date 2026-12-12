@@ -12,14 +12,14 @@ for (const [width, colorScheme] of [[1440, 'light'], [390, 'dark']] as const) {
     if (!baseURL) throw Error('Preview URL is required');
     await page.setViewportSize({ width, height: 844 });
     await page.emulateMedia({ colorScheme });
-    await context.addCookies([{ name: 'sourcelab_csrf', value: 'users-fixture', url: baseURL }]);
+    await context.addCookies([{ name: 'versionlab_csrf', value: 'users-fixture', url: baseURL }]);
     const admin = account(1, 'fixture-admin', true);
     const owned = { ...account(2, 'owner'), owned_repository_count: 2 };
     const members = [admin, owned, ...Array.from({ length: 24 }, (_, n) => account(n + 3, `contributor-${n}`))];
     let mutations = 0;
     await page.route('**/api/v1/auth/me', (route) => route.fulfill({ json: { user: admin } }));
     await page.route('**/api/v1/instance', (route) => route.fulfill({
-      json: { name: 'SourceLab', allow_public_registration: false, default_repository_visibility: 'private' },
+      json: { name: 'VersionLab', allow_public_registration: false, default_repository_visibility: 'private' },
     }));
     await page.route('**/api/v1/admin/users**', async (route) => {
       const request = route.request();

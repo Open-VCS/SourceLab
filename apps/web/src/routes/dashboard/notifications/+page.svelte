@@ -61,7 +61,7 @@ async function mark(item: RepositoryNotification): Promise<void> {
 }
 </script>
 
-<svelte:head><title>Notifications · SourceLab</title></svelte:head>
+<svelte:head><title>Notifications · VersionLab</title></svelte:head>
 
 <header>
   <div>

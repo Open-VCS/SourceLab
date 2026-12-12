@@ -5,8 +5,8 @@ const inbox = '/dashboard/notifications';
 
 for (const [width, colorScheme] of [[1440, 'light'], [390, 'dark']] as const) {
   test(`real server: in-app notification preference changes watched activity at ${width}px`, async ({ page, context, browser, baseURL }, info) => {
-    test.skip(info.project.name !== 'api', 'Requires a real SourceLab server and stock Lore.');
-    if (!baseURL) throw new Error('SourceLab URL required');
+    test.skip(info.project.name !== 'api', 'Requires a real VersionLab server and stock Lore.');
+    if (!baseURL) throw new Error('VersionLab URL required');
     const origin = baseURL;
     const actor = await browser.newContext({ baseURL });
     try {
@@ -17,7 +17,7 @@ for (const [width, colorScheme] of [[1440, 'light'], [390, 'dark']] as const) {
           data: { username, email: `${username}@example.test`, password: 'disposable-notification-test-passphrase' },
         });
         expect(result.status(), await result.text()).toBe(201);
-        const csrf = (await account.cookies()).find(({ name }) => name === 'sourcelab_csrf')?.value;
+        const csrf = (await account.cookies()).find(({ name }) => name === 'versionlab_csrf')?.value;
         if (!csrf) throw new Error('Missing session CSRF cookie');
         return { Origin: origin, 'X-CSRF-Token': csrf };
       };

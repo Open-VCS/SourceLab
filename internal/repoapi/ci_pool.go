@@ -7,9 +7,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Open-VCS/SourceLab/internal/cijob"
-	"github.com/Open-VCS/SourceLab/internal/civariable"
-	"github.com/Open-VCS/SourceLab/internal/revisionstatus"
+	"github.com/Open-VCS/VersionLab/internal/cijob"
+	"github.com/Open-VCS/VersionLab/internal/civariable"
+	"github.com/Open-VCS/VersionLab/internal/revisionstatus"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -176,7 +176,7 @@ func (s *Server) listCIPoolRuns(w http.ResponseWriter, r *http.Request) {
 }
 
 // Cancel the queue entry and revoke its lease in the same transaction. A
-// running worker stops when SourceLab rejects its next heartbeat; no late
+// running worker stops when VersionLab rejects its next heartbeat; no late
 // heartbeat, checkout or finish can revive this attempt.
 func (s *Server) cancelCIPoolRun(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "private, no-store")

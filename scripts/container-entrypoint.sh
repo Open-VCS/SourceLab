@@ -4,15 +4,15 @@
 set -eu
 
 if [ "$(id -u)" -eq 0 ]; then
-    echo 'SourceLab container: run as a non-root UID; this image does not repair host ownership.' >&2
+    echo 'VersionLab container: run as a non-root UID; this image does not repair host ownership.' >&2
     exit 1
 fi
 
-# Keep HOME stable for SourceLab and stock Lore. A different runtime identity
+# Keep HOME stable for VersionLab and stock Lore. A different runtime identity
 # must be given a directory it can already access; startup never repairs it.
-HOME=${HOME:-/home/sourcelab}
+HOME=${HOME:-/home/versionlab}
 home_error() {
-    printf 'SourceLab container: HOME (%s) must be an absolute, readable and writable directory outside /tmp. Set HOME to a private directory your non-root UID/GID can access, and mount it if needed.\n' "$HOME" >&2
+    printf 'VersionLab container: HOME (%s) must be an absolute, readable and writable directory outside /tmp. Set HOME to a private directory your non-root UID/GID can access, and mount it if needed.\n' "$HOME" >&2
     exit 1
 }
 case "$HOME" in

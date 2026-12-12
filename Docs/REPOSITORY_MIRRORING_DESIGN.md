@@ -38,7 +38,7 @@ their selected mode.
 ## First release
 
 - Support one explicitly selected source/target branch pair per mirror.
-  Push and pull are independent directions. SourceLab can later support
+  Push and pull are independent directions. VersionLab can later support
   multiple branch pairs under one mirror.
 - Keep upstream Lore binaries unmodified. If transports cannot exchange
   the original history, copy the selected revision's representable tree
@@ -69,9 +69,9 @@ A resumed job must never publish over a tip it did not observe.
 - **Two way:** if exactly one side changed from the shared snapshot, copy
   that change to the unchanged side. If both sides differ, pause the pair,
   leave both branches untouched, and add the peer snapshot to a temporary
-  SourceLab branch **based on the last common SourceLab revision**, not on
+  VersionLab branch **based on the last common VersionLab revision**, not on
   the current destination tip. Open one resolution PR against the configured
-  SourceLab branch. The common base lets the review distinguish peer changes
+  VersionLab branch. The common base lets the review distinguish peer changes
   from destination-only edits. When the initial pair has no known common
   snapshot, mark that explicitly and require a contributor to reconcile the
   complete trees; do not invent shared ancestry. Persist the pinned
@@ -102,18 +102,18 @@ post-merge state before exposing two-way configuration.
 ## Transport, scheduling and reviews
 
 - The Git adapter uses HTTPS, a separately approved exact origin, path-scoped credentials, and no redirects. It fetches a single shallow branch into a private bare workspace. Its exact-tip lease is used only for compare-and-set: new commits must be direct children, so the option to overwrite content never rewinds a branch. It verifies advertisement after publishing. Production provisioning must enforce egress and a workspace disk quota: a malicious or oversized Git pack can otherwise consume space before tree validation.
-- The SourceLab-native local adapter reads a pinned Lore revision into a disposable checkout. Writes require an active repository, a current writer, an existing branch, and stock unforced publication against the expected tip. It never stages changes in the shared browse checkout.
+- The VersionLab-native local adapter reads a pinned Lore revision into a disposable checkout. Writes require an active repository, a current writer, an existing branch, and stock unforced publication against the expected tip. It never stages changes in the shared browse checkout.
 - The durable worker stores only credential references. Active workers renew their leases; checkpoint writes are fenced by the lease token. A failure backs off; a crash leaves work retryable after lease expiry. The worker records a conflict intent before external branch or review creation and verifies the original peer revision on retry and resumption.
-- SourceLab's review adapter creates a deterministic resolution branch and an ordinary SourceLab PR. With a common local revision the branch starts from that revision, so unrelated local changes survive review. A first-time divergence has no verified common tree and explicitly asks for whole-tree review. Matching tracked trees can close a review without a merge. Pull-only jobs recognise a proven native merge without publishing to the remote; two-way jobs require a verified web merge to propagate a differing resolution. Tests use real Lore and the normal PR merge endpoint.
-- Two independent TLS SourceLab fixtures verify native credentials. **Read only** remains the default, including all existing tokens. A repository administrator can explicitly issue a **Mirror write** token from Repository settings → Access tokens. It grants only native read and write for that one active repository, cannot bypass branch protection, provides no instance/web access, and stops working on revocation, expiry, archive, or loss of issuer administration. It applies to unprotected branches in that repository, not to a single branch. Do not use an instance administrator PAT as a mirror credential.
+- VersionLab's review adapter creates a deterministic resolution branch and an ordinary VersionLab PR. With a common local revision the branch starts from that revision, so unrelated local changes survive review. A first-time divergence has no verified common tree and explicitly asks for whole-tree review. Matching tracked trees can close a review without a merge. Pull-only jobs recognise a proven native merge without publishing to the remote; two-way jobs require a verified web merge to propagate a differing resolution. Tests use real Lore and the normal PR merge endpoint.
+- Two independent TLS VersionLab fixtures verify native credentials. **Read only** remains the default, including all existing tokens. A repository administrator can explicitly issue a **Mirror write** token from Repository settings → Access tokens. It grants only native read and write for that one active repository, cannot bypass branch protection, provides no instance/web access, and stops working on revocation, expiry, archive, or loss of issuer administration. It applies to unprotected branches in that repository, not to a single branch. Do not use an instance administrator PAT as a mirror credential.
 
 Mirroring is opt-in. The worker does not contact a peer before a repository administrator enables a mirror. Repository administrators can add public Git HTTPS destinations directly, or Lore destinations on trusted instances. An optional [peer manifest](REPOSITORY_MIRROR_CONFIGURATION.md) reloads without a restart. Repository administrators select an approved peer and existing local branch, choose push/pull/two-way and an interval, and can pause, run, or remove the job. Removing a job does not remove committed data, resolution branches, or PRs.
 
 A file conflict can be resolved with stock Lore on the temporary resolution branch. Push the fix, select **Refresh resolution branch** on that same PR, then review the new pinned diff. Approvals from older revisions do not count. If both tracked snapshots already match, the worker closes the PR without writing either branch. For differing resolutions the worker verifies the merge and the reviewed peer pin. The temporary branch is retained for audit; automated cleanup does not delete native branches.
 
-Mirrors create new destination commits without transferring native IDs or author/timestamp metadata. They stream file payloads through the operator's private scratch volume, with no fixed SourceLab file, snapshot, or file-count ceiling. A job renews its lease as it runs, and a lost lease cancels transfers rather than allowing an old worker to continue. Host quotas, available storage, Git/LFS server policy, and native client/filesystem constraints still apply.
+Mirrors create new destination commits without transferring native IDs or author/timestamp metadata. They stream file payloads through the operator's private scratch volume, with no fixed VersionLab file, snapshot, or file-count ceiling. A job renews its lease as it runs, and a lost lease cancels transfers rather than allowing an old worker to continue. Host quotas, available storage, Git/LFS server policy, and native client/filesystem constraints still apply.
 
-Git LFS imports stream verified bytes for canonical pointers; missing, corrupt, or unsupported objects stop the run. On export, native Git evaluates the pinned Git attributes (including nested rules). Required LFS objects are uploaded and, if the server requests it, verified before Git receives the ref update. SourceLab rejects removal of tracking from a path still being mirrored, rather than silently publishing it as an ordinary blob. The operator, never repository-controlled files, chooses the HTTPS LFS control URL and approved transfer origins.
+Git LFS imports stream verified bytes for canonical pointers; missing, corrupt, or unsupported objects stop the run. On export, native Git evaluates the pinned Git attributes (including nested rules). Required LFS objects are uploaded and, if the server requests it, verified before Git receives the ref update. VersionLab rejects removal of tracking from a path still being mirrored, rather than silently publishing it as an ordinary blob. The operator, never repository-controlled files, chooses the HTTPS LFS control URL and approved transfer origins.
 
 Mirroring does not synchronize branch deletions, linked repositories, symlinks, submodules, or all branches at once. Lore jobs need an existing local branch with at least one revision; seed a remote Lore branch with a commit before pushing to it. An absent Git branch may be created.
 

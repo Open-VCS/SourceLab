@@ -9,9 +9,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Open-VCS/SourceLab/internal/accountnamespace"
-	"github.com/Open-VCS/SourceLab/internal/repositoryacl"
-	"github.com/Open-VCS/SourceLab/internal/teamprofile"
+	"github.com/Open-VCS/VersionLab/internal/accountnamespace"
+	"github.com/Open-VCS/VersionLab/internal/repositoryacl"
+	"github.com/Open-VCS/VersionLab/internal/teamprofile"
 	"gorm.io/gorm"
 )
 
@@ -460,7 +460,7 @@ func (s *Server) setProvisioningState(ctx context.Context, id, state string) err
 		Update("provisioning_state", state).Error
 }
 
-// deleteRepositoryMetadata removes the repository row and the SourceLab data
+// deleteRepositoryMetadata removes the repository row and the VersionLab data
 // scoped to it. It runs in one transaction so a failure leaves the row intact
 // for a retry.
 func (s *Server) deleteRepositoryMetadata(ctx context.Context, id string) error {

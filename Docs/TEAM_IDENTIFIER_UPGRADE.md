@@ -5,7 +5,7 @@ assignments within a Team that grant selected repository access. Existing
 Team slugs, repository URLs, native Lore IDs, assignments and memberships
 stay the same.
 
-1. Stop every SourceLab instance using the database, and back up the database
+1. Stop every VersionLab instance using the database, and back up the database
    and persistent data. Do not run old and new versions against the same
    database during this upgrade.
 2. Start the new version. It renames the affected tables, columns and indexes
@@ -14,7 +14,7 @@ stay the same.
    of the previous file.
 3. Check an existing Team, an assigned private repository and any shared
    runners. If startup reports both an old and a new table or column, leave
-   the instance stopped and inspect the conflict from the backup. SourceLab
+   the instance stopped and inspect the conflict from the backup. VersionLab
    never guesses which copy should win.
 
 New instances need no upgrade steps. The standard Lore binaries and native
@@ -33,5 +33,5 @@ payload so retries do not change the signed data.
 `teams.allow_user_team_creation` controls top-level Team creation and
 `teams.allow_user_access_group_creation` controls nested groups. Both default
 to enabled. Their canonical environment overrides are
-`SOURCELAB_ALLOW_USER_TOP_LEVEL_TEAM_CREATION` and
-`SOURCELAB_ALLOW_USER_ACCESS_GROUP_CREATION`.
+`VERSIONLAB_ALLOW_USER_TOP_LEVEL_TEAM_CREATION` and
+`VERSIONLAB_ALLOW_USER_ACCESS_GROUP_CREATION`.

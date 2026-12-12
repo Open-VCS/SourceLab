@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"strconv"
 
-	"github.com/Open-VCS/SourceLab/internal/pullversion"
+	"github.com/Open-VCS/VersionLab/internal/pullversion"
 )
 
 const pullVersionPageSize = 30

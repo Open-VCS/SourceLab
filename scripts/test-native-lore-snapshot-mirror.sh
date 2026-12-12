@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
 # Disposable evidence only. Does not read production configuration or connect to a non-loopback URL.
 set -euo pipefail
-if [[ -z ${SOURCELAB_TEST_LORE:-} || -z ${SOURCELAB_TEST_LORESERVER:-} ]]; then
-  echo 'SKIP: set SOURCELAB_TEST_LORE and SOURCELAB_TEST_LORESERVER to the pinned official Lore binaries'
+if [[ -z ${VERSIONLAB_TEST_LORE:-} || -z ${VERSIONLAB_TEST_LORESERVER:-} ]]; then
+  echo 'SKIP: set VERSIONLAB_TEST_LORE and VERSIONLAB_TEST_LORESERVER to the pinned official Lore binaries'
   exit 0
 fi
 for tool in jq python3 mktemp; do command -v "$tool" >/dev/null; done
-client=$(realpath "$SOURCELAB_TEST_LORE")
-server=$(realpath "$SOURCELAB_TEST_LORESERVER")
+client=$(realpath "$VERSIONLAB_TEST_LORE")
+server=$(realpath "$VERSIONLAB_TEST_LORESERVER")
 version=$("$(dirname "${BASH_SOURCE[0]}")/lore-version.sh")
 [[ $("$client" --version) = "lore ${version}"* ]]
 [[ $("$server" --version) = "loreserver ${version}"* ]]
-root=$(mktemp -d "${TMPDIR:-/tmp}/source-lab-native-mirror.XXXXXX")
+root=$(mktemp -d "${TMPDIR:-/tmp}/versionlab-native-mirror.XXXXXX")
 mkdir "$root/home"
 pids=()
 cleanup() {

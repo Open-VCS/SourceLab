@@ -7,7 +7,7 @@ import (
 	"log"
 	"net/http"
 
-	"github.com/Open-VCS/SourceLab/internal/plugincatalog"
+	"github.com/Open-VCS/VersionLab/internal/plugincatalog"
 )
 
 func (s *server) registerPreviewCatalog(mux *http.ServeMux) {
@@ -79,7 +79,7 @@ func (s *server) trustPreviewPublisher(w http.ResponseWriter, r *http.Request) {
 		previewCatalogError(w, err)
 		return
 	}
-	log.Printf("sourcelab: preview_catalog actor=%s action=trust_publisher", actor)
+	log.Printf("versionlab: preview_catalog actor=%s action=trust_publisher", actor)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -93,7 +93,7 @@ func (s *server) revokePreviewPublisher(w http.ResponseWriter, r *http.Request) 
 		previewCatalogError(w, err)
 		return
 	}
-	log.Printf("sourcelab: preview_catalog actor=%s action=revoke_publisher", actor)
+	log.Printf("versionlab: preview_catalog actor=%s action=revoke_publisher", actor)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -107,7 +107,7 @@ func (s *server) forgetPreviewPublisher(w http.ResponseWriter, r *http.Request) 
 		previewCatalogError(w, err)
 		return
 	}
-	log.Printf("sourcelab: preview_catalog actor=%s action=forget_publisher", actor)
+	log.Printf("versionlab: preview_catalog actor=%s action=forget_publisher", actor)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -125,7 +125,7 @@ func (s *server) importPreviewPackage(w http.ResponseWriter, r *http.Request) {
 		previewCatalogError(w, err)
 		return
 	}
-	log.Printf("sourcelab: preview_catalog actor=%s action=import_package", actor)
+	log.Printf("versionlab: preview_catalog actor=%s action=import_package", actor)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -145,7 +145,7 @@ func (s *server) changePreviewPackage(w http.ResponseWriter, r *http.Request) {
 		previewCatalogError(w, err)
 		return
 	}
-	log.Printf("sourcelab: preview_catalog actor=%s action=%s", actor, body.Action)
+	log.Printf("versionlab: preview_catalog actor=%s action=%s", actor, body.Action)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -164,6 +164,6 @@ func (s *server) switchPreviewPackageVersion(w http.ResponseWriter, r *http.Requ
 		previewCatalogError(w, err)
 		return
 	}
-	log.Printf("sourcelab: preview_catalog actor=%s action=switch_version from=%s to=%s", actor, review.CurrentID, id)
+	log.Printf("versionlab: preview_catalog actor=%s action=switch_version from=%s to=%s", actor, review.CurrentID, id)
 	w.WriteHeader(http.StatusNoContent)
 }

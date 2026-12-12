@@ -9,7 +9,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/Open-VCS/SourceLab/internal/repometadata"
+	"github.com/Open-VCS/VersionLab/internal/repometadata"
 	"gorm.io/gorm"
 )
 

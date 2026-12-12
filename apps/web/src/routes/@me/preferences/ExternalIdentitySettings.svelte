@@ -60,12 +60,12 @@
     {#if error}<p role="alert">{error}</p>{/if}
     {#if message}<p role="status">{message}</p>{/if}
     {#if linking}
-      <p>Your external identity was verified. Confirm that you intend to use it to sign in to this SourceLab account.</p>
+      <p>Your external identity was verified. Confirm that you intend to use it to sign in to this VersionLab account.</p>
       <button type="button" disabled={busy} onclick={() => void confirmLink()}>Confirm identity link</button>
     {:else}
-      <p>{info.linked ? 'An external identity is linked. Unlinking ends SourceLab sessions opened with that identity.' : 'Link the configured external provider to your existing account. Your local password sign-in will still work.'}</p>
+      <p>{info.linked ? 'An external identity is linked. Unlinking ends VersionLab sessions opened with that identity.' : 'Link the configured external provider to your existing account. Your local password sign-in will still work.'}</p>
       <form onsubmit={changeLink}>
-        <label for="oidc-account-password">Current SourceLab password</label>
+        <label for="oidc-account-password">Current VersionLab password</label>
         <input id="oidc-account-password" type="password" name="password" autocomplete="current-password" required disabled={busy} />
         <label for="oidc-account-factor">Authenticator or recovery code (if enabled)</label>
         <input id="oidc-account-factor" name="factor" autocomplete="one-time-code" spellcheck="false" maxlength="35" disabled={busy} />

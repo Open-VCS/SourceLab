@@ -31,6 +31,6 @@ export function fetchBackgroundJobs(queue: BackgroundQueue, search = '', state =
       errorLabel: 'Background jobs API',
       signal,
     })),
-    'SourceLab did not respond to the background jobs request.',
+    'VersionLab did not respond to the background jobs request.',
   );
 }

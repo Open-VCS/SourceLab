@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Open-VCS/SourceLab/internal/repositoryhook"
-	"github.com/Open-VCS/SourceLab/internal/store"
+	"github.com/Open-VCS/VersionLab/internal/repositoryhook"
+	"github.com/Open-VCS/VersionLab/internal/store"
 )
 
 func TestSystemHookRoutesAndReleaseFanout(t *testing.T) {
@@ -42,7 +42,7 @@ func TestSystemHookRoutesAndReleaseFanout(t *testing.T) {
 		MirrorSecretKey: []byte(strings.Repeat("master", 8))})
 	const api = "/api/v1/admin/system-hooks"
 	secret := strings.Repeat("fixture", 8)
-	input := map[string]string{"url": "https://ci.example.test/sourcelab", "secret": secret}
+	input := map[string]string{"url": "https://ci.example.test/versionlab", "secret": secret}
 	expect := func(method, path, actor string, input any, want int) string {
 		t.Helper()
 		response := request(t, mux, method, path, actor, input)

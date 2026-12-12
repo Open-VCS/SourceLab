@@ -291,12 +291,12 @@ async function toggleStar(): Promise<void> {
 <svelte:window onpointerdown={dismissBranchMenu} onkeydown={dismissBranchMenuByKey} />
 
 <svelte:head>
-  <title>{username}/{reponame} — SourceLab</title>
+  <title>{username}/{reponame} — VersionLab</title>
 </svelte:head>
 
 {#if authState.sessionCheckTimedOut}
   <div class="session-warning" role="status">
-    <span>SourceLab couldn’t check your session. Signed-in controls may be unavailable.</span>
+    <span>VersionLab couldn’t check your session. Signed-in controls may be unavailable.</span>
     <button class="star-button" type="button" onclick={() => window.location.reload()}>Retry session check</button>
   </div>
 {/if}

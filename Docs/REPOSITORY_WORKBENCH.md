@@ -11,9 +11,9 @@ flows below the browser. The README renders below the file table.
   server bounds the Lore output and returns up to 100 matches, making an
   incomplete search explicit instead of claiming it searched an oversized
   tree successfully.
-- **History**, **Code** and copying the exact revision use SourceLab's actual
+- **History**, **Code** and copying the exact revision use VersionLab's actual
   history and native clone information. Supported revision timestamps and
-  known author usernames come from Lore metadata and SourceLab accounts.
+  known author usernames come from Lore metadata and VersionLab accounts.
 - **Star**, the repository-scoped **Pull requests** list, **Issues**,
   **Compare**, and permitted **Settings** use their real services and check
   current repository visibility. A star does not grant access.

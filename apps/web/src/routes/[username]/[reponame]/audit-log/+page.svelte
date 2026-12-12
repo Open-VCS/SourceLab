@@ -73,12 +73,12 @@
   });
 </script>
 
-<svelte:head><title>Audit log · {owner}/{slug} · SourceLab</title></svelte:head>
+<svelte:head><title>Audit log · {owner}/{slug} · VersionLab</title></svelte:head>
 
 <section class="audit" aria-labelledby="repository-audit-title">
   <header>
     <h1 id="repository-audit-title">Audit log</h1>
-    <p>Review recorded administration changes made in SourceLab. Earlier changes and actions in native Lore clients aren’t listed.</p>
+    <p>Review recorded administration changes made in VersionLab. Earlier changes and actions in native Lore clients aren’t listed.</p>
   </header>
 
   {#if loading}

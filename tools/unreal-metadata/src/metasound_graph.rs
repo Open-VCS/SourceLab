@@ -322,7 +322,7 @@ mod tests {
 
     #[test]
     fn real_metasound_source_editor_revisions() {
-        let Ok(dir) = std::env::var("SOURCELAB_TEST_UNREAL_FIXTURES") else {
+        let Ok(dir) = std::env::var("VERSIONLAB_TEST_UNREAL_FIXTURES") else {
             return;
         };
         let dir = std::path::Path::new(&dir);
@@ -384,7 +384,7 @@ mod tests {
 
     #[test]
     fn real_metasound_source_default_page_ue58() {
-        let Ok(dir) = std::env::var("SOURCELAB_TEST_UNREAL_FIXTURES") else {
+        let Ok(dir) = std::env::var("VERSIONLAB_TEST_UNREAL_FIXTURES") else {
             return;
         };
         let package = load(std::path::Path::new(&dir), "MS_VolumeNode_UE58.uasset");

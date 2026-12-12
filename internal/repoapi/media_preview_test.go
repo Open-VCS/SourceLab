@@ -14,9 +14,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Open-VCS/SourceLab/internal/lore"
-	"github.com/Open-VCS/SourceLab/internal/previewplugins"
-	"github.com/Open-VCS/SourceLab/internal/store"
+	"github.com/Open-VCS/VersionLab/internal/lore"
+	"github.com/Open-VCS/VersionLab/internal/previewplugins"
+	"github.com/Open-VCS/VersionLab/internal/store"
 	"github.com/google/uuid"
 )
 
@@ -96,7 +96,7 @@ func TestOfficialPinnedMediaPreviewRanges(t *testing.T) {
 	}
 	wave := mediaTrialWave()
 	files := map[string][]byte{"asset.wav": wave, "wrong.wav": []byte("<html>"), "nested/asset.wav": wave, "nested/deeper/asset.wav": wave}
-	if samplePath := os.Getenv("SOURCELAB_TEST_WEBM"); samplePath != "" {
+	if samplePath := os.Getenv("VERSIONLAB_TEST_WEBM"); samplePath != "" {
 		data, err := os.ReadFile(samplePath)
 		if err != nil {
 			t.Fatal(err)
@@ -131,9 +131,9 @@ func TestOfficialPinnedMediaPreviewRanges(t *testing.T) {
 	newWave := mediaTrialWaveSeconds(12)
 	f.commit(workspace, "asset.wav", string(newWave))
 	var newWebM []byte
-	if secondSample := os.Getenv("SOURCELAB_TEST_WEBM_AFTER"); secondSample != "" {
+	if secondSample := os.Getenv("VERSIONLAB_TEST_WEBM_AFTER"); secondSample != "" {
 		if files["asset.webm"] == nil {
-			t.Fatal("SOURCELAB_TEST_WEBM_AFTER requires SOURCELAB_TEST_WEBM")
+			t.Fatal("VERSIONLAB_TEST_WEBM_AFTER requires VERSIONLAB_TEST_WEBM")
 		}
 		newWebM, err = os.ReadFile(secondSample)
 		if err != nil {
@@ -241,8 +241,8 @@ func TestOfficialPinnedMediaPreviewRanges(t *testing.T) {
 		len(expected) != 0 {
 		t.Fatalf("native media comparison did not expose exact pins and binary metadata: %+v", comparison)
 	}
-	if browserScript := os.Getenv("SOURCELAB_TEST_MEDIA_BROWSER"); browserScript != "" {
-		webRoot := os.Getenv("SOURCELAB_TEST_MEDIA_WEB_ROOT")
+	if browserScript := os.Getenv("VERSIONLAB_TEST_MEDIA_BROWSER"); browserScript != "" {
+		webRoot := os.Getenv("VERSIONLAB_TEST_MEDIA_WEB_ROOT")
 		mux.HandleFunc("GET /api/v1/auth/me", func(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusOK, map[string]any{"user": map[string]string{
 				"id": seed.OwnerID, "username": "owner", "email": "owner@example.com",
@@ -250,7 +250,7 @@ func TestOfficialPinnedMediaPreviewRanges(t *testing.T) {
 		})
 		mux.HandleFunc("GET /api/v1/instance", func(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusOK, map[string]any{
-				"name": "SourceLab", "allow_public_registration": true, "default_repository_visibility": "private",
+				"name": "VersionLab", "allow_public_registration": true, "default_repository_visibility": "private",
 			})
 		})
 		mux.HandleFunc("POST /fixture/media", func(w http.ResponseWriter, r *http.Request) {
@@ -292,7 +292,7 @@ func TestOfficialPinnedMediaPreviewRanges(t *testing.T) {
 		// for the handlers to finish before checking their staging cleanup.
 		server.Close()
 	}
-	if files, err := filepath.Glob(filepath.Join(workspace, ".sourcelab-file-*")); err != nil || len(files) != 0 {
+	if files, err := filepath.Glob(filepath.Join(workspace, ".versionlab-file-*")); err != nil || len(files) != 0 {
 		t.Fatalf("media preview left scratch files: %q %v", files, err)
 	}
 }

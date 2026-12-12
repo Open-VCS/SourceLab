@@ -2,7 +2,7 @@
 
 ## Where a setting belongs
 
-Instance values belong in `sourcelab.toml`. The configuration schema owns
+Instance values belong in `versionlab.toml`. The configuration schema owns
 validation, defaults, live/restart semantics and environment precedence.
 Team and repository values belong to their respective records,
 not to a second store for instance settings. Expose local and effective
@@ -13,8 +13,8 @@ boundary, including workers, not only in forms.
 ## Pull request approval minimums
 
 - **Instance Settings → Repositories:** minimum independent approvals
-  for merges by SourceLab (`repositories.minimum_web_merge_approvals`).
-  `SOURCELAB_MINIMUM_WEB_MERGE_APPROVALS` takes priority over TOML, as for
+  for merges by VersionLab (`repositories.minimum_web_merge_approvals`).
+  `VERSIONLAB_MINIMUM_WEB_MERGE_APPROVALS` takes priority over TOML, as for
   other instance settings.
 - **Team → Merge policies:** an active owner can add a stricter
   minimum for repositories in that Team. Zero inherits.
@@ -31,7 +31,7 @@ use the effective floor. Queued merges recheck it before publication.
 Changes apply live to subsequent authorisation decisions; they cannot
 recall a native push already admitted.
 
-This governs SourceLab pull request merges, not direct native Lore
+This governs VersionLab pull request merges, not direct native Lore
 pushes or mirror writes. For a protected target, configure native branch
 protection separately. No Lore binary or client modifications are involved.
 
@@ -62,11 +62,11 @@ by the browser.
 | Accounts and access | [Registration email policy](ADMIN_REGISTRATION_EMAIL_POLICY.md), [invitations](ADMIN_REGISTRATION_INVITATIONS.md), [password rules](ADMIN_LOCAL_PASSWORD_POLICY.md), [browser sessions](WEB_SESSION_POLICY.md), [passkeys](BROWSER_PASSKEYS.md), [external OIDC](EXTERNAL_WEB_OIDC.md), and [machine identities](INSTANCE_SERVICE_ACCOUNTS.md) | Identify which account actions require verified email and prove lockout-safe recovery; document what each action does to web and native credentials. |
 | Teams, repositories and issues | [Team governance](TEAM_GOVERNED_REPOSITORIES.md), [public visibility restrictions](REPOSITORY_VISIBILITY_POLICY.md), [personal repository quotas](USER_OWNED_REPOSITORY_QUOTA.md), and the issue default described below | Add policy inheritance only where server checks can enforce it. Prove that overrides and resets preserve existing repositories and that native and background operations respect the documented boundary. |
 | Pull requests and branches | Approval floors described above, [native branch protection](NATIVE_BRANCH_PROTECTION.md), [required checks](REQUIRED_REVISION_CHECKS.md), [background merges](BACKGROUND_PULL_MERGES.md), and [source commit limits](PULL_COMMIT_POLICY.md) | Extend effective policies for required checks and merge strategies. Changes made after a merge is queued must be enforced before publication. |
-| CI/CD and storage | [Runner scopes](SOURCE_LAB_SHARED_RUNNER_DESIGN.md), [CI variables](CI_VARIABLES.md), and [package storage](repository-packages.md) | Introduce scoped concurrency or capacity limits only with matching lease or admission enforcement. Distinguish logical tracked bytes from physical storage. |
+| CI/CD and storage | [Runner scopes](VERSIONLAB_SHARED_RUNNER_DESIGN.md), [CI variables](CI_VARIABLES.md), and [package storage](repository-packages.md) | Introduce scoped concurrency or capacity limits only with matching lease or admission enforcement. Distinguish logical tracked bytes from physical storage. |
 | Mirrors, webhooks and extensions | [Managed mirror policy](MANAGED_MIRROR_POLICY.md), [system hooks](SYSTEM_HOOKS.md), and [preview plugins](PREVIEW_PLUGINS.md) | Define enforceable integration availability policies, including revalidation in scheduled workers; never put credentials in inspection results. |
 | Backups and recovery | [Scheduling, archive retention, verification and confirmed offline restore](BACKUP_RESTORE.md) | Show verified recovery status only when backed by real results. Restore remains explicit and must preserve existing archives and data. |
 | Maintenance and operations | [Metrics](PROMETHEUS.md), [operational logs](OPERATIONAL_LOGS.md) and the administration views above | Define the scope of maintenance before exposing a toggle. Preserve health and admin recovery while testing browser, worker, and stock Lore paths separately. |
-| Communications and audit | [SMTP configuration](ADMIN_SMTP.md), [announcements](INSTANCE_ANNOUNCEMENTS.md), [abuse reports](ADMIN_ABUSE_REPORTS.md), and [repository audit events](REPOSITORY_AUDIT_LOG.md) | Expand notification delivery and auditable operations with bounded, redacted retention. An audit view must identify only events actually recorded by SourceLab. |
+| Communications and audit | [SMTP configuration](ADMIN_SMTP.md), [announcements](INSTANCE_ANNOUNCEMENTS.md), [abuse reports](ADMIN_ABUSE_REPORTS.md), and [repository audit events](REPOSITORY_AUDIT_LOG.md) | Expand notification delivery and auditable operations with bounded, redacted retention. An audit view must identify only events actually recorded by VersionLab. |
 
 ### Acceptance gates for changes
 
@@ -78,7 +78,7 @@ by the browser.
   parity. Document what is outside the control, such as an already-admitted
   native push. Keep the official Lore binaries unchanged.
 - Test new layouts at desktop and narrow mobile widths; use existing
-  SourceLab components and expose only supported operations.
+  VersionLab components and expose only supported operations.
 
 ### Expected source revision
 
@@ -92,11 +92,11 @@ change the official Lore protocol.
 
 ### Team invitation lifetime
 
-Under **Administration → Server settings**, set **Team invitation lifetime** to 1–720 hours. The default is seven days (168 hours). Set `teams.invitation_lifetime_hours` in TOML, or use `SOURCELAB_TEAM_INVITATION_LIFETIME_HOURS` to override it at deployment. Changes apply to new Team and access group invitations only. Pending invitations retain the exact expiry shown when they were issued. Account registration links are separate.
+Under **Administration → Server settings**, set **Team invitation lifetime** to 1–720 hours. The default is seven days (168 hours). Set `teams.invitation_lifetime_hours` in TOML, or use `VERSIONLAB_TEAM_INVITATION_LIFETIME_HOURS` to override it at deployment. Changes apply to new Team and access group invitations only. Pending invitations retain the exact expiry shown when they were issued. Account registration links are separate.
 
 ### Issue tracking in new repositories
 
-Set **Enable issues in new repositories** under **Administration → Repository policies**. The default is on. It can also be set as `repositories.default_issues_enabled` in TOML or overridden via `SOURCELAB_DEFAULT_REPOSITORY_ISSUES_ENABLED`. The setting applies to new SourceLab-managed repositories immediately and never rewrites existing settings or issues. Repository administrators can override the starting value from repository settings. Pull requests and native Lore operations are unaffected.
+Set **Enable issues in new repositories** under **Administration → Repository policies**. The default is on. It can also be set as `repositories.default_issues_enabled` in TOML or overridden via `VERSIONLAB_DEFAULT_REPOSITORY_ISSUES_ENABLED`. The setting applies to new VersionLab-managed repositories immediately and never rewrites existing settings or issues. Repository administrators can override the starting value from repository settings. Pull requests and native Lore operations are unaffected.
 
 ### Inspecting background jobs
 

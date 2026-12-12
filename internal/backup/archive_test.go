@@ -18,13 +18,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Open-VCS/SourceLab/internal/store"
+	"github.com/Open-VCS/VersionLab/internal/store"
 )
 
 func TestCreateVerifyRestoreSQLite(t *testing.T) {
 	ctx := context.Background()
 	work := t.TempDir()
-	dbPath := filepath.Join(work, "app", "sourcelab.db")
+	dbPath := filepath.Join(work, "app", "versionlab.db")
 	if err := os.MkdirAll(filepath.Dir(dbPath), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -75,16 +75,16 @@ func TestCreateVerifyRestoreSQLite(t *testing.T) {
 
 	archivePath := filepath.Join(work, "backup.tar.gz")
 	created, err := Create(ctx, CreateOptions{
-		DatabaseURL:      "sqlite://" + dbPath,
-		Roots:            []Root{{Kind: RootKindRepositories, Path: repoRoot}, {Kind: RootKindLoreData, Path: loreRoot}},
-		OutputPath:       archivePath,
-		SourceLabVersion: "0.1.0",
-		LoreVersion:      "0.15.0",
+		DatabaseURL:       "sqlite://" + dbPath,
+		Roots:             []Root{{Kind: RootKindRepositories, Path: repoRoot}, {Kind: RootKindLoreData, Path: loreRoot}},
+		OutputPath:        archivePath,
+		VersionLabVersion: "0.1.0",
+		LoreVersion:       "0.15.0",
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if created.Database.Backend != BackendSQLite || created.Database.Path != "database/sourcelab.db" {
+	if created.Database.Backend != BackendSQLite || created.Database.Path != "database/versionlab.db" {
 		t.Fatalf("database manifest = %+v", created.Database)
 	}
 	if len(created.Entries) == 0 {
@@ -102,7 +102,7 @@ func TestCreateVerifyRestoreSQLite(t *testing.T) {
 		t.Fatalf("verified backend = %q", verified.Database.Backend)
 	}
 
-	restoreDB := filepath.Join(work, "restored", "sourcelab.db")
+	restoreDB := filepath.Join(work, "restored", "versionlab.db")
 	restoreRepos := filepath.Join(work, "restored-repos")
 	restoreLore := filepath.Join(work, "restored-lore")
 	if _, err := Restore(ctx, RestoreOptions{
@@ -163,7 +163,7 @@ func rootByKind(m *Manifest, kind string) RootManifest {
 func TestCreateDryRunDoesNotWrite(t *testing.T) {
 	ctx := context.Background()
 	work := t.TempDir()
-	dbPath := filepath.Join(work, "sourcelab.db")
+	dbPath := filepath.Join(work, "versionlab.db")
 	db, err := store.Open(ctx, "sqlite://"+dbPath)
 	if err != nil {
 		t.Fatal(err)
@@ -175,12 +175,12 @@ func TestCreateDryRunDoesNotWrite(t *testing.T) {
 
 	archivePath := filepath.Join(work, "backup.tar.gz")
 	manifest, err := Create(ctx, CreateOptions{
-		DatabaseURL:      "sqlite://" + dbPath,
-		Roots:            []Root{{Kind: RootKindRepositories, Path: filepath.Join(work, "repos")}},
-		OutputPath:       archivePath,
-		SourceLabVersion: "0.1.0",
-		LoreVersion:      "0.15.0",
-		DryRun:           true,
+		DatabaseURL:       "sqlite://" + dbPath,
+		Roots:             []Root{{Kind: RootKindRepositories, Path: filepath.Join(work, "repos")}},
+		OutputPath:        archivePath,
+		VersionLabVersion: "0.1.0",
+		LoreVersion:       "0.15.0",
+		DryRun:            true,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -196,7 +196,7 @@ func TestCreateDryRunDoesNotWrite(t *testing.T) {
 func TestCreateRefusesOutputInsideStorageRoot(t *testing.T) {
 	ctx := context.Background()
 	work := t.TempDir()
-	dbPath := filepath.Join(work, "sourcelab.db")
+	dbPath := filepath.Join(work, "versionlab.db")
 	db, err := store.Open(ctx, "sqlite://"+dbPath)
 	if err != nil {
 		t.Fatal(err)
@@ -210,11 +210,11 @@ func TestCreateRefusesOutputInsideStorageRoot(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err = Create(ctx, CreateOptions{
-		DatabaseURL:      "sqlite://" + dbPath,
-		Roots:            []Root{{Kind: RootKindRepositories, Path: repoRoot}},
-		OutputPath:       filepath.Join(repoRoot, "backup.tar.gz"),
-		SourceLabVersion: "0.1.0",
-		LoreVersion:      "0.15.0",
+		DatabaseURL:       "sqlite://" + dbPath,
+		Roots:             []Root{{Kind: RootKindRepositories, Path: repoRoot}},
+		OutputPath:        filepath.Join(repoRoot, "backup.tar.gz"),
+		VersionLabVersion: "0.1.0",
+		LoreVersion:       "0.15.0",
 	})
 	if err == nil || !strings.Contains(err.Error(), "inside storage root") {
 		t.Fatalf("error = %v, want storage-root rejection", err)
@@ -233,17 +233,17 @@ func TestVerifyRejectsPathTraversal(t *testing.T) {
 
 func TestVerifyRejectsChecksumMismatch(t *testing.T) {
 	manifest := &Manifest{
-		FormatVersion:    FormatVersion,
-		CreatedAt:        time.Now().UTC(),
-		SourceLabVersion: "0.1.0",
-		LoreVersion:      "0.15.0",
+		FormatVersion:     FormatVersion,
+		CreatedAt:         time.Now().UTC(),
+		VersionLabVersion: "0.1.0",
+		LoreVersion:       "0.15.0",
 		Database: DatabaseManifest{
 			Backend: BackendSQLite,
 			Method:  "sqlite-vacuum-into",
-			Path:    "database/sourcelab.db",
+			Path:    "database/versionlab.db",
 		},
 		Entries: []EntryManifest{
-			{Path: "database/sourcelab.db", Type: EntryFile, Size: 4, Mode: 0o600, SHA256: HashBytes([]byte("good"))},
+			{Path: "database/versionlab.db", Type: EntryFile, Size: 4, Mode: 0o600, SHA256: HashBytes([]byte("good"))},
 		},
 	}
 	payload, err := json.Marshal(manifest)
@@ -252,7 +252,7 @@ func TestVerifyRejectsChecksumMismatch(t *testing.T) {
 	}
 	archivePath := filepath.Join(t.TempDir(), "bad.tar.gz")
 	writeRawArchive(t, archivePath, []rawEntry{
-		{name: "database/sourcelab.db", typ: tar.TypeReg, body: []byte("evil"), mode: 0o600},
+		{name: "database/versionlab.db", typ: tar.TypeReg, body: []byte("evil"), mode: 0o600},
 		{name: ManifestName, typ: tar.TypeReg, body: payload, mode: 0o600},
 	})
 	if _, err := Verify(context.Background(), archivePath); err == nil || !strings.Contains(err.Error(), "checksum mismatch") {
@@ -321,8 +321,8 @@ func TestManifestJSONRoundTrip(t *testing.T) {
 	if err := decoded.Validate(); err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Equal([]byte(decoded.SourceLabVersion), []byte(original.SourceLabVersion)) {
-		t.Fatalf("version changed: %q", decoded.SourceLabVersion)
+	if !bytes.Equal([]byte(decoded.VersionLabVersion), []byte(original.VersionLabVersion)) {
+		t.Fatalf("version changed: %q", decoded.VersionLabVersion)
 	}
 }
 
@@ -355,7 +355,7 @@ func (f *fakeRunner) Run(_ context.Context, name string, args, env []string, _ i
 
 func TestDumpMySQLKeepsPasswordOutOfArguments(t *testing.T) {
 	runner := &fakeRunner{tools: map[string]string{"mysqldump": "/usr/bin/mysqldump"}}
-	databaseURL := fmt.Sprintf("%s://%s:%s@%s", "mysql", "user", "pw", "db.internal:3307/sourcelab?parseTime=true")
+	databaseURL := fmt.Sprintf("%s://%s:%s@%s", "mysql", "user", "pw", "db.internal:3307/versionlab?parseTime=true")
 	manifest, err := dumpDatabaseWithPackages(context.Background(), store.DialectMySQL,
 		databaseURL, t.TempDir(), runner, false)
 	if err != nil {

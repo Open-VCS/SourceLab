@@ -18,7 +18,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/Open-VCS/SourceLab/internal/mirrorbridge"
+	"github.com/Open-VCS/VersionLab/internal/mirrorbridge"
 )
 
 // A smart-HTTP Git server plus an independent Basic LFS storage endpoint.

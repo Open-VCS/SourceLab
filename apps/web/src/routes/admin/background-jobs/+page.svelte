@@ -82,7 +82,7 @@
 </script>
 
 <svelte:head>
-  <title>Background jobs — SourceLab</title>
+  <title>Background jobs — VersionLab</title>
 </svelte:head>
 
 <section class="background-jobs" aria-labelledby="jobs-heading">
@@ -91,7 +91,7 @@
   {/if}
   <header>
     <h1 id="jobs-heading">Background jobs</h1>
-    <p>Inspect the stored state of SourceLab’s job queues. This page does not retry or cancel jobs.</p>
+    <p>Inspect the stored state of VersionLab’s job queues. This page does not retry or cancel jobs.</p>
   </header>
   {#if authState.status === 'loading'}
     <p role="status">Checking your session…</p>

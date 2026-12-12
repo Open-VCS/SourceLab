@@ -66,7 +66,7 @@
       {:else if observed === 'current'}
         The source branch matched this pull request’s pinned revision when checked.
       {:else}
-        SourceLab could not verify the source branch. The diff still uses the pinned revision.
+        VersionLab could not verify the source branch. The diff still uses the pinned revision.
       {/if}
     </p>
     {#if observed !== undefined}

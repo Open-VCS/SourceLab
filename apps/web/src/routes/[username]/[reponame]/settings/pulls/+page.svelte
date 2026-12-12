@@ -103,7 +103,7 @@
 </script>
 
 <svelte:head>
-  <title>Pull request settings · SourceLab</title>
+  <title>Pull request settings · VersionLab</title>
 </svelte:head>
 
 <div class="pull-settings">
@@ -130,7 +130,7 @@
         </div>
         <div class="panel">
           <h2>Merge checks</h2>
-          <p>These checks apply to web merges in SourceLab. They do not restrict direct pushes from native Lore clients.</p>
+          <p>These checks apply to web merges in VersionLab. They do not restrict direct pushes from native Lore clients.</p>
           <label for="minimum-approvals">Repository approval minimum</label>
           <input id="minimum-approvals" type="number" min="0" max="20" step="1" required aria-describedby="approval-help" bind:value={minimumApprovals} oninput={() => { saved = false; }} />
           <p id="approval-help">Only the latest verdict from each current repository participant counts. The pull request author cannot count toward the minimum. Use 0 to inherit. Outstanding change requests still block merges.</p>
@@ -156,9 +156,9 @@
         <div class="panel">
           <h2>Merge commit message</h2>
           <label for="merge-message">Message template</label>
-          <textarea id="merge-message" rows="5" maxlength="1000" aria-describedby="template-help" placeholder={'Merge SourceLab pull request %{id}'} bind:value={template} oninput={() => { saved = false; }}></textarea>
+          <textarea id="merge-message" rows="5" maxlength="1000" aria-describedby="template-help" placeholder={'Merge VersionLab pull request %{id}'} bind:value={template} oninput={() => { saved = false; }}></textarea>
           <div id="template-help">
-            <p>Leave blank to use the standard SourceLab message. Available variables:</p>
+            <p>Leave blank to use the standard VersionLab message. Available variables:</p>
             <ul class="variables">
               {#each ['%{title}', '%{id}', '%{source_branch}', '%{target_branch}'] as variable (variable)}
                 <li><code>{variable}</code></li>

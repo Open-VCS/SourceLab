@@ -10,9 +10,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Open-VCS/SourceLab/internal/accountnamespace"
-	"github.com/Open-VCS/SourceLab/internal/clientip"
-	"github.com/Open-VCS/SourceLab/internal/store"
+	"github.com/Open-VCS/VersionLab/internal/accountnamespace"
+	"github.com/Open-VCS/VersionLab/internal/clientip"
+	"github.com/Open-VCS/VersionLab/internal/store"
 	"github.com/google/uuid"
 )
 
@@ -270,7 +270,7 @@ func (s *server) changeAdminCredentials(w http.ResponseWriter, r *http.Request) 
 				return err
 			}
 			if row == nil || !row.Active {
-				return newError(http.StatusConflict, "The account has no enabled SourceLab authenticator.")
+				return newError(http.StatusConflict, "The account has no enabled VersionLab authenticator.")
 			}
 			if err := tx.orm.Where("user_id=?", target.id).Delete(&store.WebTOTP{}).Error; err != nil {
 				return err
@@ -311,7 +311,7 @@ func (s *server) changeAdminCredentials(w http.ResponseWriter, r *http.Request) 
 		return err
 	}
 	s.loginGuard.refundAccount(budget)
-	log.Printf("sourcelab: instance_admin_audit actor=%s action=%s target=%s", actor.id, action, target.id)
+	log.Printf("versionlab: instance_admin_audit actor=%s action=%s target=%s", actor.id, action, target.id)
 	w.WriteHeader(http.StatusNoContent)
 	return nil
 }

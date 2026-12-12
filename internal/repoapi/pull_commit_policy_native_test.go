@@ -12,9 +12,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
-	"github.com/Open-VCS/SourceLab/internal/lore"
-	"github.com/Open-VCS/SourceLab/internal/store"
+	"github.com/Open-VCS/VersionLab/internal/instanceconfig"
+	"github.com/Open-VCS/VersionLab/internal/lore"
+	"github.com/Open-VCS/VersionLab/internal/store"
 	"github.com/google/uuid"
 )
 
@@ -32,7 +32,7 @@ func TestOfficialPullCommitPolicyCountsSecondParentsAndExcludesSharedCommits(t *
 	if err != nil {
 		t.Fatal(err)
 	}
-	config, err := instanceconfig.Open(filepath.Join(t.TempDir(), "sourcelab.toml"), instanceconfig.Options{})
+	config, err := instanceconfig.Open(filepath.Join(t.TempDir(), "versionlab.toml"), instanceconfig.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -155,7 +155,7 @@ func TestOfficialPullCommitPolicyCountsSecondParentsAndExcludesSharedCommits(t *
 	}
 	set(strconv.Itoa(initial - 1))
 	create("second parent must count", http.StatusConflict)
-	if root, script := os.Getenv("SOURCELAB_TEST_PULL_COMMIT_WEB"), os.Getenv("SOURCELAB_TEST_PULL_COMMIT_BROWSER"); root != "" && script != "" {
+	if root, script := os.Getenv("VERSIONLAB_TEST_PULL_COMMIT_WEB"), os.Getenv("VERSIONLAB_TEST_PULL_COMMIT_BROWSER"); root != "" && script != "" {
 		mux.Handle("GET /_app/", http.FileServer(http.Dir(root)))
 		mux.HandleFunc("GET /api/v1/auth/me", func(w http.ResponseWriter, _ *http.Request) {
 			writeJSON(w, http.StatusOK, map[string]any{"user": map[string]string{
@@ -163,7 +163,7 @@ func TestOfficialPullCommitPolicyCountsSecondParentsAndExcludesSharedCommits(t *
 			}})
 		})
 		mux.HandleFunc("GET /api/v1/instance", func(w http.ResponseWriter, _ *http.Request) {
-			writeJSON(w, http.StatusOK, map[string]any{"name": "SourceLab", "allow_public_registration": true, "default_repository_visibility": "private"})
+			writeJSON(w, http.StatusOK, map[string]any{"name": "VersionLab", "allow_public_registration": true, "default_repository_visibility": "private"})
 		})
 		mux.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
 			http.ServeFile(w, r, filepath.Join(root, "index.html"))

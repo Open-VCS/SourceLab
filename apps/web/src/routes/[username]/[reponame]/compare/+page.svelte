@@ -179,7 +179,7 @@ $effect(() => {
 </script>
 
 <svelte:head>
-  <title>Compare · {username}/{reponame} — SourceLab</title>
+  <title>Compare · {username}/{reponame} — VersionLab</title>
 </svelte:head>
 
 {#snippet comparisonOptions()}

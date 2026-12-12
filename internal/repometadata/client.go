@@ -18,7 +18,7 @@ func ParseOrigin(raw string) (string, error) {
 	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.Opaque != "" ||
 		u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || strings.Contains(raw, "#") ||
 		(u.Path != "" && u.Path != "/") {
-		return "", errors.New("provide the SourceLab HTTPS origin without a path or credentials")
+		return "", errors.New("provide the VersionLab HTTPS origin without a path or credentials")
 	}
 	return u.Scheme + "://" + u.Host, nil
 }
@@ -41,28 +41,28 @@ func Fetch(ctx context.Context, client *http.Client, origin, repo, token string)
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, origin+Path(repo), nil)
 	if err != nil {
-		return m, errors.New("invalid SourceLab metadata URL")
+		return m, errors.New("invalid VersionLab metadata URL")
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Accept", "application/json")
 	res, err := client.Do(req)
 	if err != nil {
-		return m, errors.New("could not reach the SourceLab metadata endpoint over TLS")
+		return m, errors.New("could not reach the VersionLab metadata endpoint over TLS")
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
-		return m, fmt.Errorf("SourceLab metadata request returned HTTP %d", res.StatusCode)
+		return m, fmt.Errorf("VersionLab metadata request returned HTTP %d", res.StatusCode)
 	}
 	const bound = 64 << 10
 	data, err := io.ReadAll(io.LimitReader(res.Body, bound+1))
 	if err != nil || len(data) > bound || json.Unmarshal(data, &m) != nil || m.ID != repo || m.Owner == "" || m.Slug == "" {
-		return Metadata{}, errors.New("invalid or mismatched SourceLab metadata response")
+		return Metadata{}, errors.New("invalid or mismatched VersionLab metadata response")
 	}
 	// Never serialize a credential echoed accidentally in a successful
 	// response, including if it was JSON-escaped.
 	for _, field := range []string{m.Owner, m.Slug, m.Description, m.Visibility, m.LoreRepositoryID, m.LoreRemoteURL, m.CreatedAt} {
 		if strings.Contains(field, token) {
-			return Metadata{}, errors.New("unexpected credential material in SourceLab metadata response")
+			return Metadata{}, errors.New("unexpected credential material in VersionLab metadata response")
 		}
 	}
 	return m, nil

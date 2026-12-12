@@ -17,7 +17,7 @@ web merges. Refreshing the source pin requires results on the new revision;
 retained approvals do not retain check results. The merge readiness checklist
 shows whether the statuses could be read and why any required check is still blocking.
 
-SourceLab checks before native preparation, at atomic SQL reservation of the
+VersionLab checks before native preparation, at atomic SQL reservation of the
 merge candidate, and in one final SQL authorization statement immediately
 before starting the native push. That last statement is the admission point:
 a status or rule change after admission applies to later attempts and does not

@@ -55,7 +55,7 @@ const settingsPayload = {
 
 afterEach(() => {
   vi.unstubAllGlobals();
-  document.cookie = 'sourcelab_csrf=; Max-Age=0; path=/';
+  document.cookie = 'versionlab_csrf=; Max-Age=0; path=/';
 });
 
 const stubFetch = (
@@ -122,7 +122,7 @@ describe('repository settings transport', () => {
   });
 
   it('sends mutate requests with the CSRF token and re-reads settings', async () => {
-    document.cookie = 'sourcelab_csrf=token-123; path=/';
+    document.cookie = 'versionlab_csrf=token-123; path=/';
     const fetchMock = vi.fn((path: string, _init?: RequestInit) => {
       if (path.endsWith('/settings?include_storage=false')) {
         return Promise.resolve(
@@ -149,7 +149,7 @@ describe('repository settings transport', () => {
   });
 
   it('searches users and manages collaborators', async () => {
-    document.cookie = 'sourcelab_csrf=token-123; path=/';
+    document.cookie = 'versionlab_csrf=token-123; path=/';
     const collaborator = settingsPayload.collaborators[0];
     const fetchMock = vi.fn((path: string, init?: RequestInit) => {
       if (path.startsWith('/api/v1/users/search')) {
@@ -181,7 +181,7 @@ describe('repository settings transport', () => {
   });
 
   it('archives, transfers, and confirms deletion', async () => {
-    document.cookie = 'sourcelab_csrf=token-123; path=/';
+    document.cookie = 'versionlab_csrf=token-123; path=/';
     const fetchMock = vi.fn((_path: string, _init?: RequestInit) =>
       Promise.resolve(new Response(null, { status: 204 })),
     );

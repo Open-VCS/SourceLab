@@ -3,7 +3,7 @@ package instance
 import (
 	"context"
 
-	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
+	"github.com/Open-VCS/VersionLab/internal/instanceconfig"
 	"gorm.io/gorm"
 )
 

@@ -6,8 +6,9 @@ import (
 	"net/url"
 	"strconv"
 
-	"github.com/Open-VCS/SourceLab/internal/teamprofile"
+	"github.com/Open-VCS/VersionLab/internal/teamprofile"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 const teamProfilePageSize = 20
@@ -100,20 +101,22 @@ func (p teamProfileAPI) profile(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if offset == 0 {
-		var readme struct{ ID string }
+		var readme struct{ ID, Slug string }
 		visibility, _ := teamprofile.RequiredVisibility(readmeSlug)
 		readmeQuery := p.db.WithContext(r.Context()).Table("repositories AS r").
-			Select("r.id").
+			Select("r.id, r.slug").
 			Joins("JOIN projects j ON j.id = r.project_id").
 			Joins("JOIN teams o ON o.id = j.team_id").
-			Where("o.id = ? AND r.slug = ? AND r.visibility = ? AND r.provisioning_state = ?", row.ID, readmeSlug, visibility, "active").
-			Where("r.lore_remote_name = ?", teamprofile.RemoteName(row.ID, readmeSlug))
+			Where("o.id = ? AND r.visibility = ? AND r.provisioning_state = ?", row.ID, visibility, "active")
+		legacySlug := teamprofile.LegacySlug(readmeSlug)
+		readmeQuery = readmeQuery.Where("((r.slug = ? AND r.lore_remote_name = ?) OR (r.slug = ? AND r.lore_remote_name = ?))",
+			readmeSlug, teamprofile.RemoteName(row.ID, readmeSlug), legacySlug, teamprofile.RemoteName(row.ID, legacySlug))
 		if !member {
 			readmeQuery = readmeQuery.Where("o.profile_public = ?", true)
 		}
-		err := readmeQuery.Take(&readme).Error
+		err := readmeQuery.Order(clause.Expr{SQL: "CASE WHEN r.slug = ? THEN 0 ELSE 1 END", Vars: []any{readmeSlug}, WithoutParentheses: true}).Take(&readme).Error
 		if err == nil {
-			out.ReadmeRepository = &profileRepository{ID: readme.ID, Title: readmeSlug, Href: "/" + url.PathEscape(row.Slug) + "/" + url.PathEscape(readmeSlug)}
+			out.ReadmeRepository = &profileRepository{ID: readme.ID, Title: readme.Slug, Href: "/" + url.PathEscape(row.Slug) + "/" + url.PathEscape(readme.Slug)}
 		} else if !errors.Is(err, gorm.ErrRecordNotFound) {
 			writeInternal(w, err)
 			return
@@ -132,7 +135,7 @@ func (p teamProfileAPI) profile(w http.ResponseWriter, r *http.Request) {
 		Joins("JOIN projects j ON j.id = r.project_id").
 		Joins("JOIN teams o ON o.id = j.team_id").
 		Where("o.id = ? AND r.visibility = ? AND r.provisioning_state = ?", row.ID, "public", "active").
-		Where("r.slug NOT IN ?", []string{teamprofile.PublicRepository, teamprofile.PrivateRepository})
+		Where("r.slug NOT IN ?", teamprofile.ReservedSlugs())
 	if !member {
 		repoQuery = repoQuery.Where("o.profile_public = ?", true)
 	}

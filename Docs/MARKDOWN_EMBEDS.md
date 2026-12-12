@@ -3,7 +3,7 @@
 In **Administration → Settings → General → Markdown embeds**, enable embedded
 content and select **YouTube** and/or **Figma**. All three settings are off by
 default and can be changed without restarting. The same settings live under
-`[markdown_embeds]` in `sourcelab.toml`:
+`[markdown_embeds]` in `versionlab.toml`:
 
 ```toml
 [markdown_embeds]
@@ -27,11 +27,11 @@ and playback-position parameters. The original link remains available, with
 its original parameters, if a provider limits access, the content cannot be
 embedded, or a particular page or timestamp is needed.
 
-SourceLab does not fetch the content server-side. Browsers do not contact the
+VersionLab does not fetch the content server-side. Browsers do not contact the
 provider or request a thumbnail until a viewer explicitly presses **Load**;
 provider content then renders in a sandboxed frame. The provider receives
-the visitor’s IP address. YouTube receives the SourceLab origin (not the
-page path or query) to identify its privacy-enhanced player; SourceLab does
+the visitor’s IP address. YouTube receives the VersionLab origin (not the
+page path or query) to identify its privacy-enhanced player; VersionLab does
 not send a referrer for Figma. Provider scripts run only inside their frames
 and may process information under the provider’s privacy policy. Figma
 sharing rules still apply and viewers may need to open the original link to

@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Open-VCS/SourceLab/internal/teamprofile"
+	"github.com/Open-VCS/VersionLab/internal/teamprofile"
 )
 
 // userSummary is the minimal user projection exposed by collaborator and
@@ -437,7 +437,7 @@ func (s *Server) searchRegisteredUsers(w http.ResponseWriter, r *http.Request) {
 // audit preserves the operator's process-log audit sink. Durable audited
 // SQL actions use auditMutation; completed repository deletion is log-only.
 func (s *Server) audit(_ context.Context, actorID, repoID, action string) {
-	log.Printf("sourcelab: repository_audit actor=%s repository=%s action=%s", actorID, repoID, action)
+	log.Printf("versionlab: repository_audit actor=%s repository=%s action=%s", actorID, repoID, action)
 }
 
 var errEmptyRepositoryName = errors.New("repository name is empty")

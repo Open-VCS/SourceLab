@@ -5,8 +5,8 @@ const [origin] = process.argv.slice(2);
 const expect = baseExpect.configure({ timeout: 12_000 });
 const browser = await chromium.launch({
   args: ['--no-sandbox'],
-  ...(process.env.SOURCELAB_TEST_CHROMIUM
-    ? { executablePath: process.env.SOURCELAB_TEST_CHROMIUM }
+  ...(process.env.VERSIONLAB_TEST_CHROMIUM
+    ? { executablePath: process.env.VERSIONLAB_TEST_CHROMIUM }
     : {}),
 });
 const password = 'disposable-profile-report-fixture';
@@ -26,7 +26,7 @@ async function register(page, username) {
 }
 
 async function publish(target, published) {
-  const csrf = (await target.context().cookies()).find((cookie) => cookie.name === 'sourcelab_csrf');
+  const csrf = (await target.context().cookies()).find((cookie) => cookie.name === 'versionlab_csrf');
   assert.ok(csrf);
   const response = await target.request.put(`${origin}/api/v1/user/profile`, {
     headers: { ...headers, 'X-CSRF-Token': csrf.value },

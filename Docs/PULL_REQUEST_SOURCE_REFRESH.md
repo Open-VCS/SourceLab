@@ -2,12 +2,12 @@
 
 A pull request compares two pinned Lore revisions. A push to its source branch
 does not silently change the reviewed diff. When a signed-in reader opens an
-ordinary native PR, SourceLab checks the exact remote branch tip in the
+ordinary native PR, VersionLab checks the exact remote branch tip in the
 background. The review remains usable while the check runs. **The source
 branch has moved** means the observed native tip differs from the pinned
 revision, not that the source necessarily descends from it. An unavailable
 check is not evidence that the branch matches. Select **Check source again**
-to obtain another observation; SourceLab does not poll or fetch file contents.
+to obtain another observation; VersionLab does not poll or fetch file contents.
 
 Someone with repository write access can follow **Review refresh options**
 to the Merge section. Choose **Check merge**, then **Refresh source revision**
@@ -15,7 +15,7 @@ if the source can be refreshed. The diff then uses the new source revision on
 the same pull request. The title, discussion, reviews, and target revision are
 kept. Refresh does not rebase, merge, or push either branch.
 
-SourceLab checks that the same immutable source branch advanced along its own
+VersionLab checks that the same immutable source branch advanced along its own
 history and that the target is still at the recorded base. It verifies up to
 100 first-parent history entries. If the history cannot be verified, the target
 moved, the branch was archived, or a merge is in progress, refresh does not
@@ -52,16 +52,16 @@ reviews, and permissions just before push; Lore refuses a racing target
 update. A native commit already
 accepted by Lore is reconciled by its exact revision, even after a restart.
 
-One web merge can run per SourceLab process. Ordinary web requests have a
+One web merge can run per VersionLab process. Ordinary web requests have a
 15-minute deadline and cancel on disconnect. Reverse proxies can impose
 shorter limits, and very slow native operations can still outlive a single
-short-lived credential; SourceLab obtains a fresh credential between native
+short-lived credential; VersionLab obtains a fresh credential between native
 phases without extending credential lifetime. This is not a background job.
 
 Place repository storage on a volume with working space for both immutable
 trees and Lore's local fragment cache. The preflight estimates twice the
 tracked bytes across both trees, per-entry overhead, plus a 1 GiB free-space
-reserve. SourceLab stops ordinary preparation if free space drops below that
+reserve. VersionLab stops ordinary preparation if free space drops below that
 reserve. This is not a filesystem reservation and cannot guarantee capacity
 against other concurrent writers or quotas; filesystem failures stop
 preparation without publishing. The native tree metadata budget is 128 MiB per tree, and

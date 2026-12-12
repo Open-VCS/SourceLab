@@ -27,7 +27,7 @@ const baseIssue = {
 async function mockIssueApi(page: Page, canWrite: boolean) {
   const payloads: unknown[] = [];
   await page.route('**/api/v1/instance', (route) => route.fulfill({
-    json: { name: 'SourceLab', allow_public_registration: true, default_repository_visibility: 'private' },
+    json: { name: 'VersionLab', allow_public_registration: true, default_repository_visibility: 'private' },
   }));
   await page.route('**/api/v1/auth/me', (route) => route.fulfill({ json: { user: owner } }));
   await page.route('**/api/v1/repos/by-path/river/aurora', (route) => route.fulfill({

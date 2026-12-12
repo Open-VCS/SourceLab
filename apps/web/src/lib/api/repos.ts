@@ -48,7 +48,7 @@ export const fetchRepositoryByOwnerAndSlug = async (
   const path = `/api/v1/repos/by-path/${encodeURIComponent(owner)}/${encodeURIComponent(slug)}`;
   const payload = await readWithDeadline(
     (signal) => requestJson(path, { signal }),
-    'SourceLab did not respond to the repository lookup.',
+    'VersionLab did not respond to the repository lookup.',
   );
   return repositoryResponseSchema.parse(payload);
 };

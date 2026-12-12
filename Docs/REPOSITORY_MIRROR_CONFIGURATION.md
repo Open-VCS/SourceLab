@@ -1,6 +1,6 @@
 # Operator-approved repository mirror peers
 
-## Set up a mirror in SourceLab
+## Set up a mirror in VersionLab
 
 Open **Repository settings → Mirrors → Add mirror destination** as a repository
 administrator or owner. Save the Git HTTPS clone URL and optional credential
@@ -31,7 +31,7 @@ discovery, so only list instances whose advertised services and network routes
 you trust. Removing a trusted origin pauses self-service mirrors that use it.
 Previously configured managed destinations and host-managed peers remain valid.
 
-No TOML edits or service restart are required. SourceLab stores credentials
+No TOML edits or service restart are required. VersionLab stores credentials
 encrypted under a key derived from the instance's persistent signing key.
 Keep that key with the database when restoring backups. Peer metadata views
 do not return saved tokens. Native Lore peers must use TLS trusted by the
@@ -41,7 +41,7 @@ server; operators can use the optional file to supply a separate trust root.
 
 Lore-first means normal development and release work happens in Lore. A
 **Two-way sync** mapping still accepts a change merged into the mapped Git
-branch, without using Git as the authoritative history. **Push from SourceLab**
+branch, without using Git as the authoritative history. **Push from VersionLab**
 would publish Lore changes but never import a Git pull request.
 
 1. In **Repository settings → Mirrors**, verify the existing pair and record
@@ -52,7 +52,7 @@ would publish Lore changes but never import a Git pull request.
    that no resolution PR is outstanding. A previous review that intentionally
    left the trees different does not establish a shared snapshot. Resolve it
    explicitly before switching; do not use overwrite to force a match.
-2. Confirm **Pull requests** are enabled on the SourceLab repository. The saved
+2. Confirm **Pull requests** are enabled on the VersionLab repository. The saved
    Git credential now needs write access to that GitHub repository (for a
    [fine-grained PAT](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens),
    repository **Contents: Read and write**); a public read
@@ -78,10 +78,10 @@ would publish Lore changes but never import a Git pull request.
    over in a new Lore commit, not its Git SHA, parent graph, or discussion.
    The mirror watches branch contents, not GitHub PR events: a permitted
    direct Git push can also import. A clean import does not go through a
-   SourceLab web PR, so apply any required external contribution review on
+   VersionLab web PR, so apply any required external contribution review on
    GitHub before the merge.
 
-If both mapped branches change before SourceLab observes a shared snapshot
+If both mapped branches change before VersionLab observes a shared snapshot
 again, the mirror opens a conflict-resolution pull request instead of choosing
 a winner, even if the edits are in different files. For the first GitHub PR
 after cutover, wait for the mirror's **Synced** status before editing the same
@@ -102,7 +102,7 @@ mounted secrets, an explicit LFS control URL or a dedicated quota volume.
 Place approved TOML catalogues in the `mirror-manifests` directory beside
 the instance TOML (normally `/data/mirror-manifests/`). Keep this directory
 writable only by your deployment operator. In **Server settings → Mirroring**,
-enter the filename (for example, `mirror-peers.toml`) and save. SourceLab
+enter the filename (for example, `mirror-peers.toml`) and save. VersionLab
 validates the catalogue and makes it available on the next request, without
 a restart or signal. Clear the field and save to turn off file-managed peers
 without affecting browser-managed destinations. The browser does not accept
@@ -116,8 +116,8 @@ the instance TOML directly:
 peer_manifest = "/config/mirror-peers.toml"
 ```
 
-Alternatively, use the `SOURCELAB_MIRROR_PEER_MANIFEST` deployment override.
-SourceLab re-reads the configured catalogue automatically. If you change its
+Alternatively, use the `VERSIONLAB_MIRROR_PEER_MANIFEST` deployment override.
+VersionLab re-reads the configured catalogue automatically. If you change its
 path in the instance TOML, reload instance configuration (SIGHUP); this does
 not restart the server. A missing or invalid catalogue disables file-managed
 peers until it is corrected, without disabling browser-managed peers or
@@ -126,7 +126,7 @@ touching saved schedules. A local Lore branch needs an existing commit.
 Example catalogue (the UUIDs and addresses are illustrative):
 
 ```toml
-workspace_root = "/var/lib/sourcelab/mirror-spool"
+workspace_root = "/var/lib/versionlab/mirror-spool"
 
 [[peers]]
 id = "engineering-git"
@@ -136,9 +136,9 @@ repository_id = "c0ae38d9-92ac-4fce-98a4-dc106b98f256"
 url = "https://git.example.com/engineering/engine.git"
 allowed_origin = "https://git.example.com"
 branch = "main"
-username = "sourcelab-mirror"
+username = "versionlab-mirror"
 secret_file = "/run/secrets/engineering-git-token"
-# ca_file = "/etc/sourcelab/git-ca.pem"
+# ca_file = "/etc/versionlab/git-ca.pem"
 # lfs_url = "https://git.example.com/engineering/engine.git/info/lfs"
 # lfs_allowed_origins = ["https://lfs-storage.example.com"]
 
@@ -152,14 +152,14 @@ allowed_origin = "lores://lore.example.com:41337"
 native_id = "44b5b9118a554e81b9e54e0f2392b8aa"
 branch = "675934f156eb4740b174ace58b4362b1"
 secret_file = "/run/secrets/secondary-lore-token"
-# ca_file = "/etc/sourcelab/lore-ca.pem"
+# ca_file = "/etc/versionlab/lore-ca.pem"
 ```
 
 - `id` is a stable, unique identifier. Keep it unchanged for the same peer.
   Create a new ID if changing the destination or branch so saved mirror state
   is not mistaken for the state of the new peer. Existing jobs do not silently
   adopt a changed destination.
-- `repository_id` is the UUID of the **local SourceLab** repository this peer is
+- `repository_id` is the UUID of the **local VersionLab** repository this peer is
   allowed for. `native_id` and the Lore `branch` are immutable IDs from the
   **remote** Lore repository, each written as 32 lowercase hexadecimal digits.
   A Git `branch` is a branch name such as `main` or `releases/2026`, not a URL,
@@ -174,7 +174,7 @@ secret_file = "/run/secrets/secondary-lore-token"
   their network ACLs to the worker.
   Use unmodified upstream Lore binaries.
 - Mount the catalogue, secret files, and optional CA files read-only, outside
-  the workspace. Run SourceLab as an account that can read them but cannot
+  the workspace. Run VersionLab as an account that can read them but cannot
   change the catalogue or its parents. Use the smallest remote credential scope
   that permits the chosen direction. For private Git provide both `username`
   and `secret_file`; for public unauthenticated Git pulls omit both. For Lore,
@@ -182,16 +182,16 @@ secret_file = "/run/secrets/secondary-lore-token"
   optional trailing line ending; never add tokens to the catalogue, URLs, logs,
   or source control. The engine reads the mounted token at runtime.
 - Pre-create the workspace as a dedicated, mode `0700` directory owned and
-  writable by SourceLab's service account. The root and its parents cannot
+  writable by VersionLab's service account. The root and its parents cannot
   traverse symlinks. Place it on a dedicated quota-backed volume or apply an
   enforced project quota, separate from the database, Lore store and backup
   location. The application checks the directory's shape and privacy; it
   cannot verify host or storage-driver quotas. Put the manifest, CA files and
   credentials elsewhere. Git can receive a large pack before snapshot-level
   verification. Files and LFS objects are streamed to disk without a fixed
-  SourceLab payload or file-count limit, so the volume quota is important.
+  VersionLab payload or file-count limit, so the volume quota is important.
 - Treat instance administrators who approve outbound peers as trusted operators.
-  SourceLab blocks loopback and system-service addresses for browser peers.
+  VersionLab blocks loopback and system-service addresses for browser peers.
   Restrict service egress to the approved peer and auth endpoints using
   deployment network controls. An origin hostname authorizes that logical
   origin; it does not pin DNS answers or impose a network firewall. Provision
@@ -208,7 +208,7 @@ an administrator changes, remove and recreate the schedule with the new actor.
 **Overwrite destination changes** is off by default. With it on, a one-way
 mirror publishes a new child commit without bypassing branch protection.
 With it off, push-only mirrors pause if the remote destination changed.
-Pull-only mirrors open one SourceLab pull request when incoming changes would
+Pull-only mirrors open one VersionLab pull request when incoming changes would
 overwrite the local branch, including on the first run if the trees differ.
 Without pull requests enabled, clean pulls still work and conflicts pause.
 Two-way mirrors open a resolution PR rather than overwriting either side.
@@ -218,9 +218,9 @@ and refresh the pin on the PR before approving and merging. A sync also closes
 an open mirror PR if both tracked file snapshots already match after a direct
 push. Pull-only jobs can also recognise a native merge of the reviewed Lore
 branch. A native merge
-does not use SourceLab's web review policy. Neither resolution writes back to
+does not use VersionLab's web review policy. Neither resolution writes back to
 the pull mirror's remote. When a reviewer intentionally keeps local
-differences, SourceLab does not re-open a PR for the same incoming contents;
+differences, VersionLab does not re-open a PR for the same incoming contents;
 any newer incoming snapshot goes to review, not straight to the
 local branch. Two-way propagation of different contents still requires a
 verified website merge and unchanged reviewed tips.
@@ -236,7 +236,7 @@ retarget a mirror. Add any trusted object-store action origins explicitly to
 `lfs_allowed_origins` as HTTPS origins only, not paths or wildcards. Approve
 those hosts in the deployment egress policy as well.
 
-SourceLab never forwards the Git Basic credential to a different origin.
+VersionLab never forwards the Git Basic credential to a different origin.
 An alternate Batch origin must accept anonymous requests or provide access
 independently of the Git credential; signed object-action URLs and headers
 are supported. Redirects from the Batch/action endpoints are not followed.

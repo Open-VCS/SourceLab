@@ -4,7 +4,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { join } from 'node:path';
 
 const root = new URL('..', import.meta.url);
-const logDir = new URL('../../.omo/evidence/task-f3-sourcelab-dogfooding-mvp/', root);
+const logDir = new URL('../../.omo/evidence/task-f3-versionlab-dogfooding-mvp/', root);
 const dbPath = new URL('../../.data/api-e2e.db', root);
 
 export async function waitForAPI(baseUrl, timeoutMs = 120_000) {
@@ -18,7 +18,7 @@ export async function waitForAPI(baseUrl, timeoutMs = 120_000) {
     }
     await sleep(500);
   }
-  throw new Error(`SourceLab API did not become ready within ${timeoutMs}ms`);
+  throw new Error(`VersionLab API did not become ready within ${timeoutMs}ms`);
 }
 
 export async function stopProcess(child) {
@@ -37,20 +37,20 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   rmSync(loreDataRoot, { force: true, recursive: true });
   mkdirSync(loreDataRoot, { recursive: true });
   const log = createWriteStream(new URL('api-e2e.log', logDir));
-  const binary = new URL('../../.data/bin/sourcelab', root);
+  const binary = new URL('../../.data/bin/versionlab', root);
   const child = spawn(binary.pathname, ['serve'], {
     cwd: new URL('../../', root),
     env: {
       ...process.env,
-      SOURCELAB_CONFIG_FILE: join(loreDataRoot, 'sourcelab.toml'),
-      SOURCELAB_API_BIND: '127.0.0.1:18080',
-      SOURCELAB_PUBLIC_URL: 'http://127.0.0.1:18080',
-      SOURCELAB_DATABASE_URL: `sqlite://${dbPath.pathname}?mode=rwc`,
-      SOURCELAB_REPOSITORY_ROOT: new URL('../../.data/api-e2e-repos', root).pathname,
-      SOURCELAB_LORE_DATA_ROOT: loreDataRoot,
-      SOURCELAB_LORE_PORT: '41337',
-      SOURCELAB_LORE_HEALTH_PORT: '41339',
-      SOURCELAB_STATIC_ASSETS_PATH: new URL('build', root).pathname
+      VERSIONLAB_CONFIG_FILE: join(loreDataRoot, 'versionlab.toml'),
+      VERSIONLAB_API_BIND: '127.0.0.1:18080',
+      VERSIONLAB_PUBLIC_URL: 'http://127.0.0.1:18080',
+      VERSIONLAB_DATABASE_URL: `sqlite://${dbPath.pathname}?mode=rwc`,
+      VERSIONLAB_REPOSITORY_ROOT: new URL('../../.data/api-e2e-repos', root).pathname,
+      VERSIONLAB_LORE_DATA_ROOT: loreDataRoot,
+      VERSIONLAB_LORE_PORT: '41337',
+      VERSIONLAB_LORE_HEALTH_PORT: '41339',
+      VERSIONLAB_STATIC_ASSETS_PATH: new URL('build', root).pathname
     },
   });
   child.stdout.pipe(log);
@@ -58,10 +58,10 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   try {
     await waitForAPI('http://127.0.0.1:18080');
     const vitest = spawn('npx', ['vitest', 'run', '--config', 'vitest.api.config.ts'], { cwd: root, stdio: 'inherit' });
-    if ((await new Promise((resolve) => vitest.on('exit', resolve))) !== 0) throw new Error('SourceLab API contract suite failed');
+    if ((await new Promise((resolve) => vitest.on('exit', resolve))) !== 0) throw new Error('VersionLab API contract suite failed');
     // Playwright tests must pass — exit non-zero on failure.
     const playwright = spawn('npx', ['playwright', 'test', '--project=api', '--reporter=list', 'tests/playwright/api-browse.spec.ts', 'tests/playwright/smoke.spec.ts'], { cwd: root, stdio: 'inherit' });
-    if ((await new Promise((resolve) => playwright.on('exit', resolve))) !== 0) throw new Error('SourceLab Playwright project failed');
+    if ((await new Promise((resolve) => playwright.on('exit', resolve))) !== 0) throw new Error('VersionLab Playwright project failed');
   } finally {
     await stopProcess(child);
     log.end();

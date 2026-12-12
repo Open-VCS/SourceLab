@@ -4,7 +4,7 @@ import { chromium, expect as baseExpect } from '@playwright/test';
 const [origin, privateRepository] = process.argv.slice(2);
 const expect = baseExpect.configure({ timeout: 12_000 });
 const browser = await chromium.launch({ args: ['--no-sandbox'],
-  ...(process.env.SOURCELAB_TEST_CHROMIUM ? { executablePath: process.env.SOURCELAB_TEST_CHROMIUM } : {}),
+  ...(process.env.VERSIONLAB_TEST_CHROMIUM ? { executablePath: process.env.VERSIONLAB_TEST_CHROMIUM } : {}),
 });
 try {
   for (const [width, colorScheme] of [[1440, 'light'], [390, 'dark']]) {
@@ -29,7 +29,7 @@ try {
     await expect(member.getByRole('heading', { name: 'Test Org', exact: true })).toBeVisible();
     await expect(member.getByRole('heading', { name: 'Members-only release notes' })).toBeVisible();
     await expect(member.getByRole('link', { name: 'internal-game' })).toBeVisible();
-    await expect(member.getByRole('link', { name: '.sourcelab-private' })).toHaveAttribute('href', '/test-org/.sourcelab-private');
+    await expect(member.getByRole('link', { name: '.versionlab-private' })).toHaveAttribute('href', '/test-org/.versionlab-private');
     await expect(member.getByRole('link', { name: 'Your work' })).toHaveCount(0);
     await expect(member.getByRole('button', { name: 'Members' })).toBeVisible();
     assert.equal(await member.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);

@@ -7,7 +7,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/Open-VCS/SourceLab/internal/accountnamespace"
+	"github.com/Open-VCS/VersionLab/internal/accountnamespace"
 )
 
 // Keep the directory and overview count in agreement. A prefix alone is not

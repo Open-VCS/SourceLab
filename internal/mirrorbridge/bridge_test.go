@@ -10,9 +10,9 @@ import (
 )
 
 func TestLocalStockGitLoreRoundTrip(t *testing.T) {
-	exe := os.Getenv("SOURCELAB_TEST_LORE")
+	exe := os.Getenv("VERSIONLAB_TEST_LORE")
 	if exe == "" {
-		t.Skip("set SOURCELAB_TEST_LORE to official Lore v0.15.0")
+		t.Skip("set VERSIONLAB_TEST_LORE to official Lore v0.15.0")
 	}
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git unavailable")
@@ -99,7 +99,7 @@ func TestLocalStockGitLoreRoundTrip(t *testing.T) {
 		}
 		found := false
 		for _, e := range loreEvents {
-			if strings.Contains(string(e.Data), "SourceLab-Mirror-Source: git:"+rev) {
+			if strings.Contains(string(e.Data), "VersionLab-Mirror-Source: git:"+rev) {
 				found = true
 			}
 		}
@@ -116,7 +116,7 @@ func TestLocalStockGitLoreRoundTrip(t *testing.T) {
 		if err != nil || !gc.Changed {
 			t.Fatalf("git candidate %d: %+v %v", i, gc, err)
 		}
-		if text := localgit(destinationGit, "show", "-s", "--format=%B", gc.Revision); !strings.Contains(text, "SourceLab-Mirror-Source: lore:"+lc.Revision) {
+		if text := localgit(destinationGit, "show", "-s", "--format=%B", gc.Revision); !strings.Contains(text, "VersionLab-Mirror-Source: lore:"+lc.Revision) {
 			t.Fatalf("Git source mapping missing: %q", text)
 		}
 		if i == 1 && localgit(destinationGit, "rev-parse", gc.Revision+"^") != priorGit {

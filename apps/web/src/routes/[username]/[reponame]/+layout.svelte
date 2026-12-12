@@ -26,7 +26,7 @@
   const issuesEnabled = $derived(settings?.issues_enabled ?? repository?.issues_enabled ?? false);
   const pullsEnabled = $derived(settings?.pulls_enabled ?? repository?.pulls_enabled ?? false);
 
-  const sidebarKey = 'sourcelab:repository-sidebar';
+  const sidebarKey = 'versionlab:repository-sidebar';
   let sidebarCollapsed = $state(false);
   onMount(() => {
     try {

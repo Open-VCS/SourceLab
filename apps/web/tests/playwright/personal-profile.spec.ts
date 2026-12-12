@@ -5,8 +5,8 @@ for (const [width, theme] of [[320, 'light'], [390, 'dark'], [1440, 'light'], [1
     { page, context, browser, baseURL },
     info,
   ) => {
-    test.skip(info.project.name !== 'api', 'Requires a real SourceLab server and stock Lore.');
-    if (!baseURL) throw new Error('SourceLab URL is required');
+    test.skip(info.project.name !== 'api', 'Requires a real VersionLab server and stock Lore.');
+    if (!baseURL) throw new Error('VersionLab URL is required');
     await page.setViewportSize({ width, height: 850 });
     await page.emulateMedia({ colorScheme: theme });
     const tag = `${Date.now().toString(36)}-${width}-${theme}`;
@@ -19,7 +19,7 @@ for (const [width, theme] of [[320, 'light'], [390, 'dark'], [1440, 'light'], [1
       data: { username, email, password: 'disposable-profile-browser-passphrase' },
     });
     expect(registration.status(), await registration.text()).toBe(201);
-    const csrf = (await context.cookies()).find(({ name }) => name === 'sourcelab_csrf')?.value;
+    const csrf = (await context.cookies()).find(({ name }) => name === 'versionlab_csrf')?.value;
     if (!csrf) throw new Error('Missing CSRF cookie');
     async function create(path: string, data: Record<string, string>) {
       const response = await context.request.post(path, { headers: { Origin: baseURL as string, 'X-CSRF-Token': csrf as string }, data });

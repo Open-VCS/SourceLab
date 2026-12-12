@@ -77,11 +77,11 @@
       </ul>
     {/if}
     {#if !localPassword}
-      <p>Passkeys on SourceLab require a local password. Your provider manages your external sign-in.</p>
+      <p>Passkeys on VersionLab require a local password. Your provider manages your external sign-in.</p>
     {:else if !available}
       <p>Passkey sign-in is disabled on this instance. You can still remove saved passkeys.</p>
     {:else if !browserAvailable}
-      <p>Open the configured SourceLab HTTPS address in a browser that supports passkeys.</p>
+      <p>Open the configured VersionLab HTTPS address in a browser that supports passkeys.</p>
     {/if}
     {#if error}<p role="alert">{error}</p>{/if}
     {#if result}<p role="status">{result}</p>{/if}

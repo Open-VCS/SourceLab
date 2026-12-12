@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Open-VCS/SourceLab/internal/store"
+	"github.com/Open-VCS/VersionLab/internal/store"
 )
 
 func TestAtomicTeamNamespaceOwnershipTransfer(t *testing.T) {

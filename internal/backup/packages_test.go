@@ -14,8 +14,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Open-VCS/SourceLab/internal/packageblob"
-	"github.com/Open-VCS/SourceLab/internal/store"
+	"github.com/Open-VCS/VersionLab/internal/packageblob"
+	"github.com/Open-VCS/VersionLab/internal/store"
 )
 
 const packageFixtureID = "38a4f5a9-65f5-4e4f-9f2b-fbac9d7b1efe"
@@ -34,12 +34,12 @@ func createPackageBackupFixtureForDatabase(t *testing.T, databaseURL string) (Cr
 		databaseURL = "sqlite://" + filepath.Join(dir, "db.sqlite")
 	}
 	config := CreateOptions{
-		DatabaseURL:      databaseURL,
-		PackageRoot:      filepath.Join(dir, "package-store"),
-		OutputPath:       filepath.Join(dir, "full.tar.gz"),
-		SourceLabVersion: "package-backup-test",
-		LoreVersion:      "0.15.0",
-		Scope:            ScopeFull,
+		DatabaseURL:       databaseURL,
+		PackageRoot:       filepath.Join(dir, "package-store"),
+		OutputPath:        filepath.Join(dir, "full.tar.gz"),
+		VersionLabVersion: "package-backup-test",
+		LoreVersion:       "0.15.0",
+		Scope:             ScopeFull,
 		Roots: []Root{
 			{Kind: RootKindRepositories, Path: filepath.Join(dir, "repos")},
 			{Kind: RootKindLoreData, Path: filepath.Join(dir, "lore")},

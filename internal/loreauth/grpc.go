@@ -111,7 +111,7 @@ func (s *Service) handleUrcAuth(ctx context.Context, r *http.Request, method str
 	case "GetAuthSession":
 		return s.handleGetAuthSession(ctx, message)
 	case "RefreshAuthSession", "VerifyUser":
-		return nil, rpcErrorf(grpcUnimplemented, "%s requires the SourceLab web login flow", method)
+		return nil, rpcErrorf(grpcUnimplemented, "%s requires the VersionLab web login flow", method)
 	case "ExchangeExternalTokenForUserToken":
 		return s.handleExchangeExternalToken(ctx, message)
 	case "ExchangeAPIKeyForUserToken":
@@ -313,7 +313,7 @@ func (s *Service) handleGetUserInfo(ctx context.Context, r *http.Request, messag
 	}
 	userIDs := protoStrings(fields, 2)
 	if identity.ResourceID != "" {
-		// The SourceLab user directory is instance-wide, not repo-scoped.
+		// The VersionLab user directory is instance-wide, not repo-scoped.
 		// Scoped tokens may resolve their own identity only.
 		if !slices.Contains(userIDs, identity.UserID) {
 			return nil, nil

@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Open-VCS/SourceLab/internal/mfa"
-	"github.com/Open-VCS/SourceLab/internal/store"
+	"github.com/Open-VCS/VersionLab/internal/mfa"
+	"github.com/Open-VCS/VersionLab/internal/store"
 )
 
 func credentialRequest(mux http.Handler, method, path, raw, origin string, cookies []*http.Cookie, includeCSRF bool) *httptest.ResponseRecorder {

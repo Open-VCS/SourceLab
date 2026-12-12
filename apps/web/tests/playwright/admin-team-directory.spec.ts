@@ -12,7 +12,7 @@ for (const width of [1440, 390]) {
       user: { id: '00000000-0000-4000-8000-000000000001', username: 'operator', email: 'operator@example.test', is_admin: true },
     } }));
     await page.route('**/api/v1/instance', (route) => route.fulfill({ json: {
-      name: 'SourceLab', allow_public_registration: true, default_repository_visibility: 'private',
+      name: 'VersionLab', allow_public_registration: true, default_repository_visibility: 'private',
     } }));
     await page.route('**/api/v1/admin/teams**', (route) => {
       const query = new URL(route.request().url()).searchParams;

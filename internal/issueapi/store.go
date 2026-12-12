@@ -6,8 +6,8 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"github.com/Open-VCS/SourceLab/internal/repositoryacl"
-	slstore "github.com/Open-VCS/SourceLab/internal/store"
+	"github.com/Open-VCS/VersionLab/internal/repositoryacl"
+	slstore "github.com/Open-VCS/VersionLab/internal/store"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 	"strings"
@@ -33,7 +33,7 @@ const (
 )
 
 // store is the persistence seam used by the HTTP handlers. The GORM
-// implementation below targets the existing SourceLab schema; tests provide a
+// implementation below targets the existing VersionLab schema; tests provide a
 // stub implementation.
 type store interface {
 	// Listings.

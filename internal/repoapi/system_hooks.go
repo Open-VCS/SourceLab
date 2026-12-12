@@ -6,8 +6,8 @@ import (
 	"log"
 	"net/http"
 
-	"github.com/Open-VCS/SourceLab/internal/repositoryhook"
-	"github.com/Open-VCS/SourceLab/internal/store"
+	"github.com/Open-VCS/VersionLab/internal/repositoryhook"
+	"github.com/Open-VCS/VersionLab/internal/store"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 	"gorm.io/gorm/logger"
@@ -97,7 +97,7 @@ func (s *Server) createSystemHook(w http.ResponseWriter, r *http.Request) {
 		webhookFailure(w, r, err)
 		return
 	}
-	log.Printf("sourcelab: instance_admin_audit actor=%s action=create_system_hook hook=%s", actor, hook.ID)
+	log.Printf("versionlab: instance_admin_audit actor=%s action=create_system_hook hook=%s", actor, hook.ID)
 	writeJSON(w, 201, hook)
 }
 
@@ -169,7 +169,7 @@ func (s *Server) mutateSystemHook(w http.ResponseWriter, r *http.Request, action
 	case err != nil:
 		webhookFailure(w, r, err)
 	default:
-		log.Printf("sourcelab: instance_admin_audit actor=%s action=%s hook=%s", actor, action, id)
+		log.Printf("versionlab: instance_admin_audit actor=%s action=%s hook=%s", actor, action, id)
 		if status == http.StatusAccepted {
 			writeJSON(w, status, map[string]bool{"queued": true})
 		} else {

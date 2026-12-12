@@ -105,7 +105,7 @@
 
 <section aria-label={label[webhookScope.kind]}>
   {#if webhookScope.kind === 'repository'}
-    <p>Choose which SourceLab events each endpoint receives. Pull request events include the exact Lore source and target revisions. Direct native pushes do not send these events. Test delivery sends a <code>ping</code>.</p>
+    <p>Choose which VersionLab events each endpoint receives. Pull request events include the exact Lore source and target revisions. Direct native pushes do not send these events. Test delivery sends a <code>ping</code>.</p>
   {:else if webhookScope.kind === 'system'}
     <p>Receive signed <code>release.published</code> events for active public repositories across the instance. Private repositories are not included. Test delivery sends a <code>ping</code> without any repository data.</p>
     <p>Use a receiver you trust. A system hook may send the repository slug and release version, IDs, and pinned revision outside your instance.</p>
@@ -121,9 +121,9 @@
       <p>This repository is archived. Its webhooks do not send new deliveries.</p>
     {:else}
       <form onsubmit={create}>
-        <label>Public HTTPS endpoint <input bind:value={url} type="url" required placeholder="https://ci.example.com/sourcelab" /></label>
+        <label>Public HTTPS endpoint <input bind:value={url} type="url" required placeholder="https://ci.example.com/versionlab" /></label>
         <label>Signing secret <input bind:value={secret} type="password" minlength="32" maxlength="256" autocomplete="new-password" required /></label>
-        <small>Use the same strong random secret on your receiver. SourceLab will not display it again.</small>
+        <small>Use the same strong random secret on your receiver. VersionLab will not display it again.</small>
         {#if webhookScope.kind === 'repository'}<WebhookEventPicker options={allowedEvents} bind:selected={events} disabled={busy} />{/if}
         <button type="submit" disabled={busy || !events.length}>Add webhook</button>
       </form>

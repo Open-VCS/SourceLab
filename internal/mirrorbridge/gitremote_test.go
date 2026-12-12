@@ -135,7 +135,7 @@ func TestGitHTTPSRemoteAuthenticatedRoundTripAndOneBranch(t *testing.T) {
 	if err != nil || before.Revision != base.Revision || string(before.Files[0].Data) != "first\x00\xff" {
 		t.Fatalf("read=%+v %v", before, err)
 	}
-	if got := localGit(t, read, "for-each-ref", "--format=%(refname)"); got != "refs/sourcelab/mirror-read" {
+	if got := localGit(t, read, "for-each-ref", "--format=%(refname)"); got != "refs/versionlab/mirror-read" {
 		t.Fatalf("unexpected fetched refs: %q", got)
 	}
 	next := remoteTestCandidate(t, read, base.Revision, "next")

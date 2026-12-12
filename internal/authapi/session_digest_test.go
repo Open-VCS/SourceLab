@@ -4,7 +4,7 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/Open-VCS/SourceLab/internal/websession"
+	"github.com/Open-VCS/VersionLab/internal/websession"
 )
 
 func TestNewWebSessionStoresOnlyDigests(t *testing.T) {

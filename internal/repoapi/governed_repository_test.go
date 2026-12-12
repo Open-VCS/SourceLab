@@ -13,9 +13,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
-	"github.com/Open-VCS/SourceLab/internal/projectapi"
-	"github.com/Open-VCS/SourceLab/internal/store"
+	"github.com/Open-VCS/VersionLab/internal/instanceconfig"
+	"github.com/Open-VCS/VersionLab/internal/projectapi"
+	"github.com/Open-VCS/VersionLab/internal/store"
 	"github.com/google/uuid"
 )
 

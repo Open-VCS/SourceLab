@@ -47,7 +47,7 @@ type Status struct {
 }
 
 // ReadinessTarget describes the official endpoints a caller-supplied
-// authenticated probe may use. SourceLab authentication is outer-package code,
+// authenticated probe may use. VersionLab authentication is outer-package code,
 // so this package exposes the seam rather than implementing the check.
 type ReadinessTarget struct {
 	GRPCAddress string
@@ -68,7 +68,7 @@ type ReadinessTarget struct {
 // ReadinessProbe performs an authenticated readiness check against Lore.
 // The unauthenticated HTTP health endpoint is necessary but not sufficient:
 // implementations should prove the same path native clients use, with a
-// SourceLab-issued token, still authorizes.
+// VersionLab-issued token, still authorizes.
 type ReadinessProbe interface {
 	Ready(ctx context.Context, target ReadinessTarget) error
 }
@@ -88,7 +88,7 @@ func (f ReadinessProbeFunc) Ready(ctx context.Context, target ReadinessTarget) e
 //  1. Start (or NewFromEnv plus Start) before serving native Lore traffic.
 //  2. Use GRPCAddress/QUICAddress for in-process clients and advertise the
 //     configured public hostname to native clients.
-//  3. On shutdown, call Stop before closing SourceLab authentication or the
+//  3. On shutdown, call Stop before closing VersionLab authentication or the
 //     database. Lore flushes its stores during that grace window and may still
 //     verify tokens while it drains. Stop never closes those dependencies.
 //  4. Any unexpected child exit closes Done and makes Ready fail immediately.
@@ -120,7 +120,7 @@ func New(cfg Config) (*Supervisor, error) {
 }
 
 // NewFromEnv validates and returns a supervisor configured from the
-// SourceLab environment.
+// VersionLab environment.
 func NewFromEnv() (*Supervisor, error) {
 	return New(ConfigFromEnv())
 }
@@ -170,7 +170,7 @@ func (s *Supervisor) TLSEnabled() bool {
 
 // GeneratedTLSRootCA returns the generated CA certificate path, or "" when the
 // certificate was supplied by the operator or TLS is off. The Lore CLI child
-// must trust this CA for SourceLab's in-process repository operations.
+// must trust this CA for VersionLab's in-process repository operations.
 func (s *Supervisor) GeneratedTLSRootCA() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -522,7 +522,7 @@ func (s *Supervisor) consume(readers *sync.WaitGroup, r io.Reader) {
 // forward passes one child log line through unless it is the known upstream
 // ObservableGauge diagnostic and no OTLP exporter is configured. Every other
 // line is written unchanged and in order; RUST_LOG filtering is still applied
-// by the child, and SourceLab never overrides or duplicates it.
+// by the child, and VersionLab never overrides or duplicates it.
 func (s *Supervisor) forward(line string) {
 	if !s.cfg.OTLP.Configured() && isLoreTelemetryDiagnostic(line) {
 		return

@@ -10,7 +10,7 @@ import (
 
 func TestFilesystemPackageConfigurationDefaultsAndLimits(t *testing.T) {
 	load := func(overrides map[string]string) (*Manager, error) {
-		return Open(filepath.Join(t.TempDir(), "sourcelab.toml"), Options{
+		return Open(filepath.Join(t.TempDir(), "versionlab.toml"), Options{
 			Validate: ValidateRuntime,
 			Getenv: func(key string) (string, bool) {
 				value, ok := overrides[key]
@@ -37,15 +37,15 @@ func TestFilesystemPackageConfigurationDefaultsAndLimits(t *testing.T) {
 		vars map[string]string
 		want string
 	}{
-		{"relative root", map[string]string{"SOURCELAB_PACKAGE_STORAGE_ROOT": "packages"}, "packages.storage_root"},
-		{"noncanonical root", map[string]string{"SOURCELAB_PACKAGE_STORAGE_ROOT": "/data/packages/"}, "packages.storage_root"},
-		{"overlap", map[string]string{"SOURCELAB_PACKAGE_STORAGE_ROOT": "/state", "SOURCELAB_REPOSITORY_ROOT": "/state/project"}, "overlap"},
-		{"deadline", map[string]string{"SOURCELAB_PACKAGE_TRANSFER_TIMEOUT_SECONDS": "3601"}, "packages.transfer_timeout_seconds"},
-		{"excess file limit", map[string]string{"SOURCELAB_PACKAGE_MAX_FILE_BYTES": "1073741825"}, "packages.max_file_bytes"},
-		{"file exceeds quota", map[string]string{"SOURCELAB_PACKAGE_MAX_REPOSITORY_BYTES": "2097152"}, "must not exceed"},
-		{"incremental accepts package root", map[string]string{"SOURCELAB_PACKAGE_STORAGE_ROOT": "/data/packages", "SOURCELAB_BACKUPS_ENABLED": "true", "SOURCELAB_BACKUPS_MODE": "incremental"}, ""},
-		{"legacy incremental still accepted", map[string]string{"SOURCELAB_BACKUPS_ENABLED": "true", "SOURCELAB_BACKUPS_MODE": "incremental"}, ""},
-		{"valid dedicated package root", map[string]string{"SOURCELAB_PACKAGE_STORAGE_ROOT": "/data/packages", "SOURCELAB_REPOSITORY_ROOT": "/data/repos"}, ""},
+		{"relative root", map[string]string{"VERSIONLAB_PACKAGE_STORAGE_ROOT": "packages"}, "packages.storage_root"},
+		{"noncanonical root", map[string]string{"VERSIONLAB_PACKAGE_STORAGE_ROOT": "/data/packages/"}, "packages.storage_root"},
+		{"overlap", map[string]string{"VERSIONLAB_PACKAGE_STORAGE_ROOT": "/state", "VERSIONLAB_REPOSITORY_ROOT": "/state/project"}, "overlap"},
+		{"deadline", map[string]string{"VERSIONLAB_PACKAGE_TRANSFER_TIMEOUT_SECONDS": "3601"}, "packages.transfer_timeout_seconds"},
+		{"excess file limit", map[string]string{"VERSIONLAB_PACKAGE_MAX_FILE_BYTES": "1073741825"}, "packages.max_file_bytes"},
+		{"file exceeds quota", map[string]string{"VERSIONLAB_PACKAGE_MAX_REPOSITORY_BYTES": "2097152"}, "must not exceed"},
+		{"incremental accepts package root", map[string]string{"VERSIONLAB_PACKAGE_STORAGE_ROOT": "/data/packages", "VERSIONLAB_BACKUPS_ENABLED": "true", "VERSIONLAB_BACKUPS_MODE": "incremental"}, ""},
+		{"legacy incremental still accepted", map[string]string{"VERSIONLAB_BACKUPS_ENABLED": "true", "VERSIONLAB_BACKUPS_MODE": "incremental"}, ""},
+		{"valid dedicated package root", map[string]string{"VERSIONLAB_PACKAGE_STORAGE_ROOT": "/data/packages", "VERSIONLAB_REPOSITORY_ROOT": "/data/repos"}, ""},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
 			_, err := load(scenario.vars)
@@ -62,7 +62,7 @@ func TestFilesystemPackageConfigurationDefaultsAndLimits(t *testing.T) {
 
 func TestS3PackagesUseExplicitMountedSecretsWithoutDisclosure(t *testing.T) {
 	dir := t.TempDir()
-	path := filepath.Join(dir, "sourcelab.toml")
+	path := filepath.Join(dir, "versionlab.toml")
 	mountedPath := filepath.Join(dir, "fixture-s3-private-key")
 	const fixtureSecret = "fixture-local-s3-credential-do-not-show"
 	const fixtureAccess = "fixture-local-s3-access"
@@ -70,13 +70,13 @@ func TestS3PackagesUseExplicitMountedSecretsWithoutDisclosure(t *testing.T) {
 		t.Fatal(err)
 	}
 	vars := map[string]string{
-		"SOURCELAB_PACKAGE_STORAGE_ROOT":       filepath.Join(dir, "spool"),
-		"SOURCELAB_PACKAGE_S3_BUCKET":          "private-fixture",
-		"SOURCELAB_PACKAGE_S3_PREFIX":          "forge/packages",
-		"SOURCELAB_PACKAGE_S3_ENDPOINT":        "https://s3.example.test:9443",
-		"SOURCELAB_PACKAGE_S3_PATH_STYLE":      "true",
-		"SOURCELAB_PACKAGE_S3_ACCESS_KEY":      fixtureAccess,
-		"SOURCELAB_PACKAGE_S3_SECRET_KEY_FILE": mountedPath,
+		"VERSIONLAB_PACKAGE_STORAGE_ROOT":       filepath.Join(dir, "spool"),
+		"VERSIONLAB_PACKAGE_S3_BUCKET":          "private-fixture",
+		"VERSIONLAB_PACKAGE_S3_PREFIX":          "forge/packages",
+		"VERSIONLAB_PACKAGE_S3_ENDPOINT":        "https://s3.example.test:9443",
+		"VERSIONLAB_PACKAGE_S3_PATH_STYLE":      "true",
+		"VERSIONLAB_PACKAGE_S3_ACCESS_KEY":      fixtureAccess,
+		"VERSIONLAB_PACKAGE_S3_SECRET_KEY_FILE": mountedPath,
 	}
 	resolve := func() (*Manager, error) {
 		return Open(path, Options{Validate: ValidateRuntime, Getenv: func(k string) (string, bool) {
@@ -102,12 +102,12 @@ func TestS3PackagesUseExplicitMountedSecretsWithoutDisclosure(t *testing.T) {
 			t.Fatal("S3 credentials escaped private configuration")
 		}
 	}
-	vars["SOURCELAB_PACKAGE_S3_ENDPOINT"] = "http://s3.example.test"
+	vars["VERSIONLAB_PACKAGE_S3_ENDPOINT"] = "http://s3.example.test"
 	if _, err := resolve(); err == nil || !strings.Contains(err.Error(), "HTTPS origin") {
 		t.Fatalf("insecure endpoint was accepted: %v", err)
 	}
-	vars["SOURCELAB_PACKAGE_S3_ENDPOINT"] = "https://s3.example.test:9443"
-	vars["SOURCELAB_BACKUPS_ENABLED"], vars["SOURCELAB_BACKUPS_MODE"] = "true", "incremental"
+	vars["VERSIONLAB_PACKAGE_S3_ENDPOINT"] = "https://s3.example.test:9443"
+	vars["VERSIONLAB_BACKUPS_ENABLED"], vars["VERSIONLAB_BACKUPS_MODE"] = "true", "incremental"
 	if _, err := resolve(); err == nil || !strings.Contains(err.Error(), "full tar archives") {
 		t.Fatalf("S3 with unfinished incremental support was accepted: %v", err)
 	}

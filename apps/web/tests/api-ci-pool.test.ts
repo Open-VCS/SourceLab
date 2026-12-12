@@ -15,7 +15,7 @@ function mocked(payload: unknown, status = 200) {
 
 afterEach(() => {
   vi.unstubAllGlobals();
-  document.cookie = 'sourcelab_csrf=; Max-Age=0';
+  document.cookie = 'versionlab_csrf=; Max-Age=0';
 });
 
 describe('repository CI pool API', () => {
@@ -37,7 +37,7 @@ describe('repository CI pool API', () => {
 
   it('sends only an exact source pin and rejects shifted or zero revisions', async () => {
     const send = mocked(run, 201);
-    document.cookie = 'sourcelab_csrf=pool-test';
+    document.cookie = 'versionlab_csrf=pool-test';
     await expect(queueManualPipeline(id, run.branch_id, run.revision)).resolves.toEqual(run);
     expect(send).toHaveBeenCalledWith(`/api/v1/repos/${id}/ci-pipelines`, expect.objectContaining({
       method: 'POST', cache: 'no-store', credentials: 'same-origin', headers: expect.objectContaining({ 'X-CSRF-Token': 'pool-test' }),

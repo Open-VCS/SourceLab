@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Open-VCS/VersionLab/internal/brandmigration"
 	"github.com/pquerna/otp"
 	"github.com/pquerna/otp/totp"
 )
@@ -33,7 +34,7 @@ func Key(value string) (cipher.AEAD, error) {
 	}
 	return cipher.NewGCMWithRandomNonce(b)
 }
-func aad(id string) []byte { return []byte("sourcelab:browser-totp:v1:" + id) }
+func aad(id string) []byte { return []byte(brandmigration.TOTPEncryptionContext + id) }
 func Seal(k cipher.AEAD, id, secret string) string {
 	return "v1:" + base64.RawURLEncoding.EncodeToString(k.Seal(nil, nil, []byte(secret), aad(id)))
 }
@@ -54,7 +55,7 @@ func Unseal(k cipher.AEAD, id, value string) (string, bool) {
 	return string(p), e == nil
 }
 func Generate(account string) (*otp.Key, error) {
-	return totp.Generate(totp.GenerateOpts{Issuer: "SourceLab", AccountName: account, Period: 30, SecretSize: 20, Digits: otp.DigitsSix, Algorithm: otp.AlgorithmSHA1})
+	return totp.Generate(totp.GenerateOpts{Issuer: "VersionLab", AccountName: account, Period: 30, SecretSize: 20, Digits: otp.DigitsSix, Algorithm: otp.AlgorithmSHA1})
 }
 func VerifyStep(code, secret string, now time.Time, previous int64) (int64, bool) {
 	if len(code) != 6 {
@@ -78,7 +79,7 @@ func VerifyStep(code, secret string, now time.Time, previous int64) (int64, bool
 	return 0, false
 }
 func recoveryDigest(raw string) string {
-	h := sha256.Sum256([]byte("sourcelab:browser-totp-recovery:v1:" + raw))
+	h := sha256.Sum256([]byte(brandmigration.TOTPRecoveryContext + raw))
 	return hex.EncodeToString(h[:])
 }
 func RecoveryCodes() (codes, digests []string) {

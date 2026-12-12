@@ -11,10 +11,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Open-VCS/SourceLab/internal/authapi"
-	"github.com/Open-VCS/SourceLab/internal/store"
-	"github.com/Open-VCS/SourceLab/internal/websession"
-	"github.com/Open-VCS/SourceLab/internal/workqueue"
+	"github.com/Open-VCS/VersionLab/internal/authapi"
+	"github.com/Open-VCS/VersionLab/internal/store"
+	"github.com/Open-VCS/VersionLab/internal/websession"
+	"github.com/Open-VCS/VersionLab/internal/workqueue"
 )
 
 type testItem struct {
@@ -336,7 +336,7 @@ func TestPullMutationsRequireSessionAndCSRF(t *testing.T) {
 	const rawSession = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
 	const rawCSRF = "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBA"
 	const origin = "http://localhost:8080"
-	t.Setenv("SOURCELAB_PUBLIC_URL", origin)
+	t.Setenv("VERSIONLAB_PUBLIC_URL", origin)
 	db, _ := newFixture(t)
 	repository(t, db, "repo", "project", "owner", "private", "active", true, true)
 	pull(t, db, "pr", "repo", "open", "owner")
@@ -368,7 +368,7 @@ func TestPullMutationsRequireSessionAndCSRF(t *testing.T) {
 			{http.MethodPost, "/discussion", `{"kind":"comment","verdict":"comment","body":"authorized"}`, http.StatusCreated},
 		} {
 			req := httptest.NewRequest(endpoint.method, "/api/v1/user/work/pulls/pr"+endpoint.path, strings.NewReader(endpoint.body))
-			req.AddCookie(&http.Cookie{Name: "sourcelab_session", Value: test.session})
+			req.AddCookie(&http.Cookie{Name: "versionlab_session", Value: test.session})
 			req.Header.Set("X-CSRF-Token", test.csrf)
 			req.Header.Set("Origin", test.origin)
 			w := httptest.NewRecorder()

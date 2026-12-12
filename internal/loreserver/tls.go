@@ -19,7 +19,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Open-VCS/SourceLab/internal/persistfile"
+	"github.com/Open-VCS/VersionLab/internal/persistfile"
 )
 
 // TLSConfig controls transport certificates for the public Lore listeners.
@@ -37,7 +37,7 @@ type TLSConfig struct {
 	KeyFile  string
 	// ChainFile optionally supplies intermediates/CA certificates. With
 	// verify_client_certs disabled it is only appended to the presented chain;
-	// SourceLab also uses it as the readiness-probe trust anchor.
+	// VersionLab also uses it as the readiness-probe trust anchor.
 	ChainFile string
 	// Dir is where a generated CA and leaf live. Defaults to <DataRoot>/tls.
 	Dir string
@@ -188,7 +188,7 @@ func sha256Hex(data []byte) string {
 }
 
 // certificateNames builds the SAN set clients may use: the advertised public
-// host plus the loopback names used by SourceLab's in-process clients.
+// host plus the loopback names used by VersionLab's in-process clients.
 func certificateNames(publicURL string) ([]string, []net.IP) {
 	var dnsNames []string
 	var ips []net.IP
@@ -324,7 +324,7 @@ func createCA() (*x509.Certificate, *ecdsa.PrivateKey, error) {
 	now := time.Now()
 	template := &x509.Certificate{
 		SerialNumber:          serial,
-		Subject:               pkix.Name{CommonName: "SourceLab Lore Local CA", Organization: []string{"SourceLab"}},
+		Subject:               pkix.Name{CommonName: "VersionLab Lore Local CA", Organization: []string{"VersionLab"}},
 		NotBefore:             now.Add(-time.Hour),
 		NotAfter:              now.Add(caValidity),
 		KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageCRLSign,
@@ -352,14 +352,14 @@ func createLeaf(caCert *x509.Certificate, caKey *ecdsa.PrivateKey, dnsNames []st
 	if err != nil {
 		return nil, nil, fmt.Errorf("loreserver: generate TLS serial: %w", err)
 	}
-	commonName := "sourcelab-lore"
+	commonName := "versionlab-lore"
 	if len(dnsNames) > 0 {
 		commonName = dnsNames[0]
 	}
 	now := time.Now()
 	template := &x509.Certificate{
 		SerialNumber: serial,
-		Subject:      pkix.Name{CommonName: commonName, Organization: []string{"SourceLab"}},
+		Subject:      pkix.Name{CommonName: commonName, Organization: []string{"VersionLab"}},
 		NotBefore:    now.Add(-time.Hour),
 		NotAfter:     now.Add(leafValidity),
 		KeyUsage:     x509.KeyUsageDigitalSignature,

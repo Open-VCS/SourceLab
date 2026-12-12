@@ -1,17 +1,17 @@
 package store
 
 import (
-	"github.com/Open-VCS/SourceLab/internal/civariable"
-	"github.com/Open-VCS/SourceLab/internal/mergejob"
-	"github.com/Open-VCS/SourceLab/internal/mirrorconfig"
-	"github.com/Open-VCS/SourceLab/internal/mirrorjob"
-	"github.com/Open-VCS/SourceLab/internal/plugincatalog"
-	"github.com/Open-VCS/SourceLab/internal/pullversion"
-	"github.com/Open-VCS/SourceLab/internal/repositoryhook"
-	"github.com/Open-VCS/SourceLab/internal/teamcreation"
-	"github.com/Open-VCS/SourceLab/internal/workaccess"
-	"github.com/Open-VCS/SourceLab/internal/workfeed"
-	"github.com/Open-VCS/SourceLab/internal/workqueue"
+	"github.com/Open-VCS/VersionLab/internal/civariable"
+	"github.com/Open-VCS/VersionLab/internal/mergejob"
+	"github.com/Open-VCS/VersionLab/internal/mirrorconfig"
+	"github.com/Open-VCS/VersionLab/internal/mirrorjob"
+	"github.com/Open-VCS/VersionLab/internal/plugincatalog"
+	"github.com/Open-VCS/VersionLab/internal/pullversion"
+	"github.com/Open-VCS/VersionLab/internal/repositoryhook"
+	"github.com/Open-VCS/VersionLab/internal/teamcreation"
+	"github.com/Open-VCS/VersionLab/internal/workaccess"
+	"github.com/Open-VCS/VersionLab/internal/workfeed"
+	"github.com/Open-VCS/VersionLab/internal/workqueue"
 )
 
 // The models below are the single source of truth for the application schema
@@ -155,7 +155,7 @@ type repositoryIconModel struct {
 func (repositoryIconModel) TableName() string { return "repository_icons" }
 
 // Repository creation receipts reserve a native identity without creating
-// a repository visible to SourceLab users or granting native access.
+// a repository visible to VersionLab users or granting native access.
 type repositoryCreationModel struct {
 	GoverningAccessGroupID *string `gorm:"type:varchar(36);index"`
 	GoverningTeamID        *string `gorm:"type:varchar(36);index"`

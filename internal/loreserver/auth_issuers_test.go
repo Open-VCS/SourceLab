@@ -21,9 +21,9 @@ func TestOIDCRequiresFirstIssuerURL(t *testing.T) {
 	cfg := Config{
 		DataRoot: t.TempDir(),
 		Auth: AuthConfig{
-			Issuers:      []string{"sourcelab"},
+			Issuers:      []string{"versionlab"},
 			Audience:     []string{"lore"},
-			JWKSEndpoint: "https://sourcelab.example/jwks",
+			JWKSEndpoint: "https://versionlab.example/jwks",
 			OIDC:         &OIDCConfig{ClientID: "lore"},
 		},
 	}

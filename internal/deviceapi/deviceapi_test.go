@@ -12,9 +12,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Open-VCS/SourceLab/internal/authapi"
-	"github.com/Open-VCS/SourceLab/internal/loreauth"
-	"github.com/Open-VCS/SourceLab/internal/store"
+	"github.com/Open-VCS/VersionLab/internal/authapi"
+	"github.com/Open-VCS/VersionLab/internal/loreauth"
+	"github.com/Open-VCS/VersionLab/internal/store"
 )
 
 const testPublicURL = "http://localhost:8080"
@@ -63,7 +63,7 @@ type testEnv struct {
 
 func newTestEnv(t *testing.T) *testEnv {
 	t.Helper()
-	t.Setenv("SOURCELAB_PUBLIC_URL", testPublicURL)
+	t.Setenv("VERSIONLAB_PUBLIC_URL", testPublicURL)
 
 	ctx := context.Background()
 	db, err := store.Open(ctx, "sqlite::memory:")
@@ -79,7 +79,7 @@ func newTestEnv(t *testing.T) *testEnv {
 		found: true,
 		record: loreauth.DeviceAuthorization{
 			UserCode:  "ABCD-EFGH",
-			ClientID:  "sourcelab",
+			ClientID:  "versionlab",
 			Scopes:    "lore:read lore:write",
 			Status:    loreauth.DeviceStatusPending,
 			ExpiresAt: time.Now().UTC().Add(5 * time.Minute),
@@ -107,8 +107,8 @@ func newTestEnv(t *testing.T) *testEnv {
 		mux:      mux,
 		service:  service,
 		db:       db,
-		session:  responseCookie(t, rec, "sourcelab_session"),
-		csrf:     responseCookie(t, rec, "sourcelab_csrf"),
+		session:  responseCookie(t, rec, "versionlab_session"),
+		csrf:     responseCookie(t, rec, "versionlab_csrf"),
 		userID:   registered.User.ID,
 		userCode: "ABCD-EFGH",
 	}
@@ -139,7 +139,7 @@ func doJSON(t *testing.T, mux *http.ServeMux, method, path string, body any, coo
 	}
 	for _, cookie := range cookies {
 		req.AddCookie(cookie)
-		if cookie.Name == "sourcelab_csrf" {
+		if cookie.Name == "versionlab_csrf" {
 			req.Header.Set("X-CSRF-Token", cookie.Value)
 		}
 	}
@@ -179,7 +179,7 @@ func TestLookupReturnsPendingAuthorizationWithoutSecrets(t *testing.T) {
 	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
 		t.Fatalf("decode lookup: %v", err)
 	}
-	if body.UserCode != "ABCD-EFGH" || body.ClientID != "sourcelab" || body.Status != loreauth.DeviceStatusPending {
+	if body.UserCode != "ABCD-EFGH" || body.ClientID != "versionlab" || body.Status != loreauth.DeviceStatusPending {
 		t.Fatalf("unexpected authorization: %+v", body)
 	}
 	if len(body.Scopes) != 2 || body.Scopes[0] != "lore:read" || body.Scopes[1] != "lore:write" {
@@ -280,7 +280,7 @@ func TestApproveRequiresCSRF(t *testing.T) {
 
 func TestApproveRejectsWrongCSRF(t *testing.T) {
 	env := newTestEnv(t)
-	wrong := &http.Cookie{Name: "sourcelab_csrf", Value: "wrong-token"}
+	wrong := &http.Cookie{Name: "versionlab_csrf", Value: "wrong-token"}
 
 	rec := doJSON(t, env.mux, http.MethodPost, "/api/v1/auth/device/approve", map[string]string{
 		"user_code": "ABCD-EFGH",

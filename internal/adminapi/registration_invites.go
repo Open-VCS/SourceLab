@@ -3,9 +3,9 @@ package adminapi
 import (
 	"encoding/json"
 	"errors"
-	"github.com/Open-VCS/SourceLab/internal/accountnamespace"
-	"github.com/Open-VCS/SourceLab/internal/instance"
-	"github.com/Open-VCS/SourceLab/internal/store"
+	"github.com/Open-VCS/VersionLab/internal/accountnamespace"
+	"github.com/Open-VCS/VersionLab/internal/instance"
+	"github.com/Open-VCS/VersionLab/internal/store"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"

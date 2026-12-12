@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Open-VCS/SourceLab/internal/authapi"
-	"github.com/Open-VCS/SourceLab/internal/store"
+	"github.com/Open-VCS/VersionLab/internal/authapi"
+	"github.com/Open-VCS/VersionLab/internal/store"
 	"github.com/google/uuid"
 )
 
@@ -34,7 +34,7 @@ func TestInstanceRepositoryInventoryPreservesPrivateACL(t *testing.T) {
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
 	origin := srv.URL
-	t.Setenv("SOURCELAB_PUBLIC_URL", origin)
+	t.Setenv("VERSIONLAB_PUBLIC_URL", origin)
 	authapi.Register(mux, db)
 	registerRoutes := func() {
 		identity := func(r *http.Request) (string, error) { return authapi.UserID(r, db) }
@@ -66,7 +66,7 @@ func TestInstanceRepositoryInventoryPreservesPrivateACL(t *testing.T) {
 		out := decode[struct{ User struct{ ID string } }](t, w)
 		who := inventoryTestAccount{id: out.User.ID, cookies: w.Result().Cookies()}
 		for _, cookie := range who.cookies {
-			if cookie.Name == "sourcelab_csrf" {
+			if cookie.Name == "versionlab_csrf" {
 				who.csrf = cookie.Value
 			}
 		}
@@ -170,9 +170,9 @@ func TestInstanceRepositoryInventoryPreservesPrivateACL(t *testing.T) {
 	if err := db.QueryRow("SELECT count(*) FROM access_group_repositories WHERE repository_id=?", private).Scan(&grants); err != nil || grants != 0 {
 		t.Fatalf("grant incorrectly restored: %v %v", grants, err)
 	}
-	if root, script := os.Getenv("SOURCELAB_TEST_ADMIN_REPO_WEB"), os.Getenv("SOURCELAB_TEST_ADMIN_REPO_BROWSER"); root != "" && script != "" {
+	if root, script := os.Getenv("VERSIONLAB_TEST_ADMIN_REPO_WEB"), os.Getenv("VERSIONLAB_TEST_ADMIN_REPO_BROWSER"); root != "" && script != "" {
 		mux.Handle("GET /_app/", http.FileServer(http.Dir(root)))
-		mux.HandleFunc("GET /api/v1/instance", func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, 200, map[string]any{"name": "SourceLab"}) })
+		mux.HandleFunc("GET /api/v1/instance", func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, 200, map[string]any{"name": "VersionLab"}) })
 		mux.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) { http.ServeFile(w, r, filepath.Join(root, "index.html")) })
 		cmd := exec.CommandContext(t.Context(), "node", script, srv.URL, private)
 		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr

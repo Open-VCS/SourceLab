@@ -10,10 +10,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Open-VCS/SourceLab/internal/lore"
-	"github.com/Open-VCS/SourceLab/internal/previewplugins"
-	"github.com/Open-VCS/SourceLab/internal/store"
-	"github.com/Open-VCS/SourceLab/internal/workqueue"
+	"github.com/Open-VCS/VersionLab/internal/lore"
+	"github.com/Open-VCS/VersionLab/internal/previewplugins"
+	"github.com/Open-VCS/VersionLab/internal/store"
+	"github.com/Open-VCS/VersionLab/internal/workqueue"
 	"github.com/google/uuid"
 )
 
@@ -93,7 +93,7 @@ func TestOfficialPullConflictCheckBinaryIdenticalCleanTextAndStale(t *testing.T)
 		repoID, seed.ProjectID, storage, seed.OwnerID, hex.EncodeToString(identity), nowTimestamp()); err != nil {
 		t.Fatal(err)
 	}
-	fixtures := os.Getenv("SOURCELAB_TEST_UNREAL_FIXTURES")
+	fixtures := os.Getenv("VERSIONLAB_TEST_UNREAL_FIXTURES")
 	binary := func(name string, substitute byte) string {
 		t.Helper()
 		if fixtures == "" {
@@ -106,8 +106,8 @@ func TestOfficialPullConflictCheckBinaryIdenticalCleanTextAndStale(t *testing.T)
 		return string(data)
 	}
 	baseline, sourceAsset, targetAsset := binary("DT_MyTable1.uasset", 'A'), binary("DT_UE57.uasset", 'B'), binary("BP_BrushBaker.uasset", 'C')
-	browser, web := os.Getenv("SOURCELAB_TEST_NODE_CONFLICT_BROWSER"), os.Getenv("SOURCELAB_TEST_NODE_CONFLICT_WEB")
-	if root := os.Getenv("SOURCELAB_TEST_NODE_CONFLICT_ASSETS"); root != "" {
+	browser, web := os.Getenv("VERSIONLAB_TEST_NODE_CONFLICT_BROWSER"), os.Getenv("VERSIONLAB_TEST_NODE_CONFLICT_WEB")
+	if root := os.Getenv("VERSIONLAB_TEST_NODE_CONFLICT_ASSETS"); root != "" {
 		fixtures = root
 		baseline, sourceAsset, targetAsset = binary("ancestor.uasset", 'A'), binary("source.uasset", 'B'), binary("target.uasset", 'C')
 	}
@@ -167,7 +167,7 @@ func TestOfficialPullConflictCheckBinaryIdenticalCleanTextAndStale(t *testing.T)
 			writeJSON(w, 200, map[string]any{"user": map[string]string{"id": seed.OwnerID, "username": "owner", "email": "owner@example.com"}})
 		})
 		mux.HandleFunc("GET /api/v1/instance", func(w http.ResponseWriter, _ *http.Request) {
-			writeJSON(w, 200, map[string]any{"name": "SourceLab", "default_repository_visibility": "private"})
+			writeJSON(w, 200, map[string]any{"name": "VersionLab", "default_repository_visibility": "private"})
 		})
 		mux.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
 			http.ServeFile(w, r, filepath.Join(web, "index.html"))

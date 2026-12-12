@@ -12,9 +12,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Open-VCS/SourceLab/internal/authapi"
-	"github.com/Open-VCS/SourceLab/internal/plugincatalog"
-	"github.com/Open-VCS/SourceLab/internal/store"
+	"github.com/Open-VCS/VersionLab/internal/authapi"
+	"github.com/Open-VCS/VersionLab/internal/plugincatalog"
+	"github.com/Open-VCS/VersionLab/internal/store"
 )
 
 func signedRemotePreviewFixture(t *testing.T, id string) (plugincatalog.Envelope, string) {
@@ -30,7 +30,7 @@ func signedRemotePreviewFixture(t *testing.T, id string) (plugincatalog.Envelope
 	}
 	fp := sha256.Sum256(pub)
 	return plugincatalog.Envelope{PublicKey: hex.EncodeToString(pub), Manifest: base64.StdEncoding.EncodeToString(manifest),
-		Signature: hex.EncodeToString(ed25519.Sign(priv, append([]byte("SourceLab preview-plugin v1\x00"), manifest...)))}, hex.EncodeToString(fp[:])
+		Signature: hex.EncodeToString(ed25519.Sign(priv, append([]byte("VersionLab preview-plugin v1\x00"), manifest...)))}, hex.EncodeToString(fp[:])
 }
 
 func TestRemotePreviewImportRequiresAdminAndSelectedTrustedSigner(t *testing.T) {

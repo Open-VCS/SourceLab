@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 const resource = (sample: number, sampled_at: string) => ({
-  sampled_at, scope: 'sourcelab_process',
+  sampled_at, scope: 'versionlab_process',
   cpu_percent: sample, memory_bytes: 1024, memory_limit_bytes: null,
   http_response_bytes_per_second: null, storage: null,
 });
@@ -18,7 +18,7 @@ test('production surface: live resource polling stays lightweight, non-overlappi
     user: { id: '00000000-0000-4000-8000-000000000001', username: 'operator', email: 'operator@example.test', is_admin: true },
   } }));
   await page.route('**/api/v1/instance', (route) => route.fulfill({ json: {
-    name: 'SourceLab', allow_public_registration: true, default_repository_visibility: 'private',
+    name: 'VersionLab', allow_public_registration: true, default_repository_visibility: 'private',
   } }));
   await page.route('**/api/v1/instance/announcements', (route) => route.fulfill({ json: { announcements: [] } }));
   await page.route('**/api/v1/admin/stats', (route) => {

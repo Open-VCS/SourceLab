@@ -10,14 +10,15 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/Open-VCS/SourceLab/internal/cijob"
-	"github.com/Open-VCS/SourceLab/internal/revisionstatus"
+	"github.com/Open-VCS/VersionLab/internal/brandmigration"
+	"github.com/Open-VCS/VersionLab/internal/cijob"
+	"github.com/Open-VCS/VersionLab/internal/revisionstatus"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
 
 const ciOutputCapability = "attachments-v1"
-const ciOutputLeaseHeader = "X-SourceLab-CI-Lease"
+const ciOutputLeaseHeader = "X-VersionLab-CI-Lease"
 const ciOutputTTL = 7 * 86400
 const ciOutputRepositoryQuota = 32 << 20
 
@@ -36,7 +37,7 @@ func ciOutputLimit(kind string) int64 {
 func (s *Server) ciUploadJobOutput(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "private, no-store")
 	runnerID, secret, ok := ciBearer(r.Header.Get("Authorization"))
-	jobID, lease, kind := r.PathValue("job_id"), r.Header.Get(ciOutputLeaseHeader), r.PathValue("kind")
+	jobID, lease, kind := r.PathValue("job_id"), readCIOutputLease(r), r.PathValue("kind")
 	if !ok {
 		fail(w, r, 401, "valid runner credential required")
 		return
@@ -209,7 +210,7 @@ func (s *Server) ciReadJobOutput(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; sandbox")
 	if kind == "artifact" {
 		w.Header().Set("Content-Type", "application/octet-stream")
-		w.Header().Set("Content-Disposition", `attachment; filename="sourcelab-job-artifacts.tar"`)
+		w.Header().Set("Content-Disposition", `attachment; filename="versionlab-job-artifacts.tar"`)
 	} else {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	}
@@ -232,4 +233,12 @@ func (s *Server) retireCIOutput(ctx context.Context) {
 	if err := db.Model(&cijob.Output{}).Where("expires_at<=?", now).Order("expires_at").Limit(128).Pluck("job_id", &expired).Error; err == nil && len(expired) > 0 {
 		_ = db.Where("job_id IN ? AND expires_at<=?", expired, now).Delete(&cijob.Output{}).Error
 	}
+}
+
+// Keep existing Runner deployments able to submit output during the upgrade.
+func readCIOutputLease(r *http.Request) string {
+	if current := r.Header.Get(ciOutputLeaseHeader); current != "" {
+		return current
+	}
+	return r.Header.Get(brandmigration.CILeaseHeader)
 }

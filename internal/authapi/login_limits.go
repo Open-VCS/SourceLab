@@ -117,7 +117,7 @@ func (l *loginLimits) deny(w http.ResponseWriter, delay time.Duration) {
 	}
 	l.mu.Unlock()
 	if count != 0 {
-		log.Printf("sourcelab: login rate limiter denied %d requests since last report", count)
+		log.Printf("versionlab: login rate limiter denied %d requests since last report", count)
 	}
 	seconds := max(int((delay+time.Second-1)/time.Second), 1)
 	w.Header().Set("Retry-After", strconv.Itoa(seconds))

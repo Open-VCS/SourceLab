@@ -10,7 +10,7 @@ import (
 
 func TestCatalogueSelectionIsScopedAndRevalidated(t *testing.T) {
 	root := t.TempDir()
-	config := filepath.Join(root, "sourcelab.toml")
+	config := filepath.Join(root, "versionlab.toml")
 	spool := filepath.Join(root, "spool")
 	catalogues := filepath.Join(root, "mirror-manifests")
 	for _, dir := range []string{spool, catalogues} {

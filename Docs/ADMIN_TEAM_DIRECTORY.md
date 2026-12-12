@@ -19,7 +19,7 @@ and Playwright Chromium:
 
 ```sh
 npm --prefix apps/web run build
-SOURCELAB_TEST_INSTANCE_STATS_WEB="$PWD/apps/web/build" \
-SOURCELAB_TEST_INSTANCE_STATS_BROWSER="$PWD/apps/web/scripts/native-admin-team-directory-browser.mjs" \
-go test ./cmd/sourcelab -run '^TestInstanceStatsBrowser$'
+VERSIONLAB_TEST_INSTANCE_STATS_WEB="$PWD/apps/web/build" \
+VERSIONLAB_TEST_INSTANCE_STATS_BROWSER="$PWD/apps/web/scripts/native-admin-team-directory-browser.mjs" \
+go test ./cmd/versionlab -run '^TestInstanceStatsBrowser$'
 ```

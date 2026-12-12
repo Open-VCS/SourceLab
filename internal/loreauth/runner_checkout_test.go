@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Open-VCS/SourceLab/internal/loreserver"
+	"github.com/Open-VCS/VersionLab/internal/loreserver"
 )
 
 type runnerLeaseFixture struct {
@@ -31,9 +31,9 @@ func (s *runnerLeaseFixture) FindRunnerCheckout(_ context.Context, lease string)
 func TestRunnerCheckoutCredential(t *testing.T) {
 	t.Run("access-and-lifetime", func(t *testing.T) { exerciseRunnerCheckout(t, "") })
 	t.Run("official-client-exchange", func(t *testing.T) {
-		lore := os.Getenv("SOURCELAB_TEST_LORE")
+		lore := os.Getenv("VERSIONLAB_TEST_LORE")
 		if lore == "" {
-			t.Skip("set SOURCELAB_TEST_LORE to the official Lore CLI")
+			t.Skip("set VERSIONLAB_TEST_LORE to the official Lore CLI")
 		}
 		exerciseRunnerCheckout(t, lore)
 	})
@@ -174,9 +174,9 @@ func exerciseRunnerCheckout(t *testing.T, lore string) {
 }
 
 func TestOfficialRunnerCheckoutAgainstNativeServer(t *testing.T) {
-	lore, daemon := os.Getenv("SOURCELAB_TEST_LORE"), os.Getenv("SOURCELAB_TEST_LORESERVER")
+	lore, daemon := os.Getenv("VERSIONLAB_TEST_LORE"), os.Getenv("VERSIONLAB_TEST_LORESERVER")
 	if lore == "" || daemon == "" {
-		t.Skip("set SOURCELAB_TEST_LORE and SOURCELAB_TEST_LORESERVER")
+		t.Skip("set VERSIONLAB_TEST_LORE and VERSIONLAB_TEST_LORESERVER")
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
 	defer cancel()

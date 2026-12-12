@@ -16,7 +16,7 @@ for (const sample of [
     await page.setViewportSize({ width: sample.width, height: 850 });
     await page.emulateMedia({ colorScheme: sample.theme });
     await page.route('**/api/v1/**', (route) => route.fulfill({ status: 404, json: { error: 'Not available' } }));
-    await page.route('**/api/v1/instance', (route) => route.fulfill({ json: { name: 'SourceLab', default_repository_visibility: 'public' } }));
+    await page.route('**/api/v1/instance', (route) => route.fulfill({ json: { name: 'VersionLab', default_repository_visibility: 'public' } }));
     await page.route('**/api/v1/auth/me', (route) => route.fulfill({ status: 401, json: { error: 'Not signed in' } }));
     await page.route('**/api/v1/repos/by-path/river/game', (route) => route.fulfill({ json: {
       id: repo, project_id: '00000000-0000-4000-8000-000000000053', owner: 'river', slug: 'game',

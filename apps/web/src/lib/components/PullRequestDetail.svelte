@@ -170,7 +170,7 @@
   });
 </script>
 
-<svelte:head><title>{detail?.title ?? 'Pull request'} · SourceLab</title></svelte:head>
+<svelte:head><title>{detail?.title ?? 'Pull request'} · VersionLab</title></svelte:head>
 
 {#snippet content()}
   {#if pending}

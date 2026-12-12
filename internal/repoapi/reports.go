@@ -11,7 +11,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/Open-VCS/SourceLab/internal/store"
+	"github.com/Open-VCS/VersionLab/internal/store"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -107,7 +107,7 @@ func (s *Server) submitModerationReport(w http.ResponseWriter, r *http.Request, 
 		ID: uuid.NewString(), ReporterID: userID, Category: input.Category, Reason: input.Reason,
 		Status: "open", CreatedAt: now.Format(reportTimeFormat),
 	}
-	// Serialize submissions by reporter, including across SourceLab workers.
+	// Serialize submissions by reporter, including across VersionLab workers.
 	// SQLite starts a write transaction with a no-op; SQL databases with row
 	// locking select the specific account FOR UPDATE.
 	err := s.orm.WithContext(r.Context()).Session(&gorm.Session{Logger: logger.Discard}).Transaction(func(tx *gorm.DB) error {

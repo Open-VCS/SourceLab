@@ -7,8 +7,8 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
-	"github.com/Open-VCS/SourceLab/internal/lore"
+	"github.com/Open-VCS/VersionLab/internal/instanceconfig"
+	"github.com/Open-VCS/VersionLab/internal/lore"
 )
 
 // maxCompareOutputBytes bounds the CLI output accepted for a revision

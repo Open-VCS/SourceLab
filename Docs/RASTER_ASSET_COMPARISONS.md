@@ -13,7 +13,7 @@ labeled with its revision and decoded pixel dimensions.
 
 Added and deleted assets preview the side that exists. When Lore identifies a
 rename using its structured native revision diff, the old and new paths are
-fetched separately at their exact revisions. SourceLab never guesses a former
+fetched separately at their exact revisions. VersionLab never guesses a former
 path from a textual patch. If a side is unavailable, the other side remains
 readable and the combined view stays disabled.
 

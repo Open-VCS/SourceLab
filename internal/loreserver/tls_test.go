@@ -16,9 +16,9 @@ func TestRenderTLSBlocksForBothTransports(t *testing.T) {
 		DataRoot: t.TempDir(),
 		TLS: TLSConfig{
 			Enabled:   true,
-			CertFile:  "/etc/sourcelab/tls/server.crt",
-			KeyFile:   "/etc/sourcelab/tls/server.key",
-			ChainFile: "/etc/sourcelab/tls/ca.crt",
+			CertFile:  "/etc/versionlab/tls/server.crt",
+			KeyFile:   "/etc/versionlab/tls/server.key",
+			ChainFile: "/etc/versionlab/tls/ca.crt",
 		},
 	}).normalized()
 	if err != nil {
@@ -28,9 +28,9 @@ func TestRenderTLSBlocksForBothTransports(t *testing.T) {
 	for _, want := range []string{
 		"[server.quic.certificate]",
 		"[server.grpc.certificate]",
-		`cert_file = "/etc/sourcelab/tls/server.crt"`,
-		`pkey_file = "/etc/sourcelab/tls/server.key"`,
-		`cert_chain = "/etc/sourcelab/tls/ca.crt"`,
+		`cert_file = "/etc/versionlab/tls/server.crt"`,
+		`pkey_file = "/etc/versionlab/tls/server.key"`,
+		`cert_chain = "/etc/versionlab/tls/ca.crt"`,
 		"verify_client_certs = false",
 	} {
 		if !strings.Contains(body, want) {
@@ -70,7 +70,7 @@ func TestRenderAuthUsesAdvertisedExternalEndpoints(t *testing.T) {
 			Audience:     []string{"lore"},
 			JWKSEndpoint: "https://code.example.com/.well-known/jwks.json",
 			AuthURL:      "https://code.example.com",
-			OIDC:         &OIDCConfig{ClientID: "sourcelab", Preferred: true},
+			OIDC:         &OIDCConfig{ClientID: "versionlab", Preferred: true},
 		},
 	}
 	body := renderConfig(cfg)
@@ -137,7 +137,7 @@ func TestGeneratedCertificatePersistsAndIsReused(t *testing.T) {
 	}
 
 	// The leaf must verify against the persistent CA with the advertised host
-	// plus the loopback names SourceLab's in-process clients use.
+	// plus the loopback names VersionLab's in-process clients use.
 	cert := parseTestCertificate(t, first.CertFile)
 	ca := parseTestCertificate(t, first.RootCAFile)
 	if err := cert.CheckSignatureFrom(ca); err != nil {
@@ -239,10 +239,10 @@ func TestSecureURLDefaultsToGeneration(t *testing.T) {
 }
 
 func TestConfigFromEnvTLSMode(t *testing.T) {
-	t.Setenv("SOURCELAB_LORE_DATA_ROOT", t.TempDir())
-	t.Setenv("SOURCELAB_LORE_PUBLIC_URL", "lores://lore.example.com:41337")
-	t.Setenv("SOURCELAB_LORE_TLS_CERT_FILE", "")
-	t.Setenv("SOURCELAB_LORE_TLS_KEY_FILE", "")
+	t.Setenv("VERSIONLAB_LORE_DATA_ROOT", t.TempDir())
+	t.Setenv("VERSIONLAB_LORE_PUBLIC_URL", "lores://lore.example.com:41337")
+	t.Setenv("VERSIONLAB_LORE_TLS_CERT_FILE", "")
+	t.Setenv("VERSIONLAB_LORE_TLS_KEY_FILE", "")
 	cfg, err := ConfigFromEnv().normalized()
 	if err != nil {
 		t.Fatal(err)
@@ -254,7 +254,7 @@ func TestConfigFromEnvTLSMode(t *testing.T) {
 		t.Fatalf("public URL = %q", cfg.PublicURL)
 	}
 
-	t.Setenv("SOURCELAB_LORE_TLS_GENERATE", "false")
+	t.Setenv("VERSIONLAB_LORE_TLS_GENERATE", "false")
 	cfg, err = ConfigFromEnv().normalized()
 	if !errors.Is(err, ErrTLSRequired) {
 		t.Fatalf("explicitly disabled generation error = %v", err)

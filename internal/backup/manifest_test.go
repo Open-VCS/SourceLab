@@ -8,21 +8,21 @@ import (
 
 func validManifest() *Manifest {
 	return &Manifest{
-		FormatVersion:    FormatVersion,
-		CreatedAt:        time.Date(2026, 12, 6, 2, 0, 0, 0, time.UTC),
-		SourceLabVersion: "0.1.0",
-		LoreVersion:      "0.15.0",
+		FormatVersion:     FormatVersion,
+		CreatedAt:         time.Date(2026, 12, 6, 2, 0, 0, 0, time.UTC),
+		VersionLabVersion: "0.1.0",
+		LoreVersion:       "0.15.0",
 		Database: DatabaseManifest{
 			Backend: BackendSQLite,
 			Method:  "sqlite-vacuum-into",
-			Path:    "database/sourcelab.db",
+			Path:    "database/versionlab.db",
 		},
 		Roots: []RootManifest{
 			{Kind: RootKindRepositories, Path: ArchiveRepositories, Files: 1, Bytes: 5},
 			{Kind: RootKindLoreData, Path: ArchiveLoreData},
 		},
 		Entries: []EntryManifest{
-			{Path: "database/sourcelab.db", Type: EntryFile, Size: 5, Mode: 0o600, SHA256: HashBytes([]byte("hello"))},
+			{Path: "database/versionlab.db", Type: EntryFile, Size: 5, Mode: 0o600, SHA256: HashBytes([]byte("hello"))},
 			{Path: "repositories/README.md", Type: EntryFile, Size: 5, Mode: 0o644, SHA256: HashBytes([]byte("hello"))},
 			{Path: "repositories/project", Type: EntryDir, Mode: 0o755},
 		},
@@ -45,10 +45,10 @@ func TestManifestValidateRejectsUnsupportedFormat(t *testing.T) {
 
 func TestManifestValidateRequiresVersions(t *testing.T) {
 	for name, mutate := range map[string]func(*Manifest){
-		"missing sourcelab version": func(m *Manifest) { m.SourceLabVersion = " " },
-		"missing lore version":      func(m *Manifest) { m.LoreVersion = "" },
-		"missing timestamp":         func(m *Manifest) { m.CreatedAt = time.Time{} },
-		"missing backend":           func(m *Manifest) { m.Database.Backend = "oracle" },
+		"missing versionlab version": func(m *Manifest) { m.VersionLabVersion = " " },
+		"missing lore version":       func(m *Manifest) { m.LoreVersion = "" },
+		"missing timestamp":          func(m *Manifest) { m.CreatedAt = time.Time{} },
+		"missing backend":            func(m *Manifest) { m.Database.Backend = "oracle" },
 		"missing database entry": func(m *Manifest) {
 			m.Entries = m.Entries[1:]
 		},

@@ -5,7 +5,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/Open-VCS/SourceLab/internal/cijob"
+	"github.com/Open-VCS/VersionLab/internal/cijob"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )

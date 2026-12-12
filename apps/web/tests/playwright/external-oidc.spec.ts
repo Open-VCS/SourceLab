@@ -8,7 +8,7 @@ async function shell(page: Page, signedIn: () => boolean) {
     ? route.fulfill({ json: { user } })
     : route.fulfill({ status: 401, json: { error: 'authentication required' } }));
   await page.route('**/api/v1/instance', (route) => route.fulfill({ json: {
-    name: 'SourceLab', allow_public_registration: true, default_repository_visibility: 'private',
+    name: 'VersionLab', allow_public_registration: true, default_repository_visibility: 'private',
   } }));
   await page.route('**/api/v1/preview-plugins', (route) => route.fulfill({ json: { items: [] } }));
   await page.route('**/api/v1/auth/totp', (route) => route.fulfill({ json: { enabled: true, enrollment_available: true } }));
@@ -20,7 +20,7 @@ test('production surface links an external identity explicitly in desktop prefer
   await page.setViewportSize({ width: 1440, height: 1040 });
   await page.emulateMedia({ colorScheme: 'light' });
   await shell(page, () => true);
-  await context.addCookies([{ name: 'sourcelab_csrf', value: 'test-oidc-csrf', url: baseURL }]);
+  await context.addCookies([{ name: 'versionlab_csrf', value: 'test-oidc-csrf', url: baseURL }]);
   let pending = false;
   let linked = false;
   await page.route(external, (route) => route.fulfill({ json: { enabled: true, linked, ...(pending ? { pending: 'link' } : {}) } }));
@@ -50,14 +50,14 @@ test('production surface links an external identity explicitly in desktop prefer
 
   await page.goto('/@me/preferences');
   const panel = page.getByRole('region', { name: 'External identity' });
-  await panel.getByLabel('Current SourceLab password').fill('local fixture password');
+  await panel.getByLabel('Current VersionLab password').fill('local fixture password');
   await panel.getByLabel('Authenticator or recovery code (if enabled)').fill('243562');
   await panel.getByRole('button', { name: 'Link external identity', exact: true }).click();
   await page.getByRole('link', { name: 'Finish linking in Preferences' }).click();
   expect(linked).toBe(false);
   await panel.getByRole('button', { name: 'Confirm identity link' }).click();
   await expect(panel.getByRole('status')).toContainText('External identity linked');
-  await panel.getByLabel('Current SourceLab password').fill('local fixture password');
+  await panel.getByLabel('Current VersionLab password').fill('local fixture password');
   await panel.getByLabel('Authenticator or recovery code (if enabled)').fill('852615');
   await panel.getByRole('button', { name: 'Unlink external identity' }).click();
   await expect(panel.getByRole('button', { name: 'Link external identity', exact: true })).toBeVisible();

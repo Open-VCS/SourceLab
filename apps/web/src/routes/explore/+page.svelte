@@ -64,8 +64,8 @@
 </script>
 
 <svelte:head>
-  <title>Your repositories — SourceLab</title>
-  <meta name="description" content="Browse the repositories in your SourceLab workspace." />
+  <title>Your repositories — VersionLab</title>
+  <meta name="description" content="Browse the repositories in your VersionLab workspace." />
 </svelte:head>
 
 {#if authState.status === 'loading'}
@@ -78,7 +78,7 @@
       <p class="eyebrow">Your workspace</p>
       <h1>Repositories</h1>
       <p class="explore-copy">
-        Every repository you can reach from this SourceLab workspace. Use the filter to narrow the list.
+        Every repository you can reach from this VersionLab workspace. Use the filter to narrow the list.
       </p>
       <div class="explore-actions">
         {#if instanceInfo.canCreateRepository}<a class="button" href="/repositories/new"><Icon name="plus" /> New repository</a>{/if}

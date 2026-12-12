@@ -292,7 +292,7 @@ const changeMilestone = async (value: string): Promise<void> => {
 </script>
 
 <svelte:head>
-  <title>{issue ? issue.title : 'Issue'} · {username}/{reponame} — SourceLab</title>
+  <title>{issue ? issue.title : 'Issue'} · {username}/{reponame} — VersionLab</title>
 </svelte:head>
 
 {#if loading}

@@ -46,8 +46,8 @@ func TestRuntimeCrossValidation(t *testing.T) {
 
 func TestLegacySigningKeyPathCanBeAbsentBeforeFirstStart(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "new-key.pem")
-	conf, err := Open(filepath.Join(t.TempDir(), "sourcelab.toml"), Options{Getenv: func(key string) (string, bool) {
-		if key == "SOURCELAB_LORE_SIGNING_KEY_FILE" {
+	conf, err := Open(filepath.Join(t.TempDir(), "versionlab.toml"), Options{Getenv: func(key string) (string, bool) {
+		if key == "VERSIONLAB_LORE_SIGNING_KEY_FILE" {
 			return path, true
 		}
 		return "", false
@@ -61,8 +61,8 @@ func TestLegacySigningKeyPathCanBeAbsentBeforeFirstStart(t *testing.T) {
 }
 
 func TestNativeLoreDataRootStillAliasesRepositoryRoot(t *testing.T) {
-	cfg, err := Open(filepath.Join(t.TempDir(), "sourcelab.toml"), Options{ReadOnly: true, Getenv: func(key string) (string, bool) {
-		if key == "SOURCELAB_LORE_DATA_ROOT" {
+	cfg, err := Open(filepath.Join(t.TempDir(), "versionlab.toml"), Options{ReadOnly: true, Getenv: func(key string) (string, bool) {
+		if key == "VERSIONLAB_LORE_DATA_ROOT" {
 			return "/legacy/native/root", true
 		}
 		return "", false
@@ -85,17 +85,17 @@ func TestSnapshotExplainsEveryReadOnlySettingWithoutRevealingSecrets(t *testing.
 	const secret = "redact-this-fixture-value"
 	env := func(key string) (string, bool) {
 		switch key {
-		case "SOURCELAB_GO_ADDR":
+		case "VERSIONLAB_GO_ADDR":
 			return "0.0.0.0:8080", true
-		case "SOURCELAB_ALLOWED_ORIGINS":
+		case "VERSIONLAB_ALLOWED_ORIGINS":
 			return "https://forge.example.test", true
-		case "SOURCELAB_LORE_JWT_SECRET":
+		case "VERSIONLAB_LORE_JWT_SECRET":
 			return secret, true
 		default:
 			return "", false
 		}
 	}
-	cfg, err := Open(filepath.Join(t.TempDir(), "sourcelab.toml"), Options{Getenv: env})
+	cfg, err := Open(filepath.Join(t.TempDir(), "versionlab.toml"), Options{Getenv: env})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -108,13 +108,13 @@ func TestSnapshotExplainsEveryReadOnlySettingWithoutRevealingSecrets(t *testing.
 		}
 		switch setting.Key {
 		case "security.allowed_origins":
-			if !strings.Contains(setting.ReadOnlyReason, "SOURCELAB_ALLOWED_ORIGINS overrides the TOML value") ||
+			if !strings.Contains(setting.ReadOnlyReason, "VERSIONLAB_ALLOWED_ORIGINS overrides the TOML value") ||
 				!strings.Contains(setting.ReadOnlyReason, "can block sign-in and saves") ||
 				strings.Contains(setting.ReadOnlyReason, "edit it here") {
 				t.Errorf("unexpected reason for an overridden deployment-only setting: %q", setting.ReadOnlyReason)
 			}
 		case "server.bind_address":
-			if !strings.Contains(setting.ReadOnlyReason, "SOURCELAB_GO_ADDR overrides the TOML value") ||
+			if !strings.Contains(setting.ReadOnlyReason, "VERSIONLAB_GO_ADDR overrides the TOML value") ||
 				!strings.Contains(setting.ReadOnlyReason, "edit it here") {
 				t.Errorf("unexpected reason for overridden editable setting: %q", setting.ReadOnlyReason)
 			}

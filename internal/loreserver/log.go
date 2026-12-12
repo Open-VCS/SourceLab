@@ -20,10 +20,10 @@ const (
 	//   View Configuration."
 	//
 	// This was reproduced against the pinned release in config/lore.version
-	// (0.15.0). SourceLab contains no OTel code; the emitter is the supervised
-	// child. The diagnostic is noise rather than a SourceLab startup failure:
+	// (0.15.0). VersionLab contains no OTel code; the emitter is the supervised
+	// child. The diagnostic is noise rather than a VersionLab startup failure:
 	// the server still becomes ready and all non-metric behaviour is unaffected.
-	// SourceLab therefore drops only this exact event while no exporter is
+	// VersionLab therefore drops only this exact event while no exporter is
 	// configured. With an exporter the callbacks run, and any remaining
 	// diagnostic is a real configuration problem that must stay visible.
 	telemetryLoggerName         = "opentelemetry_sdk"

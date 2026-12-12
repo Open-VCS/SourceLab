@@ -117,7 +117,7 @@
   }
 </script>
 
-<svelte:head><title>Service accounts · SourceLab administration</title></svelte:head>
+<svelte:head><title>Service accounts · VersionLab administration</title></svelte:head>
 
 <section class="accounts" aria-labelledby="accounts-title">
   <header>

@@ -16,13 +16,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Open-VCS/SourceLab/internal/packageblob"
-	"github.com/Open-VCS/SourceLab/internal/testfixture"
+	"github.com/Open-VCS/VersionLab/internal/packageblob"
+	"github.com/Open-VCS/VersionLab/internal/testfixture"
 	"github.com/google/uuid"
 )
 
 func TestS3PackagesAPIStreamsAndCleansKnownObjects(t *testing.T) {
-	cfg := testfixture.S3(t, "sourcelab-primary")
+	cfg := testfixture.S3(t, "versionlab-primary")
 	remote, err := packageblob.NewS3(cfg)
 	if err != nil {
 		t.Fatal(err)

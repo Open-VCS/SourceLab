@@ -4,16 +4,16 @@ const repository = {
   id: '00000000-0000-4000-8000-000000000042',
   project_id: '00000000-0000-4000-8000-000000000043',
   owner: 'river',
-  slug: 'sourcelab',
+  slug: 'versionlab',
   description:
-    'Work on SourceLab, browse the code, and review changes in Lore.',
+    'Work on VersionLab, browse the code, and review changes in Lore.',
   archived: false,
   issues_enabled: true,
   pulls_enabled: true,
-  lore_remote_url: 'lore://forge.example.test:41337/sourcelab',
+  lore_remote_url: 'lore://forge.example.test:41337/versionlab',
   visibility: 'public',
   provisioning_state: 'active',
-  lore_remote_name: 'sourcelab',
+  lore_remote_name: 'versionlab',
   created_at: '2026-07-23T00:00:00Z',
 };
 
@@ -36,7 +36,7 @@ async function useWorkspace(page: Page): Promise<void> {
   await page.route('**/api/v1/instance', (route) =>
     route.fulfill({
       json: {
-        name: 'SourceLab',
+        name: 'VersionLab',
         allow_public_registration: true,
         default_repository_visibility: 'private',
       },
@@ -59,10 +59,10 @@ async function useWorkspace(page: Page): Promise<void> {
             id: repository.id,
             repository_id: repository.id,
             kind: 'repository',
-            title: 'river/sourcelab',
-            repository: 'river/sourcelab',
+            title: 'river/versionlab',
+            repository: 'river/versionlab',
             occurred_at: repository.created_at,
-            href: '/river/sourcelab',
+            href: '/river/versionlab',
             starred: false,
           },
         ],
@@ -70,7 +70,7 @@ async function useWorkspace(page: Page): Promise<void> {
       },
     }),
   );
-  await page.route('**/api/v1/repos/by-path/river/sourcelab', (route) =>
+  await page.route('**/api/v1/repos/by-path/river/versionlab', (route) =>
     route.fulfill({ json: repository }),
   );
   await page.route(`**/api/v1/repos/${repository.id}/history**`, (route) =>
@@ -91,7 +91,7 @@ async function useWorkspace(page: Page): Promise<void> {
     route.fulfill({
       json: {
         path: 'README.md',
-        content: '# SourceLab\nA native collaboration tool for Lore.',
+        content: '# VersionLab\nA native collaboration tool for Lore.',
       },
     }),
   );
@@ -161,7 +161,7 @@ async function openAccountMenu(page: Page): Promise<Locator> {
   await expect(
     page
       .locator('main')
-      .getByRole('link', { name: /sourcelab/i })
+      .getByRole('link', { name: /versionlab/i })
       .first(),
   ).toBeVisible();
   await page.getByRole('button', { name: 'Account menu for river' }).click();
@@ -186,7 +186,7 @@ for (const colorScheme of ['dark', 'light'] as const) {
       }) => {
         const menu = await openAccountMenu(page);
         await expectInsideViewport(page, menu);
-        const captureDir = process.env.SOURCELAB_GLASS_CAPTURE;
+        const captureDir = process.env.VERSIONLAB_GLASS_CAPTURE;
         if (captureDir && width !== 320) {
           await page.screenshot({
             path: `${captureDir}/account-${colorScheme}-${width}.png`,
@@ -299,7 +299,7 @@ test('production surface contains the clone popover and settings dialog at 360px
 }) => {
   await page.setViewportSize({ width: 360, height: 780 });
   await useWorkspace(page);
-  await page.goto('/river/sourcelab');
+  await page.goto('/river/versionlab');
   await page.getByRole('button', { name: 'Code', exact: true }).click();
   const clone = page.getByRole('region', { name: 'Clone with Lore' });
   await expect(
@@ -307,7 +307,7 @@ test('production surface contains the clone popover and settings dialog at 360px
   ).toBeVisible();
   await expectInsideViewport(page, clone);
 
-  await page.goto('/river/sourcelab/settings/repository');
+  await page.goto('/river/versionlab/settings/repository');
   await expect(page.getByRole('heading', { name: 'Repository settings' })).toBeVisible();
   await page.getByRole('button', { name: 'Archive', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Archive repository?' });
@@ -343,7 +343,7 @@ for (const theme of ['light', 'dark'] as const) {
     await page.setViewportSize({ width: 320, height: 780 });
     await page.emulateMedia({ colorScheme: theme });
     await useWorkspace(page);
-    await page.goto('/river/sourcelab');
+    await page.goto('/river/versionlab');
 
     const trigger = page.getByRole('button', { name: 'Code', exact: true });
     await trigger.focus();

@@ -139,8 +139,8 @@ let loaded = $state(false);
 </script>
 
 <svelte:head>
-  <title>Preferences — SourceLab</title>
-  <meta name="description" content="Manage your personal SourceLab preferences." />
+  <title>Preferences — VersionLab</title>
+  <meta name="description" content="Manage your personal VersionLab preferences." />
 </svelte:head>
 
 {#if authState.status === 'loading'}
@@ -161,7 +161,7 @@ let loaded = $state(false);
     <ExternalIdentitySettings />
 
     <SettingsPanel heading="token-title" title="Authentication token" eyebrow="Lore access" badge="Session protected"
-      description="Use this token with Lore CLI and other Lore tools to authenticate as your SourceLab account. Keep it private and regenerate it if you think it has been exposed.">
+      description="Use this token with Lore CLI and other Lore tools to authenticate as your VersionLab account. Keep it private and regenerate it if you think it has been exposed.">
       {#if error}
         <div class="token-error" role="alert">
           <p>{error}</p>
@@ -196,7 +196,7 @@ let loaded = $state(false);
           <div class="token-instructions">
             <h3>Use it with the Lore CLI</h3>
             <ol>
-              <li>Keep this token private. SourceLab will not show it again.</li>
+              <li>Keep this token private. VersionLab will not show it again.</li>
               <li>
                 Log in with the auth URL advertised by this deployment. The token
                 stays in <code>LORE_TOKEN</code> instead of the Lore process arguments.
@@ -212,7 +212,7 @@ let loaded = $state(false);
                 {#if resolvedAuthUrl}
                   No auth URL was advertised; using this page's origin ({resolvedAuthUrl}).
                 {:else}
-                  No auth URL was advertised. Add --auth-url with your SourceLab URL before logging in.
+                  No auth URL was advertised. Add --auth-url with your VersionLab URL before logging in.
                 {/if}
               </p>
             {/if}

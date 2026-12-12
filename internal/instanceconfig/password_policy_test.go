@@ -8,7 +8,7 @@ import (
 )
 
 func TestPasswordPolicyResolvesEnvironmentAndRejectsInvalidBounds(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "sourcelab.toml")
+	path := filepath.Join(t.TempDir(), "versionlab.toml")
 	noEnv := Options{Getenv: func(string) (string, bool) { return "", false }}
 	manager := open(t, path, noEnv)
 	if manager.MinimumPasswordLength() != DefaultMinimumPasswordLength {
@@ -23,7 +23,7 @@ func TestPasswordPolicyResolvesEnvironmentAndRejectsInvalidBounds(t *testing.T) 
 		t.Fatal(err)
 	}
 	effective := open(t, path, Options{Getenv: func(name string) (string, bool) {
-		return "24", name == "SOURCELAB_MINIMUM_PASSWORD_LENGTH"
+		return "24", name == "VERSIONLAB_MINIMUM_PASSWORD_LENGTH"
 	}})
 	if manager.MinimumPasswordLength() != 18 || effective.MinimumPasswordLength() != 24 || effective.Configured(MinimumPasswordLengthKey) != int64(18) {
 		t.Fatal("environment should override TOML without rewriting it")

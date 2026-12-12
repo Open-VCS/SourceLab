@@ -6,7 +6,7 @@ Accepted
 
 ## Context
 
-SourceLab uses GORM to create and evolve its schema and `database/sql` for application queries. The persistence mechanism must stay confined to the database side of the application.
+VersionLab uses GORM to create and evolve its schema and `database/sql` for application queries. The persistence mechanism must stay confined to the database side of the application.
 
 ## Decision
 

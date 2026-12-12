@@ -59,7 +59,7 @@ func TestS3WireContractAndFailureRedaction(t *testing.T) {
 				fmt.Fprint(w, `<Error><Code>PreconditionFailed</Code></Error>`)
 				return
 			}
-			wantHeaders := map[string]string{"If-None-Match": "*", "X-Amz-Checksum-Sha256": checksum, "X-Amz-Meta-Sourcelab-Sha256": digest}
+			wantHeaders := map[string]string{"If-None-Match": "*", "X-Amz-Checksum-Sha256": checksum, "X-Amz-Meta-VersionLab-Sha256": digest}
 			for key, want := range wantHeaders {
 				if req.Header.Get(key) != want {
 					t.Errorf("%s missing for immutable checked write", key)
@@ -75,7 +75,7 @@ func TestS3WireContractAndFailureRedaction(t *testing.T) {
 			secureObject = true
 			w.WriteHeader(http.StatusOK)
 		case http.MethodHead, http.MethodGet:
-			w.Header().Set("X-Amz-Meta-Sourcelab-Sha256", digest)
+			w.Header().Set("X-Amz-Meta-VersionLab-Sha256", digest)
 			w.Header().Set("Content-Length", fmt.Sprint(len(payload)))
 			if req.Method == http.MethodHead {
 				return

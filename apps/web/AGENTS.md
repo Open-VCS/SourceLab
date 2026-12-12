@@ -19,7 +19,7 @@ mutations.
   breadcrumb, responsive sidebar and shared repository requests. New repository
   routes inherit it; do not render a second repository navigation or shell.
 - `src/routes/[username]/[reponame]/+page.svelte` — repository code view;
-  `/sourcelab/sourcelab` resolves through this dynamic route.
+  `/versionlab/versionlab` resolves through this dynamic route.
 - `src/routes/[username]/[reponame]/issues/+page.svelte` — repository issue
   list backed by the repository issues API.
 - `src/routes/[username]/[reponame]/issues/new/+page.svelte` — authenticated

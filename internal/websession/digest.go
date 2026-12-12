@@ -21,7 +21,7 @@ func digest(domain, raw string) string {
 }
 
 // ValidRaw accepts the canonical 256-bit token issued by both Rust and Go
-// SourceLab. A stored digest is not valid raw browser input.
+// VersionLab. A stored digest is not valid raw browser input.
 func ValidRaw(raw string) bool {
 	const bytes = 32
 	if len(raw) != base64.RawURLEncoding.EncodedLen(bytes) {

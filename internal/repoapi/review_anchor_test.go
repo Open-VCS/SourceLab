@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Open-VCS/SourceLab/internal/lore"
-	"github.com/Open-VCS/SourceLab/internal/store"
-	"github.com/Open-VCS/SourceLab/internal/workqueue"
+	"github.com/Open-VCS/VersionLab/internal/lore"
+	"github.com/Open-VCS/VersionLab/internal/store"
+	"github.com/Open-VCS/VersionLab/internal/workqueue"
 )
 
 func TestReviewAnchorInPinnedPatch(t *testing.T) {

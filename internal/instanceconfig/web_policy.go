@@ -16,7 +16,7 @@ const (
 
 func webPolicySettings() []Setting {
 	return []Setting{
-		{Key: WebPolicyRequiredKey, Label: "Require acceptance of terms and privacy policy", Description: "Require every browser user to explicitly accept the current document before using SourceLab. Native Lore and scoped machine credentials are unchanged.", Default: false, Editable: true, Env: []string{"SOURCELAB_REQUIRE_WEB_POLICY_ACCEPTANCE"}},
+		{Key: WebPolicyRequiredKey, Label: "Require acceptance of terms and privacy policy", Description: "Require every browser user to explicitly accept the current document before using VersionLab. Native Lore and scoped machine credentials are unchanged.", Default: false, Editable: true, Env: []string{"VERSIONLAB_REQUIRE_WEB_POLICY_ACCEPTANCE"}},
 		{Key: WebPolicyMarkdownKey, Label: "Terms of Service and Privacy Policy", Description: "Public Markdown document supplied by the operator. Saving a different document requires users to accept it again when enforcement is enabled.", Constraints: "Up to 16 KiB of valid UTF-8 Markdown. Required when enforcement is enabled.", Default: "", Editable: true, Validate: validatePublicMarkdown},
 	}
 }

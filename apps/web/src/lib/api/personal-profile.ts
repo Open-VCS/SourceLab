@@ -34,7 +34,7 @@ export async function fetchPersonalProfile(username?: string): Promise<PersonalP
     if (response.status === 404) return null;
     if (!response.ok) throw new Error('Unable to load the profile.');
     return schema.parse(await response.json());
-  }, 'SourceLab did not respond to the profile lookup.');
+  }, 'VersionLab did not respond to the profile lookup.');
 }
 
 export async function savePersonalProfile(value: ProfileContent): Promise<ProfileContent> {

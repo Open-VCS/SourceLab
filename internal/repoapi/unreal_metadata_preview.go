@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Open-VCS/SourceLab/internal/previewplugins"
+	"github.com/Open-VCS/VersionLab/internal/previewplugins"
 )
 
 const maxUnrealMetadataBytes = 4 << 20
@@ -24,7 +24,7 @@ func unrealPackageExtension(name string) bool {
 }
 
 // getUnrealMetadataPreview only hydrates a verified owned, exact Lore file.
-// SourceLab does not deserialize the Unreal package; the browser isolates it
+// VersionLab does not deserialize the Unreal package; the browser isolates it
 // with a bounded WebAssembly parser after the user opens the preview.
 func (s *Server) getUnrealMetadataPreview(w http.ResponseWriter, r *http.Request) {
 	if !s.requirePreviewPlugin(w, r, previewplugins.UnrealMetadata) {

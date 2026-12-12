@@ -59,7 +59,7 @@
   const slug = $derived(
     projectName.toLowerCase().replace(/[^a-z0-9._-]/g, '-').replace(/-+/g, '-'),
   );
-  const profileVisibility = $derived(slug === '.sourcelab' ? 'public' : slug === '.sourcelab-private' ? 'private' : undefined);
+  const profileVisibility = $derived(slug === '.versionlab' ? 'public' : slug === '.versionlab-private' ? 'private' : undefined);
   const publicProfileBlocked = $derived(profileVisibility === 'public' && !instanceInfo.canMakeRepositoryPublic);
   const isValid = $derived(slug.length > 0 && slug.length <= 255);
 
@@ -79,7 +79,7 @@
 </script>
 
 <svelte:head>
-  <title>Create a new repository — SourceLab</title>
+  <title>Create a new repository — VersionLab</title>
 </svelte:head>
 
 {#if authState.status === 'loading'}

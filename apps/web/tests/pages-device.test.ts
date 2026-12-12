@@ -12,7 +12,7 @@ const pageState = { url: new URL('http://localhost/device?user_code=ABCD-EFGH') 
 
 const authorization = {
   user_code: 'ABCD-EFGH',
-  client_id: 'sourcelab',
+  client_id: 'versionlab',
   scopes: ['lore:read', 'lore:write'] as ('lore:read' | 'lore:write')[],
   status: 'pending' as const,
   expires_at: '2026-12-06T13:00:00Z',

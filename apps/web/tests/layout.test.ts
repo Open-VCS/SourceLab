@@ -33,7 +33,7 @@ describe('application layout', () => {
       'Native + self-managed by design',
     );
     expect(view.getByRole('main')).toBeTruthy();
-    expect(view.getByRole('link', { name: 'SourceLab home' })).toBeTruthy();
+    expect(view.getByRole('link', { name: 'VersionLab home' })).toBeTruthy();
     expect(view.getByRole('search')).toBeTruthy();
     expect(
       view.getByRole('searchbox', { name: 'Search repositories' }),

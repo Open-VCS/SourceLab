@@ -50,7 +50,7 @@
   }
 </script>
 
-<svelte:head><title>Teams · Administration · SourceLab</title></svelte:head>
+<svelte:head><title>Teams · Administration · VersionLab</title></svelte:head>
 
 <section class="team-directory" aria-labelledby="teams-heading">
   <header>

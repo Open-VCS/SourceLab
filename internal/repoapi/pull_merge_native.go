@@ -10,7 +10,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/Open-VCS/SourceLab/internal/mirrorbridge"
+	"github.com/Open-VCS/VersionLab/internal/mirrorbridge"
 )
 
 // Branch creation still has its own separate scratch threshold.

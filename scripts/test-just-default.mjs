@@ -23,7 +23,7 @@ const FORBIDDEN_PATTERNS = [
   '[dev] Building backend',
   '[dev] Applying database migrations',
   '[dev] Migrations failed',
-  '[dev] Starting SourceLab server',
+  '[dev] Starting VersionLab server',
   '[dev] Starting frontend development server',
 ];
 

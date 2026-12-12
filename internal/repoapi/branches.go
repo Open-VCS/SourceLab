@@ -258,7 +258,7 @@ func (s *Server) createWorkbenchBranch(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) publishBranch(ctx context.Context, repo *repository, token string, in createBranchInput) (workbenchBranch, error) {
-	parent := filepath.Join(s.root, ".sourcelab-branches")
+	parent := filepath.Join(s.root, ".versionlab-branches")
 	if err := os.MkdirAll(parent, 0o700); err != nil {
 		return workbenchBranch{}, errors.New("unable to open isolated branch storage")
 	}

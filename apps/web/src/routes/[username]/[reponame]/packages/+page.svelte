@@ -138,7 +138,7 @@
   }
 </script>
 
-<svelte:head><title>Packages · {page.params.reponame} · SourceLab</title></svelte:head>
+<svelte:head><title>Packages · {page.params.reponame} · VersionLab</title></svelte:head>
 
 <div class="packages">
   <header class="heading">

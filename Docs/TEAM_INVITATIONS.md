@@ -1,8 +1,8 @@
 # Team invitations
 
 From **Your work → Teams → Team invitations**, an owner can
-invite an existing active SourceLab account by its exact username. The
-recipient signs in to SourceLab and opens the same page to accept or decline.
+invite an existing active VersionLab account by its exact username. The
+recipient signs in to VersionLab and opens the same page to accept or decline.
 No email or shareable token is sent. The existing **Add member** action is
 separate and still grants membership immediately.
 

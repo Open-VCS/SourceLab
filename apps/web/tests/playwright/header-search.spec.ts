@@ -9,8 +9,8 @@ for (const width of viewports) {
       { page, context, baseURL },
       info,
     ) => {
-      test.skip(info.project.name !== 'api', 'Requires a real SourceLab server and stock Lore.');
-      if (!baseURL) throw new Error('SourceLab URL is required');
+      test.skip(info.project.name !== 'api', 'Requires a real VersionLab server and stock Lore.');
+      if (!baseURL) throw new Error('VersionLab URL is required');
       await page.setViewportSize({ width, height: 850 });
       await page.emulateMedia({ colorScheme });
 
@@ -26,7 +26,7 @@ for (const width of viewports) {
         },
       });
       expect(registration.status(), await registration.text()).toBe(201);
-      const csrf = (await context.cookies()).find(({ name }) => name === 'sourcelab_csrf')?.value;
+      const csrf = (await context.cookies()).find(({ name }) => name === 'versionlab_csrf')?.value;
       if (!csrf) throw new Error('Missing CSRF cookie after registration');
       const create = async (path: string, data: Record<string, string>) => {
         const response = await context.request.post(path, {

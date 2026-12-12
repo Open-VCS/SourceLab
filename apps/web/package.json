@@ -1,5 +1,5 @@
 {
-  "name": "@sourcelab/web",
+  "name": "@versionlab/web",
   "private": true,
   "type": "module",
   "scripts": {

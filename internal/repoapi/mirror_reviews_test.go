@@ -20,15 +20,15 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
-	"github.com/Open-VCS/SourceLab/internal/lore"
-	"github.com/Open-VCS/SourceLab/internal/mirrorbridge"
-	"github.com/Open-VCS/SourceLab/internal/mirrorconfig"
-	"github.com/Open-VCS/SourceLab/internal/mirrorjob"
-	"github.com/Open-VCS/SourceLab/internal/mirrorpolicy"
-	"github.com/Open-VCS/SourceLab/internal/pullversion"
-	"github.com/Open-VCS/SourceLab/internal/store"
-	"github.com/Open-VCS/SourceLab/internal/workqueue"
+	"github.com/Open-VCS/VersionLab/internal/instanceconfig"
+	"github.com/Open-VCS/VersionLab/internal/lore"
+	"github.com/Open-VCS/VersionLab/internal/mirrorbridge"
+	"github.com/Open-VCS/VersionLab/internal/mirrorconfig"
+	"github.com/Open-VCS/VersionLab/internal/mirrorjob"
+	"github.com/Open-VCS/VersionLab/internal/mirrorpolicy"
+	"github.com/Open-VCS/VersionLab/internal/pullversion"
+	"github.com/Open-VCS/VersionLab/internal/store"
+	"github.com/Open-VCS/VersionLab/internal/workqueue"
 	"github.com/google/uuid"
 )
 
@@ -347,7 +347,7 @@ func checkScheduledGitLoreMirror(t *testing.T, f nativeMergeTrial, local localMi
 	db := local.server.orm
 	mux := http.NewServeMux()
 	var runner mirrorjob.Runner
-	config, err := instanceconfig.Open(filepath.Join(t.TempDir(), "sourcelab.toml"), instanceconfig.Options{})
+	config, err := instanceconfig.Open(filepath.Join(t.TempDir(), "versionlab.toml"), instanceconfig.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -427,7 +427,7 @@ func checkScheduledGitLoreMirror(t *testing.T, f nativeMergeTrial, local localMi
 	finish("synced", false) // startup worker creates previously absent Git branch
 	if out, err := exec.CommandContext(ctx, git, "--git-dir", bare, "show", "refs/heads/main:common.txt").Output(); err != nil ||
 		!strings.HasPrefix(string(out), "version https://git-lfs.github.com/spec/v1\n") {
-		t.Fatalf("real SourceLab worker did not publish an LFS pointer: %s %v", out, err)
+		t.Fatalf("real VersionLab worker did not publish an LFS pointer: %s %v", out, err)
 	}
 	if replayDirection == "push" {
 		// Turn on Labs and the per-mapping mode through the same APIs used by

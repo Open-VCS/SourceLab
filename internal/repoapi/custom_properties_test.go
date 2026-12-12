@@ -8,14 +8,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Open-VCS/SourceLab/internal/authapi"
-	"github.com/Open-VCS/SourceLab/internal/store"
-	"github.com/Open-VCS/SourceLab/internal/websession"
+	"github.com/Open-VCS/VersionLab/internal/authapi"
+	"github.com/Open-VCS/VersionLab/internal/store"
+	"github.com/Open-VCS/VersionLab/internal/websession"
 	"github.com/google/uuid"
 )
 
 func TestRepositoryCustomProperties(t *testing.T) {
-	t.Setenv("SOURCELAB_PUBLIC_URL", "http://localhost:8080")
+	t.Setenv("VERSIONLAB_PUBLIC_URL", "http://localhost:8080")
 	db, err := store.Open(t.Context(), "sqlite:"+filepath.Join(t.TempDir(), "properties.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -81,7 +81,7 @@ func TestRepositoryCustomProperties(t *testing.T) {
 	submit := func(properties, csrf, origin string) *httptest.ResponseRecorder {
 		body := `{"revision":"` + saved.Revision + `","properties":` + properties + `}`
 		r := httptest.NewRequest(http.MethodPut, path, strings.NewReader(body))
-		r.AddCookie(&http.Cookie{Name: "sourcelab_session", Value: rawSession})
+		r.AddCookie(&http.Cookie{Name: "versionlab_session", Value: rawSession})
 		r.Header.Set("X-CSRF-Token", csrf)
 		r.Header.Set("Origin", origin)
 		w := httptest.NewRecorder()

@@ -22,5 +22,5 @@ export function fetchUsageTrend(abort: AbortSignal): Promise<UsageTrend> {
     await requestJson('/api/v1/admin/usage-trends', {
       cache: 'no-store', signal: AbortSignal.any([abort, deadline]), errorLabel: 'Usage trends API',
     }),
-  ), 'SourceLab did not respond to the usage trends request.');
+  ), 'VersionLab did not respond to the usage trends request.');
 }

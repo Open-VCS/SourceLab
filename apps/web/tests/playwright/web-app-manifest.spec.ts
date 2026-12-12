@@ -22,8 +22,8 @@ test('production surface advertises an instance-scoped web app on nested pages',
   expect(response.ok()).toBe(true);
   const data = manifestSchema.parse(await response.json());
   expect(data).toMatchObject({
-    name: 'SourceLab',
-    short_name: 'SourceLab',
+    name: 'VersionLab',
+    short_name: 'VersionLab',
     display: 'standalone',
     icons: [
       { sizes: '192x192', type: 'image/png' },

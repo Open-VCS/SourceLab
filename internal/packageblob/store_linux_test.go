@@ -262,7 +262,7 @@ func TestPackageStorageBackupGuardAndProgressingCleanup(t *testing.T) {
 }
 
 func TestPackageStagingKernelWriteFailure(t *testing.T) {
-	const childRoot = "SOURCELAB_BLOB_WRITE_FAILURE_TEST_ROOT"
+	const childRoot = "VERSIONLAB_BLOB_WRITE_FAILURE_TEST_ROOT"
 	if root := os.Getenv(childRoot); root != "" {
 		s, err := Open(root)
 		if err != nil {

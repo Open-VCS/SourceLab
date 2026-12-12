@@ -4,7 +4,7 @@ import { chromium, expect } from '@playwright/test';
 
 const [base, first, second, comparisonHead] = process.argv.slice(2);
 const browser = await chromium.launch({
-  ...(process.env.SOURCELAB_TEST_CHROMIUM ? { executablePath: process.env.SOURCELAB_TEST_CHROMIUM } : {}),
+  ...(process.env.VERSIONLAB_TEST_CHROMIUM ? { executablePath: process.env.VERSIONLAB_TEST_CHROMIUM } : {}),
 });
 const digest = async (page, canvas) => {
   await canvas.evaluate((el) => el.blur());

@@ -7,7 +7,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/Open-VCS/SourceLab/internal/mirrorpolicy"
+	"github.com/Open-VCS/VersionLab/internal/mirrorpolicy"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
@@ -184,7 +184,7 @@ func saveIntent(ctx context.Context, db *gorm.DB, job Job, state checkpoint, now
 	return nil
 }
 
-// ResolutionRecord is committed in the same transaction as the SourceLab PR.
+// ResolutionRecord is committed in the same transaction as the VersionLab PR.
 // It ensures a normal pull request cannot be substituted for a mirror review.
 type ResolutionRecord struct {
 	PullID       string `gorm:"size:36;primaryKey"`

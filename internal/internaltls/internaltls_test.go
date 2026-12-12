@@ -416,7 +416,7 @@ func newTestCA(t *testing.T, cn string, parent *testCA, notBefore, notAfter time
 	}
 	template := &x509.Certificate{
 		SerialNumber:          testSerial(t),
-		Subject:               pkix.Name{CommonName: cn, Organization: []string{"SourceLab Test"}},
+		Subject:               pkix.Name{CommonName: cn, Organization: []string{"VersionLab Test"}},
 		NotBefore:             notBefore,
 		NotAfter:              notAfter,
 		KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageCRLSign,
@@ -447,7 +447,7 @@ func newTestLeaf(t *testing.T, ca *testCA, dnsNames []string, ips []net.IP, notB
 	}
 	template := &x509.Certificate{
 		SerialNumber: testSerial(t),
-		Subject:      pkix.Name{CommonName: dnsNames[0], Organization: []string{"SourceLab Test"}},
+		Subject:      pkix.Name{CommonName: dnsNames[0], Organization: []string{"VersionLab Test"}},
 		NotBefore:    notBefore,
 		NotAfter:     notAfter,
 		KeyUsage:     x509.KeyUsageDigitalSignature,

@@ -6,13 +6,13 @@ on the right. On narrow screens, the panels stack. The workspace navigation
 remembers its collapse state for this user in this browser.
 
 - **Issues** shows assigned open issues and accessible issue listings. Issue
-  assignees are managed on the issue itself, using SourceLab's existing
+  assignees are managed on the issue itself, using VersionLab's existing
   repository permissions.
 - **Pull requests** shows assigned, review requested, and created-by-you
   requests. Open **New pull request**, pick a repository you can write to,
   and select two different Lore branches with commits. For managed
   repositories these choices are read from the actual native Lore remote.
-  SourceLab stores the request and the two comparison revision hashes. When you
+  VersionLab stores the request and the two comparison revision hashes. When you
   start from a repository's **Pull requests** or **Branches** page, creation
   and review stay in that repository. You do not need to pick it again.
 - The pull request has a Markdown description, discussion with Markdown
@@ -46,7 +46,7 @@ remote branch tips on subsequent visits. A changed tip not otherwise recorded
 appears once, as observed Activity without a claimed pusher, push timestamp,
 or guarantee of intermediates. Branch creation/deletion and merges done
 externally are not inferred from the tip. Use the recorded PR merge event for
-merges made in SourceLab.
+merges made in VersionLab.
 
 Web merge uses unchanged pinned revisions, an isolated checkout, and stock
 Lore's non-force conditional push. It does not include a newer source commit
@@ -54,7 +54,7 @@ that wins a concurrent push. Lore rejects an outdated target. Linked
 repositories and oversized source/target views are not merged here. Resolve
 conflicts or update stale branches in Lore and open a new request for the
 new hashes; older requests may need recreation to capture stable branch IDs.
-SourceLab records a specific candidate before pushing and verifies it at the
+VersionLab records a specific candidate before pushing and verifies it at the
 target before marking the request merged; a retry reconciles that same
 candidate, not a newly generated merge. Existing pull requests without captured revision hashes
 retain their discussion but do not show a misleading comparison.
@@ -79,7 +79,7 @@ existing pull requests or reviews.
 
 A participant can contribute at most one approval. The author, suspended
 users, and users without current repository participation do not count.
-SourceLab uses the latest approval or request for changes from each
+VersionLab uses the latest approval or request for changes from each
 participant; an ordinary comment does not replace a verdict. Active requests
 for changes still block merging even when the minimum is zero. The same rule
 is applied at readiness, when reserving a candidate, and again just before
@@ -91,16 +91,16 @@ A blank commit template keeps the built-in message. For example:
 ```text
 Merge %{source_branch} into %{target_branch}: %{title}
 
-SourceLab pull request %{id}
+VersionLab pull request %{id}
 ```
 
 The four variables shown above are the only supported names. The expanded
 message is passed as literal text to the official Lore client; it is not
-a shell command or a script. The saved template applies when SourceLab
+a shell command or a script. The saved template applies when VersionLab
 prepares a new candidate; retrying an already prepared candidate retains its
 original commit hash and message.
 
-These rules apply to **SourceLab web merges**, not direct native Lore pushes.
+These rules apply to **VersionLab web merges**, not direct native Lore pushes.
 An existing repository upgrades additively: the approval minimum defaults
 to zero and the message stays unchanged until a repository administrator
 configures a template. No repository content or review history is rewritten.

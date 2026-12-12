@@ -28,5 +28,5 @@ export function listAdminTeams(q: string, after: string | null, lifecycle: Abort
       errorLabel: 'Team directory API',
       signal: AbortSignal.any([signal, lifecycle]),
     }),
-  ), 'SourceLab did not respond to the Team directory request.');
+  ), 'VersionLab did not respond to the Team directory request.');
 }

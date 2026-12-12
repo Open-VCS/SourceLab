@@ -9,7 +9,7 @@ Suggestions do not add approvals or change review status.
 
 A writer can confirm **Apply suggestion** while the pull request still
 identifies that revision and its native source branch has exactly the same
-tip. SourceLab commits only the selected file on the source branch, not the
+tip. VersionLab commits only the selected file on the source branch, not the
 target. It preserves the original line endings and all bytes outside the
 selection. After applying, use **Refresh source** to review the new revision;
 the repository’s existing approval invalidation policy applies on refresh.
@@ -22,7 +22,7 @@ binary files, mixed line endings, linked repository trees and unsafe paths.
 The stock Lore client checks out the exact source pin in private scratch,
 stages just the existing path, and verifies the single parent, one-file
 native delta and committed bytes. Plain branch-ID push is non-forced:
-SourceLab never overwrites a concurrent native advance. A prepared attempt
+VersionLab never overwrites a concurrent native advance. A prepared attempt
 survives a retry; success is recorded only if the exact commit is confirmed
 on the source branch or its verified first-parent history. The web request is
 cancellable and bounded to 90 seconds.

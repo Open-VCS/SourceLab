@@ -10,7 +10,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
+	"github.com/Open-VCS/VersionLab/internal/instanceconfig"
 )
 
 const (
@@ -148,7 +148,7 @@ func (s *Server) patchPullSettings(w http.ResponseWriter, r *http.Request) {
 // inserted as plain text, never interpreted as another placeholder or shell.
 func renderMergeMessage(template string, pull mergePullRecord) (string, error) {
 	if template == "" {
-		return "Merge SourceLab pull request " + pull.ID, nil
+		return "Merge VersionLab pull request " + pull.ID, nil
 	}
 	if utf8.RuneCountInString(template) > maxMergeMessageTemplate {
 		return "", errors.New("merge message template must be at most 1,000 characters")

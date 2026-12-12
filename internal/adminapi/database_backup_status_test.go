@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Open-VCS/SourceLab/internal/authapi"
-	"github.com/Open-VCS/SourceLab/internal/backup"
+	"github.com/Open-VCS/VersionLab/internal/authapi"
+	"github.com/Open-VCS/VersionLab/internal/backup"
 )
 
 func TestIndependentDatabaseBackupStatusRequiresAdminAndHasSeparateProvider(t *testing.T) {
@@ -28,7 +28,7 @@ func TestIndependentDatabaseBackupStatusRequiresAdminAndHasSeparateProvider(t *t
 				return backup.ScheduleStatus{}, errors.New("credential with abs path /absolute/private/container")
 			}
 			return backup.ScheduleStatus{Enabled: true, Scope: backup.ScopeDatabase, Mode: backup.ModeFull,
-				Runner: "online", Result: "verified", Archive: "sourcelab-sql-database-fixture.tar.gz"}, nil
+				Runner: "online", Result: "verified", Archive: "versionlab-sql-database-fixture.tar.gz"}, nil
 		},
 	})
 	const route = "/api/v1/admin/backups/database"

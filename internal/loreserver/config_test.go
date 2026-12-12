@@ -40,7 +40,7 @@ func TestPublicRequiresExplicitAuthAndProbe(t *testing.T) {
 	}
 
 	base.Auth = AuthConfig{
-		Issuers:  []string{"https://sourcelab.example/oidc"},
+		Issuers:  []string{"https://versionlab.example/oidc"},
 		Audience: []string{"lore"},
 	}
 	if _, err := New(base); !errors.Is(err, ErrPublicAuthRequired) {
@@ -50,7 +50,7 @@ func TestPublicRequiresExplicitAuthAndProbe(t *testing.T) {
 	base.Auth.ResourceClaim = "resources"
 	base.Auth.OIDC = &OIDCConfig{
 		ClientID:         "lore",
-		ResourceTemplate: "https://sourcelab.example/partitions/{id}",
+		ResourceTemplate: "https://versionlab.example/partitions/{id}",
 	}
 	if _, err := New(base); !errors.Is(err, ErrPublicAuthRequired) {
 		t.Fatalf("public without readiness probe error = %v", err)
@@ -66,11 +66,11 @@ func TestPublicRequiresExplicitAuthAndProbe(t *testing.T) {
 	body := renderConfig(s.Config())
 	for _, want := range []string{
 		"[server.auth]",
-		`jwt_issuer = "https://sourcelab.example/oidc"`,
+		`jwt_issuer = "https://versionlab.example/oidc"`,
 		`jwt_audience = ["lore"]`,
 		`resource_claim = "resources"`,
 		"[server.auth.oidc]",
-		`resource_template = "https://sourcelab.example/partitions/{id}"`,
+		`resource_template = "https://versionlab.example/partitions/{id}"`,
 		`host = "0.0.0.0"`,
 	} {
 		if !strings.Contains(body, want) {
@@ -87,7 +87,7 @@ func TestPublicRequiresToolingGrantsWithoutPerRepositoryAuth(t *testing.T) {
 			return nil
 		}),
 		Auth: AuthConfig{
-			Issuers:  []string{"https://sourcelab.example/oidc"},
+			Issuers:  []string{"https://versionlab.example/oidc"},
 			Audience: []string{"lore"},
 			OIDC:     &OIDCConfig{ClientID: "lore"},
 		},
@@ -109,10 +109,10 @@ func TestAuthURLDisablesImplicitActions(t *testing.T) {
 			return nil
 		}),
 		Auth: AuthConfig{
-			Issuers:         []string{"https://sourcelab.example/oidc"},
+			Issuers:         []string{"https://versionlab.example/oidc"},
 			Audience:        []string{"lore"},
-			JWKSEndpoint:    "https://sourcelab.example/jwks",
-			AuthURL:         "https://sourcelab.example/grpc",
+			JWKSEndpoint:    "https://versionlab.example/jwks",
+			AuthURL:         "https://versionlab.example/grpc",
 			ImplicitActions: []string{"write"},
 		},
 	}
@@ -156,11 +156,11 @@ func TestRenderConfigStoresAndTimeouts(t *testing.T) {
 }
 
 func TestConfigFromEnvLegacyNames(t *testing.T) {
-	t.Setenv("SOURCELAB_LORE_SERVER_BINARY", "/opt/lore/loreserver")
-	t.Setenv("SOURCELAB_LORE_DATA_ROOT", filepath.Join(t.TempDir(), "lore"))
-	t.Setenv("SOURCELAB_LORE_PORT", "4444")
-	t.Setenv("SOURCELAB_LORE_HEALTH_PORT", "4445")
-	t.Setenv("SOURCELAB_LORE_BIND_HOST", "127.0.0.1")
+	t.Setenv("VERSIONLAB_LORE_SERVER_BINARY", "/opt/lore/loreserver")
+	t.Setenv("VERSIONLAB_LORE_DATA_ROOT", filepath.Join(t.TempDir(), "lore"))
+	t.Setenv("VERSIONLAB_LORE_PORT", "4444")
+	t.Setenv("VERSIONLAB_LORE_HEALTH_PORT", "4445")
+	t.Setenv("VERSIONLAB_LORE_BIND_HOST", "127.0.0.1")
 	cfg, err := ConfigFromEnv().normalized()
 	if err != nil {
 		t.Fatal(err)
@@ -212,10 +212,10 @@ func TestRenderConfigOmitsOTLPExporterByDefault(t *testing.T) {
 }
 
 func TestConfigFromEnvOTLPExporter(t *testing.T) {
-	t.Setenv("SOURCELAB_LORE_DATA_ROOT", filepath.Join(t.TempDir(), "lore"))
-	t.Setenv("SOURCELAB_LORE_OTLP_ENDPOINT", "https://collector.example:4317")
-	t.Setenv("SOURCELAB_LORE_OTLP_QUEUE_SIZE", "1024")
-	t.Setenv("SOURCELAB_LORE_OTLP_TIMEOUT_MILLIS", "7500")
+	t.Setenv("VERSIONLAB_LORE_DATA_ROOT", filepath.Join(t.TempDir(), "lore"))
+	t.Setenv("VERSIONLAB_LORE_OTLP_ENDPOINT", "https://collector.example:4317")
+	t.Setenv("VERSIONLAB_LORE_OTLP_QUEUE_SIZE", "1024")
+	t.Setenv("VERSIONLAB_LORE_OTLP_TIMEOUT_MILLIS", "7500")
 	cfg, err := ConfigFromEnv().normalized()
 	if err != nil {
 		t.Fatal(err)

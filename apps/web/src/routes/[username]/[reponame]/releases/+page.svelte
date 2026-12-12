@@ -179,7 +179,7 @@
   const date = (value: string) => new Date(value).toLocaleDateString(undefined, { dateStyle: 'medium', timeZone: 'UTC' });
 </script>
 
-<svelte:head><title>Releases · {page.params.reponame} · SourceLab</title></svelte:head>
+<svelte:head><title>Releases · {page.params.reponame} · VersionLab</title></svelte:head>
 
 <div class="releases">
   <header class="heading">

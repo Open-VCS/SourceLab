@@ -14,7 +14,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/Open-VCS/SourceLab/internal/repositoryhook"
+	"github.com/Open-VCS/VersionLab/internal/repositoryhook"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"

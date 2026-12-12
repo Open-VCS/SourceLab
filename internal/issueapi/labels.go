@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Open-VCS/SourceLab/internal/issuelabel"
+	"github.com/Open-VCS/VersionLab/internal/issuelabel"
 	"gorm.io/gorm"
 )
 

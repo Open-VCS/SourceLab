@@ -41,11 +41,11 @@ editor release. Cooked, unversioned, unsupported-version, linked, damaged
 or oversized files are not inspected. **Raw** and **Download original**
 still use the normal permission-checked repository paths.
 
-The 4 MiB limit applies to preview only. SourceLab verifies access and the
+The 4 MiB limit applies to preview only. VersionLab verifies access and the
 exact owned Lore file and its size before staging any bytes. Opening an eligible
 file transfers it and a bounded WASM module to a browser worker. The worker's policy allows no network; the module has no
 imports, is limited to 32 MiB of linear memory, and is terminated after
-two seconds of inspection. SourceLab never runs the Unreal parser or a
+two seconds of inspection. VersionLab never runs the Unreal parser or a
 Rust runtime on the server. Disabling the plugin prevents new preview
 requests; no browser parser is started or fetched when the preview is off
 or no eligible file is open.
@@ -58,7 +58,7 @@ directly from source for a deployment that uses this viewer, install
 Rust 1.91.1 with `wasm32-unknown-unknown`, run
 `scripts/build-unreal-metadata-wasm.sh`, then build the frontend normally.
 The module is generated and ignored by Git. The opt-in setting is
-`[preview_plugins] unreal = true` or `SOURCELAB_PREVIEW_UNREAL=true`.
+`[preview_plugins] unreal = true` or `VERSIONLAB_PREVIEW_UNREAL=true`.
 
 The parser is [rust-uasset 0.2.1](https://docs.rs/rust-uasset/0.2.1/rust_uasset/)
 (MIT-0), pinned with checksums in Cargo.lock. Local fixture tests use the
@@ -70,18 +70,18 @@ original GRT manager Blueprint and startup map from the MIT-licensed
 Download only the pinned
 SHA-256-verified fixtures with
 `scripts/fetch-unreal-metadata-fixtures.sh /absolute/disposable/directory`.
-Set `SOURCELAB_TEST_UNREAL_FIXTURES` to that directory for the browser checks
+Set `VERSIONLAB_TEST_UNREAL_FIXTURES` to that directory for the browser checks
 and the native Lore integration test. To run the compiled file view against
 the real repository API, set the native Lore binary variables and run from
 the repository root after building the WASM and web app:
 
 ```sh
-SOURCELAB_TEST_UNREAL_WEB_ROOT="$PWD/apps/web/build" \
-SOURCELAB_TEST_UNREAL_BROWSER="$PWD/apps/web/scripts/native-unreal-file-browser.mjs" \
+VERSIONLAB_TEST_UNREAL_WEB_ROOT="$PWD/apps/web/build" \
+VERSIONLAB_TEST_UNREAL_BROWSER="$PWD/apps/web/scripts/native-unreal-file-browser.mjs" \
 go test ./internal/repoapi -run TestOfficialUnrealPreviewOwnExactRevision -v
 ```
 
-No fixture binaries are committed to SourceLab.
+No fixture binaries are committed to VersionLab.
 
 ## Editor graphs and authored material overrides
 
@@ -139,7 +139,7 @@ and slot class in recorded order. If a reference is unreadable or a traversal
 limit is reached, the visible tree is marked partial. A hierarchy is displayed
 only where a valid authored root is available.
 
-SourceLab does not render the Designer canvas or resolve custom widget classes,
+VersionLab does not render the Designer canvas or resolve custom widget classes,
 layout defaults, styles, bindings or assets. The current tree is a single
 revision view, not a hierarchy diff. The first tested panel fixture is the
 MIT Concordia `TackPlayer_HUD` UE 5.0.3 Widget Blueprint, with a Canvas Panel,
@@ -149,12 +149,12 @@ configuration key, environment variable and existing enablement are unchanged.
 ### Blueprint graph conflicts in pull requests
 
 When Lore reports a merge conflict for an Unreal file modified at the same
-path on both branches, SourceLab uses Lore’s reported common ancestor to
+path on both branches, VersionLab uses Lore’s reported common ancestor to
 compare the exact ancestor, target and source versions. The side-by-side
 Blueprint graph highlights differently changed decoded fields of the same
 stored node or pin. Select a conflict to see all three recorded values.
 Identical edits and changes to different fields aren’t marked as node
 conflicts. Unreadable fields, unknown identities, moves and unsupported graph
 formats are not guessed. A native file conflict remains a conflict even when
-SourceLab can’t verify an overlapping graph edit. This is review evidence,
+VersionLab can’t verify an overlapping graph edit. This is review evidence,
 not an in-browser Unreal asset merge. The Unreal Asset Inspector must be enabled.

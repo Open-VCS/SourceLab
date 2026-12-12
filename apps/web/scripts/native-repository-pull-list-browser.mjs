@@ -8,11 +8,11 @@ const expect = baseExpect.configure({ timeout: 12_000 });
 // Run from TestOfficialBrowserRepositoryPullCreation using an isolated real Lore repository.
 const [origin, repository, basePin, headPin] = process.argv.slice(2);
 const browser = await chromium.launch({
-  ...(process.env.SOURCELAB_TEST_CHROMIUM ? { executablePath: process.env.SOURCELAB_TEST_CHROMIUM } : {}),
+  ...(process.env.VERSIONLAB_TEST_CHROMIUM ? { executablePath: process.env.VERSIONLAB_TEST_CHROMIUM } : {}),
   args: ['--no-sandbox'],
 });
 const pulls = (slug) => `${origin}/owner/${slug}?view=pulls`;
-const evidence = process.env.SOURCELAB_TEST_PR_CONTEXT_EVIDENCE;
+const evidence = process.env.VERSIONLAB_TEST_PR_CONTEXT_EVIDENCE;
 if (evidence) await mkdir(evidence, { recursive: true });
 try {
   for (const [width, colorScheme] of [[1440, 'light'], [390, 'dark']]) {

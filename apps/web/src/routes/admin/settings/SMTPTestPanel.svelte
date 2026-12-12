@@ -18,7 +18,7 @@
       await sendSMTPTest(recipient);
       if (email === recipient) notice = 'The SMTP relay accepted the test message. Check your inbox and spam folder.';
     } catch (cause) {
-      if (email === recipient) error = cause instanceof Error ? cause.message : 'SourceLab could not send the test message.';
+      if (email === recipient) error = cause instanceof Error ? cause.message : 'VersionLab could not send the test message.';
     } finally {
       sending = false;
     }
@@ -28,7 +28,7 @@
 <section class="smtp-test" aria-labelledby="email-delivery-heading">
   <h3 id="email-delivery-heading">Test email delivery</h3>
   {#if !configured}
-    <p>Set the relay address and sender in sourcelab.toml or the deployment environment to send a test message. Setting up the relay does not enable automatic emails.</p>
+    <p>Set the relay address and sender in versionlab.toml or the deployment environment to send a test message. Setting up the relay does not enable automatic emails.</p>
   {:else if !email}
     <p>Your administrator account needs an email address to receive the test.</p>
   {:else}

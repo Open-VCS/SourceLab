@@ -18,9 +18,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Open-VCS/SourceLab/internal/lore"
-	"github.com/Open-VCS/SourceLab/internal/previewplugins"
-	"github.com/Open-VCS/SourceLab/internal/store"
+	"github.com/Open-VCS/VersionLab/internal/lore"
+	"github.com/Open-VCS/VersionLab/internal/previewplugins"
+	"github.com/Open-VCS/VersionLab/internal/store"
 	"github.com/google/uuid"
 )
 
@@ -147,8 +147,8 @@ func TestOfficialRemotePinnedRasterComparison(t *testing.T) {
 		len(comparison.Files) != 1 || comparison.Files[0].Path != "texture.PNG" || !comparison.Files[0].Binary {
 		t.Fatalf("native image diff missing exact pins or binary metadata: %+v", comparison)
 	}
-	if script := os.Getenv("SOURCELAB_TEST_RASTER_BROWSER"); script != "" {
-		root := os.Getenv("SOURCELAB_TEST_RASTER_WEB_ROOT")
+	if script := os.Getenv("VERSIONLAB_TEST_RASTER_BROWSER"); script != "" {
+		root := os.Getenv("VERSIONLAB_TEST_RASTER_WEB_ROOT")
 		mux.HandleFunc("GET /api/v1/auth/me", func(w http.ResponseWriter, _ *http.Request) {
 			writeJSON(w, http.StatusOK, map[string]any{"user": map[string]string{
 				"id": seed.OwnerID, "username": "owner", "email": "owner@example.com",
@@ -156,7 +156,7 @@ func TestOfficialRemotePinnedRasterComparison(t *testing.T) {
 		})
 		mux.HandleFunc("GET /api/v1/instance", func(w http.ResponseWriter, _ *http.Request) {
 			writeJSON(w, http.StatusOK, map[string]any{
-				"name": "SourceLab", "allow_public_registration": true, "default_repository_visibility": "private",
+				"name": "VersionLab", "allow_public_registration": true, "default_repository_visibility": "private",
 			})
 		})
 		mux.HandleFunc("POST /fixture/raster", func(w http.ResponseWriter, r *http.Request) {

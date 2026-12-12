@@ -37,7 +37,7 @@ describe('landing page contract', () => {
     const { container, getByText } = render(LandingPage);
 
     expect(container.querySelector('.landing')).toBeTruthy();
-    expect(getByText('SourceLab')).toBeTruthy();
+    expect(getByText('VersionLab')).toBeTruthy();
     expect(
       container.querySelector('a[href="/explore"]')?.textContent,
     ).toContain('Explore repositories');
@@ -65,7 +65,7 @@ describe('landing page contract', () => {
     expect(source).toContain('href="/register"');
   });
 
-  it('tells the truthful SourceLab story with capabilities and a closing CTA', () => {
+  it('tells the truthful VersionLab story with capabilities and a closing CTA', () => {
     expect(source).toContain('class="capability-band"');
     expect(
       (source.match(/class="feature feature--/g) ?? []).length,
@@ -73,7 +73,7 @@ describe('landing page contract', () => {
     expect(source).toContain('class="closing"');
     expect(source).toContain('Begin where the record begins.');
     expect(source).toContain('Lore-first forge');
-    expect(source).toContain('one SourceLab application');
+    expect(source).toContain('one VersionLab application');
   });
 
   it('does not present fake product data or operational checks', () => {

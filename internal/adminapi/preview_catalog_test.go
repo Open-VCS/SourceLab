@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Open-VCS/SourceLab/internal/plugincatalog"
+	"github.com/Open-VCS/VersionLab/internal/plugincatalog"
 )
 
 func TestPreviewCatalogRequiresAdminAndCSRFAndDoesNotExposeEnvelope(t *testing.T) {
@@ -51,7 +51,7 @@ func TestPreviewCatalogRequiresAdminAndCSRFAndDoesNotExposeEnvelope(t *testing.T
 		t.Fatal(err)
 	}
 	signed := plugincatalog.Envelope{PublicKey: key, Manifest: base64.StdEncoding.EncodeToString(m),
-		Signature: hex.EncodeToString(ed25519.Sign(priv, append([]byte("SourceLab preview-plugin v1\x00"), m...)))}
+		Signature: hex.EncodeToString(ed25519.Sign(priv, append([]byte("VersionLab preview-plugin v1\x00"), m...)))}
 	if r := env.request(http.MethodPost, root+"/packages", admin, signed); r.Code != http.StatusNoContent {
 		t.Fatalf("import %d: %s", r.Code, r.Body)
 	}

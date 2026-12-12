@@ -10,7 +10,7 @@ import (
 	"gorm.io/gorm/logger"
 )
 
-// applicationTables is the set of tables SourceLab creates on a fresh install.
+// applicationTables is the set of tables VersionLab creates on a fresh install.
 // It is kept as an explicit list for startup checks and tests so a schema
 // regression is caught without walking GORM internals.
 var applicationTables = []string{

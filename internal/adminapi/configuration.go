@@ -7,8 +7,8 @@ import (
 	"log"
 	"net/http"
 
-	"github.com/Open-VCS/SourceLab/internal/instance"
-	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
+	"github.com/Open-VCS/VersionLab/internal/instance"
+	"github.com/Open-VCS/VersionLab/internal/instanceconfig"
 )
 
 type configurationUpdate struct {
@@ -63,7 +63,7 @@ func (s *server) updateConfiguration(w http.ResponseWriter, r *http.Request) {
 		writeConfigurationError(w, err)
 		return
 	}
-	log.Printf("sourcelab: instance_admin_audit actor=%s action=update_configuration settings=%d", actor, len(body.Changes))
+	log.Printf("versionlab: instance_admin_audit actor=%s action=update_configuration settings=%d", actor, len(body.Changes))
 	writeJSON(w, http.StatusOK, result)
 }
 
@@ -72,14 +72,14 @@ func writeConfigurationError(w http.ResponseWriter, err error) {
 	case errors.Is(err, errConfigurationAuditUnavailable):
 		writeError(w, http.StatusServiceUnavailable, "configuration was not saved because the audit log is unavailable; check database health and retry")
 	case errors.Is(err, instanceconfig.ErrConflict):
-		writeError(w, http.StatusConflict, "configuration changed; reload the settings page or reload SourceLab's configuration before retrying")
+		writeError(w, http.StatusConflict, "configuration changed; reload the settings page or reload VersionLab's configuration before retrying")
 	case errors.Is(err, instanceconfig.ErrInvalid):
 		// Engine validation diagnostics name keys and rules, never values.
 		writeError(w, http.StatusUnprocessableEntity, err.Error())
 	default:
 		// Filesystem errors can contain operator-only paths. Do not reflect
 		// them or any caller-supplied configuration into the response/log.
-		log.Print("sourcelab: unable to persist instance configuration")
+		log.Print("versionlab: unable to persist instance configuration")
 		writeError(w, http.StatusInternalServerError, "unable to persist configuration; check the configuration directory and file permissions")
 	}
 }

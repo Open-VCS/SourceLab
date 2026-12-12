@@ -4,8 +4,8 @@ import (
 	"context"
 	"errors"
 
-	"github.com/Open-VCS/SourceLab/internal/mirrorbridge"
-	"github.com/Open-VCS/SourceLab/internal/mirrorjob"
+	"github.com/Open-VCS/VersionLab/internal/mirrorbridge"
+	"github.com/Open-VCS/VersionLab/internal/mirrorjob"
 )
 
 func (e localMirrorEndpoint) replayPullPipeline(remote mirrorjob.Endpoint, guard func(context.Context) error) *mirrorjob.ReplayPipeline {

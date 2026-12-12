@@ -20,7 +20,7 @@ const branch = { id: 'a'.repeat(32), name: 'main', category: '', revision: 'c'.r
 async function routeCommon(page: Page, admin = true) {
   await page.route('**/api/v1/**', (route) => route.fulfill({ status: 404, json: { error: 'Not found' } }));
   await page.route('**/api/v1/auth/me', (route) => route.fulfill({ json: { user: { ...user, is_admin: admin } } }));
-  await page.route('**/api/v1/instance', (route) => route.fulfill({ json: { name: 'SourceLab', allow_public_registration: true } }));
+  await page.route('**/api/v1/instance', (route) => route.fulfill({ json: { name: 'VersionLab', allow_public_registration: true } }));
   await page.route('**/api/v1/user/work/recent', (route) => route.fulfill({ status: 204 }));
   await page.route('**/api/v1/repos/by-path/river/renderer', (route) => route.fulfill({ json: repo }));
   await page.route(`${api}/settings*`, (route) => admin ? route.fulfill({ json: {
@@ -48,11 +48,11 @@ const scopes = [
 
 for (const [width, theme, executor] of [[1280, 'light', 'docker'], [390, 'dark', 'kubernetes']] as const) {
   test(`register and revoke ${executor} workers in all three registry scopes at ${width}px`, async ({ page, context, baseURL }, info) => {
-    test.skip(info.project.name !== 'preview', 'Uses intercepted API contracts against the SourceLab frontend.');
+    test.skip(info.project.name !== 'preview', 'Uses intercepted API contracts against the VersionLab frontend.');
     if (!baseURL) throw new Error('Preview URL is required');
     await page.setViewportSize({ width, height: 850 });
     await page.emulateMedia({ colorScheme: theme });
-    await context.addCookies([{ name: 'sourcelab_csrf', value: csrf, url: baseURL }]);
+    await context.addCookies([{ name: 'versionlab_csrf', value: csrf, url: baseURL }]);
     await routeCommon(page);
     await page.route(`${api}/ci-shared-runner-grants`, (route) => route.fulfill({ json: { grants: [], available_access_groups: [] } }));
 
@@ -126,9 +126,9 @@ for (const [width, theme, executor] of [[1280, 'light', 'docker'], [390, 'dark',
 }
 
 test('repository administrator opts in and out, then submits a manual pipeline with exact branch pin and tags', async ({ page, context, baseURL }, info) => {
-  test.skip(info.project.name !== 'preview', 'Uses intercepted API contracts against the SourceLab frontend.');
+  test.skip(info.project.name !== 'preview', 'Uses intercepted API contracts against the VersionLab frontend.');
   if (!baseURL) throw new Error('Preview URL is required');
-  await context.addCookies([{ name: 'sourcelab_csrf', value: csrf, url: baseURL }]);
+  await context.addCookies([{ name: 'versionlab_csrf', value: csrf, url: baseURL }]);
   await routeCommon(page);
   await page.route(`${api}/ci-shared-runners`, (route) => route.fulfill({ json: [] }));
   const instance = { id: uuid('98'), scope: 'instance', scope_id: '', active: false };
@@ -183,7 +183,7 @@ test('repository administrator opts in and out, then submits a manual pipeline w
 });
 
 test('non-admin browsing cannot load registry APIs', async ({ page }, info) => {
-  test.skip(info.project.name !== 'preview', 'Uses intercepted API contracts against the SourceLab frontend.');
+  test.skip(info.project.name !== 'preview', 'Uses intercepted API contracts against the VersionLab frontend.');
   await routeCommon(page, false);
   let calls = 0;
   await page.route('**/ci-shared-runner*', (route) => { calls++; return route.fulfill({ status: 403 }); });

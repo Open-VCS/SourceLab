@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Open-VCS/VersionLab/internal/brandmigration"
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
@@ -178,7 +179,7 @@ func (s *S3Store) CheckObject(ctx context.Context, id string, size int64, digest
 	if err != nil {
 		return s3PublicError(err)
 	}
-	if aws.ToInt64(out.ContentLength) != size || out.Metadata["sourcelab-sha256"] != digest {
+	if aws.ToInt64(out.ContentLength) != size || !packageChecksumMatches(out.Metadata, digest) {
 		return ErrCorrupt
 	}
 	return nil
@@ -206,7 +207,7 @@ func (s *S3Store) Publish(ctx context.Context, staged *Staged, id string) error 
 			ContentType:    aws.String("application/octet-stream"),
 			IfNoneMatch:    aws.String("*"),
 			ChecksumSHA256: aws.String(base64.StdEncoding.EncodeToString(digest)),
-			Metadata:       map[string]string{"sourcelab-sha256": staged.SHA256},
+			Metadata:       map[string]string{"versionlab-sha256": staged.SHA256},
 		})
 		return s3PublicError(err)
 	}); err != nil {
@@ -233,7 +234,7 @@ func (s *S3Store) OpenVerified(ctx context.Context, spool *Store, id string, siz
 		return nil, s3PublicError(err)
 	}
 	defer out.Body.Close()
-	if aws.ToInt64(out.ContentLength) != size || out.Metadata["sourcelab-sha256"] != digest {
+	if aws.ToInt64(out.ContentLength) != size || !packageChecksumMatches(out.Metadata, digest) {
 		return nil, ErrCorrupt
 	}
 	staged, err := spool.Stage(ctx, out.Body, size)
@@ -264,4 +265,12 @@ func (s *S3Store) Delete(ctx context.Context, id string) error {
 	}
 	_, err = s.client.DeleteObject(ctx, &s3.DeleteObjectInput{Bucket: aws.String(s.bucket), Key: aws.String(key)})
 	return s3PublicError(err)
+}
+
+func packageChecksumMatches(metadata map[string]string, digest string) bool {
+	checksum, present := metadata["versionlab-sha256"]
+	if !present {
+		checksum = metadata[brandmigration.PackageChecksumMetadata]
+	}
+	return checksum == digest
 }

@@ -66,7 +66,7 @@
 </script>
 
 <svelte:head>
-  <title>Search — SourceLab</title>
+  <title>Search — VersionLab</title>
 </svelte:head>
 
 <section class="search-page" aria-labelledby="search-title">

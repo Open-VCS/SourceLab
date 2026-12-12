@@ -17,9 +17,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Open-VCS/SourceLab/internal/lore"
-	"github.com/Open-VCS/SourceLab/internal/previewplugins"
-	"github.com/Open-VCS/SourceLab/internal/store"
+	"github.com/Open-VCS/VersionLab/internal/lore"
+	"github.com/Open-VCS/VersionLab/internal/previewplugins"
+	"github.com/Open-VCS/VersionLab/internal/store"
 	"github.com/google/uuid"
 )
 
@@ -271,13 +271,13 @@ func TestOfficialPinnedGLBPreviews(t *testing.T) {
 		len(selection.Files) != 1 || selection.Files[0].Path != "geometry.glb" || !selection.Files[0].Binary {
 		t.Fatalf("expected a native binary change at the exact pins: %+v", selection)
 	}
-	if script := os.Getenv("SOURCELAB_TEST_GLB_BROWSER"); script != "" {
-		root := os.Getenv("SOURCELAB_TEST_GLB_WEB_ROOT")
+	if script := os.Getenv("VERSIONLAB_TEST_GLB_BROWSER"); script != "" {
+		root := os.Getenv("VERSIONLAB_TEST_GLB_WEB_ROOT")
 		mux.HandleFunc("GET /api/v1/auth/me", func(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusOK, map[string]any{"user": map[string]string{"id": seed.OwnerID, "username": "owner", "email": "owner@example.com"}})
 		})
 		mux.HandleFunc("GET /api/v1/instance", func(w http.ResponseWriter, r *http.Request) {
-			writeJSON(w, http.StatusOK, map[string]any{"name": "SourceLab", "allow_public_registration": true, "default_repository_visibility": "private"})
+			writeJSON(w, http.StatusOK, map[string]any{"name": "VersionLab", "allow_public_registration": true, "default_repository_visibility": "private"})
 		})
 		mux.HandleFunc("GET /_app/", http.FileServer(http.Dir(root)).ServeHTTP)
 		mux.HandleFunc("GET /isolated-glb.html", func(w http.ResponseWriter, r *http.Request) {

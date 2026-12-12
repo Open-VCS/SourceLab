@@ -16,7 +16,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/Open-VCS/SourceLab/internal/codesearch"
+	"github.com/Open-VCS/VersionLab/internal/codesearch"
 )
 
 const (
@@ -398,7 +398,7 @@ func (s *Server) buildCodeSearch(ctx context.Context, key codesearch.Key, add fu
 		return codesearch.Coverage{}, err
 	}
 	coverage := codesearch.Coverage{Excluded: excluded}
-	scratch, err := os.MkdirTemp("", "sourcelab-code-search-")
+	scratch, err := os.MkdirTemp("", "versionlab-code-search-")
 	if err != nil {
 		return coverage, err
 	}

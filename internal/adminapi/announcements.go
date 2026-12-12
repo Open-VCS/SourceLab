@@ -12,7 +12,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/Open-VCS/SourceLab/internal/store"
+	"github.com/Open-VCS/VersionLab/internal/store"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
@@ -191,7 +191,7 @@ func (s *server) createAnnouncement(w http.ResponseWriter, r *http.Request) {
 		announcementStorageError(w, "create")
 		return
 	}
-	log.Printf("sourcelab: instance_announcement action=create actor=%s announcement=%s", actor, row.ID)
+	log.Printf("versionlab: instance_announcement action=create actor=%s announcement=%s", actor, row.ID)
 	writeJSON(w, http.StatusCreated, projectAnnouncements([]store.InstanceAnnouncement{row})[0])
 }
 
@@ -220,7 +220,7 @@ func (s *server) updateAnnouncement(w http.ResponseWriter, r *http.Request) {
 	if !announcementMutationResult(w, result, "update") {
 		return
 	}
-	log.Printf("sourcelab: instance_announcement action=update actor=%s announcement=%s", actor, id)
+	log.Printf("versionlab: instance_announcement action=update actor=%s announcement=%s", actor, id)
 	writeJSON(w, http.StatusOK, projectAnnouncements([]store.InstanceAnnouncement{row})[0])
 }
 
@@ -243,7 +243,7 @@ func (s *server) deleteAnnouncement(w http.ResponseWriter, r *http.Request) {
 	if !announcementMutationResult(w, result, "delete") {
 		return
 	}
-	log.Printf("sourcelab: instance_announcement action=delete actor=%s announcement=%s", actor, id)
+	log.Printf("versionlab: instance_announcement action=delete actor=%s announcement=%s", actor, id)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -266,6 +266,6 @@ func (s *server) announcementDB(r *http.Request) *gorm.DB {
 
 func announcementStorageError(w http.ResponseWriter, action string) {
 	// Do not echo database errors: a dialect may embed authored content.
-	log.Printf("sourcelab: instance announcement storage failed (%s)", action)
+	log.Printf("versionlab: instance announcement storage failed (%s)", action)
 	writeError(w, http.StatusInternalServerError, "Unable to access announcements.")
 }

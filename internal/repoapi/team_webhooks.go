@@ -5,7 +5,7 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/Open-VCS/SourceLab/internal/repositoryhook"
+	"github.com/Open-VCS/VersionLab/internal/repositoryhook"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 	"gorm.io/gorm/logger"

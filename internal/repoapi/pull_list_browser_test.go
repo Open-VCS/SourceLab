@@ -10,16 +10,16 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Open-VCS/SourceLab/internal/lore"
-	"github.com/Open-VCS/SourceLab/internal/previewplugins"
-	"github.com/Open-VCS/SourceLab/internal/store"
-	"github.com/Open-VCS/SourceLab/internal/workaccess"
-	"github.com/Open-VCS/SourceLab/internal/workqueue"
+	"github.com/Open-VCS/VersionLab/internal/lore"
+	"github.com/Open-VCS/VersionLab/internal/previewplugins"
+	"github.com/Open-VCS/VersionLab/internal/store"
+	"github.com/Open-VCS/VersionLab/internal/workaccess"
+	"github.com/Open-VCS/VersionLab/internal/workqueue"
 	"github.com/google/uuid"
 )
 
 func TestOfficialBrowserRepositoryPullCreation(t *testing.T) {
-	script, root := os.Getenv("SOURCELAB_TEST_PULL_LIST_BROWSER"), os.Getenv("SOURCELAB_TEST_PULL_LIST_WEB_ROOT")
+	script, root := os.Getenv("VERSIONLAB_TEST_PULL_LIST_BROWSER"), os.Getenv("VERSIONLAB_TEST_PULL_LIST_WEB_ROOT")
 	if script == "" || root == "" {
 		t.Skip("set native browser script and compiled web root to run the pull-list browser integration")
 	}
@@ -47,7 +47,7 @@ func TestOfficialBrowserRepositoryPullCreation(t *testing.T) {
 	seed := seedBase(t, db)
 	base := strings.TrimSuffix(f.remoteURL, "/owner/native-merge")
 	var mainDir, headPin, basePin, sourceID, targetID string
-	fixtures := os.Getenv("SOURCELAB_TEST_UNREAL_FIXTURES")
+	fixtures := os.Getenv("VERSIONLAB_TEST_UNREAL_FIXTURES")
 	readAsset := func(name string) string {
 		data, err := os.ReadFile(filepath.Join(fixtures, name))
 		if err != nil {
@@ -121,7 +121,7 @@ func TestOfficialBrowserRepositoryPullCreation(t *testing.T) {
 		}})
 	})
 	mux.HandleFunc("GET /api/v1/instance", func(w http.ResponseWriter, _ *http.Request) {
-		writeJSON(w, http.StatusOK, map[string]any{"name": "SourceLab", "default_repository_visibility": "private"})
+		writeJSON(w, http.StatusOK, map[string]any{"name": "VersionLab", "default_repository_visibility": "private"})
 	})
 	mux.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
 		http.ServeFile(w, r, filepath.Join(root, "index.html"))

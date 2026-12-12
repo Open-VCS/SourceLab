@@ -10,9 +10,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Open-VCS/SourceLab/internal/clientip"
-	"github.com/Open-VCS/SourceLab/internal/store"
-	"github.com/Open-VCS/SourceLab/internal/websession"
+	"github.com/Open-VCS/VersionLab/internal/clientip"
+	"github.com/Open-VCS/VersionLab/internal/store"
+	"github.com/Open-VCS/VersionLab/internal/websession"
 	"github.com/coreos/go-oidc/v3/oidc"
 	"github.com/google/uuid"
 	"golang.org/x/oauth2"
@@ -26,8 +26,8 @@ const (
 	WebOIDCCompletePath = "/api/v1/auth/oidc/complete"
 	webOIDCUnlinkPath   = "/api/v1/auth/oidc/unlink"
 
-	oidcBindingCookie = "__Host-sourcelab_oidc_flow"
-	oidcPendingCookie = "__Host-sourcelab_oidc_pending"
+	oidcBindingCookie = "__Host-versionlab_oidc_flow"
+	oidcPendingCookie = "__Host-versionlab_oidc_pending"
 	oidcFlowLife      = 5 * time.Minute
 	oidcPendingLife   = 3 * time.Minute
 	oidcSessionLimit  = 8 * time.Hour
@@ -38,7 +38,7 @@ const (
 
 var oidcNetworkSlots = make(chan struct{}, 8)
 var errOIDCFlow = newError(http.StatusUnauthorized, "External sign-in expired or is invalid. Start again.")
-var errOIDCLinkExists = newError(http.StatusConflict, "This SourceLab account or external identity is already linked.")
+var errOIDCLinkExists = newError(http.StatusConflict, "This VersionLab account or external identity is already linked.")
 
 type oidcRequest struct {
 	Action   string `json:"action"`
@@ -83,7 +83,7 @@ func oidcRequestBody(w http.ResponseWriter, r *http.Request) (oidcRequest, error
 
 func (s *server) oidcPostAllowed(w http.ResponseWriter, r *http.Request) bool {
 	if got := r.Header.Get("Origin"); got == "" || got != strings.TrimRight(s.cfg.publicURL, "/") {
-		WriteError(w, errOrigin("external sign-in requires the configured SourceLab origin"))
+		WriteError(w, errOrigin("external sign-in requires the configured VersionLab origin"))
 		return false
 	}
 	if wait := s.loginGuard.takeClient(clientip.LoginKey(r, s.loginProxies)); wait > 0 {
@@ -243,7 +243,7 @@ func (s *server) webOIDCStart(w http.ResponseWriter, r *http.Request) {
 	}
 	if in.Action == oidcSignIn {
 		if _, err := s.authenticatedSession(r); err == nil {
-			WriteError(w, newError(http.StatusConflict, "Sign out of SourceLab before starting another sign-in."))
+			WriteError(w, newError(http.StatusConflict, "Sign out of VersionLab before starting another sign-in."))
 			return
 		}
 	} else {
@@ -446,7 +446,7 @@ func (s *server) webOIDCComplete(w http.ResponseWriter, r *http.Request) {
 		}
 	} else {
 		if _, err := s.authenticatedSession(r); err == nil {
-			WriteError(w, newError(http.StatusConflict, "Sign out of SourceLab before completing another sign-in."))
+			WriteError(w, newError(http.StatusConflict, "Sign out of VersionLab before completing another sign-in."))
 			return
 		}
 	}

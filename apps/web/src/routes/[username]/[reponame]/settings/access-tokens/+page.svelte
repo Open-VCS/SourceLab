@@ -124,7 +124,7 @@
     token.revoked_at ? 'Revoked' : new Date(token.expires_at).getTime() <= Date.now() ? 'Expired' : 'Active';
 </script>
 
-<svelte:head><title>Access tokens · {slug} · SourceLab</title></svelte:head>
+<svelte:head><title>Access tokens · {slug} · VersionLab</title></svelte:head>
 
 <div class="access-tokens">
   <header>
@@ -132,7 +132,7 @@
     <h1 class="page-title">Access tokens</h1>
     <p class="muted">
       Give automation access to this repository using the official Lore CLI.
-      These tokens cannot access other repositories or sign in to SourceLab.
+      These tokens cannot access other repositories or sign in to VersionLab.
     </p>
   </header>
   {#if error}

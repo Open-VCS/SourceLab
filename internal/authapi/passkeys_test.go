@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
-	"github.com/Open-VCS/SourceLab/internal/store"
+	"github.com/Open-VCS/VersionLab/internal/instanceconfig"
+	"github.com/Open-VCS/VersionLab/internal/store"
 	"github.com/go-webauthn/webauthn/protocol"
 )
 
@@ -22,7 +22,7 @@ func TestPasskeyConfigurationAndBrowserChallenge(t *testing.T) {
 	if err = store.Migrate(t.Context(), db); err != nil {
 		t.Fatal(err)
 	}
-	manager, err := instanceconfig.Open(filepath.Join(t.TempDir(), "sourcelab.toml"), instanceconfig.Options{})
+	manager, err := instanceconfig.Open(filepath.Join(t.TempDir(), "versionlab.toml"), instanceconfig.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -7,13 +7,13 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
-	"github.com/Open-VCS/SourceLab/internal/previewplugins"
+	"github.com/Open-VCS/VersionLab/internal/instanceconfig"
+	"github.com/Open-VCS/VersionLab/internal/previewplugins"
 )
 
 func testPreviewManager(t *testing.T, plugins ...previewplugins.ID) *instanceconfig.Manager {
 	t.Helper()
-	manager, err := instanceconfig.Open(filepath.Join(t.TempDir(), "sourcelab.toml"), instanceconfig.Options{
+	manager, err := instanceconfig.Open(filepath.Join(t.TempDir(), "versionlab.toml"), instanceconfig.Options{
 		Getenv: func(string) (string, bool) { return "", false },
 	})
 	if err != nil {

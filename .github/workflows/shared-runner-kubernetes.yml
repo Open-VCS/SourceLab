@@ -4,7 +4,7 @@ on:
   pull_request:
     paths:
       - '.github/workflows/shared-runner-kubernetes.yml'
-      - 'cmd/sourcelab/runner_shared_*_integration_test.go'
+      - 'cmd/versionlab/runner_shared_*_integration_test.go'
       - 'internal/repoapi/ci_pool*'
       - 'internal/cijob/**'
       - 'internal/loreauth/runner_checkout*'
@@ -43,14 +43,14 @@ jobs:
           (
             cd "$dir"
             CGO_ENABLED=0 go build -mod=readonly -trimpath -o "$RUNNER_TEMP/shared-kubernetes-runner" ./cmd/sourcelab-runner
-            CGO_ENABLED=0 GOARCH=amd64 go build -mod=readonly -trimpath -o "$RUNNER_TEMP/sourcelab-job-gate" ./cmd/sourcelab-job-gate
+            CGO_ENABLED=0 GOARCH=amd64 go build -mod=readonly -trimpath -o "$RUNNER_TEMP/versionlab-job-gate" ./cmd/versionlab-job-gate
           )
           scripts/lore-release-archives.sh download amd64 "$RUNNER_TEMP/shared-lore/archives"
           scripts/lore-release-archives.sh install amd64 "$RUNNER_TEMP/shared-lore/archives" "$RUNNER_TEMP/shared-lore/bin"
-          go test -c -o "$RUNNER_TEMP/test-sourcelab" ./cmd/sourcelab
-      - name: Run an actual pinned SourceLab pipeline in a disposable gVisor cluster
+          go test -c -o "$RUNNER_TEMP/test-versionlab" ./cmd/versionlab
+      - name: Run an actual pinned VersionLab pipeline in a disposable gVisor cluster
         env:
-          SOURCELAB_TEST_ACTUAL_KUBE_GATE: "1"
+          VERSIONLAB_TEST_ACTUAL_KUBE_GATE: "1"
         run: |
           set -euo pipefail
           dir="$RUNNER_TEMP/kubernetes-runner"
@@ -59,14 +59,14 @@ jobs:
           mkdir -m 0700 "$credentials"
           sudo mount -t tmpfs -o "uid=$(id -u),gid=$(id -g),mode=0700,size=64M,noswap,nosuid,nodev,noexec" tmpfs "$credentials"
           trap 'sudo umount "$credentials"' EXIT
-          export SOURCELAB_TEST_SHARED_CREDENTIAL_ROOT="$credentials"
-          export SOURCELAB_TEST_KUBERNETES_SHARED_RUNNER="$RUNNER_TEMP/shared-kubernetes-runner"
-          export SOURCELAB_TEST_LORE="$RUNNER_TEMP/shared-lore/bin/lore"
-          export SOURCELAB_TEST_LORESERVER="$RUNNER_TEMP/shared-lore/bin/loreserver"
-          export SOURCELAB_PROOF_GATE_BINARY="$RUNNER_TEMP/sourcelab-job-gate"
-          export SOURCELAB_PROOF_GATE_SHA256="$(sha256sum "$SOURCELAB_PROOF_GATE_BINARY" | cut -d' ' -f1)"
+          export VERSIONLAB_TEST_SHARED_CREDENTIAL_ROOT="$credentials"
+          export VERSIONLAB_TEST_KUBERNETES_SHARED_RUNNER="$RUNNER_TEMP/shared-kubernetes-runner"
+          export VERSIONLAB_TEST_LORE="$RUNNER_TEMP/shared-lore/bin/lore"
+          export VERSIONLAB_TEST_LORESERVER="$RUNNER_TEMP/shared-lore/bin/loreserver"
+          export VERSIONLAB_PROOF_GATE_BINARY="$RUNNER_TEMP/versionlab-job-gate"
+          export VERSIONLAB_PROOF_GATE_SHA256="$(sha256sum "$VERSIONLAB_PROOF_GATE_BINARY" | cut -d' ' -f1)"
           cd "$dir"
           bash scripts/kubernetes-isolation-proof.sh bash -c '
             cd "$GITHUB_WORKSPACE"
-            exec "$RUNNER_TEMP/test-sourcelab" -test.count=1 -test.v -test.run "^TestOfficialSharedRunnerRealKubernetes$"
+            exec "$RUNNER_TEMP/test-versionlab" -test.count=1 -test.v -test.run "^TestOfficialSharedRunnerRealKubernetes$"
           '

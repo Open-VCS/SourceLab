@@ -6,7 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
-	"github.com/Open-VCS/SourceLab/internal/websession"
+	"github.com/Open-VCS/VersionLab/internal/websession"
 	"gorm.io/gorm"
 	"strings"
 	"time"

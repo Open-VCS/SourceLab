@@ -5,8 +5,8 @@ import (
 	"log"
 	"net/http"
 
-	"github.com/Open-VCS/SourceLab/internal/plugincatalog"
-	"github.com/Open-VCS/SourceLab/internal/pluginfetch"
+	"github.com/Open-VCS/VersionLab/internal/plugincatalog"
+	"github.com/Open-VCS/VersionLab/internal/pluginfetch"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -89,6 +89,6 @@ func (s *server) fetchAndImportPreviewPackage(w http.ResponseWriter, r *http.Req
 		return
 	}
 	// Do not record a user-provided destination or raw signed material.
-	log.Printf("sourcelab: preview_catalog actor=%s action=import_package_url", actor)
+	log.Printf("versionlab: preview_catalog actor=%s action=import_package_url", actor)
 	w.WriteHeader(http.StatusNoContent)
 }

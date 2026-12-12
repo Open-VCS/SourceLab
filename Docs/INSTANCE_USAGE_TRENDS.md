@@ -1,12 +1,12 @@
 # Instance usage trends
 
 Open **Stats and usage → Usage trends** as an instance administrator. The
-page charts persisted daily observations of SourceLab user accounts,
+page charts persisted daily observations of VersionLab user accounts,
 repository records and access groups. The historical series counts scoped access groups, not owning teams. Users include suspended accounts; repositories
 include private, archived and other recorded states. An exact counts table
 is available below the charts. Counts can decrease when records are removed.
 
-SourceLab collects the first successful observation at startup or after each
+VersionLab collects the first successful observation at startup or after each
 UTC date boundary. Failed collections are retried hourly while the server
 runs. Each observation uses a single database aggregate query and contains
 only counts, not user or repository details. It does not traverse Lore storage
@@ -28,7 +28,7 @@ To repeat the real Go/Chromium browser check with Playwright Chromium present:
 
 ```sh
 npm --prefix apps/web run build
-SOURCELAB_TEST_USAGE_TRENDS_WEB="$PWD/apps/web/build" \
-SOURCELAB_TEST_USAGE_TRENDS_BROWSER="$PWD/apps/web/scripts/native-usage-trends-browser.mjs" \
-go test ./cmd/sourcelab -run '^TestUsageTrendsBrowser$'
+VERSIONLAB_TEST_USAGE_TRENDS_WEB="$PWD/apps/web/build" \
+VERSIONLAB_TEST_USAGE_TRENDS_BROWSER="$PWD/apps/web/scripts/native-usage-trends-browser.mjs" \
+go test ./cmd/versionlab -run '^TestUsageTrendsBrowser$'
 ```

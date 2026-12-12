@@ -12,13 +12,13 @@ for (const width of [1440, 390]) {
   test(`production surface: package attachments use native authenticated downloads at ${width}px`, async ({ page, context, baseURL }) => {
     if (!baseURL) throw new Error('Expected a preview URL');
     await page.setViewportSize({ width, height: 844 });
-    await context.addCookies([{ name: 'sourcelab_session', value: 'test-session', httpOnly: true, url: baseURL }]);
+    await context.addCookies([{ name: 'versionlab_session', value: 'test-session', httpOnly: true, url: baseURL }]);
     await page.addInitScript(() => {
       Response.prototype.blob = () => { throw new Error('Package download must not create a JavaScript Blob'); };
       URL.createObjectURL = () => { throw new Error('Package download must not create an object URL'); };
     });
     await page.route('**/api/v1/instance', (route) => route.fulfill({ json: {
-      name: 'SourceLab', allow_public_registration: true, default_repository_visibility: 'private',
+      name: 'VersionLab', allow_public_registration: true, default_repository_visibility: 'private',
     } }));
     await page.route('**/api/v1/auth/me', (route) => route.fulfill({ json: { user: {
       id: '00000000-0000-4000-8000-000000000045', username: 'river', email: 'river@example.test',
@@ -48,7 +48,7 @@ for (const width of [1440, 390]) {
       requests++;
       expect(route.request().method()).toBe('GET');
       expect(route.request().isNavigationRequest()).toBe(true);
-      expect((await route.request().allHeaders()).cookie).toContain('sourcelab_session=test-session');
+      expect((await route.request().allHeaders()).cookie).toContain('versionlab_session=test-session');
       if (!available) return route.fulfill({ status: 404, json: { error: 'package not found' } });
       return route.fulfill({
         contentType: 'application/octet-stream', body: payload,

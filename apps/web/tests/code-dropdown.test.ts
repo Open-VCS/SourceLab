@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import CodeDropdown from '../src/routes/[username]/[reponame]/CodeDropdown.svelte';
 
-const remoteUrl = 'lore://example.test/alice/source-lab';
+const remoteUrl = 'lore://example.test/alice/versionlab';
 
 function getInputValue(input: HTMLElement): string {
   if (!(input instanceof HTMLInputElement)) throw new Error('Expected a clone text input');
@@ -78,7 +78,7 @@ describe('CodeDropdown', () => {
 
   it('shows the secure lores scheme for an encrypted remote', async () => {
     // Given a remote advertised over the encrypted Lore transport.
-    const secureRemote = 'lores://lore.example.test/alice/source-lab';
+    const secureRemote = 'lores://lore.example.test/alice/versionlab';
     const view = render(CodeDropdown, { loreRemoteUrl: secureRemote });
     await fireEvent.click(view.getByRole('button', { name: 'Code' }));
 

@@ -6,7 +6,7 @@ import (
 	"errors"
 	"strings"
 
-	"github.com/Open-VCS/SourceLab/internal/workfeed"
+	"github.com/Open-VCS/VersionLab/internal/workfeed"
 	"gorm.io/gorm"
 )
 

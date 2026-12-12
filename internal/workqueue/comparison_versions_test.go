@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Open-VCS/SourceLab/internal/pullversion"
+	"github.com/Open-VCS/VersionLab/internal/pullversion"
 )
 
 func TestPullComparisonHistoryVisibilityAndCursorAfterMerge(t *testing.T) {

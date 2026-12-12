@@ -10,7 +10,7 @@ for (const [width, height, colorScheme] of [[1440, 900, 'light'], [390, 740, 'da
     const footer = page.getByRole('contentinfo');
     const main = page.getByRole('main');
     const error = main.getByRole('region', { name: 'Page not found' });
-    await expect(header.getByRole('link', { name: 'SourceLab home' })).toBeVisible();
+    await expect(header.getByRole('link', { name: 'VersionLab home' })).toBeVisible();
     await expect(footer).toBeVisible();
     await expect(error.getByRole('heading', { name: 'Page not found' })).toBeVisible();
     await expect(error.getByText('404', { exact: true })).toBeVisible();
@@ -33,8 +33,8 @@ for (const [width, height, colorScheme] of [[1440, 900, 'light'], [390, 740, 'da
 }
 
 test('real server: an authenticated session keeps its account navigation on a missing route', async ({ page, context, baseURL }, info) => {
-  test.skip(info.project.name !== 'api', 'Requires a real SourceLab session.');
-  if (!baseURL) throw new Error('SourceLab URL is required');
+  test.skip(info.project.name !== 'api', 'Requires a real VersionLab session.');
+  if (!baseURL) throw new Error('VersionLab URL is required');
   const username = `error-shell-${Date.now().toString(36)}`;
   const registration = await context.request.post('/api/v1/auth/register', {
     headers: { Origin: baseURL },

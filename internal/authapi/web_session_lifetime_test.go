@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
+	"github.com/Open-VCS/VersionLab/internal/instanceconfig"
 	"gorm.io/gorm"
 )
 
@@ -34,7 +34,7 @@ func validateWebSessionCookies(t *testing.T, rec *httptest.ResponseRecorder, dea
 
 func TestAbsoluteWebSessionLifetimeAppliesOnNextSignIn(t *testing.T) {
 	s := newTestServer(t)
-	manager, err := instanceconfig.Open(filepath.Join(t.TempDir(), "sourcelab.toml"), instanceconfig.Options{
+	manager, err := instanceconfig.Open(filepath.Join(t.TempDir(), "versionlab.toml"), instanceconfig.Options{
 		Getenv: func(string) (string, bool) { return "", false },
 	})
 	if err != nil {
@@ -129,8 +129,8 @@ func TestPastDeadlineNeverGeneratesNewAuthenticationCookies(t *testing.T) {
 		rec := httptest.NewRecorder()
 		setAuthCookies(rec, config{}, "session", "csrf", time.Now().Add(duration))
 		both := rec.Result().Cookies()
-		if len(both) != 2 {
-			t.Fatalf("want two cookie deletions, got %d", len(both))
+		if len(both) != 4 {
+			t.Fatalf("want four cookie deletions including legacy, got %d", len(both))
 		}
 		for _, cookie := range both {
 			if cookie.Value != "" || cookie.MaxAge >= 0 {
@@ -145,7 +145,7 @@ func TestPastDeadlineNeverGeneratesNewAuthenticationCookies(t *testing.T) {
 // can in production be waiting for that same database transaction to finish).
 func TestPasswordLoginCapturesLifetimeBeforeDatabaseWrites(t *testing.T) {
 	s := newTestServer(t)
-	manager, err := instanceconfig.Open(filepath.Join(t.TempDir(), "sourcelab.toml"), instanceconfig.Options{
+	manager, err := instanceconfig.Open(filepath.Join(t.TempDir(), "versionlab.toml"), instanceconfig.Options{
 		Getenv: func(string) (string, bool) { return "", false },
 	})
 	if err != nil {

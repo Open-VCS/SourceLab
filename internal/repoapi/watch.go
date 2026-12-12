@@ -3,7 +3,7 @@ package repoapi
 import (
 	"net/http"
 
-	"github.com/Open-VCS/SourceLab/internal/workfeed"
+	"github.com/Open-VCS/VersionLab/internal/workfeed"
 )
 
 func (s *Server) repositoryWatch(w http.ResponseWriter, r *http.Request) {

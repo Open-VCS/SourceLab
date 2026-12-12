@@ -9,8 +9,8 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/Open-VCS/SourceLab/internal/store"
-	"github.com/Open-VCS/SourceLab/internal/teamcreation"
+	"github.com/Open-VCS/VersionLab/internal/store"
+	"github.com/Open-VCS/VersionLab/internal/teamcreation"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -153,7 +153,7 @@ func (s *Server) releaseRepositoryCreation(ctx context.Context, receipt reposito
 		err = query.Delete(&repositoryCreation{}).Error
 	}
 	if err != nil {
-		log.Printf("sourcelab: release repository creation %s: %v", receipt.RepositoryID, err)
+		log.Printf("versionlab: release repository creation %s: %v", receipt.RepositoryID, err)
 	}
 }
 

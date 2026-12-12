@@ -10,7 +10,7 @@ const scanToken = '00000000-0000-4000-8000-000000000044';
 test('production surface loads last-change annotations after the tree and links exact revisions', async ({ page }) => {
   await page.route('**/api/v1/auth/me', (route) => route.fulfill({ status: 401, json: {} }));
   await page.route('**/api/v1/instance', (route) => route.fulfill({ json: {
-    name: 'SourceLab', allow_public_registration: true, default_repository_visibility: 'private',
+    name: 'VersionLab', allow_public_registration: true, default_repository_visibility: 'private',
   } }));
   await page.route(`**/api/v1/repos/by-path${repoPath}`, (route) => route.fulfill({ json: {
     id, project_id: '00000000-0000-4000-8000-000000000043', owner: 'river', slug: 'renderer',

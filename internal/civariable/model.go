@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"github.com/Open-VCS/VersionLab/internal/brandmigration"
 	"regexp"
 	"strings"
 	"unicode/utf8"
@@ -82,7 +83,7 @@ type Payload struct {
 }
 
 func ValidateKey(key string) error {
-	if !validName.MatchString(key) || strings.HasPrefix(key, "SOURCELAB_") ||
+	if !validName.MatchString(key) || strings.HasPrefix(key, "VERSIONLAB_") || strings.HasPrefix(key, brandmigration.EnvPrefix) ||
 		strings.HasPrefix(key, "CI_") || strings.HasPrefix(key, "LORE_") ||
 		strings.HasPrefix(key, "LD_") || strings.HasPrefix(key, "BASH_FUNC_") || reservedBootstrapKey(key) {
 		return fmt.Errorf("%w: use 1–128 uppercase letters, digits or underscores, starting with a letter or underscore; runtime and bootstrap keys are reserved", ErrInvalid)
@@ -137,7 +138,7 @@ func NewVault(key []byte) *Vault {
 		return nil
 	}
 	hash := sha256.New()
-	hash.Write([]byte("sourcelab/repository-ci-variable/v1\x00"))
+	hash.Write([]byte(brandmigration.CIVariableEncryptionContext))
 	hash.Write(key)
 	block, err := aes.NewCipher(hash.Sum(nil))
 	if err != nil {

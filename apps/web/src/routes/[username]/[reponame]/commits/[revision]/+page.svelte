@@ -55,7 +55,7 @@ $effect(() => {
 </script>
 
 <svelte:head>
-  <title>{detail ? detail.summary.split('\n')[0] : 'Commit'} · {owner}/{slug} — SourceLab</title>
+  <title>{detail ? detail.summary.split('\n')[0] : 'Commit'} · {owner}/{slug} — VersionLab</title>
 </svelte:head>
 
 <section class="commit-detail" aria-label="Commit details">

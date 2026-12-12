@@ -105,7 +105,7 @@
   }
 </script>
 
-<svelte:head><title>Default labels · SourceLab</title></svelte:head>
+<svelte:head><title>Default labels · VersionLab</title></svelte:head>
 
 <section class="catalogue" aria-labelledby="default-labels-title">
   <header>

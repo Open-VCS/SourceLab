@@ -54,7 +54,7 @@
 </script>
 
 <svelte:head>
-  <title>Register — SourceLab</title>
+  <title>Register — VersionLab</title>
 </svelte:head>
 
 <AuthPage title="Create your account" titleId="register-title" error={authState.error}>

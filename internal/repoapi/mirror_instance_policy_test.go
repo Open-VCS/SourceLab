@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
-	"github.com/Open-VCS/SourceLab/internal/mirrorjob"
-	"github.com/Open-VCS/SourceLab/internal/mirrorpolicy"
+	"github.com/Open-VCS/VersionLab/internal/instanceconfig"
+	"github.com/Open-VCS/VersionLab/internal/mirrorjob"
+	"github.com/Open-VCS/VersionLab/internal/mirrorpolicy"
 )
 
 func TestInstancePauseBlocksMirrorMutationAndDispatchButKeepsRecovery(t *testing.T) {

@@ -8,17 +8,17 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/Open-VCS/SourceLab/internal/mirrorbridge"
-	"github.com/Open-VCS/SourceLab/internal/mirrorpolicy"
+	"github.com/Open-VCS/VersionLab/internal/mirrorbridge"
+	"github.com/Open-VCS/VersionLab/internal/mirrorpolicy"
 	"gorm.io/gorm"
 )
 
 var (
 	ErrReviewCommitPolicy  = errors.New("mirror resolution pull request blocked by instance commit policy")
-	ErrLocalTipUnavailable = errors.New("SourceLab mirror branch tip unavailable")
-	ErrLocalCheckoutFailed = errors.New("SourceLab mirror checkout could not be opened")
-	ErrLocalManifestFailed = errors.New("SourceLab mirror could not verify pinned tree metadata")
-	ErrLocalSnapshotFailed = errors.New("SourceLab mirror could not read pinned snapshot")
+	ErrLocalTipUnavailable = errors.New("VersionLab mirror branch tip unavailable")
+	ErrLocalCheckoutFailed = errors.New("VersionLab mirror checkout could not be opened")
+	ErrLocalManifestFailed = errors.New("VersionLab mirror could not verify pinned tree metadata")
+	ErrLocalSnapshotFailed = errors.New("VersionLab mirror could not read pinned snapshot")
 )
 
 // Endpoint binds one configured branch to scoped credentials. A nil snapshot

@@ -4,7 +4,7 @@ import { chromium, expect } from '@playwright/test';
 const [origin] = process.argv.slice(2);
 const browser = await chromium.launch({
   args: ['--no-sandbox'],
-  ...(process.env.SOURCELAB_TEST_CHROMIUM ? { executablePath: process.env.SOURCELAB_TEST_CHROMIUM } : {}),
+  ...(process.env.VERSIONLAB_TEST_CHROMIUM ? { executablePath: process.env.VERSIONLAB_TEST_CHROMIUM } : {}),
 });
 try {
   for (const [width, colorScheme] of [[1440, 'light'], [390, 'dark']]) {
@@ -36,7 +36,7 @@ try {
     await expect(pager).toHaveCount(0);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
     await page.close();
-    console.log(`Real SourceLab issue pagination at ${width}px ${colorScheme}: 27 issues, forward/back, filter reset, no horizontal overflow.`);
+    console.log(`Real VersionLab issue pagination at ${width}px ${colorScheme}: 27 issues, forward/back, filter reset, no horizontal overflow.`);
   }
 } finally {
   await browser.close();

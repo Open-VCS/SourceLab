@@ -14,12 +14,12 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/Open-VCS/SourceLab/internal/civariable"
-	"github.com/Open-VCS/SourceLab/internal/lore"
-	"github.com/Open-VCS/SourceLab/internal/mirrorconfig"
-	"github.com/Open-VCS/SourceLab/internal/mirrorjob"
-	"github.com/Open-VCS/SourceLab/internal/repometadata"
-	"github.com/Open-VCS/SourceLab/internal/store"
+	"github.com/Open-VCS/VersionLab/internal/civariable"
+	"github.com/Open-VCS/VersionLab/internal/lore"
+	"github.com/Open-VCS/VersionLab/internal/mirrorconfig"
+	"github.com/Open-VCS/VersionLab/internal/mirrorjob"
+	"github.com/Open-VCS/VersionLab/internal/repometadata"
+	"github.com/Open-VCS/VersionLab/internal/store"
 	"github.com/google/uuid"
 )
 
@@ -538,9 +538,9 @@ func TestBrowseRequiresLore(t *testing.T) {
 }
 
 func TestOfficialLoreCLI(t *testing.T) {
-	binary := os.Getenv("SOURCELAB_TEST_LORE")
+	binary := os.Getenv("VERSIONLAB_TEST_LORE")
 	if binary == "" {
-		t.Skip("set SOURCELAB_TEST_LORE to the official Lore executable")
+		t.Skip("set VERSIONLAB_TEST_LORE to the official Lore executable")
 	}
 	cli, err := lore.Open(binary)
 	if err != nil {

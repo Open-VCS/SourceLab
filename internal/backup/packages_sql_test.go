@@ -13,15 +13,15 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Open-VCS/SourceLab/internal/packageblob"
-	"github.com/Open-VCS/SourceLab/internal/store"
+	"github.com/Open-VCS/VersionLab/internal/packageblob"
+	"github.com/Open-VCS/VersionLab/internal/store"
 )
 
 func TestFilesystemPackagesExternalSQLRoundTrip(t *testing.T) {
-	sourceURL := os.Getenv("SOURCELAB_PACKAGE_TEST_SOURCE_DB")
-	fullURL := os.Getenv("SOURCELAB_PACKAGE_TEST_FULL_DB")
-	resticURL := os.Getenv("SOURCELAB_PACKAGE_TEST_RESTIC_DB")
-	standaloneURL := os.Getenv("SOURCELAB_PACKAGE_TEST_STANDALONE_DB")
+	sourceURL := os.Getenv("VERSIONLAB_PACKAGE_TEST_SOURCE_DB")
+	fullURL := os.Getenv("VERSIONLAB_PACKAGE_TEST_FULL_DB")
+	resticURL := os.Getenv("VERSIONLAB_PACKAGE_TEST_RESTIC_DB")
+	standaloneURL := os.Getenv("VERSIONLAB_PACKAGE_TEST_STANDALONE_DB")
 	if sourceURL == "" && fullURL == "" && resticURL == "" && standaloneURL == "" {
 		t.Skip("requires four dedicated empty external SQL databases")
 	}
@@ -56,7 +56,7 @@ func TestFilesystemPackagesExternalSQLRoundTrip(t *testing.T) {
 		return []Root{{RootKindRepositories, filepath.Join(dir, prefix+"-repos")}, {RootKindLoreData, filepath.Join(dir, prefix+"-lore")}}
 	}
 	cfg := CreateOptions{DatabaseURL: sourceURL, PackageRoot: filepath.Join(dir, "packages"), OutputPath: filepath.Join(dir, "full.tar.gz"),
-		Scope: ScopeFull, SourceLabVersion: "package-sql-test", LoreVersion: "0.15.0", Roots: makeRoots("source")}
+		Scope: ScopeFull, VersionLabVersion: "package-sql-test", LoreVersion: "0.15.0", Roots: makeRoots("source")}
 	for _, root := range cfg.Roots {
 		if err := os.Mkdir(root.Path, 0o700); err != nil {
 			t.Fatal(err)
@@ -223,7 +223,7 @@ func TestFilesystemPackagesExternalSQLRoundTrip(t *testing.T) {
 			t.Fatal(err)
 		}
 		if _, err := Restore(ctx, opts); err == nil || !strings.Contains(err.Error(), "dedicated empty database") {
-			t.Fatalf("existing non-SourceLab database was not refused: %v", err)
+			t.Fatalf("existing non-VersionLab database was not refused: %v", err)
 		}
 		var sentinel int
 		if err := target.QueryRowContext(ctx, "SELECT id FROM existing_inventory").Scan(&sentinel); err != nil || sentinel != 100 {

@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Open-VCS/SourceLab/internal/accountnamespace"
-	"github.com/Open-VCS/SourceLab/internal/repositoryacl"
+	"github.com/Open-VCS/VersionLab/internal/accountnamespace"
+	"github.com/Open-VCS/VersionLab/internal/repositoryacl"
 )
 
 // SQLTokenStore implements TokenStore against the existing lore_tokens table.
@@ -90,7 +90,7 @@ func (d SQLUserDirectory) UserInfo(ctx context.Context, _ string, userIDs []stri
 	return infos, nil
 }
 
-// UserIDByDisplayName resolves a canonical or former SourceLab username to its stable user ID.
+// UserIDByDisplayName resolves a canonical or former VersionLab username to its stable user ID.
 func (d SQLUserDirectory) UserIDByDisplayName(ctx context.Context, _ string, displayName string) (UserInfo, bool, error) {
 	if d.DB == nil {
 		return UserInfo{}, false, errors.New("loreauth: user directory has no database")
@@ -109,7 +109,7 @@ func (d SQLUserDirectory) UserIDByDisplayName(ctx context.Context, _ string, dis
 }
 
 // SQLRepositoryAccess is the default RepositoryAccess implementation. It
-// mirrors SourceLab's repository precedence: owner, explicit collaborator, then
+// mirrors VersionLab's repository precedence: owner, explicit collaborator, then
 // teamNamespace membership. Public repositories grant read to any authenticated
 // caller. An unknown resource grants nothing.
 type SQLRepositoryAccess struct {

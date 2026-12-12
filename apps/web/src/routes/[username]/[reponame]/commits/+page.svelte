@@ -61,7 +61,7 @@ $effect(() => {
 </script>
 
 <svelte:head>
-  <title>Commits · {username}/{reponame} — SourceLab</title>
+  <title>Commits · {username}/{reponame} — VersionLab</title>
 </svelte:head>
 
 {#if authState.status === 'loading' || loading}

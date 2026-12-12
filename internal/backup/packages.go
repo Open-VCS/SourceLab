@@ -13,8 +13,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/Open-VCS/SourceLab/internal/packageblob"
-	"github.com/Open-VCS/SourceLab/internal/store"
+	"github.com/Open-VCS/VersionLab/internal/packageblob"
+	"github.com/Open-VCS/VersionLab/internal/store"
 	"github.com/google/uuid"
 )
 

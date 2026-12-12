@@ -5,7 +5,7 @@ import { chromium, expect } from '@playwright/test';
 // repository, compiled frontend, test session principal and HTTP server.
 const [base, repoId, revision] = process.argv.slice(2);
 const browser = await chromium.launch({
-  ...(process.env.SOURCELAB_TEST_CHROMIUM ? { executablePath: process.env.SOURCELAB_TEST_CHROMIUM } : {}),
+  ...(process.env.VERSIONLAB_TEST_CHROMIUM ? { executablePath: process.env.VERSIONLAB_TEST_CHROMIUM } : {}),
 });
 try {
   for (const [width, theme, extension, type] of [

@@ -5,18 +5,18 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type Request } from '@playwright/test';
 
-const officialLore = process.env.SOURCELAB_TEST_LORE;
+const officialLore = process.env.VERSIONLAB_TEST_LORE;
 const checkout = fileURLToPath(new URL('../../../..', import.meta.url));
-const logoPath = 'apps/web/static/branding/sourcelab.svg';
-const architecturePath = 'Docs/assets/sourcelab-architecture.svg';
+const logoPath = 'apps/web/static/branding/versionlab.svg';
+const architecturePath = 'Docs/assets/versionlab-architecture.svg';
 const files = ['README.md', 'LICENSE', logoPath, architecturePath];
 
-test('renders the unmodified SourceLab README through a native repository on desktop and mobile', async ({ browser, baseURL }, info) => {
-  test.skip(info.project.name !== 'api' || !officialLore, 'Requires real SourceLab with Raster enabled and official Lore.');
-  if (!baseURL || !officialLore) throw new Error('SourceLab and native Lore are required');
+test('renders the unmodified VersionLab README through a native repository on desktop and mobile', async ({ browser, baseURL }, info) => {
+  test.skip(info.project.name !== 'api' || !officialLore, 'Requires real VersionLab with Raster enabled and official Lore.');
+  if (!baseURL || !officialLore) throw new Error('VersionLab and native Lore are required');
   const temporary = await mkdtemp(join(tmpdir(), 'source-readme-html-'));
   const setup = await browser.newContext({ baseURL });
-  const outboundBadgeProxy = process.env.SOURCELAB_TEST_README_BROWSER_PROXY;
+  const outboundBadgeProxy = process.env.VERSIONLAB_TEST_README_BROWSER_PROXY;
   const badgeProxy = outboundBadgeProxy ? { server: outboundBadgeProxy, bypass: 'localhost,127.0.0.1' } : undefined;
   const username = `readme-${Date.now().toString(36)}`;
   try {
@@ -25,7 +25,7 @@ test('renders the unmodified SourceLab README through a native repository on des
       data: { username, email: `${username}@example.test`, password: 'disposable-readme-native-browser-passphrase' },
     });
     expect(signedUp.status()).toBe(201);
-    const csrf = (await setup.cookies()).find(({ name }) => name === 'sourcelab_csrf')?.value;
+    const csrf = (await setup.cookies()).find(({ name }) => name === 'versionlab_csrf')?.value;
     if (!csrf) throw new Error('Expected CSRF cookie');
     const headers = { Origin: baseURL, 'X-CSRF-Token': csrf };
     const project = await setup.request.get('/api/v1/user/default-project');
@@ -62,7 +62,7 @@ test('renders the unmodified SourceLab README through a native repository on des
       '<svg xmlns="http://www.w3.org/2000/svg"><foreignObject><a href="https://untrusted.invalid/svg">bad</a></foreignObject></svg>',
     ].join('\n\n'));
     cli(workspace, 'stage', ...files, untrustedPath);
-    cli(workspace, 'commit', 'Import exact SourceLab README and assets');
+    cli(workspace, 'commit', 'Import exact VersionLab README and assets');
     cli(workspace, 'push');
 
     const readme = await setup.request.get(`/api/v1/repos/${repo.id}/readme`);
@@ -86,19 +86,19 @@ test('renders the unmodified SourceLab README through a native repository on des
         const route = `/${username}/documentation`;
         await page.goto(`${route}#features`);
         const region = page.getByRole('region', { name: 'README.md' });
-        const title = region.getByRole('heading', { level: 1, name: 'SourceLab', exact: true });
+        const title = region.getByRole('heading', { level: 1, name: 'VersionLab', exact: true });
         await expect(title).toBeVisible();
         expect(await title.evaluate((element) => getComputedStyle(element).textAlign)).toBe('center');
         const featureHeading = region.getByRole('heading', { level: 2, name: 'Features', exact: true });
         await expect(featureHeading).toBeInViewport();
-        const logo = region.getByRole('img', { name: 'SourceLab logo', exact: true });
+        const logo = region.getByRole('img', { name: 'VersionLab logo', exact: true });
         await expect(logo).toHaveAttribute('width', '104');
         await logo.scrollIntoViewIfNeeded();
         await expect.poll(() => logo.evaluate((element: HTMLImageElement) => element.naturalWidth)).toBeGreaterThan(0);
         const local = new URL(await logo.getAttribute('src') ?? '', baseURL);
         expect(local.searchParams.get('path')).toBe(logoPath);
         expect(local.searchParams.get('revision')).toBe(document.revision);
-        const architecture = region.getByRole('img', { name: /^SourceLab architecture/ });
+        const architecture = region.getByRole('img', { name: /^VersionLab architecture/ });
         await architecture.scrollIntoViewIfNeeded();
         await expect.poll(() => architecture.evaluate((element: HTMLImageElement) => element.naturalWidth)).toBeGreaterThan(0);
         const goTo = region.getByRole('link', { name: 'Get started', exact: true });
@@ -109,18 +109,18 @@ test('renders the unmodified SourceLab README through a native repository on des
 
         const license = region.getByRole('link', { name: 'GPLv3 licence', exact: true });
         await expect(license).toHaveAttribute('href', new RegExp(`revision=${document.revision}`));
-        expect(await region.getByRole('link', { name: 'Main branch CI', exact: true }).getAttribute('href')).toMatch(/^https:\/\/github\.com\/Open-VCS\/SourceLab\/actions/);
-        for (const label of ['Main branch CI', 'GPLv3 licence', 'SourceLab container on GHCR']) {
+        expect(await region.getByRole('link', { name: 'Main branch CI', exact: true }).getAttribute('href')).toMatch(/^https:\/\/github\.com\/Open-VCS\/VersionLab\/actions/);
+        for (const label of ['Main branch CI', 'GPLv3 licence', 'VersionLab container on GHCR']) {
           const badge = region.getByRole('img', { name: label, exact: true });
           await expect(badge).toHaveAttribute('crossorigin', 'anonymous');
           await expect(badge).toHaveAttribute('referrerpolicy', 'no-referrer');
-          if (process.env.SOURCELAB_TEST_LIVE_README_BADGES === '1') {
+          if (process.env.VERSIONLAB_TEST_LIVE_README_BADGES === '1') {
             await badge.scrollIntoViewIfNeeded();
             await expect.poll(() => badge.evaluate((element: HTMLImageElement) => element.naturalWidth), { timeout: 30_000 }).toBeGreaterThan(0);
           }
         }
 
-        if (process.env.SOURCELAB_TEST_LIVE_README_BADGES === '1') {
+        if (process.env.VERSIONLAB_TEST_LIVE_README_BADGES === '1') {
           expect(badgeRequests).toHaveLength(3);
           for (const request of badgeRequests) {
             const sent = await request.allHeaders();
@@ -128,7 +128,7 @@ test('renders the unmodified SourceLab README through a native repository on des
             expect(sent.referer).toBeUndefined();
           }
         }
-        const evidence = process.env.SOURCELAB_TEST_README_SCREENSHOTS;
+        const evidence = process.env.VERSIONLAB_TEST_README_SCREENSHOTS;
         if (evidence) {
           await mkdir(evidence, { recursive: true });
           await logo.scrollIntoViewIfNeeded();
@@ -151,10 +151,10 @@ test('renders the unmodified SourceLab README through a native repository on des
   }
 });
 
-test('production surface uses the Main CI badge in SourceLab repository READMEs', async ({ page }) => {
+test('production surface uses the Main CI badge in VersionLab repository READMEs', async ({ page }) => {
   const repoID = '10000000-0000-4000-8000-000000000001';
   const revision = 'a'.repeat(64);
-  const badge = 'https://github.com/Open-VCS/SourceLab/actions/workflows/ci.yml/badge.svg';
+  const badge = 'https://github.com/Open-VCS/VersionLab/actions/workflows/ci.yml/badge.svg';
   await page.setViewportSize({ width: 390, height: 844 });
   await page.emulateMedia({ colorScheme: 'dark' });
   await page.route('**/api/v1/auth/me', (route) => route.fulfill({ status: 401, json: { error: 'not signed in' } }));
@@ -183,7 +183,7 @@ test('production surface uses the Main CI badge in SourceLab repository READMEs'
   for (const label of ['Main branch CI', 'Historical branch CI']) {
     const image = page.getByRole('img', { name: label, exact: true });
     await expect(image).toBeVisible();
-    await expect(image).toHaveAttribute('src', 'https://img.shields.io/github/actions/workflow/status/Open-VCS/SourceLab/ci.yml?branch=main');
+    await expect(image).toHaveAttribute('src', 'https://img.shields.io/github/actions/workflow/status/Open-VCS/VersionLab/ci.yml?branch=main');
     await expect(image).toHaveAttribute('crossorigin', 'anonymous');
   }
   await expect(page.getByRole('img', { name: 'Unsupported badge' })).toHaveCount(0);

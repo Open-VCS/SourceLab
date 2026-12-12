@@ -7,11 +7,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Open-VCS/SourceLab/internal/cijob"
-	"github.com/Open-VCS/SourceLab/internal/mergejob"
-	"github.com/Open-VCS/SourceLab/internal/mirrorjob"
-	"github.com/Open-VCS/SourceLab/internal/repositoryhook"
-	"github.com/Open-VCS/SourceLab/internal/store"
+	"github.com/Open-VCS/VersionLab/internal/cijob"
+	"github.com/Open-VCS/VersionLab/internal/mergejob"
+	"github.com/Open-VCS/VersionLab/internal/mirrorjob"
+	"github.com/Open-VCS/VersionLab/internal/repositoryhook"
+	"github.com/Open-VCS/VersionLab/internal/store"
 	"github.com/google/uuid"
 )
 

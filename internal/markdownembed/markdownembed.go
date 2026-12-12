@@ -1,5 +1,5 @@
 // Package markdownembed implements a fixed, opt-in set of external Markdown
-// embeds. SourceLab never fetches or proxies provider content.
+// embeds. VersionLab never fetches or proxies provider content.
 package markdownembed
 
 import (
@@ -7,7 +7,7 @@ import (
 	"net/http"
 	"regexp"
 
-	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
+	"github.com/Open-VCS/VersionLab/internal/instanceconfig"
 )
 
 const (
@@ -34,7 +34,7 @@ func providerURL(policy instanceconfig.MarkdownEmbedProviders, provider, kind, i
 	if provider == "figma" && policy.Figma && figmaID.MatchString(id) {
 		switch kind {
 		case "design", "board", "proto":
-			return figmaOrigin + "/" + kind + "/" + id + "?embed-host=sourcelab"
+			return figmaOrigin + "/" + kind + "/" + id + "?embed-host=versionlab"
 		}
 	}
 	return ""

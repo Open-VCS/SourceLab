@@ -86,7 +86,7 @@ func Start(ctx context.Context, volumePath string) *Sampler {
 	return s
 }
 
-// WrapHTTP tracks only completed SourceLab HTTP response body writes. It
+// WrapHTTP tracks only completed VersionLab HTTP response body writes. It
 // deliberately does not present this count as native Lore or network traffic.
 func (s *Sampler) WrapHTTP(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

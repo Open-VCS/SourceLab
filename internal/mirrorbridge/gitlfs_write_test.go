@@ -121,7 +121,7 @@ func TestGitCandidateWithLFSStreamsDiskFilePastOldLimit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	block := bytes.Repeat([]byte("SourceLab streaming fixture\n"), 4096)
+	block := bytes.Repeat([]byte("VersionLab streaming fixture\n"), 4096)
 	h := sha256.New()
 	var size int64
 	for size <= 65<<20 {

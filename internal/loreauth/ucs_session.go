@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"github.com/Open-VCS/VersionLab/internal/brandmigration"
 	"net/http"
 	"net/url"
 	"strings"
@@ -26,7 +27,7 @@ func validUCSClientState(state string) bool {
 func ucsSessionVerifier(code, state string) string {
 	// Code is canonical fixed-length base64url. Domain-separate this from
 	// normal OAuth device codes and bind redemption to the initiating client.
-	return hashDeviceCode("sourcelab:ucs-auth:" + code + ":" + state)
+	return hashDeviceCode(brandmigration.DeviceSessionContext + code + ":" + state)
 }
 
 func (s *Service) handleStartAuthSession(ctx context.Context, r *http.Request, message []byte) ([]byte, error) {

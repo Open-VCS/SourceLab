@@ -1,22 +1,22 @@
 # Backup and Restore
 
-SourceLab stores application metadata in its SQL database and repository content
+VersionLab stores application metadata in its SQL database and repository content
 in the configured repository storage roots. A complete backup therefore has two
 parts, and the CLI captures both in one archive.
 
 ```sh
-sourcelab backup  /backups/sourcelab-2026-12-06.tar.gz
-sourcelab verify  /backups/sourcelab-2026-12-06.tar.gz
-sourcelab restore /backups/sourcelab-2026-12-06.tar.gz --confirm
+versionlab backup  /backups/versionlab-2026-12-06.tar.gz
+versionlab verify  /backups/versionlab-2026-12-06.tar.gz
+versionlab restore /backups/versionlab-2026-12-06.tar.gz --confirm
 ```
 
-The commands read the same configuration as `serve`: `SOURCELAB_DATABASE_URL`,
-`SOURCELAB_REPOSITORY_ROOT`, and `SOURCELAB_LORE_DATA_ROOT`. Stop SourceLab
+The commands read the same configuration as `serve`: `VERSIONLAB_DATABASE_URL`,
+`VERSIONLAB_REPOSITORY_ROOT`, and `VERSIONLAB_LORE_DATA_ROOT`. Stop VersionLab
 before taking a production backup so repository writes are quiescent; the
 database snapshot itself is consistent while the service is running.
 
 For an XZ archive, use a `.tar.xz` filename; `.tar.gz` remains the default.
-For example: `sourcelab backup /backups/sourcelab.tar.xz --compression-level maximum`.
+For example: `versionlab backup /backups/versionlab.tar.xz --compression-level maximum`.
 Choose `fast`, `balanced` (default), or `maximum`. Verification and restore
 recognize gzip and XZ from the file contents.
 
@@ -24,12 +24,12 @@ recognize gzip and XZ from the file contents.
 
 | Path | Contents |
 | --- | --- |
-| `manifest.json` | Format version, creation time, SourceLab and pinned Lore versions, database backend, archive layout, entry counts, and SHA-256 checksums |
-| `database/sourcelab.db` | SQLite snapshot made with `VACUUM INTO` |
+| `manifest.json` | Format version, creation time, VersionLab and pinned Lore versions, database backend, archive layout, entry counts, and SHA-256 checksums |
+| `database/versionlab.db` | SQLite snapshot made with `VACUUM INTO` |
 | `database/postgres.sql` | PostgreSQL logical dump made with `pg_dump` |
 | `database/mysql.sql` | MySQL/MariaDB logical dump made with `mysqldump` or `mariadb-dump` |
-| `repositories/...` | The configured repository root (`SOURCELAB_REPOSITORY_ROOT`, default `.data/go-lore/repos`) |
-| `lore-data/...` | The configured Lore data root (`SOURCELAB_LORE_DATA_ROOT`, default `.data/lore`) |
+| `repositories/...` | The configured repository root (`VERSIONLAB_REPOSITORY_ROOT`, default `.data/go-lore/repos`) |
+| `lore-data/...` | The configured Lore data root (`VERSIONLAB_LORE_DATA_ROOT`, default `.data/lore`) |
 
 The archive is a gzip- or XZ-compressed tar stream. Every file carries a SHA-256
 checksum in the manifest, and `verify` recomputes every checksum and compares
@@ -39,7 +39,7 @@ backups and verification both stream without loading repositories into memory.
 ### Deliberately excluded
 
 - Database credentials, connection strings, and environment variables.
-- The Lore signing key (`SOURCELAB_LORE_SIGNING_KEY_FILE`, default
+- The Lore signing key (`VERSIONLAB_LORE_SIGNING_KEY_FILE`, default
   `.data/lore-signing-key.pem`). Back it up separately with the same care as the
   database; losing it invalidates tokens already issued to native Lore clients.
 - Files outside the configured repository and Lore data roots.
@@ -57,12 +57,12 @@ the same access controls as the database.
   `pg_dump` from the same or a newer PostgreSQL major version than the server.
 - **MySQL/MariaDB** uses `mysqldump` or `mariadb-dump` with
   `--single-transaction --skip-lock-tables --routines --triggers`.
-- **Repository and Lore data** are read directly from disk. Stop SourceLab (or
+- **Repository and Lore data** are read directly from disk. Stop VersionLab (or
   at least quiesce repository writes) if you need a point-in-time match between
   the database and repository trees. A running service can otherwise record a
   repository row and finish writing its workspace during the archive walk.
 
-The backup output path must be outside both storage roots. SourceLab refuses to
+The backup output path must be outside both storage roots. VersionLab refuses to
 write an archive into repository internals, and it refuses a SQLite database
 that lives inside a storage root because the database file would be archived
 twice and potentially copied while live.
@@ -85,7 +85,7 @@ into `PGPASSWORD`. Set `PGPASSWORD` or use a
 `.pgpass` file when the URL does not contain a password; the commands pass
 `--no-password` so an interactive prompt can never hang an automation.
 MySQL-family tools receive the host, port, user, and database parsed from
-`SOURCELAB_DATABASE_URL`, with the password passed through `MYSQL_PWD` rather
+`VERSIONLAB_DATABASE_URL`, with the password passed through `MYSQL_PWD` rather
 than the process argument list.
 
 If the required tool is missing, the command fails with an explicit error and
@@ -96,13 +96,13 @@ writes nothing.
 `verify` is read-only and safe to run on any archive:
 
 ```sh
-sourcelab verify /backups/sourcelab-2026-12-06.tar.gz
+versionlab verify /backups/versionlab-2026-12-06.tar.gz
 ```
 
 It prints the manifest summary and verifies:
 
 - the manifest format version is supported;
-- SourceLab and pinned Lore versions are present;
+- VersionLab and pinned Lore versions are present;
 - every archive path is relative and cannot traverse outside the restore root;
 - the database artifact is present;
 - the stored entry set exactly matches the manifest;
@@ -112,7 +112,7 @@ It prints the manifest summary and verifies:
 writing a file:
 
 ```sh
-sourcelab backup /backups/plan.tar.gz --dry-run
+versionlab backup /backups/plan.tar.gz --dry-run
 ```
 
 ## Restore
@@ -120,15 +120,15 @@ sourcelab backup /backups/plan.tar.gz --dry-run
 Restore is destructive and requires an explicit confirmation flag:
 
 ```sh
-# 1. Stop the SourceLab service (systemd, container, or process supervisor).
+# 1. Stop the VersionLab service (systemd, container, or process supervisor).
 # 2. Keep the current data directories and database as a rollback copy.
 # 3. Verify before changing anything.
-sourcelab verify /backups/sourcelab-2026-12-06.tar.gz
+versionlab verify /backups/versionlab-2026-12-06.tar.gz
 
 # 4. Restore.
-sourcelab restore /backups/sourcelab-2026-12-06.tar.gz --confirm
+versionlab restore /backups/versionlab-2026-12-06.tar.gz --confirm
 
-# 5. Start SourceLab and confirm readiness.
+# 5. Start VersionLab and confirm readiness.
 curl -fsS http://127.0.0.1:8080/ready
 ```
 
@@ -155,9 +155,9 @@ The database backend recorded in the archive must match the configured backend.
 A SQLite archive cannot be restored into PostgreSQL, and vice versa. Backend
 mismatches are rejected before anything is written.
 
-After restoring across SourceLab versions, run `sourcelab migrate` (or start
+After restoring across VersionLab versions, run `versionlab migrate` (or start
 `serve`, which migrates automatically) so the schema matches the running
-release. The archived SourceLab and Lore versions are recorded for audit; they
+release. The archived VersionLab and Lore versions are recorded for audit; they
 are not used to downgrade binaries.
 
 ## Path safety
@@ -174,7 +174,7 @@ Restore treats archives as untrusted input:
 
 ## Manual alternative
 
-For SQLite, stopping SourceLab and copying the database file plus the
+For SQLite, stopping VersionLab and copying the database file plus the
 `-wal`/`-shm` sidecars and both storage roots is a valid manual backup. The CLI
 is preferred because `VACUUM INTO` produces a single consistent file, the
 manifest records versions and checksums, and restore applies the safety checks
@@ -184,11 +184,11 @@ above.
 
 - Manual CLI archives are full snapshots. For incremental backups, use scheduled restic mode below.
 - Archives are not encrypted; encrypt them with external tooling.
-- PostgreSQL restores require an existing, empty database. SourceLab does not
+- PostgreSQL restores require an existing, empty database. VersionLab does not
   create databases or roles.
 - MySQL/MariaDB restore is not atomic because their DDL statements are not
   transactional.
-- Backup does not quiesce repository writes; stop SourceLab for a strict
+- Backup does not quiesce repository writes; stop VersionLab for a strict
   point-in-time repository snapshot.
 - Restore preserves file modes and symlinks but not numeric ownership, ACLs, or
   extended attributes; run restore as the same service user that owns the
@@ -222,7 +222,7 @@ restic_password_file = "" # operator-only; required for incremental mode
 
 - **Database scope** takes a live, consistent SQL snapshot. It does not
   include repositories, the Lore store, or generated transport certificates.
-  SourceLab checks once per minute after readiness.
+  VersionLab checks once per minute after readiness.
 - **Full scope** adds both repository workspaces and all on-disk Lore data.
   The server never copies a running Lore store or stops itself. An external,
   offline runner is required. Both configured storage roots must exist,
@@ -237,11 +237,11 @@ restic_password_file = "" # operator-only; required for incremental mode
   mode when at-rest encryption is required.
 - **Incremental mode** writes a new independently restorable encrypted restic
   snapshot. Unchanged content is reused from previous snapshots; these are
-  not delta tarballs. SourceLab verifies the new snapshot by fully reading it
+  not delta tarballs. VersionLab verifies the new snapshot by fully reading it
   back through restic. Verification still reads the entire snapshot, so plan
-  for the I/O. SourceLab never prunes incremental snapshots.
+  for the I/O. VersionLab never prunes incremental snapshots.
 - **Full archive retention** is optional. Set `full_keep` (or
-  `SOURCELAB_BACKUPS_FULL_KEEP`) to keep the newest N verified scheduled
+  `VERSIONLAB_BACKUPS_FULL_KEEP`) to keep the newest N verified scheduled
   archives per destination and scope. Rotation runs only after the next full
   archive is verified and safely published, never when saving settings or
   after a failed backup. It only manages archives recorded by this instance
@@ -252,10 +252,10 @@ restic_password_file = "" # operator-only; required for incremental mode
   operator, not a URI/ad hoc network credential. `storage_root` is configured
   at deployment, and administrators select an existing relative directory
   beneath it. Symlinks and storage overlap are rejected. Use a dedicated
-  directory owned by the SourceLab service user with mode `0700`. Keeping it
-  on a separate storage system helps against losing the SourceLab disk.
+  directory owned by the VersionLab service user with mode `0700`. Keeping it
+  on a separate storage system helps against losing the VersionLab disk.
 - **Schedule** is UTC. Choose daily, weekly on a selected weekday, or monthly
-  on a selected day (shorter months use the last day). SourceLab makes at most
+  on a selected day (shorter months use the last day). VersionLab makes at most
   one attempt per scheduled date after the configured time.
   An instance starting later on the same UTC day can catch up. It does not
   queue every missed day or retry indefinitely. Status shows the most recent
@@ -269,22 +269,22 @@ overlay for a host backup mount:
 
 ```yaml
 services:
-  sourcelab:
+  versionlab:
     volumes:
-      - /Services/sourcelab-backups:/backups
+      - /Services/versionlab-backups:/backups
 ```
 
 Create the host directory with the correct owner and access mode before
 mounting it. Verify disk space and keep a separately protected copy of
-`/data/sourcelab.toml`, the signing key, operator-managed secrets and
+`/data/versionlab.toml`, the signing key, operator-managed secrets and
 deployment files. Backup archives and restored database dumps are sensitive.
 
 ### Independent database backups
 
-SourceLab also takes an online, database-only backup independently of the
+VersionLab also takes an online, database-only backup independently of the
 additional schedule above. It is enabled by default and runs at **02:00 UTC
-every day**, or when SourceLab next starts on that UTC date. Repository and
-Lore storage are not included, and this schedule never stops SourceLab.
+every day**, or when VersionLab next starts on that UTC date. Repository and
+Lore storage are not included, and this schedule never stops VersionLab.
 
 Use **Server settings → Database backups** to change its frequency, time,
 archive format, compression preset, destination or retention. This schedule
@@ -298,8 +298,8 @@ or changed on upgrade; disable it yourself if it is no longer needed.
 
 SQLite backups work without additional executables. For PostgreSQL and
 MySQL/MariaDB, install the matching dump client in the **serving runtime**,
-including derived container images, so SourceLab can find it on `PATH`.
-The stock container does not include those tools. SourceLab reports missing
+including derived container images, so VersionLab can find it on `PATH`.
+The stock container does not include those tools. VersionLab reports missing
 tools as backup failures, without blocking the running instance.
 
 ### Host runner for full data scope
@@ -317,18 +317,18 @@ For example, use a host timer or a cron entry every five minutes (adjust the
 paths, and ensure the host service account can run Compose):
 
 ```cron
-*/5 * * * * cd /Services/sourcelab && ./admin/scheduled-backup-compose.sh >>./admin/scheduled-backup.log 2>&1
+*/5 * * * * cd /Services/versionlab && ./admin/scheduled-backup-compose.sh >>./admin/scheduled-backup.log 2>&1
 ```
 
 You can also run the following with the same configuration and volumes when
-the SourceLab and Lore processes have been stopped cleanly:
+the VersionLab and Lore processes have been stopped cleanly:
 
 ```sh
-sourcelab scheduled-backup due
-sourcelab scheduled-backup run --offline
+versionlab scheduled-backup due
+versionlab scheduled-backup run --offline
 ```
 
-The CLI's advisory service lock refuses a concurrent SourceLab process
+The CLI's advisory service lock refuses a concurrent VersionLab process
 using the same configuration path. A hardware outage, host crash or
 `SIGKILL` can interrupt any shell trap; use normal service monitoring and
 restart the service manually if that happens during its maintenance window.
@@ -336,7 +336,7 @@ restart the service manually if that happens during its maintenance window.
 ### Incremental mode prerequisites and restoration
 
 Install restic on `PATH` (tested with stock restic 0.20.0) in the environment
-running the backup command. The stock SourceLab image does not install
+running the backup command. The stock VersionLab image does not install
 restic; use a derived image or a compatible native installation. For
 non-SQLite databases the usual dump tools are still required. Provision a
 strong password as a file readable only by the operator/service user and
@@ -347,7 +347,7 @@ without the file’s password the encrypted backup cannot be recovered.
 Initialize the selected directory **once** using the mounted password file:
 
 ```sh
-export RESTIC_PASSWORD_FILE=/run/secrets/sourcelab-backup-password
+export RESTIC_PASSWORD_FILE=/run/secrets/versionlab-backup-password
 restic --repo /backups init
 ```
 
@@ -356,7 +356,7 @@ ID into a separate private scratch directory. The snapshot is complete
 even though data at rest is deduplicated:
 
 ```sh
-restic --repo /backups snapshots --tag sourcelab
+restic --repo /backups snapshots --tag versionlab
 restic --repo /backups restore <snapshot-id> --target /safe/restore-scratch --verify
 ```
 
@@ -366,12 +366,12 @@ that directory. The manifest lists the database backend and the source
 repository/Lore directory locations when included. Use the restored database
 snapshot (SQLite) or import the SQL dump with the matching native database
 tool into clean destinations. For full data scope, also restore both trees to
-the configured paths while SourceLab is offline. Restore configuration and
+the configured paths while VersionLab is offline. Restore configuration and
 operator secrets separately and confirm startup and representative repos.
 Do not point restic straight at live stores using its restore target.
 
 For a database-only tar archive, use
-`sourcelab restore <archive> --confirm --database-only` after stopping the
+`versionlab restore <archive> --confirm --database-only` after stopping the
 service. This explicit flag acknowledges that the archive cannot recover
 repositories or reconstruct a complete instance; full archives omit the flag.
 
@@ -387,7 +387,7 @@ snapshot and package copy. Stop the service for a quiescent full host snapshot.
 
 Full-scope incremental backups include the same live filesystem package
 objects and paired database snapshot. Restic captures only those verified
-objects, not staging, orphans, or upload leases. SourceLab checks the database
+objects, not staging, orphans, or upload leases. VersionLab checks the database
 and every package digest again from the Restic snapshot before recording
 success. A database-only incremental snapshot cannot be used for deployments
 with filesystem package storage. The separate daily, database-only tar schedule
@@ -396,20 +396,20 @@ still runs and clearly marks external package references.
 Recover a package-aware incremental snapshot into clean destinations with the
 service stopped. First create a private extraction directory (mode 0700), restore
 the exact snapshot ID with Restic's verification, then pass the **relative** path
-to the v2 SourceLab manifest from that extraction to SourceLab:
+to the v2 VersionLab manifest from that extraction to VersionLab:
 
 ```sh
 mkdir -m 700 /safe/restore-scratch
 restic --repo /backups restore <snapshot-id> --target /safe/restore-scratch --verify
-sourcelab restore --restic-extracted --dry-run /safe/restore-scratch data/source.backup-status.json.restic-stage/manifest.json
-sourcelab restore --restic-extracted --confirm /safe/restore-scratch data/source.backup-status.json.restic-stage/manifest.json
+versionlab restore --restic-extracted --dry-run /safe/restore-scratch data/source.backup-status.json.restic-stage/manifest.json
+versionlab restore --restic-extracted --confirm /safe/restore-scratch data/source.backup-status.json.restic-stage/manifest.json
 ```
 
 The manifest's location depends on your original instance path. Supply the
 path shown inside the extracted tree, without a leading slash. Use your
 restored instance configuration to identify the intended package, repository,
 Lore and database destinations; those must be outside the extraction directory.
-SourceLab verifies the paired database and package files again before copying
+VersionLab verifies the paired database and package files again before copying
 anything, then installs the package objects before making the referencing
 database visible. It refuses missing/corrupt objects, differing database
 backends, overwrite, or unpaired database-only restore. Keep the extracted
@@ -422,7 +422,7 @@ transaction; MySQL/MariaDB may leave partially imported SQL state, in which
 case use a newly emptied destination as well.
 
 SQLite snapshots are opened read-only to check that the captured references
-exactly match the package manifest. For PostgreSQL/MySQL/MariaDB, SourceLab
+exactly match the package manifest. For PostgreSQL/MySQL/MariaDB, VersionLab
 captures live reference metadata under the same package write fence and checks
 the exact dump byte count and digest, but does not parse the dump or compare
 its embedded rows independently. Paired full/Restic and fresh standalone restore were also exercised on
@@ -430,9 +430,9 @@ PostgreSQL 17.12, Oracle MySQL Community 8.4.13, and MariaDB 11.8.9 with their o
 The procedure for previous v1 incremental backups is unchanged.
 
 An independent database-only tar can be used after separately recovering the
-original initialized private package volume. With SourceLab stopped, point
+original initialized private package volume. With VersionLab stopped, point
 `packages.storage_root` at that volume and run
-`sourcelab restore <archive> --confirm --database-only`. SourceLab verifies the
+`versionlab restore <archive> --confirm --database-only`. VersionLab verifies the
 archive and takes the package operation lock. It checks every referenced
 object for exact size and SHA-256 before running SQL or installing a database,
 and holds the lock through the import and verification. It does not reconstruct
@@ -443,22 +443,22 @@ test the dump on an external engine.
 
 For PostgreSQL/MySQL/MariaDB, create a dedicated empty database with matching
 engine and tools. Use an account that owns or can fully inspect this database
-and cannot change other databases or server-wide settings. SourceLab
-disables Oracle MySQL GTID export for backups referencing external packages. Do not connect any SourceLab service or other writers to it
-until restore reports success. SourceLab refuses `--overwrite` for database-only
+and cannot change other databases or server-wide settings. VersionLab
+disables Oracle MySQL GTID export for backups referencing external packages. Do not connect any VersionLab service or other writers to it
+until restore reports success. VersionLab refuses `--overwrite` for database-only
 archives that contain external objects, checks that the destination has no
 existing user tables/objects before importing, and compares the restored
 database’s package inventory to the verified manifest before declaring success.
-It does not parse or authenticate SQL dump contents: use only trusted SourceLab
+It does not parse or authenticate SQL dump contents: use only trusted VersionLab
 backups. SHA-256 detects corruption and binds bytes to the supplied manifest; it
 is not a signature for unsigned tar archives. An import failure or inventory
 mismatch can leave state in the newly created dedicated database. Do not use it;
-discard or recreate it before retrying. SourceLab does not replace, promote, or
+discard or recreate it before retrying. VersionLab does not replace, promote, or
 change any existing database automatically.
 
-Before restoring a filesystem package archive, stop SourceLab and configure a
+Before restoring a filesystem package archive, stop VersionLab and configure a
 dedicated private package store via `packages.storage_root` (or
-`SOURCELAB_PACKAGE_STORAGE_ROOT`) on the destination. Restore installs verified,
+`VERSIONLAB_PACKAGE_STORAGE_ROOT`) on the destination. Restore installs verified,
 immutable package objects before installing the referencing database. An
 already present object with the correct digest is reused. If an object at the
 destination is damaged, restore into an empty package store; restore never
@@ -470,7 +470,7 @@ overwrites an existing package object, even with `--overwrite`.
 A full tar archive includes each live S3-backed package and its verified
 database reference, mixed with any existing database and filesystem
 packages. A version-4 package inventory identifies which immutable object
-goes to S3; older SourceLab versions cannot read that archive format. The
+goes to S3; older VersionLab versions cannot read that archive format. The
 manifest does not include endpoint URLs, bucket names, prefixes, or
 credentials. Save your deployment settings and secrets separately. Resetting
 or restoring a package archive never changes credentials or migrates
@@ -484,7 +484,7 @@ empty PostgreSQL/MySQL/MariaDB database when the archive contains S3
 references, and don't use it if import or inventory validation fails.
 If a full restore is interrupted, objects made durable before the database
 install are reusable by a retry. If you abandon an interrupted restore to
-a newly dedicated prefix, clean that abandoned prefix separately; SourceLab
+a newly dedicated prefix, clean that abandoned prefix separately; VersionLab
 cannot prove it owns restore remnants from another target database.
 
 For an independent database-only archive, the payloads must already exist

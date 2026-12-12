@@ -36,7 +36,7 @@ function thumbnailDimensions(image, mime) {
 }
 
 // No requests originate in this worker. The page transfers exact authorized
-// file bytes and the built module. SourceLab serves this worker with no network.
+// file bytes and the built module. VersionLab serves this worker with no network.
 globalThis.addEventListener('message', async ({ data }) => {
   try {
     const { asset, wasm, includeProperties, includeGraphs, includeThumbnail } = data;

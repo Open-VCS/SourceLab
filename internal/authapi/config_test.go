@@ -106,10 +106,10 @@ func TestAdvertisedAuthURL(t *testing.T) {
 }
 
 func TestLoadConfigReadsLoreEndpoints(t *testing.T) {
-	t.Setenv("SOURCELAB_PUBLIC_URL", "https://code.example.com")
-	t.Setenv("SOURCELAB_LORE_PUBLIC_URL", "lore://lore.example.com:44444")
-	t.Setenv("SOURCELAB_LORE_AUTH_URL", "https://auth.example.com/")
-	t.Setenv("SOURCELAB_LORE_PORT", "44444")
+	t.Setenv("VERSIONLAB_PUBLIC_URL", "https://code.example.com")
+	t.Setenv("VERSIONLAB_LORE_PUBLIC_URL", "lore://lore.example.com:44444")
+	t.Setenv("VERSIONLAB_LORE_AUTH_URL", "https://auth.example.com/")
+	t.Setenv("VERSIONLAB_LORE_PORT", "44444")
 
 	cfg := loadConfig()
 	if cfg.lorePublicURL != "lore://lore.example.com:44444" {

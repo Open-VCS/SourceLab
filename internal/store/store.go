@@ -39,9 +39,9 @@ import (
 // DefaultDatabaseURL is the SQLite location used when no database URL is
 // configured. Server startup and operator tools share it so both target the
 // same database by default.
-const DefaultDatabaseURL = "sqlite://./.data/sourcelab.db?mode=rwc"
+const DefaultDatabaseURL = "sqlite://./.data/versionlab.db?mode=rwc"
 
-// Open opens a database using the URL forms that SourceLab accepts
+// Open opens a database using the URL forms that VersionLab accepts
 // and returns its underlying *sql.DB. It is the transitional entry point for
 // packages that have not moved to GORM yet; new code should prefer OpenGORM.
 //
@@ -107,7 +107,7 @@ func OpenGORM(ctx context.Context, databaseURL string) (*gorm.DB, error) {
 		if dbErr != nil {
 			return nil, fmt.Errorf("store: obtain sqlite handle: %w", dbErr)
 		}
-		// SourceLab's SQLite configuration is single-writer/single-node. Keeping
+		// VersionLab's SQLite configuration is single-writer/single-node. Keeping
 		// one pooled connection also makes the PRAGMA setup below stable.
 		db.SetMaxOpenConns(1)
 		db.SetMaxIdleConns(1)
@@ -142,7 +142,7 @@ func OpenGORM(ctx context.Context, databaseURL string) (*gorm.DB, error) {
 	return gormDB, nil
 }
 
-// DatabaseLocation reports the dialect for a SourceLab database URL and, for
+// DatabaseLocation reports the dialect for a VersionLab database URL and, for
 // file-backed SQLite, the database file path. It is the operator-facing
 // counterpart to normalizeDatabaseURL used by backup and restore tooling.
 func DatabaseLocation(databaseURL string) (Dialect, string, error) {

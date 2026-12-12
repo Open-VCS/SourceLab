@@ -11,7 +11,7 @@ import (
 
 // A production database must not be served by old and new binaries at the
 // same time during this rename. The lock serializes new migrators, not old
-// SourceLab processes. Back up the database before upgrading.
+// VersionLab processes. Back up the database before upgrading.
 type schemaRename struct{ old, new string }
 
 var teamTableRenames = []schemaRename{
@@ -120,7 +120,7 @@ func migrateTeamSchema(ctx context.Context, db *sql.DB, dialect Dialect) error {
 	switch dialect {
 	case DialectMySQL:
 		var key string
-		if err := conn.QueryRowContext(ctx, "SELECT SHA2(CONCAT(DATABASE(), ':sourcelab-team-schema-v1'),256)").Scan(&key); err != nil {
+		if err := conn.QueryRowContext(ctx, "SELECT SHA2(CONCAT(DATABASE(), ':versionlab-team-schema-v1'),256)").Scan(&key); err != nil {
 			return err
 		}
 		var locked sql.NullInt64
@@ -128,7 +128,7 @@ func migrateTeamSchema(ctx context.Context, db *sql.DB, dialect Dialect) error {
 			return err
 		}
 		if !locked.Valid || locked.Int64 != 1 {
-			return fmt.Errorf("could not acquire SourceLab team schema migration lock")
+			return fmt.Errorf("could not acquire VersionLab team schema migration lock")
 		}
 		defer func() {
 			release, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -152,7 +152,7 @@ func migrateTeamSchema(ctx context.Context, db *sql.DB, dialect Dialect) error {
 			_, _ = conn.ExecContext(release, "ROLLBACK")
 		}()
 		if dialect == DialectPostgres {
-			if err := exec("SELECT pg_advisory_xact_lock(hashtext(current_database()), hashtext(current_schema() || ':sourcelab-team-schema-v1'))"); err != nil {
+			if err := exec("SELECT pg_advisory_xact_lock(hashtext(current_database()), hashtext(current_schema() || ':versionlab-team-schema-v1'))"); err != nil {
 				return err
 			}
 		}

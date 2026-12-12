@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
+	"github.com/Open-VCS/VersionLab/internal/instanceconfig"
 )
 
 func setPublicVisibility(t *testing.T, m *instanceconfig.Manager, open bool) {
@@ -52,7 +52,7 @@ func TestPublicVisibilityPolicyAppliesToCreationRecoveryAndChanges(t *testing.T)
 	setPublicVisibility(t, m, false)
 	check("POST", path, seed.OwnerID, map[string]string{"slug": "direct-public", "visibility": "public"}, 403, denied)
 	check("POST", path, seed.OwnerID, map[string]string{"slug": "inherited-public"}, 403, denied)
-	check("POST", path, seed.OwnerID, map[string]string{"slug": ".sourcelab"}, 403, denied)
+	check("POST", path, seed.OwnerID, map[string]string{"slug": ".versionlab"}, 403, denied)
 	check("POST", path, seed.OwnerID, map[string]string{"slug": "legacy", "visibility": "private"}, 403, denied)
 	if len(cli.calls) != 0 {
 		t.Fatal("denied public creation started native provisioning")

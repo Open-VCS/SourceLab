@@ -97,7 +97,7 @@
   }
 </script>
 
-<svelte:head><title>Repository administration · SourceLab</title></svelte:head>
+<svelte:head><title>Repository administration · VersionLab</title></svelte:head>
 
 <section class="inventory" aria-labelledby="inventory-title">
 

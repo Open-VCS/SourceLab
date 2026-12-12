@@ -4,12 +4,12 @@
   type RuntimeState = 'loading' | 'healthy' | 'degraded' | 'unavailable';
 
   let runtimeState: RuntimeState = $state('loading');
-  let message = $state('Contacting the SourceLab runtime.');
+  let message = $state('Contacting the VersionLab runtime.');
   let started = false;
 
   const refresh = async (): Promise<void> => {
     runtimeState = 'loading';
-    message = 'Contacting the SourceLab runtime.';
+    message = 'Contacting the VersionLab runtime.';
     try {
       const [, readiness] = await Promise.all([fetchHealth(), fetchReadiness()]);
       runtimeState = readiness.status === 'healthy' ? 'healthy' : 'degraded';

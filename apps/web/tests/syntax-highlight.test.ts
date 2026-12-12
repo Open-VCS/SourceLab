@@ -4,10 +4,10 @@ import { type PatchLine, splitReviewRows } from '../src/lib/repositories/review-
 import { highlightDiff, highlightFence, highlightLines } from '../src/lib/repositories/syntax-highlight';
 import { syntaxLanguage, syntaxLanguageForPath } from '../src/lib/repositories/syntax-language';
 
-describe('SourceLab syntax highlighting', () => {
+describe('VersionLab syntax highlighting', () => {
   it('selects known source, config and shader grammars without guessing unknown files', () => {
     expect([
-      'Source/model.HPP', 'shaders/scene.usf', 'Game.uproject', '.sourcelab-ci.yml',
+      'Source/model.HPP', 'shaders/scene.usf', 'Game.uproject', '.versionlab-ci.yml',
       'infra/Dockerfile.dev', 'CMakeLists.txt', 'report.txt', 'unknown', 'notes.constructor',
     ].map(syntaxLanguageForPath)).toEqual(['cpp', 'cpp', 'json', 'yaml', 'dockerfile', 'cmake', undefined, undefined, undefined]);
     expect(syntaxLanguage('C++')).toBe('cpp');

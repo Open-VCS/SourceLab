@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/Open-VCS/SourceLab/internal/revisionstatus"
+	"github.com/Open-VCS/VersionLab/internal/revisionstatus"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 )

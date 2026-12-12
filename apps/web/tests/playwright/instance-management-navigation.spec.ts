@@ -19,7 +19,7 @@ async function fixture(page: Page, isAdmin: boolean) {
     user: { id: '00000000-0000-4000-8000-000000000001', username: 'operator', email: 'operator@example.test', is_admin: isAdmin },
   } }));
   await page.route('**/api/v1/instance', (route) => route.fulfill({ json: {
-    name: 'SourceLab', allow_public_registration: true, default_repository_visibility: 'private',
+    name: 'VersionLab', allow_public_registration: true, default_repository_visibility: 'private',
   } }));
   await page.route('**/api/v1/admin/stats', (route) => route.fulfill({ json: {
     sampled_at: '2026-12-11T17:04:00Z', version: 'test', database: { backend: 'sqlite' },
@@ -97,7 +97,7 @@ test('ordinary accounts neither see the navigation nor load administrative data'
 test('settings category links use real sections and only one current link', async ({ page }) => {
   await fixture(page, true);
   const settings = [
-    { section: 'instance', key: 'instance.name', label: 'Instance name', type: 'string', value: 'SourceLab' },
+    { section: 'instance', key: 'instance.name', label: 'Instance name', type: 'string', value: 'VersionLab' },
     { section: 'authentication', key: 'authentication.allow_public_registration', label: 'Public registration', type: 'boolean', value: true },
     { section: 'repositories', key: 'repositories.default_visibility', label: 'Default visibility', type: 'string', value: 'private' },
   ];
@@ -113,7 +113,7 @@ test('settings category links use real sections and only one current link', asyn
   const nav = page.getByRole('navigation', { name: 'Instance management' });
   await expect(nav.getByRole('link', { name: 'Server settings' })).toHaveAttribute('aria-current', 'page');
   const filter = page.getByRole('searchbox', { name: 'Find a setting' });
-  await filter.fill('SourceLab unfindable fixture text');
+  await filter.fill('VersionLab unfindable fixture text');
   const account = nav.getByRole('link', { name: 'Account and access' });
   await account.click();
   await expect(page).toHaveURL(/section=authentication$/);

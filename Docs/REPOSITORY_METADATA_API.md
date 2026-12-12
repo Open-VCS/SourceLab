@@ -3,13 +3,13 @@
 Owners and repository administrators can issue a separate **Repository
 metadata API token** from **Repository settings → Access tokens**. Open the
 metadata section below the native Lore tokens, give it a name, choose an
-expiry of 1–365 days, and save the token in a secret store. SourceLab shows it
+expiry of 1–365 days, and save the token in a secret store. VersionLab shows it
 once. Only a signed-in repository administrator can list, issue or revoke a
 token; write actions also require the browser session's CSRF protection.
 
 The only scope is `repository:metadata:read`. The token can call
 `GET /api/v1/repos/{repository-id}/metadata` for its one repository, including
-on instances that require sign-in for browser routes. Use the SourceLab
+on instances that require sign-in for browser routes. Use the VersionLab
 repository UUID displayed next to the example command in settings. The
 response contains the repository UUID, owner username, slug, description,
 visibility and creation timestamp; for a managed repository it can also
@@ -20,11 +20,11 @@ routes otherwise remains the same as for an anonymous request.
 
 ## Use it from the CLI
 
-Build the existing `sourcelabctl` command from the SourceLab repository or
+Build the existing `versionlabctl` command from the VersionLab repository or
 run it where your build is installed:
 
 ```sh
-sourcelabctl metadata https://forge.example.org dfffa6d8-5cc3-4ff0-8bd1-3e7bd826328c
+versionlabctl metadata https://forge.example.org dfffa6d8-5cc3-4ff0-8bd1-3e7bd826328c
 ```
 
 Enter the token when prompted. For automation, send it over standard input
@@ -33,7 +33,7 @@ database connection, doesn't follow redirects, and never accepts the token
 as an argument.
 
 ```sh
-sourcelabctl metadata https://forge.example.org dfffa6d8-5cc3-4ff0-8bd1-3e7bd826328c < /run/secrets/sourcelab_metadata
+versionlabctl metadata https://forge.example.org dfffa6d8-5cc3-4ff0-8bd1-3e7bd826328c < /run/secrets/versionlab_metadata
 ```
 
 If you use the HTTP API directly, supply the token as an
@@ -43,7 +43,7 @@ instance's certificate. Responses cannot be cached.
 
 ## Expiry, access changes, and rotation
 
-SourceLab stores only a hash of the randomly generated token. Each request
+VersionLab stores only a hash of the randomly generated token. Each request
 checks its expiry, revocation, repository identity, repository state, and
 whether the issuer is still an active repository administrator. Archiving a
 repository or removing the administrator's access denies new requests; if
@@ -56,4 +56,4 @@ limited to 32 unexpired, unrevoked tokens per repository with up to 128
 retained records. Issuance can prune the oldest expired or revoked records.
 Creation and revocation are audited without the token or its hash.
 
-The same scope supports the [optional local SourceLab MCP server](SOURCELAB_MCP.md).
+The same scope supports the [optional local VersionLab MCP server](VERSIONLAB_MCP.md).

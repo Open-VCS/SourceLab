@@ -12,7 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/Open-VCS/SourceLab/internal/mirrorbridge"
+	"github.com/Open-VCS/VersionLab/internal/mirrorbridge"
 )
 
 func reviewFileBytes(r io.Reader) ([]byte, error) {
@@ -128,7 +128,7 @@ func (s *Server) makeSuggestionCandidate(ctx context.Context, repo *repository, 
 	if _, err := s.mergeLore(ctx, dir, "", true, "stage", "--", row.Path); err != nil {
 		return "", "", err
 	}
-	events, err = s.mergeLore(ctx, dir, "", true, "commit", "Apply SourceLab review suggestion "+row.ID)
+	events, err = s.mergeLore(ctx, dir, "", true, "commit", "Apply VersionLab review suggestion "+row.ID)
 	if err != nil {
 		return "", "", err
 	}

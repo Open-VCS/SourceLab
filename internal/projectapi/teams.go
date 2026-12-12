@@ -13,10 +13,10 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/Open-VCS/SourceLab/internal/instance"
-	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
-	"github.com/Open-VCS/SourceLab/internal/store"
-	"github.com/Open-VCS/SourceLab/internal/teamcreation"
+	"github.com/Open-VCS/VersionLab/internal/instance"
+	"github.com/Open-VCS/VersionLab/internal/instanceconfig"
+	"github.com/Open-VCS/VersionLab/internal/store"
+	"github.com/Open-VCS/VersionLab/internal/teamcreation"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -524,7 +524,7 @@ func teamError(w http.ResponseWriter, err error) {
 	case errors.Is(err, gorm.ErrDuplicatedKey):
 		writeError(w, errConflict("this team name is already in use"))
 	default:
-		log.Printf("sourcelab: access groups storage operation: %v", err)
+		log.Printf("versionlab: access groups storage operation: %v", err)
 		writeError(w, errInternal("could not update or load teams"))
 	}
 }

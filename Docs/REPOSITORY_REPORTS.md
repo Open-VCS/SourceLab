@@ -13,6 +13,6 @@ to an outside service. The repository owner does not receive the report. The
 queue displays what was reported and the explanation, but not the submitting
 account. Do not paste secrets into a report.
 
-Reports persist in SourceLab's database and participate in normal database
+Reports persist in VersionLab's database and participate in normal database
 backups. The report records the repository path as it was when the report was
 submitted so administrators can still read it after a rename or deletion.

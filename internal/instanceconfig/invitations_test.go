@@ -8,11 +8,11 @@ import (
 )
 
 func TestRegistrationInvitationLifetimeEnvironmentAndPersistence(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "sourcelab.toml")
+	path := filepath.Join(t.TempDir(), "versionlab.toml")
 	open := func(override string) *Manager {
 		t.Helper()
 		m, err := Open(path, Options{Getenv: func(key string) (string, bool) {
-			return override, override != "" && key == "SOURCELAB_REGISTRATION_INVITATION_LIFETIME_HOURS"
+			return override, override != "" && key == "VERSIONLAB_REGISTRATION_INVITATION_LIFETIME_HOURS"
 		}})
 		if err != nil {
 			t.Fatal(err)

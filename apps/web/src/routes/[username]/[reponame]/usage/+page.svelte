@@ -120,7 +120,7 @@
   };
 </script>
 
-<svelte:head><title>Usage · {owner}/{slug} · SourceLab</title></svelte:head>
+<svelte:head><title>Usage · {owner}/{slug} · VersionLab</title></svelte:head>
 
 <div class="usage">
   <header class="usage-heading">
@@ -211,7 +211,7 @@
             busy={paging || calculating} onPage={(value) => { void changeTypePage(value); }} />
         </div>
       {:else}
-        <p class="notice">File type data is not available in this report. Recalculate usage or check your SourceLab version.</p>
+        <p class="notice">File type data is not available in this report. Recalculate usage or check your VersionLab version.</p>
       {/if}
       <footer>
         <p>Last measured <time datetime={usage.measured_at}>{date.format(new Date(usage.measured_at))}</time>.</p>

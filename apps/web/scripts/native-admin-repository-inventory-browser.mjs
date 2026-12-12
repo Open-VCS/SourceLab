@@ -4,7 +4,7 @@ import { chromium, expect as baseExpect } from '@playwright/test';
 const [origin, repo] = process.argv.slice(2);
 const expect = baseExpect.configure({ timeout: 12_000 });
 const browser = await chromium.launch({ args: ['--no-sandbox'],
-  ...(process.env.SOURCELAB_TEST_CHROMIUM ? { executablePath: process.env.SOURCELAB_TEST_CHROMIUM } : {}),
+  ...(process.env.VERSIONLAB_TEST_CHROMIUM ? { executablePath: process.env.VERSIONLAB_TEST_CHROMIUM } : {}),
 });
 try {
   for (const [width, colorScheme] of [[1440, 'light'], [390, 'dark']]) {
@@ -38,7 +38,7 @@ try {
     await expect(page.getByText('private_engine unarchived.', { exact: true })).toBeVisible();
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
     await page.close();
-    console.log(`SourceLab instance admin private archive and restore verified at ${width}px ${colorScheme}`);
+    console.log(`VersionLab instance admin private archive and restore verified at ${width}px ${colorScheme}`);
   }
   const other = await browser.newPage();
   assert.equal((await other.request.post(origin + '/api/v1/auth/login', {

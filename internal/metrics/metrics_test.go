@@ -47,7 +47,7 @@ func TestPrivateMetricsScrape(t *testing.T) {
 		if err != nil || reply.StatusCode != want || reply.Header.Get("Cache-Control") != "no-store" {
 			t.Fatalf("%s %s: status=%d want %d, error=%v", method, path, reply.StatusCode, want, err)
 		}
-		if want != http.StatusOK && strings.Contains(string(body), "sourcelab_http_requests_total") {
+		if want != http.StatusOK && strings.Contains(string(body), "versionlab_http_requests_total") {
 			t.Fatal("failed request exposed metrics")
 		}
 		return string(body)
@@ -71,7 +71,7 @@ func TestPrivateMetricsScrape(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if sample := request("GET", Path, tokenOne, 200); !strings.Contains(sample, "sourcelab_http_requests_in_flight 1\n") {
+	if sample := request("GET", Path, tokenOne, 200); !strings.Contains(sample, "versionlab_http_requests_in_flight 1\n") {
 		t.Error("in-flight request not tracked")
 	}
 	release <- struct{}{}
@@ -81,11 +81,11 @@ func TestPrivateMetricsScrape(t *testing.T) {
 	m.ObserveLore(false)
 	sample := request("GET", Path, tokenOne, 200)
 	for _, line := range []string{
-		`sourcelab_http_requests_total{status_class="2xx"} 1`,
-		"sourcelab_http_request_duration_seconds_count 1",
-		"sourcelab_http_requests_in_flight 0",
-		`sourcelab_readiness_checks_total{dependency="database",result="ready"} 1`,
-		`sourcelab_readiness_checks_total{dependency="lore",result="not_ready"} 1`,
+		`versionlab_http_requests_total{status_class="2xx"} 1`,
+		"versionlab_http_request_duration_seconds_count 1",
+		"versionlab_http_requests_in_flight 0",
+		`versionlab_readiness_checks_total{dependency="database",result="ready"} 1`,
+		`versionlab_readiness_checks_total{dependency="lore",result="not_ready"} 1`,
 	} {
 		if !strings.Contains(sample, line+"\n") {
 			t.Errorf("scrape missing %q:\n%s", line, sample)

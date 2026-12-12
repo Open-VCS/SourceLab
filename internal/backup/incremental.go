@@ -12,7 +12,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/Open-VCS/SourceLab/internal/store"
+	"github.com/Open-VCS/VersionLab/internal/brandmigration"
+	"github.com/Open-VCS/VersionLab/internal/store"
 )
 
 type Mode string
@@ -24,7 +25,7 @@ const (
 
 type incrementalSnapshot struct {
 	FormatVersion      int               `json:"format_version"`
-	SourceLabVersion   string            `json:"sourcelab_version"`
+	VersionLabVersion  string            `json:"versionlab_version"`
 	LoreVersion        string            `json:"lore_version"`
 	Scope              Scope             `json:"scope"`
 	DatabaseFile       string            `json:"database_file"`
@@ -129,7 +130,7 @@ func (s Schedule) incremental(ctx context.Context, scope Scope, dest string) (st
 		return "", err
 	}
 	metadata := incrementalSnapshot{
-		FormatVersion: 1, SourceLabVersion: s.CreateOptions.SourceLabVersion, LoreVersion: s.CreateOptions.LoreVersion,
+		FormatVersion: 1, VersionLabVersion: s.CreateOptions.VersionLabVersion, LoreVersion: s.CreateOptions.LoreVersion,
 		Scope: scope, DatabaseFile: filepath.Base(db.Path), DatabaseBackend: db.Backend,
 	}
 	src := []string{stage}
@@ -184,7 +185,7 @@ func (s Schedule) incremental(ctx context.Context, scope Scope, dest string) (st
 		return "", err
 	}
 	out := &resticSummary{}
-	backupArgs := append(append([]string{}, args...), "backup", "--json", "--host", "sourcelab", "--tag", "sourcelab", "--tag", string(scope), "--group-by", "host,paths,tags")
+	backupArgs := append(append([]string{}, args...), "backup", "--json", "--host", "versionlab", "--tag", "versionlab", "--tag", string(scope), "--group-by", "host,paths,tags")
 	if blobs != nil {
 		list, err := incrementalPackageList(stage, src, metadata)
 		if err != nil {
@@ -218,7 +219,7 @@ func (s Schedule) incremental(ctx context.Context, scope Scope, dest string) (st
 	return out.id, nil
 }
 
-const stageMarker = ".sourcelab-restic-stage"
+const stageMarker = brandmigration.LegacyResticStageMarker // Stable on-disk marker.
 
 func prepareIncrementalStage(stage string) error {
 	if err := os.Mkdir(stage, 0o700); err != nil {

@@ -11,22 +11,22 @@ import (
 	"time"
 )
 
-// DefaultIssuer and DefaultAudience identify SourceLab-issued tokens. A daemon
+// DefaultIssuer and DefaultAudience identify VersionLab-issued tokens. A daemon
 // that advertises a different issuer/audience to loreserver must pass the same
 // values here; they are the tokens' `iss` and `aud`.
 const (
-	DefaultIssuer   = "sourcelab"
+	DefaultIssuer   = "versionlab"
 	DefaultAudience = "lore"
 )
 
-// UserInfo is a SourceLab directory entry exposed through UrcAuthApi.
+// UserInfo is a VersionLab directory entry exposed through UrcAuthApi.
 type UserInfo struct {
 	UserID      string
 	DisplayName string
 }
 
 // UserDirectory resolves Lore user IDs and display names. Implementations must
-// return only users SourceLab knows; an unknown user is an omitted entry, never
+// return only users VersionLab knows; an unknown user is an omitted entry, never
 // a fabricated one.
 type UserDirectory interface {
 	UserInfo(ctx context.Context, resourceID string, userIDs []string) ([]UserInfo, error)
@@ -40,8 +40,8 @@ type ResourceGrant struct {
 	Permissions []string
 }
 
-// RepositoryAccess is the injected SourceLab authorization callback. Lore
-// never reads SourceLab tables or repoapi internals directly.
+// RepositoryAccess is the injected VersionLab authorization callback. Lore
+// never reads VersionLab tables or repoapi internals directly.
 //
 // Permissions returns the Lore action names (read, write, owner, admin,
 // migrate, push-protected, set-protected, obliterate, presign) the user holds
@@ -88,13 +88,13 @@ type Options struct {
 	// clients send to the device and token endpoints. Empty disables them.
 	OIDCClientID string
 	Now          func() time.Time
-	// PublicURL is SourceLab's externally visible origin. Its host becomes a
+	// PublicURL is VersionLab's externally visible origin. Its host becomes a
 	// `root_domains` claim when RootDomains is empty, so official Lore clients
 	// accept the token for the deployment domain.
 	PublicURL string
 	// LorePublicURL is the externally reachable native Lore endpoint. Its host is
 	// added to `root_domains` so clients may present the token to the advertised
-	// repository remote, which can differ from the SourceLab origin.
+	// repository remote, which can differ from the VersionLab origin.
 	LorePublicURL string
 	// DiscoveryIssuer fixes the issuer the discovery document reports. It must
 	// equal the URL Lore fetches discovery from (the first `jwt_issuer`), and is
@@ -187,7 +187,7 @@ func New(opts Options) (*Service, error) {
 func (s *Service) Signer() *Signer { return s.signer }
 
 // IssueForUser mints the asymmetric, resource-free token a native Lore client
-// presents after authenticating with a SourceLab-issued credential.
+// presents after authenticating with a VersionLab-issued credential.
 func (s *Service) IssueForUser(userID, username, jti, scopes string, expiresAt time.Time) (string, error) {
 	return s.tokens.Issue(Identity{
 		UserID:    userID,
@@ -303,7 +303,7 @@ func tokenFromRequest(r *http.Request) (string, error) {
 var errMissingToken = errors.New("loreauth: missing bearer token")
 
 // deriveRootDomains builds the token-leak guard Lore clients require. An
-// explicit value wins; otherwise SourceLab's public host and any domain-shaped
+// explicit value wins; otherwise VersionLab's public host and any domain-shaped
 // audience entries contribute. The bare "lore" audience is intentionally not a
 // domain and contributes nothing.
 func deriveRootDomains(explicit []string, publicURL, issuer string, audience []string) []string {

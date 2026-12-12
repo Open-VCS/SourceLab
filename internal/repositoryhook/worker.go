@@ -6,13 +6,14 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"github.com/Open-VCS/VersionLab/internal/brandmigration"
 	"net/http"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
-	"github.com/Open-VCS/SourceLab/internal/mirrorbridge"
+	"github.com/Open-VCS/VersionLab/internal/mirrorbridge"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
@@ -48,11 +49,15 @@ func postWithTransport(transport http.RoundTripper) postDelivery {
 			return 0, ErrEndpoint
 		}
 		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("User-Agent", "SourceLab-Webhook/1")
-		req.Header.Set("X-SourceLab-Event", d.Event)
-		req.Header.Set("X-SourceLab-Delivery", d.ID)
-		req.Header.Set("X-SourceLab-Timestamp", strconv.FormatInt(timestamp, 10))
-		req.Header.Set("X-SourceLab-Signature", "sha256="+signature(secret, timestamp, d.ID, d.Payload))
+		req.Header.Set("User-Agent", "VersionLab-Webhook/1")
+		fields := map[string]string{
+			"Event": d.Event, "Delivery": d.ID, "Timestamp": strconv.FormatInt(timestamp, 10),
+			"Signature": "sha256=" + signature(secret, timestamp, d.ID, d.Payload),
+		}
+		for name, value := range fields {
+			req.Header.Set("X-VersionLab-"+name, value)
+			req.Header.Set(brandmigration.WebhookHeaderPrefix+name, value)
+		}
 		res, err := client.Do(req)
 		if err != nil {
 			if errors.Is(err, mirrorbridge.ErrPublicMirror) {

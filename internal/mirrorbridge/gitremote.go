@@ -312,7 +312,7 @@ func (r GitHTTPSRemote) fetchPinDepth(ctx context.Context, dir string, depth int
 	if tip == "" {
 		return "", ep, ErrGitBranchMissing
 	}
-	const localRef = "refs/sourcelab/mirror-read"
+	const localRef = "refs/versionlab/mirror-read"
 	_, err = r.run(ctx, dir, ep, "fetch", "--quiet", "--depth="+strconv.Itoa(depth), "--no-tags", "--no-recurse-submodules", "--no-write-fetch-head", "--no-auto-maintenance", "--", ep.url, "+"+ep.ref+":"+localRef)
 	if err != nil {
 		return "", ep, err

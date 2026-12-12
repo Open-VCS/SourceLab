@@ -63,7 +63,7 @@ const load = async (): Promise<void> => {
 </script>
 
 <svelte:head>
-  <title>New issue · {username}/{reponame} — SourceLab</title>
+  <title>New issue · {username}/{reponame} — VersionLab</title>
 </svelte:head>
 
 {#if authState.status === 'loading' || loading}

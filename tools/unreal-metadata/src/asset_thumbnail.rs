@@ -169,7 +169,7 @@ mod tests {
 
     #[test]
     fn uses_actual_editor_thumbnails_and_allowlisted_registry_tags() {
-        let Some(root) = std::env::var_os("SOURCELAB_TEST_UNREAL_FIXTURES") else {
+        let Some(root) = std::env::var_os("VERSIONLAB_TEST_UNREAL_FIXTURES") else {
             return;
         };
         let root = PathBuf::from(root);
@@ -209,7 +209,7 @@ mod tests {
 
     #[test]
     fn reads_saved_blueprint_image_instead_of_the_generated_class_record() {
-        let Some(root) = std::env::var_os("SOURCELAB_TEST_UNREAL_FIXTURES") else {
+        let Some(root) = std::env::var_os("VERSIONLAB_TEST_UNREAL_FIXTURES") else {
             return;
         };
         let root = PathBuf::from(root);

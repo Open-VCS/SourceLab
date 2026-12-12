@@ -8,8 +8,8 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/Open-VCS/SourceLab/internal/cijob"
-	"github.com/Open-VCS/SourceLab/internal/civariable"
+	"github.com/Open-VCS/VersionLab/internal/cijob"
+	"github.com/Open-VCS/VersionLab/internal/civariable"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )

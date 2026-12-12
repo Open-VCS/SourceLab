@@ -29,7 +29,7 @@ afterEach(() => {
 describe('BrandMark', () => {
   it('exposes a named brand and hides decorative SVG paths', () => {
     const { container, getByText } = render(BrandMark);
-    expect(getByText('SourceLab')).toBeTruthy();
+    expect(getByText('VersionLab')).toBeTruthy();
     expect(container.querySelector('svg')?.getAttribute('aria-hidden')).toBe(
       'true',
     );

@@ -127,7 +127,7 @@ func findActiveLoreTokenByJTI(ctx context.Context, db *gorm.DB, jti string, now 
 }
 
 // LoreTokenVerifier is the reusable verification seam for Lore transport work.
-// It checks the SourceLab signature, required claims, revocation state, expiry,
+// It checks the VersionLab signature, required claims, revocation state, expiry,
 // and persisted scope. Stock Lore does not understand these claims, so callers
 // must translate or authorize from this result rather than forwarding the raw
 // token unchanged.
@@ -137,7 +137,7 @@ type LoreTokenVerifier struct {
 	Now    func() time.Time
 }
 
-// Verify returns the SourceLab user ID for a valid, active, sufficiently
+// Verify returns the VersionLab user ID for a valid, active, sufficiently
 // scoped managed Lore token.
 func (v LoreTokenVerifier) Verify(ctx context.Context, token, requiredScope string) (string, error) {
 	if v.DB == nil {

@@ -119,7 +119,7 @@ describe('RepositoryBrowser', () => {
 
   it('loads and displays a selected file', async () => {
     fetchTree.mockResolvedValue(tree([{ path: 'README.md', kind: 'file' }]));
-    fetchFile.mockResolvedValue(file('# SourceLab', 'README.md'));
+    fetchFile.mockResolvedValue(file('# VersionLab', 'README.md'));
     const RepositoryBrowser = await importRepositoryBrowser();
 
     render(RepositoryBrowser, {
@@ -134,7 +134,7 @@ describe('RepositoryBrowser', () => {
 
     expect(fetchFile).toHaveBeenCalledWith('repo-1', 'README.md', undefined);
     expect(
-      await screen.findByRole('heading', { name: 'SourceLab' }),
+      await screen.findByRole('heading', { name: 'VersionLab' }),
     ).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Preview' })).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'README.md' })).toBeTruthy();

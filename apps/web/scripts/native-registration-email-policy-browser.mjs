@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { chromium, expect } from '@playwright/test';
 
 const [origin, widthText, colorScheme] = process.argv.slice(2);
-const executablePath = process.env.SOURCELAB_TEST_CHROMIUM;
+const executablePath = process.env.VERSIONLAB_TEST_CHROMIUM;
 const browser = await chromium.launch({ args: ['--no-sandbox'], ...(executablePath ? { executablePath } : {}) });
 const password = 'disposable-registration-fixture-password';
 const width = Number(widthText);

@@ -134,7 +134,7 @@ func (s *Server) addCollaborator(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, http.StatusForbidden, "insufficient permissions to manage collaborators")
 		return
 	}
-	// The target must be a registered SourceLab user.
+	// The target must be a registered VersionLab user.
 	if _, err := s.usernameByID(r.Context(), body.UserID); err != nil {
 		api := normalizeError(err)
 		fail(w, r, api.status, "target user not found")

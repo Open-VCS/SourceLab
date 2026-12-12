@@ -3,8 +3,8 @@ package repoapi
 import (
 	"context"
 
-	"github.com/Open-VCS/SourceLab/internal/mirrorconfig"
-	"github.com/Open-VCS/SourceLab/internal/mirrorjob"
+	"github.com/Open-VCS/VersionLab/internal/mirrorconfig"
+	"github.com/Open-VCS/VersionLab/internal/mirrorjob"
 )
 
 func (s *Server) openLoreMirror(ctx context.Context, root string, peer mirrorconfig.Peer, secret string) (mirrorjob.Endpoint, func(), error) {

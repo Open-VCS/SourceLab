@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/Open-VCS/SourceLab/internal/cijob"
+	"github.com/Open-VCS/VersionLab/internal/cijob"
 	"github.com/glebarez/sqlite"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"

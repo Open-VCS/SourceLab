@@ -12,8 +12,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Open-VCS/SourceLab/internal/lore"
-	"github.com/Open-VCS/SourceLab/internal/store"
+	"github.com/Open-VCS/VersionLab/internal/lore"
+	"github.com/Open-VCS/VersionLab/internal/store"
 	"github.com/google/uuid"
 )
 
@@ -21,7 +21,7 @@ func readChecklist(t *testing.T, mux *http.ServeMux, actor, path string, expecte
 	t.Helper()
 	req := httptest.NewRequest(http.MethodGet, path, nil)
 	req.Header.Set("X-Test-User", actor)
-	req.Header.Set("X-SourceLab-Merge-Checklist", "1")
+	req.Header.Set("X-VersionLab-Merge-Checklist", "1")
 	w := httptest.NewRecorder()
 	mux.ServeHTTP(w, req)
 	if w.Code != expected || w.Header().Get("Cache-Control") != "private, no-store" {

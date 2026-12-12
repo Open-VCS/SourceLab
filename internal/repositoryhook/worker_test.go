@@ -35,8 +35,8 @@ func TestWebhookSignsLocalReceiverAndNeverFollowsRedirect(t *testing.T) {
 		calls++
 		data, err := io.ReadAll(r.Body)
 		if err != nil || string(data) != body || r.Method != http.MethodPost ||
-			r.Header.Get("X-SourceLab-Signature") != want || r.Header.Get("X-SourceLab-Delivery") != "delivery" ||
-			r.Header.Get("X-SourceLab-Timestamp") != stamp {
+			r.Header.Get("X-VersionLab-Signature") != want || r.Header.Get("X-VersionLab-Delivery") != "delivery" ||
+			r.Header.Get("X-VersionLab-Timestamp") != stamp {
 			t.Errorf("unexpected signed test request")
 		}
 		http.Redirect(w, r, "/redirected", http.StatusTemporaryRedirect)

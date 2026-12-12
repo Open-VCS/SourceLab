@@ -119,7 +119,7 @@
   }
 </script>
 
-<svelte:head><title>Issue board · SourceLab</title></svelte:head>
+<svelte:head><title>Issue board · VersionLab</title></svelte:head>
 
 <section class="board" aria-labelledby="issue-board-title">
   <header>

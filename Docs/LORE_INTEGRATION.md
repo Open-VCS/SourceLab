@@ -2,11 +2,11 @@
 
 ## Goal
 
-SourceLab uses Lore as its repository engine through the official, unmodified Lore implementation.
+VersionLab uses Lore as its repository engine through the official, unmodified Lore implementation.
 
-It does not link Lore libraries, does not maintain a Lore fork, and does not call into Lore internals. SourceLab supervises the official `loreserver` executable as a child process, uses official Lore gRPC APIs where they exist, and falls back to the official `lore` CLI only for operations that have no suitable RPC.
+It does not link Lore libraries, does not maintain a Lore fork, and does not call into Lore internals. VersionLab supervises the official `loreserver` executable as a child process, uses official Lore gRPC APIs where they exist, and falls back to the official `lore` CLI only for operations that have no suitable RPC.
 
-The target is one deployable SourceLab application. A separately deployed Lore service and a separate `lore-server` container are not part of the architecture.
+The target is one deployable VersionLab application. A separately deployed Lore service and a separate `lore-server` container are not part of the architecture.
 
 ## Integration order
 
@@ -14,7 +14,7 @@ The target is one deployable SourceLab application. A separately deployed Lore s
 2. Use the official `lore` CLI for operations that lack a suitable RPC.
 3. Keep the Lore binaries pinned to a declared official release and verify the version at startup.
 
-SourceLab must not extract, copy, or embed Lore source.
+VersionLab must not extract, copy, or embed Lore source.
 
 ## Process supervision
 
@@ -22,7 +22,7 @@ SourceLab must not extract, copy, or embed Lore source.
 
 - validates the configured binary and expected version;
 - renders Lore's server configuration, including `[server.auth]`;
-- starts the daemon after SourceLab's auth and key endpoints are available;
+- starts the daemon after VersionLab's auth and key endpoints are available;
 - probes Lore's upstream health endpoint for readiness;
 - stops the child with a bounded grace period during shutdown;
 - treats unexpected termination as a deployment failure rather than falling back to an unauthenticated mode.
@@ -45,7 +45,7 @@ The integration exposes operations for:
 - commit changes;
 - expose supported Lore remote operations.
 
-Lore identifiers remain opaque to SourceLab unless Lore explicitly defines their structure.
+Lore identifiers remain opaque to VersionLab unless Lore explicitly defines their structure.
 
 ## Transport integration
 
@@ -54,7 +54,7 @@ Lore clients connect directly to the supervised daemon:
 - gRPC over TCP;
 - QUIC over UDP.
 
-SourceLab owns:
+VersionLab owns:
 
 - account authentication;
 - token issuance and signing keys;
@@ -65,8 +65,8 @@ SourceLab owns:
 
 Public endpoint configuration is external-first. The advertised OIDC discovery
 issuer, token signing issuer, JWKS URL, and `auth_url` default to
-`SOURCELAB_PUBLIC_URL`; the internal listener used for local dialing and health
-is never advertised. `SOURCELAB_LORE_PUBLIC_URL` selects the client-facing
+`VERSIONLAB_PUBLIC_URL`; the internal listener used for local dialing and health
+is never advertised. `VERSIONLAB_LORE_PUBLIC_URL` selects the client-facing
 transport: `lore://` is plaintext, `lores://` uses TLS on both gRPC and QUIC.
 
 Lore owns:
@@ -78,14 +78,14 @@ Lore owns:
 
 ### Authorization flow
 
-1. SourceLab publishes its signing keys at the externally reachable
+1. VersionLab publishes its signing keys at the externally reachable
    `/.well-known/jwks.json`.
-2. The supervised `loreserver` is configured with SourceLab's external
+2. The supervised `loreserver` is configured with VersionLab's external
    discovery issuer, signing issuer, and JWKS endpoint.
-3. Lore verifies issuer-signed tokens and calls SourceLab's official permission services for repository grants. Lore uses the `UrcAuthApi`/`RebacApi` gRPC services; there is no separate private HTTP permission endpoint.
-4. SourceLab's database is the authority for those grants.
+3. Lore verifies issuer-signed tokens and calls VersionLab's official permission services for repository grants. Lore uses the `UrcAuthApi`/`RebacApi` gRPC services; there is no separate private HTTP permission endpoint.
+4. VersionLab's database is the authority for those grants.
 
-Use SourceLab's database as the authority for grants. Upstream Lore v0.15.0 skips the permission callback when the token carries a `resources` claim, so SourceLab-issued native tokens must omit that claim.
+Use VersionLab's database as the authority for grants. Upstream Lore v0.15.0 skips the permission callback when the token carries a `resources` claim, so VersionLab-issued native tokens must omit that claim.
 
 Native permission checks and `LookupUserPermissions` return only the
 intersection of the user's repository grants and the token's persisted scopes.
@@ -93,33 +93,33 @@ A `lore:read` token cannot push, change branch protection, or delete a
 repository, even if the user owns it. `RebacApi` create and delete callbacks
 also require `lore:write`, which does not add any repository grants.
 
-Managed Lore defaults `auth_url` to `SOURCELAB_PUBLIC_URL`, so both the child
+Managed Lore defaults `auth_url` to `VERSIONLAB_PUBLIC_URL`, so both the child
 and native clients use the externally reachable entry point. It must not be a
-loopback address when the public URL is externally reachable; SourceLab rejects
-that combination at startup. Use `SOURCELAB_LORE_AUTH_URL` only to point both
+loopback address when the public URL is externally reachable; VersionLab rejects
+that combination at startup. Use `VERSIONLAB_LORE_AUTH_URL` only to point both
 parties at an equivalent proxy address.
 
-**Native token login:** Generate a Lore token in SourceLab and store it with
+**Native token login:** Generate a Lore token in VersionLab and store it with
 `lore auth login <repository-url> --token-type lore --token <token>`, or
-outside a repository with `--auth-url <SOURCELAB_PUBLIC_URL>`. Supplying the
+outside a repository with `--auth-url <VERSIONLAB_PUBLIC_URL>`. Supplying the
 token through `LORE_TOKEN` for the login command only also works. This is
 distinct from `LORE_ACCESS_TOKEN`, which overrides the credential used for a
 repository operation and is not needed here. Use normal
 `lore clone`, `lore push`, and `lore sync @LATEST` commands afterward. OIDC
 discovery without resource or scope templates lets Lore use the stored login
-JWT directly. SourceLab advertises OIDC but does not mark it preferred, so a
+JWT directly. VersionLab advertises OIDC but does not mark it preferred, so a
 token stored under an explicit `--auth-url` is the identity later remote
 operations select; preferring OIDC would look under `oidc+<issuer>` instead
 and report `Not authenticated`. The server still checks repository grants and
-revocation with SourceLab.
+revocation with VersionLab.
 
 **Interactive login:** In Lore Desktop, connect using the instance's advertised
-native Lore URL. When Lore opens SourceLab, sign in and approve the device
+native Lore URL. When Lore opens VersionLab, sign in and approve the device
 request you initiated. From a terminal, run `lore auth login <repository-url>`
 without a token to use the same browser approval. For a headless terminal,
 add `--no-browser` and open the displayed approval URL yourself.
 
-SourceLab supports both the stock gRPC browser sign-in and the OIDC device
+VersionLab supports both the stock gRPC browser sign-in and the OIDC device
 flow. The default gRPC flow keeps the same credential key as existing PAT
 logins. It issues one revocable token (24 hours by default) only after explicit approval in
 a signed-in browser; the offered read/write scope does not bypass repository
@@ -143,17 +143,17 @@ denied sign-in are exercised with stock CLI clients 0.15 and 0.14.0+2389 using
 native TLS; current-client coverage also exercises plaintext native loopback
 and HTTP/HTTPS auth listeners. A separate check drove the stock 0.14.0
 `liblore` interactive authentication and repository list calls used by
-Desktop against a real SourceLab browser approval. The packaged Desktop GUI,
+Desktop against a real VersionLab browser approval. The packaged Desktop GUI,
 other platforms, and third-party reverse proxy configurations are not
 covered by these checks.
 
 ### Transport TLS
 
 `lores://` requires certificates for both `[server.grpc.certificate]` and
-`[server.quic.certificate]`. SourceLab either uses
-`SOURCELAB_LORE_TLS_CERT_FILE`/`SOURCELAB_LORE_TLS_KEY_FILE` (with optional
-`SOURCELAB_LORE_TLS_CHAIN_FILE`) or generates a persistent CA and leaf under
-`SOURCELAB_LORE_TLS_DIR`, reusing them across restarts and logging the leaf
+`[server.quic.certificate]`. VersionLab either uses
+`VERSIONLAB_LORE_TLS_CERT_FILE`/`VERSIONLAB_LORE_TLS_KEY_FILE` (with optional
+`VERSIONLAB_LORE_TLS_CHAIN_FILE`) or generates a persistent CA and leaf under
+`VERSIONLAB_LORE_TLS_DIR`, reusing them across restarts and logging the leaf
 fingerprint. Generated SANs cover the advertised host plus `localhost`,
 `127.0.0.1`, and `::1`.
 
@@ -161,7 +161,7 @@ The authenticated readiness probe dials the public gRPC listener with
 certificate verification, trusting the generated CA or the supplied chain.
 Client certificate verification is never enabled, and no verification is ever
 disabled. If `lores://` is advertised and no certificate can be produced,
-startup fails closed unless `SOURCELAB_LORE_TLS_INSECURE=true` is set
+startup fails closed unless `VERSIONLAB_LORE_TLS_INSECURE=true` is set
 explicitly for development.
 
 ### Revocation
@@ -170,30 +170,30 @@ Stock Lore verifies permissions when a native QUIC session or gRPC call starts. 
 
 ## Configuration
 
-Managed SourceLab honors these Lore settings:
+Managed VersionLab honors these Lore settings:
 
 ```text
-SOURCELAB_LORE_SERVER_BINARY
-SOURCELAB_LORE_BIN
-SOURCELAB_LORE_DATA_ROOT
-SOURCELAB_LORE_BIND_HOST
-SOURCELAB_LORE_PORT
-SOURCELAB_LORE_HEALTH_PORT
-SOURCELAB_LORE_PUBLIC_URL
-SOURCELAB_LORE_EXPECTED_VERSION
-SOURCELAB_LORE_AUTH_DISCOVERY_ISSUER
-SOURCELAB_LORE_AUTH_ISSUER
-SOURCELAB_LORE_AUTH_AUDIENCE
-SOURCELAB_LORE_AUTH_URL
-SOURCELAB_LORE_AUTH_JWKS_URL
-SOURCELAB_LORE_AUTH_OIDC_CLIENT_ID
-SOURCELAB_LORE_TLS_CERT_FILE
-SOURCELAB_LORE_TLS_KEY_FILE
-SOURCELAB_LORE_TLS_CHAIN_FILE
-SOURCELAB_LORE_TLS_DIR
-SOURCELAB_LORE_TLS_GENERATE
-SOURCELAB_LORE_TLS_INSECURE
-SOURCELAB_LORE_SHUTDOWN_GRACE_SECONDS
+VERSIONLAB_LORE_SERVER_BINARY
+VERSIONLAB_LORE_BIN
+VERSIONLAB_LORE_DATA_ROOT
+VERSIONLAB_LORE_BIND_HOST
+VERSIONLAB_LORE_PORT
+VERSIONLAB_LORE_HEALTH_PORT
+VERSIONLAB_LORE_PUBLIC_URL
+VERSIONLAB_LORE_EXPECTED_VERSION
+VERSIONLAB_LORE_AUTH_DISCOVERY_ISSUER
+VERSIONLAB_LORE_AUTH_ISSUER
+VERSIONLAB_LORE_AUTH_AUDIENCE
+VERSIONLAB_LORE_AUTH_URL
+VERSIONLAB_LORE_AUTH_JWKS_URL
+VERSIONLAB_LORE_AUTH_OIDC_CLIENT_ID
+VERSIONLAB_LORE_TLS_CERT_FILE
+VERSIONLAB_LORE_TLS_KEY_FILE
+VERSIONLAB_LORE_TLS_CHAIN_FILE
+VERSIONLAB_LORE_TLS_DIR
+VERSIONLAB_LORE_TLS_GENERATE
+VERSIONLAB_LORE_TLS_INSECURE
+VERSIONLAB_LORE_SHUTDOWN_GRACE_SECONDS
 ```
 
 Managed mode advertises OIDC discovery without preference and leaves scope and
@@ -205,13 +205,13 @@ of port. This is a credential recipient restriction, not a repository grant.
 By default the child binds only to loopback. A non-loopback bind requires
 authentication; without it the supervisor fails closed. The public listeners
 serve gRPC on TCP 41337 and QUIC on UDP 41337; the unauthenticated health
-endpoint is TCP 41339. Reverse proxies can front the SourceLab HTTP origin but
+endpoint is TCP 41339. Reverse proxies can front the VersionLab HTTP origin but
 cannot proxy QUIC, so UDP 41337 must reach loreserver directly.
 
 ## Source file viewing
 
 The **Code** directory view follows the default Lore branch or the branch
-selected in the Code branch picker. While the tab is visible, SourceLab checks
+selected in the Code branch picker. While the tab is visible, VersionLab checks
 the native branch tip every 15 seconds and refreshes the listing and revision
 summary only when it has changed. It keeps your current folder and checks
 again when you return to a hidden tab.
@@ -253,64 +253,64 @@ Do not expose physical paths or sensitive internal diagnostics to users.
 
 ## Compatibility
 
-SourceLab records and reports the active Lore version. `SOURCELAB_LORE_EXPECTED_VERSION` defaults to the version pinned in `config/lore.version`; startup and readiness checks reject an incompatible version rather than failing during repository requests.
+VersionLab records and reports the active Lore version. `VERSIONLAB_LORE_EXPECTED_VERSION` defaults to the version pinned in `config/lore.version`; startup and readiness checks reject an incompatible version rather than failing during repository requests.
 
-Backups should record both SourceLab and Lore versions.
+Backups should record both VersionLab and Lore versions.
 
-Repository creation becomes visible only after SourceLab verifies the native
+Repository creation becomes visible only after VersionLab verifies the native
 workspace identity and publishes the database row. A failed create is not a
 repository and is excluded from lists, search, activity, and the native
 authorization catalog. An internal creation receipt holds the chosen Lore ID
 and a short lease without creating a repository or granting access. No
 database transaction is held across the native create call, because Lore may
-call back into SourceLab synchronously.
+call back into VersionLab synchronously.
 
-If the native result was ambiguous or SourceLab could not publish its row,
+If the native result was ambiguous or VersionLab could not publish its row,
 retry the same name in the same project as the same owner. Stock Lore rejects
-reusing a native name with a different ID, so SourceLab retries the original
+reusing a native name with a different ID, so VersionLab retries the original
 ID and preserves the workspace. A conflicting or unverifiable identity is
 never reset or deleted automatically. An explicit repository deletion keeps
 its separate `deleting` row until cleanup completes.
 
-Upstream Lore v0.15.0 returns `UNIMPLEMENTED` for repository rename. Changing SourceLab display metadata must not silently change the native repository identity.
+Upstream Lore v0.15.0 returns `UNIMPLEMENTED` for repository rename. Changing VersionLab display metadata must not silently change the native repository identity.
 
 ## Repository administration
 
-Repository settings are owned by SourceLab and never write Lore internals.
+Repository settings are owned by VersionLab and never write Lore internals.
 
-- **Rename** updates SourceLab display metadata only. Stock Lore v0.15.0
+- **Rename** updates VersionLab display metadata only. Stock Lore v0.15.0
   returns `UNIMPLEMENTED` for `repository rename`, so the native repository
   name, identity, and clone URL stay stable. The settings UI states this.
-- **Visibility** and **collaborator permissions** are read from SourceLab's
+- **Visibility** and **collaborator permissions** are read from VersionLab's
   database on every native authorization call. Changes apply to new native
   calls immediately. As with revocation, an already-open QUIC session can keep
   the grants it established when it connected.
 - **Archive** keeps read access but caps every native permission set at read;
-  SourceLab's web commit endpoint also rejects writes. Unarchiving restores the
+  VersionLab's web commit endpoint also rejects writes. Unarchiving restores the
   normal permission mapping.
-- **Delete** is confirmed with the full repository name. SourceLab marks the
+- **Delete** is confirmed with the full repository name. VersionLab marks the
   row `deleting`, calls the official `lore repository delete <url>` with the
   repository owner's credential, then removes the repository row together with
   its collaborators, issues, comments, and pull requests. If the native call
   fails the row is restored for retry; an interrupted operation can be retried
   by immutable identity.
-- **Ownership transfer** changes SourceLab's repository owner and immediate
+- **Ownership transfer** changes VersionLab's repository owner and immediate
   permission precedence. It does not rename the native remote, so clone URLs
   remain unchanged.
 - **Default branch** configuration is not exposed: stock Lore v0.15.0 has no
   supported CLI or gRPC operation for setting a repository default branch, and
-  SourceLab does not invent one.
+  VersionLab does not invent one.
 - **Storage statistics** combine the managed workspace size with the revision
   number reported by `lore history`. Internal filesystem paths are never sent
   to clients.
 
-SourceLab records administrative operations through the process logger. There
+VersionLab records administrative operations through the process logger. There
 is no separate audit table; the structured `repository_audit` lines are the
 available operator record.
 
 Historical rows marked failed, pending, or provisioning are hidden and are
 not purged at startup. When the original owner retries and Lore can verify
-the identity, SourceLab restores the existing row and preserves its history.
+the identity, VersionLab restores the existing row and preserves its history.
 If the original identity and workspace disagree or cannot be established,
 investigate with the instance operator rather than deleting native storage.
 
@@ -337,7 +337,7 @@ Run the native suite with:
 scripts/test-go-lore.sh /absolute/path/to/lore
 ```
 
-Set `SOURCELAB_TEST_LORESERVER` and `SOURCELAB_TEST_LORE` to exercise authentication, clone, push, and denied operations against the real binaries. Mocks are useful for unit tests but do not prove the Lore integration works.
+Set `VERSIONLAB_TEST_LORESERVER` and `VERSIONLAB_TEST_LORE` to exercise authentication, clone, push, and denied operations against the real binaries. Mocks are useful for unit tests but do not prove the Lore integration works.
 
 ### Instance policy for new device sign-ins
 
@@ -346,7 +346,7 @@ by default. Turn it off to block starting, browser approval, and redemption
 of native device sign-in requests through OIDC/RFC 8628 or the Lore Desktop/CLI
 gRPC session flow. This setting takes effect without a restart. Its TOML key
 is `authentication.allow_lore_device_approval`; an environment override
-(`SOURCELAB_ALLOW_LORE_DEVICE_APPROVAL`) takes precedence.
+(`VERSIONLAB_ALLOW_LORE_DEVICE_APPROVAL`) takes precedence.
 
 An already approved but unredeemed request cannot issue a credential while
 disabled. Already issued credentials, standard web sessions, and existing
@@ -366,4 +366,4 @@ Personal and repository tokens, browser sessions, and revocation are
 separate.
 
 Set `authentication.lore_device_credential_lifetime_hours` in TOML or
-override it with `SOURCELAB_LORE_DEVICE_CREDENTIAL_LIFETIME_HOURS`.
+override it with `VERSIONLAB_LORE_DEVICE_CREDENTIAL_LIFETIME_HOURS`.

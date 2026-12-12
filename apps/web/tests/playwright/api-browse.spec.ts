@@ -4,8 +4,8 @@ import { existsSync, writeFileSync, mkdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 const evidenceDir = process.cwd().endsWith('/apps/web')
-  ? '../../.omo/evidence/task-f3-sourcelab-dogfooding-mvp'
-  : '.omo/evidence/task-f3-sourcelab-dogfooding-mvp';
+  ? '../../.omo/evidence/task-f3-versionlab-dogfooding-mvp'
+  : '.omo/evidence/task-f3-versionlab-dogfooding-mvp';
 
 const baseUrl = 'http://127.0.0.1:18080';
 let repositoryId = '';
@@ -37,9 +37,9 @@ test.beforeAll(async ({ browser }) => {
   expect([200, 201]).toContain(reg.status());
 
   const cookies = await ctx.cookies();
-  const csrfCookie = cookies.find(c => c.name === 'sourcelab_csrf');
+  const csrfCookie = cookies.find(c => c.name === 'versionlab_csrf');
   expect(csrfCookie).toBeTruthy();
-  if (!csrfCookie) throw new Error('expected a sourcelab_csrf cookie');
+  if (!csrfCookie) throw new Error('expected a versionlab_csrf cookie');
   const csrfToken = csrfCookie.value;
 
   const authPost = async (url: string, data: Record<string, unknown>) => {
@@ -69,7 +69,7 @@ test.beforeAll(async ({ browser }) => {
   const ws = join(projectRoot, '.data', 'actix-e2e-lore', 'workspaces', loreId);
   expect(existsSync(ws)).toBe(true);
 
-  const loreBin = process.env.SOURCELAB_LORE_CLI_BINARY || join(projectRoot, 'ThirdParty', 'lore', 'lore');
+  const loreBin = process.env.VERSIONLAB_LORE_CLI_BINARY || join(projectRoot, 'ThirdParty', 'lore', 'lore');
   expect(existsSync(loreBin)).toBe(true);
 
   writeFileSync(join(ws, 'README.md'), '# Dogfooding MVP\n\nTest repository for the managed Lore journey.\n');

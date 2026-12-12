@@ -3,7 +3,7 @@ import { chromium, expect } from '@playwright/test';
 
 const [origin, repository, repoID, pullID, base, head] = process.argv.slice(2);
 const browser = await chromium.launch({
-  ...(process.env.SOURCELAB_TEST_CHROMIUM ? { executablePath: process.env.SOURCELAB_TEST_CHROMIUM } : {}),
+  ...(process.env.VERSIONLAB_TEST_CHROMIUM ? { executablePath: process.env.VERSIONLAB_TEST_CHROMIUM } : {}),
   args: ['--no-sandbox'],
 });
 const fileNotice = 'Showing 3 of 4 changed files because of this instance’s web diff file limit.';

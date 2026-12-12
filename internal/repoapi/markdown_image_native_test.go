@@ -12,9 +12,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Open-VCS/SourceLab/internal/lore"
-	"github.com/Open-VCS/SourceLab/internal/previewplugins"
-	"github.com/Open-VCS/SourceLab/internal/store"
+	"github.com/Open-VCS/VersionLab/internal/lore"
+	"github.com/Open-VCS/VersionLab/internal/previewplugins"
+	"github.com/Open-VCS/VersionLab/internal/store"
 	"github.com/google/uuid"
 )
 
@@ -93,8 +93,8 @@ func TestOfficialPinnedMarkdownImages(t *testing.T) {
 		t.Fatalf("unpinned image request: HTTP %d", res.Code)
 	}
 
-	if script := os.Getenv("SOURCELAB_TEST_MARKDOWN_IMAGE_BROWSER"); script != "" {
-		root := os.Getenv("SOURCELAB_TEST_MARKDOWN_IMAGE_WEB_ROOT")
+	if script := os.Getenv("VERSIONLAB_TEST_MARKDOWN_IMAGE_BROWSER"); script != "" {
+		root := os.Getenv("VERSIONLAB_TEST_MARKDOWN_IMAGE_WEB_ROOT")
 		mux.HandleFunc("GET /api/v1/auth/me", func(w http.ResponseWriter, _ *http.Request) {
 			writeJSON(w, http.StatusOK, map[string]any{"user": map[string]string{
 				"id": seed.OwnerID, "username": "owner", "email": "owner@example.com",
@@ -102,7 +102,7 @@ func TestOfficialPinnedMarkdownImages(t *testing.T) {
 		})
 		mux.HandleFunc("GET /api/v1/instance", func(w http.ResponseWriter, _ *http.Request) {
 			writeJSON(w, http.StatusOK, map[string]any{
-				"name": "SourceLab", "allow_public_registration": true, "default_repository_visibility": "private",
+				"name": "VersionLab", "allow_public_registration": true, "default_repository_visibility": "private",
 			})
 		})
 		mux.HandleFunc("POST /fixture/disable-raster", func(w http.ResponseWriter, _ *http.Request) {

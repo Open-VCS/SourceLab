@@ -1,9 +1,9 @@
 # Pull request merge readiness
 
-On a pull request, choose **Check merge** to see the conditions SourceLab can
+On a pull request, choose **Check merge** to see the conditions VersionLab can
 verify at that moment. The checklist keeps independent results visible when
 more than one check blocks the merge, or when Lore is unavailable but
-SourceLab can still read the review rules.
+VersionLab can still read the review rules.
 
 - **Pull request state:** closed and draft requests are not ready.
 - **Source and target revisions:** the current native branch revisions must
@@ -19,10 +19,10 @@ SourceLab can still read the review rules.
 
 An unhealthy provider or failed check can be retried with **Check merge
 status**. Results are point-in-time observations, not permission to bypass any
-checks. SourceLab independently revalidates the branches, policies and
+checks. VersionLab independently revalidates the branches, policies and
 permissions during the merge.
 
-API clients can send `X-SourceLab-Merge-Checklist: 1` to the existing
+API clients can send `X-VersionLab-Merge-Checklist: 1` to the existing
 merge-status GET route. Its `checks` list distinguishes `passed`, `failed`,
 `unavailable`, `not_checked`, and `pending`. With this header, a native
 dependency error can return a blocked result and still report the independent

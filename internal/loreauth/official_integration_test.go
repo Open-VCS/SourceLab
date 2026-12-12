@@ -14,12 +14,12 @@ import (
 // TestOfficialLoreCLIExchangesLegacyToken exercises the gRPC boundary with the
 // real official Lore v0.15.0 client. It is skipped unless the binary is named:
 //
-//	SOURCELAB_TEST_LORE=/absolute/path/to/lore \
+//	VERSIONLAB_TEST_LORE=/absolute/path/to/lore \
 //	go test ./internal/loreauth -run TestOfficialLoreCLIExchangesLegacyToken -v
 func TestOfficialLoreCLIExchangesLegacyToken(t *testing.T) {
-	lore := os.Getenv("SOURCELAB_TEST_LORE")
+	lore := os.Getenv("VERSIONLAB_TEST_LORE")
 	if lore == "" {
-		t.Skip("set SOURCELAB_TEST_LORE to the official v0.15.0 CLI")
+		t.Skip("set VERSIONLAB_TEST_LORE to the official v0.15.0 CLI")
 	}
 
 	listener, err := net.Listen("tcp", "127.0.0.1:0")

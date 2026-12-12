@@ -10,7 +10,7 @@ const base = 'a'.repeat(64);
 const head = 'b'.repeat(64);
 const asset = 'Content/Config.uasset';
 const previous = 'Content/Old Config.uasset';
-const fixtures = process.env.SOURCELAB_TEST_UNREAL_FIXTURES;
+const fixtures = process.env.VERSIONLAB_TEST_UNREAL_FIXTURES;
 const api = `**/api/v1/repos/${repo}`;
 const work = `**/api/v1/user/work/pulls/${pull}`;
 const now = '2026-12-01T00:00:00Z';
@@ -42,7 +42,7 @@ for (const [width, scheme, route] of [
       plugins: ['raster', 'media', 'glb', 'unreal'].map((id) => ({ id, name: id, description: id, enabled: id === 'unreal' && unrealEnabled })),
     } }));
     await page.route('**/api/v1/auth/me', (req) => req.fulfill({ json: { user: { id: actor, username: 'river', email: 'river@example.test' } } }));
-    await page.route('**/api/v1/instance', (req) => req.fulfill({ json: { name: 'SourceLab', default_repository_visibility: 'private', allow_public_registration: true } }));
+    await page.route('**/api/v1/instance', (req) => req.fulfill({ json: { name: 'VersionLab', default_repository_visibility: 'private', allow_public_registration: true } }));
     await page.route('**/api/v1/user/work/**', (req) => req.fulfill({ json: { items: [], counts: {}, total: 0, next_offset: null, saved: false } }));
     await page.route(work, (req) => req.fulfill({ json: {
       id: pull, kind: 'pull', state: 'open', title: 'Review renderer textures', description: '',

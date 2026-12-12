@@ -12,9 +12,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Open-VCS/SourceLab/internal/authapi"
-	"github.com/Open-VCS/SourceLab/internal/instance"
-	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
+	"github.com/Open-VCS/VersionLab/internal/authapi"
+	"github.com/Open-VCS/VersionLab/internal/instance"
+	"github.com/Open-VCS/VersionLab/internal/instanceconfig"
 )
 
 const configurationEndpoint = "/api/v1/admin/configuration"
@@ -46,7 +46,7 @@ func configurationTestOptions(values map[string]string) instanceconfig.Options {
 func configurationFixture(t *testing.T, values map[string]string) (*testEnv, string) {
 	t.Helper()
 	env := newTestEnv(t)
-	path := filepath.Join(t.TempDir(), "sourcelab.toml")
+	path := filepath.Join(t.TempDir(), "versionlab.toml")
 	manager, err := instanceconfig.Open(path, configurationTestOptions(values))
 	if err != nil {
 		t.Fatal(err)
@@ -136,7 +136,7 @@ func TestConfigurationRequiresAdminSessionAndCSRF(t *testing.T) {
 	env.mux.ServeHTTP(rec, req)
 	assertError(t, rec, http.StatusForbidden, "")
 	if !bytes.Equal(readConfigurationTestFile(t, path), before) {
-		t.Fatal("a rejected request modified sourcelab.toml")
+		t.Fatal("a rejected request modified versionlab.toml")
 	}
 }
 
@@ -222,8 +222,8 @@ func TestConfigurationPersistsAndAppliesLivePolicy(t *testing.T) {
 func TestConfigurationRedactsSecretsAndRejectsEnvironmentOverrides(t *testing.T) {
 	const secret = "secret-that-must-not-appear-in-an-admin-response"
 	env, path := configurationFixture(t, map[string]string{
-		"SOURCELAB_LORE_JWT_SECRET": secret,
-		"SOURCELAB_INSTANCE_NAME":   "Deployment managed",
+		"VERSIONLAB_LORE_JWT_SECRET": secret,
+		"VERSIONLAB_INSTANCE_NAME":   "Deployment managed",
 	})
 	admin := env.register("alice", "alice@example.test", "password-alice")
 	rec := env.request(http.MethodGet, configurationEndpoint, admin, nil)
@@ -232,12 +232,12 @@ func TestConfigurationRedactsSecretsAndRejectsEnvironmentOverrides(t *testing.T)
 	}
 	seen := configurationResponse(t, rec)
 	name := seen.field(t, "instance.name")
-	if name.Source != "environment" || name.Environment != "SOURCELAB_INSTANCE_NAME" || name.Editable || string(name.Value) != `"Deployment managed"` {
+	if name.Source != "environment" || name.Environment != "VERSIONLAB_INSTANCE_NAME" || name.Editable || string(name.Value) != `"Deployment managed"` {
 		t.Fatalf("environment precedence metadata = %+v", name)
 	}
 	found := false
 	for _, field := range seen.Settings {
-		if field.Environment == "SOURCELAB_LORE_JWT_SECRET" {
+		if field.Environment == "VERSIONLAB_LORE_JWT_SECRET" {
 			found = true
 			if !field.Sensitive || field.Editable || len(field.Value) > 0 || len(field.Default) > 0 {
 				t.Fatalf("sensitive descriptor incorrectly exposes its value: %s", field.Key)
@@ -256,13 +256,13 @@ func TestConfigurationRedactsSecretsAndRejectsEnvironmentOverrides(t *testing.T)
 	assertError(t, env.request(http.MethodPatch, configurationEndpoint, admin, attempt), http.StatusUnprocessableEntity, "")
 	assertError(t, env.request(http.MethodPatch, "/api/v1/admin/settings", admin, map[string]any{"instance_name": "Won't stick"}), http.StatusUnprocessableEntity, "")
 	if !bytes.Equal(readConfigurationTestFile(t, path), before) {
-		t.Fatal("rejected environment changes modified sourcelab.toml")
+		t.Fatal("rejected environment changes modified versionlab.toml")
 	}
 }
 
 func TestPublicInstanceContainsOnlyRuntimeProfile(t *testing.T) {
 	const secret = "not-public-in-any-instance-endpoint"
-	env, _ := configurationFixture(t, map[string]string{"SOURCELAB_LORE_JWT_SECRET": secret})
+	env, _ := configurationFixture(t, map[string]string{"VERSIONLAB_LORE_JWT_SECRET": secret})
 	admin := env.register("alice", "alice@example.test", "password-alice")
 	seen := configurationResponse(t, env.request(http.MethodGet, configurationEndpoint, admin, nil))
 	configurationResponse(t, env.request(http.MethodPatch, configurationEndpoint, admin, configurationPatch(seen.Revision, map[string]any{
@@ -277,7 +277,7 @@ func TestPublicInstanceContainsOnlyRuntimeProfile(t *testing.T) {
 
 	rec := env.request(http.MethodGet, "/api/v1/instance", testClient{}, nil)
 	assertError(t, rec, http.StatusOK, "")
-	for _, sensitive := range []string{secret, "SOURCELAB_", "require_authentication", "database", "revision"} {
+	for _, sensitive := range []string{secret, "VERSIONLAB_", "require_authentication", "database", "revision"} {
 		if strings.Contains(rec.Body.String(), sensitive) {
 			t.Fatalf("public instance response unexpectedly exposes %q", sensitive)
 		}
@@ -320,7 +320,7 @@ func TestConfigurationReportsRestartPending(t *testing.T) {
 
 func TestRestartSettingCanBeStagedAndRevertedWithoutChangingDeploymentOverrides(t *testing.T) {
 	const liveURL = "lore://forge.example.test:41337"
-	env, path := configurationFixture(t, map[string]string{"SOURCELAB_LORE_PUBLIC_URL": liveURL})
+	env, path := configurationFixture(t, map[string]string{"VERSIONLAB_LORE_PUBLIC_URL": liveURL})
 	admin := env.register("alice", "alice@example.test", "password-alice")
 	initial := configurationResponse(t, env.request(http.MethodGet, configurationEndpoint, admin, nil))
 	if url := initial.field(t, "lore.public_url"); url.Editable || !url.Restart || url.Source != "environment" {
@@ -391,7 +391,7 @@ branch = "main"
 		t.Fatalf("manifest did not clear live: %+v", got)
 	}
 
-	overrideEnv, _ := configurationFixture(t, map[string]string{"SOURCELAB_MIRROR_PEER_MANIFEST": "/config/peers.toml"})
+	overrideEnv, _ := configurationFixture(t, map[string]string{"VERSIONLAB_MIRROR_PEER_MANIFEST": "/config/peers.toml"})
 	overrideAdmin := overrideEnv.register("alice", "alice@example.test", "password-alice")
 	config := configurationResponse(t, overrideEnv.request(http.MethodGet, configurationEndpoint, overrideAdmin, nil))
 	if got := config.field(t, key); got.Editable || got.Source != "environment" {

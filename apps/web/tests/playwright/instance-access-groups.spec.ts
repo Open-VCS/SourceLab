@@ -14,7 +14,7 @@ for (const viewport of [{ width: 390, height: 830, mode: 'dark' }, { width: 1440
     if (!baseURL) throw new Error('Preview URL is required');
     await page.setViewportSize(viewport);
     await page.emulateMedia({ colorScheme: viewport.mode });
-    await context.addCookies([{ name: 'sourcelab_csrf', value: 'teams-csrf', url: baseURL }]);
+    await context.addCookies([{ name: 'versionlab_csrf', value: 'teams-csrf', url: baseURL }]);
     const current = { ...team };
     let administrator = true;
     let listing = 0;
@@ -23,7 +23,7 @@ for (const viewport of [{ width: 390, height: 830, mode: 'dark' }, { width: 1440
     await page.route('**/api/v1/auth/me', (route) => route.fulfill({ json: { user: {
       id: '00000000-0000-4000-8000-000000000017', username: 'operator', email: 'admin@example.test', is_admin: administrator,
     } } }));
-    await page.route('**/api/v1/instance', (route) => route.fulfill({ json: { name: 'SourceLab', allow_public_registration: true, default_repository_visibility: 'private' } }));
+    await page.route('**/api/v1/instance', (route) => route.fulfill({ json: { name: 'VersionLab', allow_public_registration: true, default_repository_visibility: 'private' } }));
     await page.route(`**${api}**`, async (route) => {
       const req = route.request();
       const url = new URL(req.url());

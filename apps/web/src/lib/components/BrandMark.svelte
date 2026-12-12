@@ -5,7 +5,7 @@
   let failedIcon = $state<string>();
 </script>
 
-<a class="brand-mark" href={_props.href ?? resolve('/')} aria-label={`${_props.label ?? 'SourceLab'} home`}>
+<a class="brand-mark" href={_props.href ?? resolve('/')} aria-label={`${_props.label ?? 'VersionLab'} home`}>
   {#if _props.iconURL && failedIcon !== _props.iconURL}
     <img src={_props.iconURL} alt="" width="24" height="24" onerror={() => { failedIcon = _props.iconURL; }} />
   {:else}
@@ -14,7 +14,7 @@
     <path class="brand-mark__accent" d="M20 10v8" />
   </svg>
   {/if}
-  <span>{_props.label ?? 'SourceLab'}</span>
+  <span>{_props.label ?? 'VersionLab'}</span>
 </a>
 
 <style>

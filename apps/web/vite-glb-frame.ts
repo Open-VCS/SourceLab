@@ -24,7 +24,7 @@ async function rendererHTML(): Promise<string> {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; object-src 'none'; connect-src 'none'; img-src 'none'; media-src 'none'; frame-src 'none'; worker-src 'none'; form-action 'none'; script-src 'sha256-${hash(code)}'; style-src 'sha256-${hash(style)}'">
-<title>Isolated SourceLab geometry viewer</title><style>${style}</style></head>
+<title>Isolated VersionLab geometry viewer</title><style>${style}</style></head>
 <body><canvas tabindex="0" aria-label="3D geometry. Drag to orbit, pinch to zoom, or use arrow keys, plus, minus and Home to reset."></canvas>
 <nav aria-label="Geometry view controls" hidden>
 <button type="button" value="ArrowLeft" aria-label="Orbit left">←</button><button type="button" value="ArrowRight" aria-label="Orbit right">→</button>
@@ -37,7 +37,7 @@ async function rendererHTML(): Promise<string> {
 export function glbFrame(): Plugin {
   let ssr = false;
   return {
-    name: 'sourcelab-isolated-glb-frame',
+    name: 'versionlab-isolated-glb-frame',
     configResolved(config) { ssr = Boolean(config.build.ssr); },
     configureServer(server) {
       server.middlewares.use(`/${frame}`, (_req, res, next) => {

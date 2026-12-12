@@ -6,7 +6,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/Open-VCS/SourceLab/internal/mirrorbridge"
+	"github.com/Open-VCS/VersionLab/internal/mirrorbridge"
 )
 
 type gitEndpoint struct {

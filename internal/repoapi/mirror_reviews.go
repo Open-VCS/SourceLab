@@ -4,11 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/Open-VCS/SourceLab/internal/mirrorbridge"
-	"github.com/Open-VCS/SourceLab/internal/mirrorjob"
-	"github.com/Open-VCS/SourceLab/internal/mirrorpolicy"
-	"github.com/Open-VCS/SourceLab/internal/pullversion"
-	"github.com/Open-VCS/SourceLab/internal/repositoryacl"
+	"github.com/Open-VCS/VersionLab/internal/brandmigration"
+	"github.com/Open-VCS/VersionLab/internal/mirrorbridge"
+	"github.com/Open-VCS/VersionLab/internal/mirrorjob"
+	"github.com/Open-VCS/VersionLab/internal/mirrorpolicy"
+	"github.com/Open-VCS/VersionLab/internal/pullversion"
+	"github.com/Open-VCS/VersionLab/internal/repositoryacl"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 	"path/filepath"
@@ -20,7 +21,7 @@ type localMirrorReviews struct{ localMirrorEndpoint }
 var _ mirrorjob.Reviews = localMirrorReviews{}
 
 func mirrorIdentity(kind, key string) uuid.UUID {
-	return uuid.NewSHA1(uuid.NameSpaceURL, []byte("sourcelab:mirror:"+kind+":"+key))
+	return uuid.NewSHA1(uuid.NameSpaceURL, []byte(brandmigration.MirrorReviewContext+kind+":"+key))
 }
 
 func (m localMirrorReviews) Find(ctx context.Context, key string) (mirrorjob.Review, error) {
@@ -154,7 +155,7 @@ func (m localMirrorReviews) Ensure(ctx context.Context, conflict mirrorjob.Confl
 	ancestor := conflict.CommonLocal
 	description := "Both mirror branches changed since their last matching snapshot. Review and resolve this pull request to resume synchronization."
 	if conflict.Direction == mirrorpolicy.Pull {
-		description = "The incoming mirror differs from the protected SourceLab branch. Review the incoming files and resolve any conflicts before merging. This pull-only mirror never writes back to the remote."
+		description = "The incoming mirror differs from the protected VersionLab branch. Review the incoming files and resolve any conflicts before merging. This pull-only mirror never writes back to the remote."
 	}
 	if ancestor == "" {
 		ancestor = tip

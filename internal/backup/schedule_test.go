@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Open-VCS/SourceLab/internal/store"
+	"github.com/Open-VCS/VersionLab/internal/store"
 )
 
 func scheduleFixture(t *testing.T) Schedule {
@@ -23,7 +23,7 @@ func scheduleFixture(t *testing.T) Schedule {
 			t.Fatal(err)
 		}
 	}
-	o := CreateOptions{DatabaseURL: "sqlite://" + filepath.Join(root, "db.sqlite"), Roots: []Root{{RootKindRepositories, filepath.Join(root, "repos")}, {RootKindLoreData, filepath.Join(root, "lore")}}, SourceLabVersion: "test", LoreVersion: "0.15.0"}
+	o := CreateOptions{DatabaseURL: "sqlite://" + filepath.Join(root, "db.sqlite"), Roots: []Root{{RootKindRepositories, filepath.Join(root, "repos")}, {RootKindLoreData, filepath.Join(root, "lore")}}, VersionLabVersion: "test", LoreVersion: "0.15.0"}
 	db, err := store.Open(context.Background(), o.DatabaseURL)
 	if err != nil {
 		t.Fatal(err)
@@ -219,7 +219,7 @@ func TestResticIncrementalBackupDeduplicatesAndRestoresBothSnapshots(t *testing.
 		if string(read(repoPath)) != word || len(read(lorePath)) != stableSize {
 			t.Fatal("point-in-time repository/Lore restore failed")
 		}
-		assertBackupDB(t, filepath.Join(target, s.StateFile+".restic-stage", "sourcelab.db"), word)
+		assertBackupDB(t, filepath.Join(target, s.StateFile+".restic-stage", "versionlab.db"), word)
 		if _, err := os.Stat(s.StateFile + ".restic-stage"); !os.IsNotExist(err) {
 			t.Fatal("plaintext staged database left behind")
 		}
@@ -254,7 +254,7 @@ func TestScheduledFullRetentionPreservesRecoveryPoints(t *testing.T) {
 			s := scheduleFixture(t)
 			s.Policy.Scope = scope
 			name := func(day int) string {
-				return "sourcelab-" + string(scope) + "-" + testSlot.AddDate(0, 0, day).Format("20060102T150405Z") + ".tar.gz"
+				return "versionlab-" + string(scope) + "-" + testSlot.AddDate(0, 0, day).Format("20060102T150405Z") + ".tar.gz"
 			}
 			mustRun := func(day int) {
 				t.Helper()
@@ -381,7 +381,7 @@ func TestScheduledRetentionAcrossCompressionFormats(t *testing.T) {
 func TestSchedulesSharingMountUseDistinctArchiveNames(t *testing.T) {
 	legacy := scheduleFixture(t)
 	standalone := legacy
-	standalone.ArchivePrefix = "sourcelab-sql"
+	standalone.ArchivePrefix = "versionlab-sql"
 	standalone.StateFile += ".standalone"
 	standalone.Policy.FullKeep = 1
 	now := testSlot

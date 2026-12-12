@@ -42,7 +42,7 @@ export interface Repository {
   readonly treeEntries: readonly TreeEntry[];
   readonly readme: string | null;
   readonly updatedAt: string;
-  /** Route target path (e.g. `/sourcelab/sourcelab`). `null` = unavailable. */
+  /** Route target path (e.g. `/versionlab/versionlab`). `null` = unavailable. */
   readonly routeTarget: string | null;
 }
 

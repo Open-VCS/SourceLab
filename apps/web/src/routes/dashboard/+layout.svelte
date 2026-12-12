@@ -24,7 +24,7 @@
   };
 
   let collapsed = $state(false);
-  const collapseKey = $derived(`sourcelab:work-sidebar:${authState.user?.id ?? ''}`);
+  const collapseKey = $derived(`versionlab:work-sidebar:${authState.user?.id ?? ''}`);
   let counts = $state<Record<string, number>>({});
   let todoCount = $state<number | undefined>();
   setContext('work-counts', {

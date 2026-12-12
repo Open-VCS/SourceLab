@@ -12,9 +12,9 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/Open-VCS/SourceLab/internal/mirrorbridge"
-	"github.com/Open-VCS/SourceLab/internal/plugincatalog"
-	"github.com/Open-VCS/SourceLab/internal/repositoryhook"
+	"github.com/Open-VCS/VersionLab/internal/mirrorbridge"
+	"github.com/Open-VCS/VersionLab/internal/plugincatalog"
+	"github.com/Open-VCS/VersionLab/internal/repositoryhook"
 )
 
 var (
@@ -74,7 +74,7 @@ func withTransport(transport http.RoundTripper) Fetcher {
 		}
 		req.Header.Set("Accept", "application/json, text/plain;q=0.9")
 		req.Header.Set("Accept-Encoding", "identity")
-		req.Header.Set("User-Agent", "SourceLab-Preview-Catalog/1")
+		req.Header.Set("User-Agent", "VersionLab-Preview-Catalog/1")
 		resp, err := client.Do(req)
 		if err != nil {
 			if errors.Is(err, mirrorbridge.ErrPublicMirror) {

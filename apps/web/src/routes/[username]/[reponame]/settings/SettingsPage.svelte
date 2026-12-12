@@ -67,7 +67,7 @@
   });
 </script>
 
-<svelte:head><title>{title} · {reponame} — SourceLab</title></svelte:head>
+<svelte:head><title>{title} · {reponame} — VersionLab</title></svelte:head>
 
 <div class="repository-settings-page">
   {#if error}

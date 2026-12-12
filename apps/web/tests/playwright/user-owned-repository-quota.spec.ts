@@ -1,8 +1,8 @@
 import { expect, test } from '@playwright/test';
 
 test('real app: user-owned managed repository limit is live and actionable', async ({ browser, baseURL }, info) => {
-  test.skip(info.project.name !== 'api', 'Requires SourceLab with compiled frontend and stock Lore.');
-  if (!baseURL) throw new Error('SourceLab URL required');
+  test.skip(info.project.name !== 'api', 'Requires VersionLab with compiled frontend and stock Lore.');
+  if (!baseURL) throw new Error('VersionLab URL required');
   const tag = Date.now().toString(36);
   const admin = await browser.newContext({ baseURL, viewport: { width: 1440, height: 900 }, colorScheme: 'light' });
   const member = await browser.newContext({ baseURL, viewport: { width: 390, height: 800 }, colorScheme: 'dark' });
@@ -13,7 +13,7 @@ test('real app: user-owned managed repository limit is live and actionable', asy
       data: { username, email: `${username}@example.test`, password: 'disposable-repository-quota-password' },
     });
     expect(response.status(), await response.text()).toBe(201);
-    const token = (await context.cookies()).find(({ name }) => name === 'sourcelab_csrf')?.value;
+    const token = (await context.cookies()).find(({ name }) => name === 'versionlab_csrf')?.value;
     if (!token || !baseURL) throw new Error('Missing CSRF token');
     return { Origin: baseURL, 'X-CSRF-Token': token };
   }

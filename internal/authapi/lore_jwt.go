@@ -14,7 +14,7 @@ import (
 // The header is fixed and includes the kid the previous Rust implementation
 // wrote, so tokens produced by the Go backend remain byte-compatible for the
 // short-lived managed-token flow.
-const loreJWTHeader = `{"alg":"HS256","typ":"JWT","kid":"sourcelab"}`
+const loreJWTHeader = `{"alg":"HS256","typ":"JWT","kid":"versionlab"}`
 
 type managedTokenClaims struct {
 	Subject           string   `json:"sub"`
@@ -30,9 +30,9 @@ type managedTokenClaims struct {
 	PreferredUsername string   `json:"preferred_username"`
 }
 
-// TokenClaims is the verified subset of a SourceLab-issued managed Lore JWT.
+// TokenClaims is the verified subset of a VersionLab-issued managed Lore JWT.
 type TokenClaims struct {
-	// Subject is the SourceLab user ID from the `sub` claim.
+	// Subject is the VersionLab user ID from the `sub` claim.
 	Subject string
 	// JTI is the token identifier used for revocation lookup.
 	JTI string
@@ -70,7 +70,7 @@ func mintManagedLoreToken(
 	claims := managedTokenClaims{
 		Subject:           userID,
 		Audience:          audience,
-		Issuer:            "sourcelab",
+		Issuer:            "versionlab",
 		IssuedAt:          now.Unix(),
 		ExpiresAt:         expiresAt.Unix(),
 		JTI:               jti,

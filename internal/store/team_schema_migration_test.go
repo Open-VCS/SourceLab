@@ -23,9 +23,9 @@ func TestTeamSchemaMigrationSQLite(t *testing.T) {
 // Matrix databases must be disposable or empty. CI gives each backend its
 // own fixture database; never configure this test against production.
 func TestTeamSchemaMigrationEngineMatrix(t *testing.T) {
-	raw := strings.TrimSpace(os.Getenv("SOURCELAB_TEST_TEAM_SCHEMA_DATABASE_URLS"))
+	raw := strings.TrimSpace(os.Getenv("VERSIONLAB_TEST_TEAM_SCHEMA_DATABASE_URLS"))
 	if raw == "" {
-		t.Skip("Set SOURCELAB_TEST_TEAM_SCHEMA_DATABASE_URLS to disposable PostgreSQL, MySQL and MariaDB databases")
+		t.Skip("Set VERSIONLAB_TEST_TEAM_SCHEMA_DATABASE_URLS to disposable PostgreSQL, MySQL and MariaDB databases")
 	}
 	for i, url := range strings.Split(raw, ",") {
 		t.Run(strconv.Itoa(i), func(t *testing.T) {

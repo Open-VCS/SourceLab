@@ -1,8 +1,8 @@
 import { expect, test } from '@playwright/test';
 
 test('real app: instance default labels seed only future repositories', async ({ browser, baseURL }, info) => {
-  test.skip(info.project.name !== 'api', 'Requires the compiled SourceLab server and stock Lore.');
-  if (!baseURL) throw new Error('SourceLab URL required');
+  test.skip(info.project.name !== 'api', 'Requires the compiled VersionLab server and stock Lore.');
+  if (!baseURL) throw new Error('VersionLab URL required');
   const suffix = Date.now().toString(36);
   const owner = await browser.newContext({ baseURL, viewport: { width: 1280, height: 800 }, colorScheme: 'light' });
   const member = await browser.newContext({ baseURL, viewport: { width: 390, height: 844 }, colorScheme: 'dark' });
@@ -13,7 +13,7 @@ test('real app: instance default labels seed only future repositories', async ({
       data: { username: name, email: `${name}@example.test`, password: 'disposable-default-labels-test-passphrase' },
     });
     expect(result.status(), (await result.text())).toBe(201);
-    const csrf = (await context.cookies()).find(({ name }) => name === 'sourcelab_csrf')?.value;
+    const csrf = (await context.cookies()).find(({ name }) => name === 'versionlab_csrf')?.value;
     if (!csrf) throw new Error('Missing CSRF token');
     return { Origin: baseURL, 'X-CSRF-Token': csrf };
   };

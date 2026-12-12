@@ -15,7 +15,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Open-VCS/SourceLab/internal/mirrorbridge"
+	"github.com/Open-VCS/VersionLab/internal/mirrorbridge"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -116,7 +116,7 @@ func New(db *gorm.DB, master []byte) *Service {
 		return nil
 	}
 	h := hmac.New(sha256.New, master)
-	h.Write([]byte("SourceLab repository webhooks v1"))
+	h.Write([]byte("VersionLab repository webhooks v1"))
 	block, _ := aes.NewCipher(h.Sum(nil))
 	aead, _ := cipher.NewGCM(block)
 	return &Service{db: db, aead: aead, post: publicPost(), now: time.Now}

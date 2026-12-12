@@ -5,7 +5,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/Open-VCS/SourceLab/internal/accountnamespace"
+	"github.com/Open-VCS/VersionLab/internal/accountnamespace"
 )
 
 const (
@@ -19,19 +19,19 @@ var registrationEmailSettings = []Setting{
 		Key: RegistrationEmailAllowDomainsKey, Label: "Allowed registration email domains",
 		Description: "Allow public and invitation registrations only from these exact email domains. Empty allows every domain not otherwise blocked. Existing accounts and administrator-created accounts are unaffected.",
 		Constraints: "Up to 128 complete domains such as example.com. Case-insensitive; no wildcards, addresses or URLs. Subdomains must be listed separately.",
-		Default:     []string{}, Env: []string{"SOURCELAB_REGISTRATION_EMAIL_ALLOW_DOMAINS"}, Editable: true, Validate: validateRegistrationDomains,
+		Default:     []string{}, Env: []string{"VERSIONLAB_REGISTRATION_EMAIL_ALLOW_DOMAINS"}, Editable: true, Validate: validateRegistrationDomains,
 	},
 	{
 		Key: RegistrationEmailBlockDomainsKey, Label: "Blocked registration email domains",
 		Description: "Reject public and invitation registrations from these exact email domains, even if a domain also appears on the allow list. Empty blocks no domains.",
 		Constraints: "Up to 128 complete domains such as example.com. Case-insensitive; no wildcards, addresses or URLs. Subdomains must be listed separately.",
-		Default:     []string{}, Env: []string{"SOURCELAB_REGISTRATION_EMAIL_BLOCK_DOMAINS"}, Editable: true, Validate: validateRegistrationDomains,
+		Default:     []string{}, Env: []string{"VERSIONLAB_REGISTRATION_EMAIL_BLOCK_DOMAINS"}, Editable: true, Validate: validateRegistrationDomains,
 	},
 	{
 		Key: RegistrationEmailPatternKey, Label: "Registration email pattern",
 		Description: "Require the entire normalized email address to match this pattern on public and invitation registration. The domain rules still apply. Empty disables pattern matching.",
 		Constraints: "Go regular expression (RE2), at most 512 UTF-8 bytes. Matching uses the full lowercase address. Backreferences and lookaround are not supported.",
-		Default:     "", Env: []string{"SOURCELAB_REGISTRATION_EMAIL_PATTERN"}, Editable: true, Validate: validateRegistrationPattern,
+		Default:     "", Env: []string{"VERSIONLAB_REGISTRATION_EMAIL_PATTERN"}, Editable: true, Validate: validateRegistrationPattern,
 	},
 }
 

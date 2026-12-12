@@ -10,6 +10,7 @@
 
 import { spawn } from 'node:child_process';
 import { mkdir } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { once } from 'node:events';
 import { join } from 'node:path';
@@ -27,13 +28,17 @@ function interpretExit([code, signal]) {
   return { ok: false, code, signal };
 }
 
-const API_PORT = process.env.SOURCELAB_API_BIND?.split(':')[1] || '8080';
+const API_PORT = process.env.VERSIONLAB_API_BIND?.split(':')[1] || '8080';
 const WEB_PORT = '5173';
-const DATA_DIR = process.env.SOURCELAB_DATA_DIR || '.data';
-const BINARY = join(DATA_DIR, 'bin', 'sourcelab');
-const CONFIG_FILE = process.env.SOURCELAB_CONFIG_FILE
+const DATA_DIR = process.env.VERSIONLAB_DATA_DIR || '.data';
+const BINARY = join(DATA_DIR, 'bin', 'versionlab');
+const defaultConfig = join(DATA_DIR, 'versionlab.toml');
+const legacyConfig = join(DATA_DIR, 'sourcelab.toml');
+const CONFIG_FILE = process.env.VERSIONLAB_CONFIG_FILE
+  || process.env.VERSIONLAB_CONFIG
+  || process.env.SOURCELAB_CONFIG_FILE
   || process.env.SOURCELAB_CONFIG
-  || join(DATA_DIR, 'sourcelab.toml');
+  || (!existsSync(defaultConfig) && existsSync(legacyConfig) ? legacyConfig : defaultConfig);
 const TIMEOUT_MS = 30_000;
 
 let serverProc = null;
@@ -132,7 +137,7 @@ process.on('SIGTERM', async () => {
 try {
   await mkdir(join(DATA_DIR, 'bin'), { recursive: true });
   log('Building backend...');
-  await spawnWait('go', ['build', '-o', BINARY, './cmd/sourcelab']);
+  await spawnWait('go', ['build', '-o', BINARY, './cmd/versionlab']);
   log('Backend build succeeded');
 } catch (e) {
   error(e.message);
@@ -141,7 +146,7 @@ try {
 
 // Run migrations
 log('Applying database migrations...');
-const migrate = spawnDetached(BINARY, ['migrate'], { SOURCELAB_CONFIG_FILE: CONFIG_FILE });
+const migrate = spawnDetached(BINARY, ['migrate'], { VERSIONLAB_CONFIG_FILE: CONFIG_FILE });
 const migrateResult = interpretExit(await once(migrate, 'exit'));
 if (!migrateResult.ok) {
   error(`Migrations failed (exit=${migrateResult.code}, signal=${migrateResult.signal})`);
@@ -149,19 +154,19 @@ if (!migrateResult.ok) {
 }
 
 // Start backend
-log(`Starting SourceLab server on port ${API_PORT}...`);
+log(`Starting VersionLab server on port ${API_PORT}...`);
 // A static-assets path from .env would serve a stale build instead of Vite.
-delete process.env.SOURCELAB_STATIC_ASSETS_PATH;
-delete process.env.SOURCELAB_WEB_DIR;
+delete process.env.VERSIONLAB_STATIC_ASSETS_PATH;
+delete process.env.VERSIONLAB_WEB_DIR;
 serverProc = spawnDetached(BINARY, ['serve'], {
-  SOURCELAB_CONFIG_FILE: CONFIG_FILE,
-  SOURCELAB_API_BIND: `127.0.0.1:${API_PORT}`,
+  VERSIONLAB_CONFIG_FILE: CONFIG_FILE,
+  VERSIONLAB_API_BIND: `127.0.0.1:${API_PORT}`,
   // The browser talks to Vite; Lore and native clients must reach the Go
   // listener directly, so the issuer and auth endpoint stay on the API port.
-  SOURCELAB_PUBLIC_URL: `http://127.0.0.1:${WEB_PORT}`,
-  SOURCELAB_LORE_AUTH_ISSUER: `http://127.0.0.1:${API_PORT}`,
-  SOURCELAB_LORE_AUTH_URL: `http://127.0.0.1:${API_PORT}`,
-  SOURCELAB_LORE_PUBLIC_URL: `lore://127.0.0.1:${process.env.SOURCELAB_LORE_PORT || '41337'}`,
+  VERSIONLAB_PUBLIC_URL: `http://127.0.0.1:${WEB_PORT}`,
+  VERSIONLAB_LORE_AUTH_ISSUER: `http://127.0.0.1:${API_PORT}`,
+  VERSIONLAB_LORE_AUTH_URL: `http://127.0.0.1:${API_PORT}`,
+  VERSIONLAB_LORE_PUBLIC_URL: `lore://127.0.0.1:${process.env.VERSIONLAB_LORE_PORT || '41337'}`,
 });
 
 // Wait for server readiness

@@ -75,8 +75,8 @@
 </script>
 
 <section class="panel" aria-labelledby="pull-runners-title">
-  <h2 id="pull-runners-title">SourceLab runners</h2>
-  <p>SourceLab queues the selected branch’s current revision and subsequent observed updates. The standalone runner picks up jobs over HTTPS. No webhook or inbound port is needed.</p>
+  <h2 id="pull-runners-title">VersionLab runners</h2>
+  <p>VersionLab queues the selected branch’s current revision and subsequent observed updates. The standalone runner picks up jobs over HTTPS. No webhook or inbound port is needed.</p>
   {#if error}<p role="alert">{error}</p>{/if}
   {#if loading}<p role="status">Loading runners…</p>
   {:else}

@@ -4,7 +4,7 @@ import { fetchTeamProfile } from '../src/lib/api/teams';
 
 const team = { name: 'Game Studio', slug: 'game-studio', view: 'public', repositories: [], next_offset: null };
 const readme = { path: 'README.md', content: '# Game Studio', revision: 'revision' };
-const event = 'sourcelab:web-policy-required';
+const event = 'versionlab:web-policy-required';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -52,7 +52,7 @@ describe.each([
         .mockResolvedValueOnce(new Response(null, { status: 403 }))
         .mockResolvedValueOnce(new Response(null, {
           status: 403,
-          headers: { 'X-SourceLab-Web-Policy': 'required' },
+          headers: { 'X-VersionLab-Web-Policy': 'required' },
         }));
       vi.stubGlobal('fetch', fetchMock);
 

@@ -12,8 +12,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
-	"github.com/Open-VCS/SourceLab/internal/repositoryacl"
+	"github.com/Open-VCS/VersionLab/internal/brandmigration"
+	"github.com/Open-VCS/VersionLab/internal/instanceconfig"
+	"github.com/Open-VCS/VersionLab/internal/repositoryacl"
 )
 
 type mergePullRecord struct {
@@ -250,7 +251,7 @@ func (s *Server) pullMergeStatus(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if r.Header.Get("X-SourceLab-Merge-Checklist") == "1" {
+	if r.Header.Get("X-VersionLab-Merge-Checklist") == "1" || r.Header.Get(brandmigration.MergeChecklistHeader) == "1" {
 		writeJSON(w, http.StatusOK, s.inspectMergeChecklist(r.Context(), user, repo, pull))
 		return
 	}
@@ -477,7 +478,7 @@ func (s *Server) finishPullMerge(w http.ResponseWriter, r *http.Request, user, r
 	if result.Error != nil || result.RowsAffected != 1 {
 		current, found, err := s.readMergePull(ctx, repoID, pull.ID)
 		if err != nil || !found || current.State != "merged" || current.MergedRevision != pull.MergeRevision {
-			writeJSON(w, 503, pendingMerge("Lore confirmed the merge but SourceLab still needs to record it. Retry safely.", pull.MergeRevision))
+			writeJSON(w, 503, pendingMerge("Lore confirmed the merge but VersionLab still needs to record it. Retry safely.", pull.MergeRevision))
 			return
 		}
 	}
@@ -488,7 +489,7 @@ func (s *Server) finishPullMerge(w http.ResponseWriter, r *http.Request, user, r
 func (s *Server) mergeRoot(_ bool) string {
 	// Prepared merges must survive a service restart and changes to the
 	// optional peer manifest. Per-process mirror scratch is only for sync jobs.
-	return filepath.Join(s.root, ".sourcelab-merges")
+	return filepath.Join(s.root, ".versionlab-merges")
 }
 
 func (s *Server) preparedMergePath(pullID, revision string, isMirror bool) string {

@@ -43,7 +43,7 @@
       <span id="repository-name-label">Repository name</span>
       <input type="text" aria-labelledby="repository-name-label" bind:value={slug} maxlength="255" required aria-describedby="name-help" />
       <span id="name-help" class="help">
-        Changing the name changes its SourceLab web address, not its native Lore clone URL.
+        Changing the name changes its VersionLab web address, not its native Lore clone URL.
       </span>
     </label>
 

@@ -93,7 +93,7 @@
 </script>
 
 <SettingsPanel heading="credentials-heading" title="Sign-in credentials"
-  description="Manage the email and password you use to sign in to SourceLab.">
+  description="Manage the email and password you use to sign in to VersionLab.">
   {#if authState.user?.email}
     <dl>
       <div><dt>Current login email</dt><dd>{authState.user.email}</dd></div>
@@ -118,7 +118,7 @@
           {#if action === 'email'}
             <label for="account-new-email">New login email</label>
             <input id="account-new-email" name="email" type="email" autocomplete="email" maxlength="254" required disabled={pending} />
-            <p>This address is used for local sign-in only. It isn’t verified, and SourceLab won’t send a confirmation or change your linked sign-in providers or invitations.</p>
+            <p>This address is used for local sign-in only. It isn’t verified, and VersionLab won’t send a confirmation or change your linked sign-in providers or invitations.</p>
           {:else}
             <label for="account-new-password">New password</label>
             <input id="account-new-password" name="new_password" type="password" autocomplete="new-password" minlength={instanceInfo.minimumPasswordLength} maxlength="1024" required disabled={pending} />

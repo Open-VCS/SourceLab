@@ -26,7 +26,7 @@ async function routeRepository(page: Page, admin: boolean) {
   await page.route('**/api/v1/**', (route) => route.fulfill({ status: 404, json: { error: 'Not found' } }));
   await page.route('**/api/v1/auth/me', (route) => route.fulfill({ json: { user } }));
   await page.route('**/api/v1/instance', (route) => route.fulfill({ json: {
-    name: 'SourceLab', allow_public_registration: true, default_repository_visibility: 'private',
+    name: 'VersionLab', allow_public_registration: true, default_repository_visibility: 'private',
   } }));
   await page.route('**/api/v1/repos/by-path/river/renderer', (route) => route.fulfill({ json: repo }));
   await page.route(`${api}/settings*`, (route) => admin ? route.fulfill({ json: {
@@ -48,7 +48,7 @@ for (const { width, theme } of [{ width: 390, theme: 'dark' }, { width: 1440, th
     if (!baseURL) throw Error('Preview URL is required');
     await page.setViewportSize({ width, height: 860 });
     await page.emulateMedia({ colorScheme: theme });
-    await context.addCookies([{ name: 'sourcelab_csrf', value: csrf, url: baseURL }]);
+    await context.addCookies([{ name: 'versionlab_csrf', value: csrf, url: baseURL }]);
     await routeRepository(page, true);
 
     let active = false;
@@ -158,7 +158,7 @@ test('production surface denies CI management to a non-admin on a direct visit',
 test('cancels queued and running pipelines from history', async ({ page, context, baseURL }) => {
   if (!baseURL) throw Error('Preview URL is required');
   await page.setViewportSize({ width: 390, height: 850 });
-  await context.addCookies([{ name: 'sourcelab_csrf', value: csrf, url: baseURL }]);
+  await context.addCookies([{ name: 'versionlab_csrf', value: csrf, url: baseURL }]);
   await routeRepository(page, true);
   const runningId = '00000000-0000-4000-8000-000000000056';
   const doneId = '00000000-0000-4000-8000-000000000057';

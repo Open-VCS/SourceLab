@@ -12,7 +12,7 @@ test('production surface creates a team and manages members on mobile', async ({
   if (!baseURL) throw new Error('Preview URL required');
   await page.setViewportSize({ width: 390, height: 850 });
   await page.emulateMedia({ colorScheme: 'dark' });
-  await context.addCookies([{ name: 'sourcelab_csrf', value: 'org-csrf', url: baseURL }]);
+  await context.addCookies([{ name: 'versionlab_csrf', value: 'org-csrf', url: baseURL }]);
   let actor = owner;
   let details: Team | undefined;
   let members: TeamMembership[] = [];
@@ -21,7 +21,7 @@ test('production surface creates a team and manages members on mobile', async ({
     json: { user: { id: actor, username: actor === owner ? 'fern' : 'river', email: 'fixture@example.test' } },
   }));
   await page.route('**/api/v1/instance', (route) => route.fulfill({ json: {
-    name: 'SourceLab', default_repository_visibility: 'private', allow_public_registration: true,
+    name: 'VersionLab', default_repository_visibility: 'private', allow_public_registration: true,
   } }));
   await page.route('**/api/v1/user/work/items?*', (route) => route.fulfill({ json: { items: [], counts: {}, next_offset: null } }));
   await page.route('**/api/v1/user/work/todos?*', (route) => route.fulfill({ json: { items: [], total: 0, next_offset: null } }));
@@ -130,7 +130,7 @@ test('production surface hides Team creation when disabled without hiding member
     json: { user: { id: person, username: 'river', email: 'fixture@example.test', is_admin: false } },
   }));
   await page.route('**/api/v1/instance', (route) => route.fulfill({ json: {
-    name: 'SourceLab', default_repository_visibility: 'private', allow_public_registration: true,
+    name: 'VersionLab', default_repository_visibility: 'private', allow_public_registration: true,
     allow_user_team_creation: false, allow_user_access_group_creation: true,
   } }));
   await page.route('**/api/v1/user/work/directory?*', (route) => route.fulfill({ json: { items: [{

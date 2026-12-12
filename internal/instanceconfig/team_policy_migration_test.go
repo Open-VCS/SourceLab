@@ -22,7 +22,7 @@ func TestProductionTeamPolicyMigration(t *testing.T) {
 		{"explicit replacement", "[organisations]\nallow_user_team_creation = false\n[teams]\nallow_user_access_group_creation = true\nallow_user_team_creation = false\n", "allow_user_access_group_creation = true", false, true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			path := filepath.Join(t.TempDir(), "sourcelab.toml")
+			path := filepath.Join(t.TempDir(), "versionlab.toml")
 			original := "config_version = 1 # version comment\n" + test.input
 			write(t, path, original)
 			clean := Options{Getenv: func(string) (string, bool) { return "", false }}
@@ -73,11 +73,11 @@ func TestTeamPolicyEnvironmentCompatibilityAndPrecedence(t *testing.T) {
 	}
 	for _, test := range []check{
 		{map[string]string{}, false, true, ""},
-		{map[string]string{"SOURCELAB_ALLOW_USER_TEAM_CREATION": "true"}, true, true, "SOURCELAB_ALLOW_USER_TEAM_CREATION"},
-		{map[string]string{"SOURCELAB_ALLOW_USER_TEAM_CREATION": "false", "SOURCELAB_ALLOW_USER_ACCESS_GROUP_CREATION": "true", "SOURCELAB_ALLOW_USER_TOP_LEVEL_TEAM_CREATION": "false"}, true, false, "SOURCELAB_ALLOW_USER_ACCESS_GROUP_CREATION"},
-		{map[string]string{"SOURCELAB_ALLOW_USER_TEAM_CREATION": "true", "SOURCELAB_ALLOW_USER_ACCESS_GROUP_CREATION": ""}, true, true, "SOURCELAB_ALLOW_USER_TEAM_CREATION"},
+		{map[string]string{"VERSIONLAB_ALLOW_USER_TEAM_CREATION": "true"}, true, true, "VERSIONLAB_ALLOW_USER_TEAM_CREATION"},
+		{map[string]string{"VERSIONLAB_ALLOW_USER_TEAM_CREATION": "false", "VERSIONLAB_ALLOW_USER_ACCESS_GROUP_CREATION": "true", "VERSIONLAB_ALLOW_USER_TOP_LEVEL_TEAM_CREATION": "false"}, true, false, "VERSIONLAB_ALLOW_USER_ACCESS_GROUP_CREATION"},
+		{map[string]string{"VERSIONLAB_ALLOW_USER_TEAM_CREATION": "true", "VERSIONLAB_ALLOW_USER_ACCESS_GROUP_CREATION": ""}, true, true, "VERSIONLAB_ALLOW_USER_TEAM_CREATION"},
 	} {
-		path := filepath.Join(t.TempDir(), "sourcelab.toml")
+		path := filepath.Join(t.TempDir(), "versionlab.toml")
 		write(t, path, "config_version = 1\n[organisations]\nallow_user_team_creation = false\n")
 		manager := open(t, path, Options{Getenv: func(name string) (string, bool) { v, ok := test.env[name]; return v, ok }})
 		if manager.Value(AllowUserAccessGroupCreationKey) != test.groups || manager.Value(AllowUserTeamCreationKey) != test.top {
@@ -99,7 +99,7 @@ func TestInvalidLegacyTeamPolicyFailsWithoutFileMutation(t *testing.T) {
 		"organisations = false\n",
 		"organisations = {allow_user_team_creation = 'not-a-boolean'}\n",
 	} {
-		path := filepath.Join(t.TempDir(), "sourcelab.toml")
+		path := filepath.Join(t.TempDir(), "versionlab.toml")
 		input = "config_version = 1\n" + input
 		write(t, path, input)
 		_, err := Open(path, Options{Getenv: func(string) (string, bool) { return "", false }})

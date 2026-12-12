@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Open-VCS/SourceLab/internal/pullcommits"
+	"github.com/Open-VCS/VersionLab/internal/pullcommits"
 )
 
 const (
@@ -111,5 +111,5 @@ func pullCommitPolicyError(err error) *apiError {
 	if errors.As(err, &limit) {
 		return &apiError{http.StatusConflict, limit.Error()}
 	}
-	return &apiError{http.StatusConflict, "SourceLab could not verify this comparison’s complete Lore ancestry within its safety budget. Try a smaller comparison or ask an instance administrator to adjust the commit-limit policy. No pull request pins were changed."}
+	return &apiError{http.StatusConflict, "VersionLab could not verify this comparison’s complete Lore ancestry within its safety budget. Try a smaller comparison or ask an instance administrator to adjust the commit-limit policy. No pull request pins were changed."}
 }

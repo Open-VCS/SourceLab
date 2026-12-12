@@ -1,5 +1,5 @@
 // Package revisionstatus defines persisted revision report records and their
-// dedicated credentials. These credentials are not SourceLab or Lore sessions.
+// dedicated credentials. These credentials are not VersionLab or Lore sessions.
 package revisionstatus
 
 import (

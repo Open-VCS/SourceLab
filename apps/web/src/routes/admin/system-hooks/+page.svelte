@@ -7,7 +7,7 @@
 </script>
 
 <svelte:head>
-  <title>System hooks — SourceLab</title>
+  <title>System hooks — VersionLab</title>
   <meta name="description" content="Manage instance-wide webhook endpoints." />
 </svelte:head>
 
@@ -15,7 +15,7 @@
   <header>
     <p class="eyebrow">Instance administration</p>
     <h1 id="system-hooks-title">System hooks</h1>
-    <p>Send supported SourceLab events to an external HTTPS endpoint.</p>
+    <p>Send supported VersionLab events to an external HTTPS endpoint.</p>
   </header>
   {#if authState.status === 'loading'}
     <p role="status">Checking your session…</p>

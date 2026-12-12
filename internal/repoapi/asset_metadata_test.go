@@ -16,9 +16,9 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/Open-VCS/SourceLab/internal/lore"
-	"github.com/Open-VCS/SourceLab/internal/previewplugins"
-	"github.com/Open-VCS/SourceLab/internal/store"
+	"github.com/Open-VCS/VersionLab/internal/lore"
+	"github.com/Open-VCS/VersionLab/internal/previewplugins"
+	"github.com/Open-VCS/VersionLab/internal/store"
 	"github.com/google/uuid"
 )
 
@@ -99,7 +99,7 @@ func TestOfficialPinnedAssetMetadataDoesNotMaterializeFiles(t *testing.T) {
 		"fake.wav":           []byte("ordinary text under a media filename\n"),
 		"notes.txt":          []byte("ordinary text stays ordinary\n"),
 	}
-	if name := os.Getenv("SOURCELAB_TEST_WEBM"); name != "" {
+	if name := os.Getenv("VERSIONLAB_TEST_WEBM"); name != "" {
 		files["clip.webm"], err = os.ReadFile(name)
 		if err != nil {
 			t.Fatal(err)
@@ -191,9 +191,9 @@ func TestOfficialPinnedAssetMetadataDoesNotMaterializeFiles(t *testing.T) {
 			t.Fatalf("file content fallback changed: %d %s", res.Code, res.Body)
 		}
 	}
-	if script := os.Getenv("SOURCELAB_TEST_ASSET_METADATA_BROWSER"); script != "" {
+	if script := os.Getenv("VERSIONLAB_TEST_ASSET_METADATA_BROWSER"); script != "" {
 		// The default-off catalog verifies that file selection never hydrates bytes while previews are disabled.
-		root := os.Getenv("SOURCELAB_TEST_ASSET_METADATA_WEB_ROOT")
+		root := os.Getenv("VERSIONLAB_TEST_ASSET_METADATA_WEB_ROOT")
 		mux.HandleFunc("GET /api/v1/auth/me", func(w http.ResponseWriter, _ *http.Request) {
 			writeJSON(w, http.StatusOK, map[string]any{"user": map[string]string{
 				"id": seed.OwnerID, "username": "owner", "email": "owner@example.com",
@@ -201,7 +201,7 @@ func TestOfficialPinnedAssetMetadataDoesNotMaterializeFiles(t *testing.T) {
 		})
 		mux.HandleFunc("GET /api/v1/instance", func(w http.ResponseWriter, _ *http.Request) {
 			writeJSON(w, http.StatusOK, map[string]any{
-				"name": "SourceLab", "allow_public_registration": true, "default_repository_visibility": "private",
+				"name": "VersionLab", "allow_public_registration": true, "default_repository_visibility": "private",
 			})
 		})
 		mux.HandleFunc("GET /fixture/writes", func(w http.ResponseWriter, r *http.Request) {
@@ -234,7 +234,7 @@ func TestOfficialPinnedAssetMetadataDoesNotMaterializeFiles(t *testing.T) {
 		}
 		server.Close()
 	}
-	if found, err := filepath.Glob(filepath.Join(workspace, ".sourcelab-file-*")); err != nil || len(found) != 0 {
+	if found, err := filepath.Glob(filepath.Join(workspace, ".versionlab-file-*")); err != nil || len(found) != 0 {
 		t.Fatalf("file reads left stages: %v %v", found, err)
 	}
 }

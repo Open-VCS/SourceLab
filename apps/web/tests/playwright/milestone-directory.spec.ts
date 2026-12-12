@@ -9,14 +9,14 @@ const initial: WorkDirectoryEntry = {
   id: initialMilestoneId,
   title: 'Vertical slice',
   description: 'Implementation, tests and documentation.',
-  context: 'river/sourcelab',
+  context: 'river/versionlab',
   state: 'open',
   repository_id: repositoryId,
   due_date: '2026-12-01',
   issues_total: 4,
   issues_closed: 3,
   can_manage: true,
-  href: `/river/sourcelab/issues?milestone=${initialMilestoneId}`,
+  href: `/river/versionlab/issues?milestone=${initialMilestoneId}`,
 };
 
 async function workspace(page: Page, mutable = true): Promise<void> {
@@ -57,7 +57,7 @@ async function workspace(page: Page, mutable = true): Promise<void> {
   await page.route('**/api/v1/instance', (route) =>
     route.fulfill({
       json: {
-        name: 'SourceLab',
+        name: 'VersionLab',
         allow_public_registration: true,
         default_repository_visibility: 'private',
       },
@@ -91,11 +91,11 @@ async function workspace(page: Page, mutable = true): Promise<void> {
                 {
                   id: repositoryId,
                   repository_id: repositoryId,
-                  title: 'sourcelab',
+                  title: 'versionlab',
                   description: '',
-                  context: 'river/sourcelab',
+                  context: 'river/versionlab',
                   state: 'public',
-                  href: '/river/sourcelab',
+                  href: '/river/versionlab',
                 },
               ]
             : [],
@@ -125,7 +125,7 @@ async function workspace(page: Page, mutable = true): Promise<void> {
       ...initial,
       ...draft,
       id: createdMilestoneId,
-      href: `/river/sourcelab/issues?milestone=${createdMilestoneId}`,
+      href: `/river/versionlab/issues?milestone=${createdMilestoneId}`,
       issues_closed: 0,
       issues_total: 0,
     };
@@ -183,7 +183,7 @@ for (const [colorScheme, width] of [
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth),
     ).toBe(width);
-    const output = process.env.SOURCELAB_MILESTONES_CAPTURE;
+    const output = process.env.VERSIONLAB_MILESTONES_CAPTURE;
     if (output)
       await page.screenshot({
         path: `${output}/milestones-${colorScheme}-${width}.png`,

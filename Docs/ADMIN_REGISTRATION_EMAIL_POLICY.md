@@ -24,9 +24,9 @@ environment if no administrator can register.
 
 | TOML key in `[authentication]` | Environment override |
 | --- | --- |
-| `registration_email_allow_domains` | `SOURCELAB_REGISTRATION_EMAIL_ALLOW_DOMAINS` |
-| `registration_email_block_domains` | `SOURCELAB_REGISTRATION_EMAIL_BLOCK_DOMAINS` |
-| `registration_email_pattern` | `SOURCELAB_REGISTRATION_EMAIL_PATTERN` |
+| `registration_email_allow_domains` | `VERSIONLAB_REGISTRATION_EMAIL_ALLOW_DOMAINS` |
+| `registration_email_block_domains` | `VERSIONLAB_REGISTRATION_EMAIL_BLOCK_DOMAINS` |
+| `registration_email_pattern` | `VERSIONLAB_REGISTRATION_EMAIL_PATTERN` |
 
 Use TOML arrays or comma-separated environment lists for the domains. As with
 other settings, an active environment override takes precedence over TOML.

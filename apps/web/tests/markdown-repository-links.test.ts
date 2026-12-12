@@ -4,11 +4,11 @@ import MarkdownView from '../src/lib/components/MarkdownView.svelte';
 import { resolveRepositoryMarkdownLink } from '../src/lib/repositories/markdown-links';
 
 const revision = 'ab'.repeat(32);
-const root = { repositoryHref: '/alice/sourcelab', path: 'README.md', revision, branch: 'feature/docs' };
+const root = { repositoryHref: '/alice/versionlab', path: 'README.md', revision, branch: 'feature/docs' };
 const nested = { ...root, path: 'Docs/Guides/README.md' };
 const unroll = (href: string | null) => {
   expect(href).not.toBeNull();
-  return new URL(href ?? '', 'https://sourcelab.example.test/');
+  return new URL(href ?? '', 'https://versionlab.example.test/');
 };
 
 afterEach(cleanup);
@@ -20,7 +20,7 @@ describe('repository Markdown links', () => {
       repository: root,
     });
     const link = unroll(view.getByRole('link', { name: 'Docs/FORGEJO_GAP_AUDIT.md' }).getAttribute('href'));
-    expect(link.pathname).toBe('/alice/sourcelab');
+    expect(link.pathname).toBe('/alice/versionlab');
     expect(Object.fromEntries(link.searchParams)).toEqual({
       branch: 'feature/docs', revision, path: 'Docs', file: 'Docs/FORGEJO_GAP_AUDIT.md',
     });
@@ -28,7 +28,7 @@ describe('repository Markdown links', () => {
 
   it('resolves sibling and parent paths, safely decodes filenames, and supports line ranges', () => {
     const link = unroll(resolveRepositoryMarkdownLink('../Source%20Files/Case%23A%3F.txt#L3-L4', nested));
-    expect(link.pathname).toBe('/alice/sourcelab');
+    expect(link.pathname).toBe('/alice/versionlab');
     expect(link.hash).toBe('#L3-L4');
     expect(Object.fromEntries(link.searchParams)).toEqual({
       branch: 'feature/docs', revision, path: 'Docs/Source Files', file: 'Docs/Source Files/Case#A?.txt', line: '3', end: '4',

@@ -5,7 +5,7 @@ import (
 	"math"
 	"testing"
 
-	"github.com/Open-VCS/SourceLab/internal/mirrorbridge"
+	"github.com/Open-VCS/VersionLab/internal/mirrorbridge"
 )
 
 func TestOrdinaryMergeBudgetsAgainstDiskInsteadOfFixedAssetSize(t *testing.T) {

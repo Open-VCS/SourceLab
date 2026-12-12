@@ -139,7 +139,7 @@
   <div class="danger-row">
     <div>
       <strong>Transfer ownership</strong>
-      <p>Moves repository administration to another registered SourceLab user. The native Lore remote name does not change.</p>
+      <p>Moves repository administration to another registered VersionLab user. The native Lore remote name does not change.</p>
     </div>
     <button type="button" class="button" onclick={() => openDialog('transfer')}>Transfer</button>
   </div>
@@ -147,7 +147,7 @@
   <div class="danger-row">
     <div>
       <strong>Delete this repository</strong>
-      <p>Permanently removes the native repository, its SourceLab metadata, issues, pull requests, collaborators, and access grants. This cannot be undone.</p>
+      <p>Permanently removes the native repository, its VersionLab metadata, issues, pull requests, collaborators, and access grants. This cannot be undone.</p>
     </div>
     <button type="button" class="button button--danger" onclick={() => openDialog('delete')}>Delete repository</button>
   </div>
@@ -206,7 +206,7 @@
       {:else if dialog === 'archive' || dialog === 'unarchive'}
         <h2 id="dialog-title">{dialog === 'archive' ? 'Archive repository?' : 'Unarchive repository?'}</h2>
         <p id="dialog-explanation">{dialog === 'archive'
-          ? 'Archived repositories remain readable, but SourceLab and native Lore clients will reject new changes until the repository is unarchived.'
+          ? 'Archived repositories remain readable, but VersionLab and native Lore clients will reject new changes until the repository is unarchived.'
           : 'Unarchiving restores write access for authorised users and native Lore clients.'}</p>
         {#if actionError}<p class="message message--error" role="alert">{actionError}</p>{/if}
         <div class="actions">

@@ -5,7 +5,7 @@ const [origin, phase] = process.argv.slice(2);
 const expect = configuredExpect.configure({ timeout: 12_000 });
 const browser = await chromium.launch({
   args: ['--no-sandbox'],
-  ...(process.env.SOURCELAB_TEST_CHROMIUM ? { executablePath: process.env.SOURCELAB_TEST_CHROMIUM } : {}),
+  ...(process.env.VERSIONLAB_TEST_CHROMIUM ? { executablePath: process.env.VERSIONLAB_TEST_CHROMIUM } : {}),
 });
 const credential = (username) => ({
   username, email: `${username}@example.test`, password: 'disposable-usage-trends-password',
@@ -57,7 +57,7 @@ try {
   } else {
     throw new Error('Unexpected browser test phase');
   }
-  console.log(`Usage trends ${phase} verified on actual SourceLab.`);
+  console.log(`Usage trends ${phase} verified on actual VersionLab.`);
 } finally {
   await browser.close();
 }

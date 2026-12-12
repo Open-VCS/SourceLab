@@ -2,7 +2,7 @@ import { fetchInstanceInfo, type InstanceInfo } from './api/instance-info';
 import { authState } from './auth.svelte';
 
 const fallback: InstanceInfo = {
-  name: 'SourceLab',
+  name: 'VersionLab',
   minimum_password_length: 12,
   allow_public_registration: true,
   allow_invitation_registration: false,

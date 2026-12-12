@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Run the host-side native Lore E2E lane against the official binaries pinned
-# by config/lore.version. The lane starts a real SourceLab server with a
+# by config/lore.version. The lane starts a real VersionLab server with a
 # generated TLS CA, then drives the stock `lore` CLI for discovery, PAT login,
 # clone/push/pull, and read-only scope enforcement.
 #
@@ -9,10 +9,10 @@
 #
 # Resolution order for each binary:
 #   1. positional argument
-#   2. SOURCELAB_TEST_LORE / SOURCELAB_TEST_LORESERVER
+#   2. VERSIONLAB_TEST_LORE / VERSIONLAB_TEST_LORESERVER
 #   3. `lore` / `loreserver` on PATH
 #
-# Override the Go test selection with SOURCELAB_E2E_RUN (a -run regexp).
+# Override the Go test selection with VERSIONLAB_E2E_RUN (a -run regexp).
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -36,8 +36,8 @@ resolve_binary() {
   printf '%s\n' "$(cd "$(dirname "${binary}")" && pwd)/$(basename "${binary}")"
 }
 
-lore_bin="$(resolve_binary "${1:-}" SOURCELAB_TEST_LORE "${SOURCELAB_TEST_LORE:-}" lore)"
-loreserver_bin="$(resolve_binary "${2:-}" SOURCELAB_TEST_LORESERVER "${SOURCELAB_TEST_LORESERVER:-}" loreserver)"
+lore_bin="$(resolve_binary "${1:-}" VERSIONLAB_TEST_LORE "${VERSIONLAB_TEST_LORE:-}" lore)"
+loreserver_bin="$(resolve_binary "${2:-}" VERSIONLAB_TEST_LORESERVER "${VERSIONLAB_TEST_LORESERVER:-}" loreserver)"
 
 lore_version="$("${lore_bin}" --version)"
 case "${lore_version}" in
@@ -64,9 +64,9 @@ printf 'Using %s (%s)\n' "${loreserver_bin}" "${loreserver_version}" >&2
 # local auth and TLS endpoints.
 export NO_PROXY="localhost,127.0.0.1,::1,${NO_PROXY:-}"
 export no_proxy="${NO_PROXY}"
-export SOURCELAB_TEST_LORE="${lore_bin}"
-export SOURCELAB_TEST_LORESERVER="${loreserver_bin}"
+export VERSIONLAB_TEST_LORE="${lore_bin}"
+export VERSIONLAB_TEST_LORESERVER="${loreserver_bin}"
 
 cd "${repo_root}"
-go test -count=1 -v ./cmd/sourcelab \
-  -run "${SOURCELAB_E2E_RUN:-^TestOfficialLoreTLSDiscoveryPATClonePushAndScope$}"
+go test -count=1 -v ./cmd/versionlab \
+  -run "${VERSIONLAB_E2E_RUN:-^TestOfficialLoreTLSDiscoveryPATClonePushAndScope$}"

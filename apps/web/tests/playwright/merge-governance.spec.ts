@@ -5,8 +5,8 @@ for (const [name, width, colorScheme] of [
   ['mobile', 390, 'dark'],
 ] as const) {
   test(`real server: inspect and reset inherited merge rules on ${name}`, async ({ browser, baseURL }, info) => {
-    test.skip(info.project.name !== 'api', 'Requires SourceLab with compiled frontend and stock Lore.');
-    if (!baseURL) throw new Error('SourceLab URL is required');
+    test.skip(info.project.name !== 'api', 'Requires VersionLab with compiled frontend and stock Lore.');
+    if (!baseURL) throw new Error('VersionLab URL is required');
     const tag = `${Date.now().toString(36)}-${name}`;
     const ownerName = `gov-owner-${tag}`;
     const owner = await browser.newContext({ baseURL, viewport: { width, height: 900 }, colorScheme });
@@ -17,7 +17,7 @@ for (const [name, width, colorScheme] of [
         data: { username, email: `${username}@example.test`, password: 'disposable-governance-browser-password' },
       });
       expect(result.status()).toBe(201);
-      const csrf = (await context.cookies()).find(({ name }) => name === 'sourcelab_csrf')?.value;
+      const csrf = (await context.cookies()).find(({ name }) => name === 'versionlab_csrf')?.value;
       if (!csrf || !baseURL) throw new Error('Sign-up did not return CSRF cookie');
       return { Origin: baseURL, 'X-CSRF-Token': csrf };
     }

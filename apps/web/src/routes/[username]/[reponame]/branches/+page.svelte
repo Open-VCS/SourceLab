@@ -223,7 +223,7 @@
   }
 </script>
 
-<svelte:head><title>Branches · {username}/{slug} — SourceLab</title></svelte:head>
+<svelte:head><title>Branches · {username}/{slug} — VersionLab</title></svelte:head>
 
 {#snippet rows(title: string, items: RepositoryBranch[], more?: BranchView)}
   <section class="branch-group" aria-label={title}>

@@ -51,10 +51,10 @@
 </script>
 
 <svelte:head>
-  <title>Sign in — SourceLab</title>
+  <title>Sign in — VersionLab</title>
 </svelte:head>
 
-<AuthPage title="Sign in to SourceLab" titleId="sign-in-title" error={authState.error}>
+<AuthPage title="Sign in to VersionLab" titleId="sign-in-title" error={authState.error}>
 
     <form onsubmit={handleSubmit} novalidate>
       <div class="auth-field">

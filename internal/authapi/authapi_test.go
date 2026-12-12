@@ -265,8 +265,8 @@ func TestAuthFlow(t *testing.T) {
 	if logoutRec.Code != http.StatusNoContent {
 		t.Fatalf("logout status = %d, want 204: %s", logoutRec.Code, logoutRec.Body.String())
 	}
-	if cleared := logoutRec.Result().Cookies(); len(cleared) != 2 {
-		t.Fatalf("logout cookies = %d, want 2", len(cleared))
+	if cleared := logoutRec.Result().Cookies(); len(cleared) != 4 {
+		t.Fatalf("logout cookies = %d, want 4 including legacy deletions", len(cleared))
 	}
 
 	// The deleted session is no longer usable.
@@ -383,8 +383,8 @@ func TestOriginValidation(t *testing.T) {
 }
 
 func TestUserID(t *testing.T) {
-	t.Setenv("SOURCELAB_PUBLIC_URL", testPublicURL)
-	t.Setenv("SOURCELAB_ALLOWED_ORIGINS", testPublicURL)
+	t.Setenv("VERSIONLAB_PUBLIC_URL", testPublicURL)
+	t.Setenv("VERSIONLAB_ALLOWED_ORIGINS", testPublicURL)
 
 	s := newTestServer(t)
 	mux := newTestMux(s)

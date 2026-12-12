@@ -8,7 +8,7 @@ test('production surface manages verified native branch protection on mobile', a
   if (!baseURL) throw new Error('Preview URL is required');
   await page.setViewportSize({ width: 390, height: 850 });
   await page.emulateMedia({ colorScheme: 'dark' });
-  await context.addCookies([{ name: 'sourcelab_csrf', value: 'protection-csrf', url: baseURL }]);
+  await context.addCookies([{ name: 'versionlab_csrf', value: 'protection-csrf', url: baseURL }]);
   let admin = true;
   let nativeProtection: boolean | null = false;
   let attempts = 0;
@@ -16,7 +16,7 @@ test('production surface manages verified native branch protection on mobile', a
     id: '00000000-0000-4000-8000-000000000045', username: 'river', email: 'river@example.test',
   } } }));
   await page.route('**/api/v1/instance', (r) => r.fulfill({ json: {
-    name: 'SourceLab', default_repository_visibility: 'private', allow_public_registration: true,
+    name: 'VersionLab', default_repository_visibility: 'private', allow_public_registration: true,
   } }));
   await page.route(`**/api/v1/repos/${repo}/open-counts`, (r) => r.fulfill({ json: { open_issues: 0, open_pull_requests: 0 } }));
   await page.route('**/api/v1/repos/by-path/river/renderer', (r) => r.fulfill({ json: {

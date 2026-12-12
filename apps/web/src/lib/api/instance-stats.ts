@@ -5,7 +5,7 @@ import { requestJson } from './request';
 const count = z.int().nonnegative();
 const resourceUsageSchema = z.object({
   sampled_at: z.iso.datetime(),
-  scope: z.enum(['linux_cgroup_v2', 'sourcelab_process', 'unavailable']),
+  scope: z.enum(['linux_cgroup_v2', 'versionlab_process', 'unavailable']),
   cpu_percent: z.number().nonnegative().nullable(),
   memory_bytes: count.nullable(),
   http_response_bytes_per_second: z.number().nonnegative().nullable(),
@@ -71,7 +71,7 @@ export function fetchInstanceStats(lifecycle?: AbortSignal): Promise<InstanceSta
           signal: lifecycle ? AbortSignal.any([signal, lifecycle]) : signal,
         }),
       ),
-    'SourceLab did not respond to the statistics request.',
+    'VersionLab did not respond to the statistics request.',
   );
 }
 
@@ -88,6 +88,6 @@ export function fetchInstanceResourceStats(lifecycle: AbortSignal): Promise<z.in
           signal: AbortSignal.any([signal, lifecycle]),
         }),
       ),
-    'SourceLab did not respond to the resource statistics request.',
+    'VersionLab did not respond to the resource statistics request.',
   );
 }

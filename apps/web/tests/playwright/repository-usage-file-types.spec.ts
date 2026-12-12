@@ -7,9 +7,9 @@ for (const [device, width, colorScheme] of [
   ['desktop', 1280, 'light'], ['mobile', 390, 'dark'],
 ] as const) {
   test(`real server: inspect tracked file types on ${device}`, async ({ browser, baseURL }, info) => {
-    test.skip(info.project.name !== 'api', 'Requires disposable SourceLab with stock Lore.');
-    const dbPath = process.env.SOURCELAB_USAGE_TEST_DATABASE;
-    const workspaceRoot = process.env.SOURCELAB_USAGE_TEST_REPOSITORY_ROOT;
+    test.skip(info.project.name !== 'api', 'Requires disposable VersionLab with stock Lore.');
+    const dbPath = process.env.VERSIONLAB_USAGE_TEST_DATABASE;
+    const workspaceRoot = process.env.VERSIONLAB_USAGE_TEST_REPOSITORY_ROOT;
     if (!baseURL || !dbPath || !workspaceRoot) throw new Error('Configure the disposable Usage server database and workspace root.');
     const owner = await browser.newContext({ baseURL, viewport: { width, height: 900 }, colorScheme });
     const name = `usage-${device}-${Date.now().toString(36)}`;
@@ -20,7 +20,7 @@ for (const [device, width, colorScheme] of [
         data: { username: name, email: `${name}@example.test`, password: 'disposable-usage-test-passphrase' },
       });
       expect(register.status()).toBe(201);
-      const csrf = (await owner.cookies()).find(({ name }) => name === 'sourcelab_csrf')?.value;
+      const csrf = (await owner.cookies()).find(({ name }) => name === 'versionlab_csrf')?.value;
       if (!csrf) throw new Error('Missing CSRF token after registering');
       const headers = { Origin: baseURL, 'X-CSRF-Token': csrf };
       async function create(path: string, data: object) {
@@ -76,8 +76,8 @@ for (const [device, width, colorScheme] of [
       await expect(page.getByText('Page 1 of 2 · 22 file types')).toBeVisible();
       expect(requests).toHaveLength(1);
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
-      if (process.env.SOURCELAB_USAGE_EVIDENCE) {
-        await page.screenshot({ path: `${process.env.SOURCELAB_USAGE_EVIDENCE}/file-types-${device}.png`, fullPage: true });
+      if (process.env.VERSIONLAB_USAGE_EVIDENCE) {
+        await page.screenshot({ path: `${process.env.VERSIONLAB_USAGE_EVIDENCE}/file-types-${device}.png`, fullPage: true });
       }
 
       // Publish a new native tip while the first measurement is open. Its

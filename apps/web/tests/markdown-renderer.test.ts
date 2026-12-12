@@ -156,9 +156,9 @@ it('renders allowlisted README HTML and scoped GitHub-style heading links withou
   expect(renderMarkdown('![badge](https://img.shields.io/badge/license-GPLv3-blue)', 'off', { ...repository, allowTrustedBadges: false })).not.toContain('<img');
 });
 
-it('shows the current Main CI badge for new and historical SourceLab READMEs', () => {
-  const github = 'https://github.com/Open-VCS/SourceLab/actions/workflows/ci.yml/badge.svg';
-  const shields = 'https://img.shields.io/github/actions/workflow/status/Open-VCS/SourceLab/ci.yml?branch=main';
+it('shows the current Main CI badge for new and historical VersionLab READMEs', () => {
+  const github = 'https://github.com/Open-VCS/VersionLab/actions/workflows/ci.yml/badge.svg';
+  const shields = 'https://img.shields.io/github/actions/workflow/status/Open-VCS/VersionLab/ci.yml?branch=main';
   expect(trustedReadmeBadge(`${github}?branch=main`)).toBe(shields);
   expect(trustedReadmeBadge(`${github}?branch=Dev`)).toBe(shields);
   expect(trustedReadmeBadge(`${github}?branch=another`)).toBeNull();

@@ -1,5 +1,5 @@
 // Used by the official Lore integration fixture. Both files and the compare
-// result come from SourceLab; only test identity is injected by the fixture.
+// result come from VersionLab; only test identity is injected by the fixture.
 import assert from 'node:assert/strict';
 import { chromium, expect } from '@playwright/test';
 
@@ -73,10 +73,10 @@ try {
       await expect(viewer.getByText('256 × 144 px')).toBeVisible({ timeout: 30_000 });
       assert.deepEqual([...pins].sort(), [base, head].sort());
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
-      console.log(`SourceLab stock Lore WebM comparison: ${width}px, ${colorScheme} passed`);
+      console.log(`VersionLab stock Lore WebM comparison: ${width}px, ${colorScheme} passed`);
     }
     await context.close();
-    console.log(`SourceLab stock Lore WAV comparison: ${width}px, ${colorScheme} passed`);
+    console.log(`VersionLab stock Lore WAV comparison: ${width}px, ${colorScheme} passed`);
   }
 } finally {
   await browser.close();

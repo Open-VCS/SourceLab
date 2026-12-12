@@ -9,11 +9,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Open-VCS/SourceLab/internal/lore"
-	"github.com/Open-VCS/SourceLab/internal/projectapi"
-	"github.com/Open-VCS/SourceLab/internal/store"
-	"github.com/Open-VCS/SourceLab/internal/teamprofile"
-	"github.com/Open-VCS/SourceLab/internal/workdirectory"
+	"github.com/Open-VCS/VersionLab/internal/lore"
+	"github.com/Open-VCS/VersionLab/internal/projectapi"
+	"github.com/Open-VCS/VersionLab/internal/store"
+	"github.com/Open-VCS/VersionLab/internal/teamprofile"
+	"github.com/Open-VCS/VersionLab/internal/workdirectory"
 	"github.com/google/uuid"
 )
 
@@ -63,9 +63,9 @@ func TestOfficialTeamNamespaceProfileViewsAndReadmes(t *testing.T) {
 	}
 	create(seed.ProjectID, "visible-app", "public")
 	create(seed.ProjectID, "internal-game", "private")
-	check(http.MethodGet, "/api/v1/repos/by-path/test-org/.sourcelab", "", nil, 200)
-	check(http.MethodGet, "/api/v1/repos/by-path/test-org/.sourcelab-private", "", nil, 404)
-	check(http.MethodGet, "/api/v1/repos/by-path/test-org/.sourcelab-private", seed.OwnerID, nil, 200)
+	check(http.MethodGet, "/api/v1/repos/by-path/test-org/.versionlab", "", nil, 200)
+	check(http.MethodGet, "/api/v1/repos/by-path/test-org/.versionlab-private", "", nil, 404)
+	check(http.MethodGet, "/api/v1/repos/by-path/test-org/.versionlab-private", seed.OwnerID, nil, 200)
 	check(http.MethodPatch, "/api/v1/repos/"+private.ID, seed.OwnerID, map[string]string{"visibility": "public"}, 422)
 	check(http.MethodPatch, "/api/v1/repos/"+private.ID, seed.OwnerID, map[string]string{"slug": "ordinary-name"}, 422)
 	for repo, content := range map[string]string{public.ID: "# Public project showcase\n", private.ID: "# Members-only release notes\n"} {
@@ -114,7 +114,7 @@ func TestOfficialTeamNamespaceProfileViewsAndReadmes(t *testing.T) {
 	}
 
 	check(http.MethodPost, "/api/v1/teams", seed.OwnerID, map[string]string{"name": "Empty Org", "slug": "empty-org"}, 201)
-	if script, root := os.Getenv("SOURCELAB_TEST_ORG_PROFILE_BROWSER"), os.Getenv("SOURCELAB_TEST_ORG_PROFILE_WEB_ROOT"); script != "" && root != "" {
+	if script, root := os.Getenv("VERSIONLAB_TEST_ORG_PROFILE_BROWSER"), os.Getenv("VERSIONLAB_TEST_ORG_PROFILE_WEB_ROOT"); script != "" && root != "" {
 		mux.Handle("GET /_app/", http.FileServer(http.Dir(root)))
 		mux.HandleFunc("GET /api/v1/auth/me", func(w http.ResponseWriter, r *http.Request) {
 			if r.Header.Get("X-Test-User") == "" {
@@ -124,7 +124,7 @@ func TestOfficialTeamNamespaceProfileViewsAndReadmes(t *testing.T) {
 			writeJSON(w, 200, map[string]any{"user": map[string]string{"id": seed.OwnerID, "username": "owner", "email": "owner@example.com"}})
 		})
 		mux.HandleFunc("GET /api/v1/instance", func(w http.ResponseWriter, _ *http.Request) {
-			writeJSON(w, 200, map[string]any{"name": "SourceLab", "default_repository_visibility": "private"})
+			writeJSON(w, 200, map[string]any{"name": "VersionLab", "default_repository_visibility": "private"})
 		})
 		mux.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) { http.ServeFile(w, r, filepath.Join(root, "index.html")) })
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

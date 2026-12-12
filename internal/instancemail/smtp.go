@@ -42,7 +42,7 @@ type Settings struct {
 }
 
 // ValidateMailbox restricts mail headers and envelopes to a single bare ASCII
-// address. SourceLab neither speaks SMTPUTF8 nor accepts caller-supplied headers.
+// address. VersionLab neither speaks SMTPUTF8 nor accepts caller-supplied headers.
 func ValidateMailbox(value string) error {
 	if len(value) > 254 || strings.ContainsAny(value, " \t<>\\\r\n") {
 		return ErrAddress
@@ -160,7 +160,7 @@ func SendTest(ctx context.Context, settings Settings, recipient string) error {
 		return ErrRejected
 	}
 	if _, err := fmt.Fprintf(writer,
-		"From: %s\r\nTo: %s\r\nSubject: SourceLab SMTP test\r\nDate: %s\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=us-ascii\r\n\r\nThis test message was requested from SourceLab instance settings.\r\nNo action is required.\r\n",
+		"From: %s\r\nTo: %s\r\nSubject: VersionLab SMTP test\r\nDate: %s\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=us-ascii\r\n\r\nThis test message was requested from VersionLab instance settings.\r\nNo action is required.\r\n",
 		settings.From, recipient, time.Now().UTC().Format(time.RFC1123Z)); err != nil {
 		return ErrRejected
 	}

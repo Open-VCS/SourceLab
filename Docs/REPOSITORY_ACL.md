@@ -1,6 +1,6 @@
 # Repository authorization parity
 
-Repository web permission checks and native SourceLab authorization share
+Repository web permission checks and native VersionLab authorization share
 existing stored role lookups and predicates in `internal/repositoryacl`.
 Web mutations keep their GORM transaction; native checks keep the existing
 database/sql and credential boundaries. Ownership, direct collaborators and

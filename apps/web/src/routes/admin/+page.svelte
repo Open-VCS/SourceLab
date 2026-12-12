@@ -29,13 +29,13 @@
   });
 </script>
 
-<svelte:head><title>Instance overview · SourceLab</title></svelte:head>
+<svelte:head><title>Instance overview · VersionLab</title></svelte:head>
 
 <section class="overview" aria-labelledby="instance-overview">
   <header>
     <p class="eyebrow">Administration</p>
     <h1 id="instance-overview">Instance overview</h1>
-    <p>Manage the people, repositories, and services on this SourceLab instance.</p>
+    <p>Manage the people, repositories, and services on this VersionLab instance.</p>
   </header>
   {#if authState.isLoading}
     <p role="status">Checking your session…</p>
@@ -69,7 +69,7 @@
       <section class="panel">
         <h2>Components</h2>
         <dl>
-          <div><dt>SourceLab</dt><dd>{stats.version}</dd></div>
+          <div><dt>VersionLab</dt><dd>{stats.version}</dd></div>
           <div><dt>Database</dt><dd>{stats.database.backend}</dd></div>
           <div><dt>Lore client</dt><dd>{stats.lore.status === 'available' ? stats.lore.version || 'Available' : 'Unavailable'}</dd></div>
         </dl>

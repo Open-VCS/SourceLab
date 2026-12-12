@@ -1,11 +1,11 @@
 # Native Lore activity
 
-SourceLab records web pushes with the application caller once the official
+VersionLab records web pushes with the application caller once the official
 Lore command succeeds. Native clients talk to the stock daemon directly.
 With Lore 0.15.0, `lore notification subscribe` can deliver
 `notificationBranchPushed` live for one repository; its CLI has no replay
 cursor, notification history, or instance-wide subscription. The stock default
-notification backend is local. SourceLab does not run a permanent CLI process
+notification backend is local. VersionLab does not run a permanent CLI process
 per repository or infer pushes from authorization requests.
 
 With managed Lore enabled, the first page of the general or revision activity

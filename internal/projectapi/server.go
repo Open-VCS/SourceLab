@@ -1,4 +1,4 @@
-// Package projectapi ports SourceLab's teamNamespace, membership, and project
+// Package projectapi ports VersionLab's teamNamespace, membership, and project
 // HTTP routes. It preserves the authorization rules, DTO shapes, status codes,
 // and {"error": ...} envelope of the Rust server.
 package projectapi
@@ -11,8 +11,8 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/Open-VCS/SourceLab/internal/instance"
-	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
+	"github.com/Open-VCS/VersionLab/internal/instance"
+	"github.com/Open-VCS/VersionLab/internal/instanceconfig"
 	"gorm.io/gorm"
 )
 
@@ -292,7 +292,7 @@ func writeTeamNamespaceError(w http.ResponseWriter, err error) bool {
 	if errors.As(err, &expected) {
 		writeError(w, expected)
 	} else {
-		log.Printf("sourcelab: team mutation failed: %v", err)
+		log.Printf("versionlab: team mutation failed: %v", err)
 		writeError(w, errInternal("could not update the team"))
 	}
 	return true

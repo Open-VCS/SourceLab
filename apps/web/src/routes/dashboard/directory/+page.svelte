@@ -60,7 +60,7 @@
   });
 </script>
 
-<svelte:head><title>{title} · SourceLab</title></svelte:head>
+<svelte:head><title>{title} · VersionLab</title></svelte:head>
 
 {#snippet entries()}
     {#if pending && items.length === 0}

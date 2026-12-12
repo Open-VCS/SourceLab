@@ -3,7 +3,7 @@
   import { authState } from '$lib/auth.svelte';
   import AnnouncementBanner from './AnnouncementBanner.svelte';
 
-  const storageKey = 'sourcelab.instance-announcements.dismissed';
+  const storageKey = 'versionlab.instance-announcements.dismissed';
   const refreshInterval = 60_000;
   let active = $state<Announcement[]>([]);
   let dismissed = $state<string[]>([]);

@@ -186,7 +186,7 @@ func (s *Service) identityReadable(ctx context.Context, identity Identity, filte
 	return []ResourceGrant{{ResourceID: identity.ResourceID, Permissions: actions}}, "", nil
 }
 
-// ScopedTokenRead authorizes via exact SourceLab and native repository IDs.
+// ScopedTokenRead authorizes via exact VersionLab and native repository IDs.
 // Public access alone does not keep a departed creator's credential alive.
 func (a SQLRepositoryAccess) ScopedTokenRead(ctx context.Context, userID, repoID, resourceID string) (bool, error) {
 	return a.scopedTokenAccess(ctx, userID, repoID, resourceID, false)

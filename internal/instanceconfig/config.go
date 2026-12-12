@@ -1,4 +1,4 @@
-// Package instanceconfig manages SourceLab's durable, schema-defined instance
+// Package instanceconfig manages VersionLab's durable, schema-defined instance
 // configuration. It keeps persisted intent separate from the running process.
 package instanceconfig
 
@@ -9,8 +9,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/Open-VCS/VersionLab/internal/brandmigration"
 	"io"
 	"os"
+	"path/filepath"
 	"reflect"
 	"sort"
 	"strconv"
@@ -20,7 +22,7 @@ import (
 )
 
 const (
-	DefaultConfigPath       = "/data/sourcelab.toml"
+	DefaultConfigPath       = "/data/versionlab.toml"
 	CurrentVersion    int64 = 2
 	maxFileBytes            = 2 << 20
 	maxSecretBytes          = 1 << 20
@@ -109,31 +111,31 @@ type values struct {
 }
 
 type Manager struct {
-	mu          sync.RWMutex
-	path        string
-	opts        Options
-	schema      []Setting
-	byKey       map[string]Setting
-	explicitEnv map[string]bool
-	revision    string
-	doc         []byte
-	present     bool
-	vals        values
-	running     map[string]any
-	live        atomic.Pointer[map[string]any]
-	warnings    []string
+	mu                       sync.RWMutex
+	path                     string
+	opts                     Options
+	schema                   []Setting
+	byKey                    map[string]Setting
+	explicitEnv              map[string]bool
+	legacyEnvironmentAliases bool
+	revision                 string
+	doc                      []byte
+	present                  bool
+	vals                     values
+	running                  map[string]any
+	live                     atomic.Pointer[map[string]any]
+	warnings                 []string
 }
 
 // PathFromEnv resolves the bootstrap file location without reading the file.
 // An empty override is treated as unset.
 func PathFromEnv() string {
-	if value := os.Getenv("SOURCELAB_CONFIG_FILE"); value != "" {
-		return value
+	for _, name := range appendLegacyEnv([]string{"VERSIONLAB_CONFIG_FILE", "VERSIONLAB_CONFIG"}) {
+		if value := os.Getenv(name); value != "" {
+			return value
+		}
 	}
-	if value := os.Getenv("SOURCELAB_CONFIG"); value != "" {
-		return value
-	}
-	return DefaultConfigPath
+	return brandmigration.PreferExistingLegacyPath(DefaultConfigPath, brandmigration.ConfigPath)
 }
 
 func newManager(path string, opts Options) (*Manager, error) {
@@ -144,6 +146,7 @@ func newManager(path string, opts Options) (*Manager, error) {
 		opts.Getenv = os.LookupEnv
 	}
 	schema := opts.Settings
+	usingBuiltinSchema := schema == nil
 	if schema == nil {
 		schema = Schema
 		if opts.Migrations == nil {
@@ -153,7 +156,10 @@ func newManager(path string, opts Options) (*Manager, error) {
 			opts.Validate = ValidateRuntime
 		}
 	}
-	container, set := opts.Getenv("SOURCELAB_CONTAINER_DEFAULTS")
+	container, set := opts.Getenv("VERSIONLAB_CONTAINER_DEFAULTS")
+	if !set || container == "" {
+		container, set = opts.Getenv(brandmigration.EnvPrefix + "CONTAINER_DEFAULTS")
+	}
 	isContainer := set && (container == "1" || strings.EqualFold(container, "true"))
 	byKey := make(map[string]Setting, len(schema))
 	settings := make([]Setting, 0, len(schema))
@@ -177,7 +183,11 @@ func newManager(path string, opts Options) (*Manager, error) {
 		if s.Sensitive && s.Editable {
 			return nil, invalid("sensitive setting %s cannot be editable through the API", s.Key)
 		}
-		for _, name := range s.Env {
+		names := s.Env
+		if usingBuiltinSchema {
+			names = appendLegacyEnv(names)
+		}
+		for _, name := range names {
 			explicitEnv[name] = true
 		}
 		byKey[s.Key] = s
@@ -191,7 +201,7 @@ func newManager(path string, opts Options) (*Manager, error) {
 			}
 		}
 	}
-	return &Manager{path: path, opts: opts, schema: settings, byKey: byKey, explicitEnv: explicitEnv, revision: newRevision()}, nil
+	return &Manager{path: path, opts: opts, schema: settings, byKey: byKey, explicitEnv: explicitEnv, legacyEnvironmentAliases: usingBuiltinSchema, revision: newRevision()}, nil
 }
 
 // Open validates then reconciles the file. Read-only operators use the same
@@ -200,6 +210,9 @@ func Open(path string, opts Options) (*Manager, error) {
 	m, err := newManager(path, opts)
 	if err != nil {
 		return nil, err
+	}
+	if opts.Settings == nil {
+		m.useLegacyDatabaseDefault()
 	}
 	old, exists, err := readConfig(m.path)
 	if err != nil {
@@ -235,7 +248,7 @@ func Example() ([]byte, error) {
 
 // ContainerExample documents the defaults in the official container.
 func ContainerExample() ([]byte, error) {
-	return ExampleWithOptions(Options{Getenv: func(name string) (string, bool) { return "1", name == "SOURCELAB_CONTAINER_DEFAULTS" }})
+	return ExampleWithOptions(Options{Getenv: func(name string) (string, bool) { return "1", name == "VERSIONLAB_CONTAINER_DEFAULTS" }})
 }
 
 // ExampleWithOptions accepts the container-default profile and optional test
@@ -281,7 +294,7 @@ func (m *Manager) Snapshot() Snapshot {
 // settingReadOnlyReason is operator guidance, never a configuration value.
 func settingReadOnlyReason(setting Setting, environment, source string, readOnly bool) string {
 	if setting.Sensitive {
-		reason := "This is a credential or secret-file setting. SourceLab keeps its value out of the browser; manage it on the server."
+		reason := "This is a credential or secret-file setting. VersionLab keeps its value out of the browser; manage it on the server."
 		if source == "environment" && environment != "" {
 			reason += " The deployment supplies it through " + environment + "."
 		}
@@ -307,7 +320,7 @@ func settingReadOnlyReason(setting Setting, environment, source string, readOnly
 		return "This value is controlled by the deployment. Edit it in the server's TOML file."
 	}
 	if readOnly {
-		return "SourceLab opened the instance configuration in read-only mode. It cannot save changes from this process."
+		return "VersionLab opened the instance configuration in read-only mode. It cannot save changes from this process."
 	}
 	return ""
 }
@@ -536,7 +549,11 @@ func (m *Manager) resolve(doc document) (values, error) {
 			return values{}, err
 		}
 		out.configured[s.Key], out.effective[s.Key], out.sources[s.Key] = value, cloneValue(value), source
-		for _, name := range s.Env {
+		names := s.Env
+		if m.legacyEnvironmentAliases {
+			names = appendLegacyEnv(names)
+		}
+		for _, name := range names {
 			raw, set := m.opts.Getenv(name)
 			// All historical aliases treated an empty override as absent.
 			if set && raw != "" {
@@ -751,4 +768,41 @@ func readSecret(path string) (string, error) {
 		return "", ErrInvalid
 	}
 	return string(data), nil
+}
+
+func appendLegacyEnv(names []string) []string {
+	out := append([]string(nil), names...)
+	for _, name := range names {
+		if legacy, ok := brandmigration.LegacyEnv(name); ok {
+			out = append(out, legacy)
+		}
+	}
+	return out
+}
+
+// Preserve pre-TOML default SQLite databases. An explicit database setting
+// or environment override still wins through normal configuration resolution.
+func (m *Manager) useLegacyDatabaseDefault() {
+	s := m.byKey["database.url"]
+	current, ok := s.Default.(string)
+	if !ok {
+		return
+	}
+	rawPath, ok := strings.CutPrefix(current, "sqlite://")
+	if !ok {
+		return
+	}
+	filename, query, _ := strings.Cut(rawPath, "?")
+	legacy := filepath.Join(filepath.Dir(filename), brandmigration.DatabaseFilename)
+	if brandmigration.PreferExistingLegacyPath(filename, legacy) != legacy {
+		return
+	}
+	s.Default = "sqlite://" + legacy + "?" + query
+	m.byKey[s.Key] = s
+	for i := range m.schema {
+		if m.schema[i].Key == s.Key {
+			m.schema[i] = s
+			return
+		}
+	}
 }

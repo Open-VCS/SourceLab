@@ -100,8 +100,8 @@
 </script>
 
 <svelte:head>
-  <title>Approve device sign-in — SourceLab</title>
-  <meta name="description" content="Review and approve a device sign-in request for your SourceLab account." />
+  <title>Approve device sign-in — VersionLab</title>
+  <meta name="description" content="Review and approve a device sign-in request for your VersionLab account." />
 </svelte:head>
 
 <section class="device-page" aria-labelledby="device-title">
@@ -143,7 +143,7 @@
       <p class="eyebrow">Device sign-in</p>
       <h1 id="device-title">Approve this device?</h1>
       <p class="device-copy">
-        A device is asking to sign in to your SourceLab account through
+        A device is asking to sign in to your VersionLab account through
         <code class="device-client">{authorization.client_id}</code>.
       </p>
 

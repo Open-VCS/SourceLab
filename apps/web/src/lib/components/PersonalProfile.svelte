@@ -100,7 +100,7 @@
 </script>
 
 <svelte:head>
-  <title>{profile?.display_name || profile?.username || (username ? 'Profile' : 'Your profile')} · SourceLab</title>
+  <title>{profile?.display_name || profile?.username || (username ? 'Profile' : 'Your profile')} · VersionLab</title>
   {#if !username || !profile}<meta name="robots" content="noindex" />{/if}
 </svelte:head>
 

@@ -11,19 +11,19 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Open-VCS/SourceLab/internal/testfixture"
+	"github.com/Open-VCS/VersionLab/internal/testfixture"
 )
 
 // These tests require the real official binary, for example:
 //
-//	SOURCELAB_TEST_LORESERVER=/tmp/loreserver-v0.15.0/loreserver \
-//	SOURCELAB_TEST_LORE=/tmp/lore-v0.15.0/lore \
+//	VERSIONLAB_TEST_LORESERVER=/tmp/loreserver-v0.15.0/loreserver \
+//	VERSIONLAB_TEST_LORE=/tmp/lore-v0.15.0/lore \
 //	go test ./internal/loreserver -run TestOfficial -v
 func officialBinary(t *testing.T) string {
 	t.Helper()
-	binary := os.Getenv("SOURCELAB_TEST_LORESERVER")
+	binary := os.Getenv("VERSIONLAB_TEST_LORESERVER")
 	if binary == "" {
-		t.Skip("set SOURCELAB_TEST_LORESERVER to the official v0.15.0 loreserver")
+		t.Skip("set VERSIONLAB_TEST_LORESERVER to the official v0.15.0 loreserver")
 	}
 	return binary
 }
@@ -150,9 +150,9 @@ func TestOfficialLoreserverUnexpectedExitFailsClosed(t *testing.T) {
 
 func TestOfficialLoreNativeClientRoundTrip(t *testing.T) {
 	binary := officialBinary(t)
-	lore := os.Getenv("SOURCELAB_TEST_LORE")
+	lore := os.Getenv("VERSIONLAB_TEST_LORE")
 	if lore == "" {
-		t.Skip("set SOURCELAB_TEST_LORE to the official v0.15.0 CLI")
+		t.Skip("set VERSIONLAB_TEST_LORE to the official v0.15.0 CLI")
 	}
 	cfg := testConfig(t)
 	cfg.Binary = binary

@@ -1,4 +1,4 @@
-// Small SourceLab ABI around the pinned rust-uasset package-header parser.
+// Small VersionLab ABI around the pinned rust-uasset package-header parser.
 // No filesystem, host imports, or network functionality.
 mod blueprint_graph;
 mod material_instances;

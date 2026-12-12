@@ -41,4 +41,4 @@ to duplicate GitLab's storage architecture or present unsupported controls.
   and Lore device/authentication rules. Do not copy unimplemented
   OAuth registration, Git SSH key selectors, feed tokens or browser MCP
   controls into the settings list. Add them only when the corresponding
-  SourceLab mechanism and enforcement exist.
+  VersionLab mechanism and enforcement exist.

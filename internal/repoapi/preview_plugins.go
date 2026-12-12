@@ -3,9 +3,9 @@ package repoapi
 import (
 	"net/http"
 
-	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
-	"github.com/Open-VCS/SourceLab/internal/plugincatalog"
-	"github.com/Open-VCS/SourceLab/internal/previewplugins"
+	"github.com/Open-VCS/VersionLab/internal/instanceconfig"
+	"github.com/Open-VCS/VersionLab/internal/plugincatalog"
+	"github.com/Open-VCS/VersionLab/internal/previewplugins"
 )
 
 const PreviewPluginsPath = "/api/v1/preview-plugins"

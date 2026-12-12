@@ -28,10 +28,10 @@ for (const [width, colorScheme] of [[1440, 'light'], [390, 'dark']] as const) {
       const create = page.getByRole('button', { name: 'Create repository', exact: true });
       await name.fill('ordinary-repository');
       await expect(create).toBeEnabled();
-      await name.fill('.sourcelab');
+      await name.fill('.versionlab');
       await expect(visibility).toHaveValue('public');
       await expect(create).toBeDisabled();
-      await name.fill('.sourcelab-private');
+      await name.fill('.versionlab-private');
       await expect(visibility).toHaveValue('private');
       await expect(create).toBeEnabled();
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);

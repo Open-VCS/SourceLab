@@ -5,8 +5,8 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/Open-VCS/SourceLab/internal/instanceusage"
-	"github.com/Open-VCS/SourceLab/internal/store"
+	"github.com/Open-VCS/VersionLab/internal/instanceusage"
+	"github.com/Open-VCS/VersionLab/internal/store"
 )
 
 type databaseStats struct {

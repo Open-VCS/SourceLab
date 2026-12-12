@@ -21,7 +21,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Open-VCS/SourceLab/internal/packageblob"
+	"github.com/Open-VCS/VersionLab/internal/packageblob"
 )
 
 type repeatingPackageByte byte

@@ -1,12 +1,12 @@
 // Package loreserver supervises the unmodified upstream Lore server executable.
 //
-// SourceLab ships as one deployable application but does not fork Lore. This
+// VersionLab ships as one deployable application but does not fork Lore. This
 // package owns the child process boundary: it generates a managed Lore
 // configuration, starts the stock `loreserver` binary, waits for the official
 // HTTP health endpoint, forwards and retains logs, reports unexpected exits,
 // and performs a coordinated graceful shutdown.
 //
-// The package deliberately does not implement SourceLab authentication or
+// The package deliberately does not implement VersionLab authentication or
 // authorization. Callers that expose Lore beyond loopback must supply an
 // explicit AuthConfig; Start refuses a public configuration without one.
 package loreserver
@@ -24,7 +24,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Open-VCS/SourceLab/config"
+	"github.com/Open-VCS/VersionLab/config"
+	"github.com/Open-VCS/VersionLab/internal/brandmigration"
 )
 
 const (
@@ -35,7 +36,7 @@ const (
 	// DefaultHealthPort is the upstream HTTP health port.
 	DefaultHealthPort = 41339
 	// DefaultEnvironment selects the generated Lore environment overlay.
-	DefaultEnvironment = "sourcelab"
+	DefaultEnvironment = "versionlab"
 
 	defaultBindHost = "127.0.0.1"
 
@@ -45,7 +46,7 @@ const (
 	defaultOTLPTimeout   = 10 * time.Second
 )
 
-// DefaultExpectedVersion pins the official release SourceLab is built against.
+// DefaultExpectedVersion pins the official release VersionLab is built against.
 var DefaultExpectedVersion = config.LoreVersion()
 
 var (
@@ -62,7 +63,7 @@ var (
 	ErrShutdownTimeout = errors.New("loreserver: graceful shutdown timed out")
 	// ErrTLSRequired is returned when a secure Lore URL is advertised but no
 	// certificate is configured or generated and the insecure opt-in is absent.
-	ErrTLSRequired = errors.New("loreserver: lores:// requires a TLS certificate (set SOURCELAB_LORE_TLS_INSECURE=true only for development)")
+	ErrTLSRequired = errors.New("loreserver: lores:// requires a TLS certificate (set VERSIONLAB_LORE_TLS_INSECURE=true only for development)")
 )
 
 // OIDCConfig advertises an OIDC provider to native Lore clients.
@@ -75,7 +76,7 @@ type OIDCConfig struct {
 	ScopeTemplate           string
 }
 
-// AuthConfig maps the upstream [server.auth] surface SourceLab needs. SourceLab
+// AuthConfig maps the upstream [server.auth] surface VersionLab needs. VersionLab
 // remains the issuer and permission authority; this package only renders the
 // configuration that makes the stock Lore server verify those decisions.
 type AuthConfig struct {
@@ -194,7 +195,7 @@ func (a AuthConfig) perRepository() bool {
 
 // OTLPConfig configures the optional OpenTelemetry collector export that the
 // supervised Lore child performs. Lore's [telemetry.exporter] table requires
-// all three fields when it is present, so SourceLab renders the complete table
+// all three fields when it is present, so VersionLab renders the complete table
 // or none at all.
 type OTLPConfig struct {
 	// Endpoint is the OTLP collector endpoint, for example
@@ -212,7 +213,7 @@ func (o OTLPConfig) Configured() bool {
 }
 
 // Config is the complete supervisor configuration. Zero values select the
-// documented defaults; use ConfigFromEnv to apply SourceLab environment names.
+// documented defaults; use ConfigFromEnv to apply VersionLab environment names.
 type Config struct {
 	// Binary is the path or PATH-resolved name of the stock loreserver.
 	Binary string
@@ -234,7 +235,7 @@ type Config struct {
 	// AllowUnscopedPublicGrants explicitly opts out of the per-repository
 	// authorization requirement. It is intended only for tests/migration.
 	AllowUnscopedPublicGrants bool
-	// Auth makes Lore verify SourceLab-issued tokens.
+	// Auth makes Lore verify VersionLab-issued tokens.
 	Auth AuthConfig
 	// AuthEnvironment contains child-only resolver and trust settings.
 	AuthEnvironment []string
@@ -270,7 +271,7 @@ type Config struct {
 	ProbeTimeout time.Duration
 	// OTLP optionally exports Lore's runtime metrics and traces to an
 	// OpenTelemetry collector. Without it Lore emits no metrics and logs an
-	// upstream ObservableGauge diagnostic that SourceLab filters.
+	// upstream ObservableGauge diagnostic that VersionLab filters.
 	OTLP OTLPConfig
 
 	// RefreshInterval is how often WaitReady polls the health endpoint.
@@ -439,83 +440,83 @@ func (c Config) HealthURL() string {
 
 var validEnvironment = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 
-// ConfigFromEnv builds a Config from SourceLab's documented environment names.
+// ConfigFromEnv builds a Config from VersionLab's documented environment names.
 // Legacy names from the Rust baseline are honoured where they still make sense.
 func ConfigFromEnv() Config {
-	audience := splitList(firstEnv("", "SOURCELAB_LORE_AUTH_AUDIENCE", "SOURCELAB_LORE_JWT_AUDIENCE"))
-	publicURL := firstEnv("", "SOURCELAB_LORE_PUBLIC_URL")
+	audience := splitList(firstEnv("", "VERSIONLAB_LORE_AUTH_AUDIENCE", "VERSIONLAB_LORE_JWT_AUDIENCE"))
+	publicURL := firstEnv("", "VERSIONLAB_LORE_PUBLIC_URL")
 	secureURL := isSecureLoreURL(publicURL)
 	generate := secureURL
 	generateSet := false
-	if raw, ok := os.LookupEnv("SOURCELAB_LORE_TLS_GENERATE"); ok {
+	if raw, ok := brandmigration.LookupEnv("VERSIONLAB_LORE_TLS_GENERATE"); ok {
 		generate = parseBool(raw)
 		generateSet = true
 	}
 	cfg := Config{
 		Binary: firstEnv(DefaultBinary,
-			"SOURCELAB_LORE_SERVER_BINARY",
-			"SOURCELAB_LORE_SERVER_BIN",
+			"VERSIONLAB_LORE_SERVER_BINARY",
+			"VERSIONLAB_LORE_SERVER_BIN",
 		),
 		DataRoot: firstEnv(filepath.Join(".data", "lore"),
-			"SOURCELAB_LORE_DATA_ROOT",
-			"SOURCELAB_LORE_SERVER_DATA_ROOT",
+			"VERSIONLAB_LORE_DATA_ROOT",
+			"VERSIONLAB_LORE_SERVER_DATA_ROOT",
 		),
-		Environment:     firstEnv(DefaultEnvironment, "SOURCELAB_LORE_ENV"),
-		BindHost:        firstEnv(defaultBindHost, "SOURCELAB_LORE_BIND_HOST"),
-		PublicPort:      uint16(envInt(DefaultPort, "SOURCELAB_LORE_PORT")),
-		HealthPort:      uint16(envInt(DefaultHealthPort, "SOURCELAB_LORE_HEALTH_PORT")),
+		Environment:     firstEnv(DefaultEnvironment, "VERSIONLAB_LORE_ENV"),
+		BindHost:        firstEnv(defaultBindHost, "VERSIONLAB_LORE_BIND_HOST"),
+		PublicPort:      uint16(envInt(DefaultPort, "VERSIONLAB_LORE_PORT")),
+		HealthPort:      uint16(envInt(DefaultHealthPort, "VERSIONLAB_LORE_HEALTH_PORT")),
 		PublicURL:       publicURL,
-		ExpectedVersion: firstEnv(DefaultExpectedVersion, "SOURCELAB_LORE_EXPECTED_VERSION"),
+		ExpectedVersion: firstEnv(DefaultExpectedVersion, "VERSIONLAB_LORE_EXPECTED_VERSION"),
 		TLS: TLSConfig{
 			Enabled:     secureURL,
-			CertFile:    firstEnv("", "SOURCELAB_LORE_TLS_CERT_FILE"),
-			KeyFile:     firstEnv("", "SOURCELAB_LORE_TLS_KEY_FILE"),
-			ChainFile:   firstEnv("", "SOURCELAB_LORE_TLS_CHAIN_FILE"),
-			Dir:         firstEnv("", "SOURCELAB_LORE_TLS_DIR"),
+			CertFile:    firstEnv("", "VERSIONLAB_LORE_TLS_CERT_FILE"),
+			KeyFile:     firstEnv("", "VERSIONLAB_LORE_TLS_KEY_FILE"),
+			ChainFile:   firstEnv("", "VERSIONLAB_LORE_TLS_CHAIN_FILE"),
+			Dir:         firstEnv("", "VERSIONLAB_LORE_TLS_DIR"),
 			Generate:    generate,
 			generateSet: generateSet,
-			Insecure:    envBool("SOURCELAB_LORE_TLS_INSECURE"),
+			Insecure:    envBool("VERSIONLAB_LORE_TLS_INSECURE"),
 		},
 		Auth: AuthConfig{
 			Issuers: splitList(firstEnv("",
-				"SOURCELAB_LORE_AUTH_ISSUER",
-				"SOURCELAB_LORE_JWT_ISSUER",
+				"VERSIONLAB_LORE_AUTH_ISSUER",
+				"VERSIONLAB_LORE_JWT_ISSUER",
 			)),
 			Audience:             audience,
-			JWKSEndpoint:         firstEnv("", "SOURCELAB_LORE_AUTH_JWKS_URL", "SOURCELAB_LORE_JWKS_URL"),
-			JWTType:              firstEnv("", "SOURCELAB_LORE_AUTH_JWT_TYPE"),
-			AuthURL:              firstEnv("", "SOURCELAB_LORE_AUTH_URL"),
-			UserURL:              firstEnv("", "SOURCELAB_LORE_USER_URL"),
-			ResourceClaim:        firstEnv("", "SOURCELAB_LORE_AUTH_RESOURCE_CLAIM"),
-			PermissionClaim:      firstEnv("", "SOURCELAB_LORE_AUTH_PERMISSION_CLAIM"),
-			ResourceIDClaim:      firstEnv("", "SOURCELAB_LORE_AUTH_RESOURCE_ID_CLAIM"),
-			ResourceIDTemplate:   firstEnv("", "SOURCELAB_LORE_AUTH_RESOURCE_ID_TEMPLATE"),
-			ResourceWildcard:     firstEnv("", "SOURCELAB_LORE_AUTH_RESOURCE_WILDCARD"),
-			BaselineAccess:       firstEnv("", "SOURCELAB_LORE_AUTH_BASELINE_ACCESS"),
-			RepositoryCatalog:    firstEnv("", "SOURCELAB_LORE_AUTH_REPOSITORY_CATALOG"),
-			RepositoryCatalogURL: firstEnv("", "SOURCELAB_LORE_AUTH_REPOSITORY_CATALOG_URL"),
+			JWKSEndpoint:         firstEnv("", "VERSIONLAB_LORE_AUTH_JWKS_URL", "VERSIONLAB_LORE_JWKS_URL"),
+			JWTType:              firstEnv("", "VERSIONLAB_LORE_AUTH_JWT_TYPE"),
+			AuthURL:              firstEnv("", "VERSIONLAB_LORE_AUTH_URL"),
+			UserURL:              firstEnv("", "VERSIONLAB_LORE_USER_URL"),
+			ResourceClaim:        firstEnv("", "VERSIONLAB_LORE_AUTH_RESOURCE_CLAIM"),
+			PermissionClaim:      firstEnv("", "VERSIONLAB_LORE_AUTH_PERMISSION_CLAIM"),
+			ResourceIDClaim:      firstEnv("", "VERSIONLAB_LORE_AUTH_RESOURCE_ID_CLAIM"),
+			ResourceIDTemplate:   firstEnv("", "VERSIONLAB_LORE_AUTH_RESOURCE_ID_TEMPLATE"),
+			ResourceWildcard:     firstEnv("", "VERSIONLAB_LORE_AUTH_RESOURCE_WILDCARD"),
+			BaselineAccess:       firstEnv("", "VERSIONLAB_LORE_AUTH_BASELINE_ACCESS"),
+			RepositoryCatalog:    firstEnv("", "VERSIONLAB_LORE_AUTH_REPOSITORY_CATALOG"),
+			RepositoryCatalogURL: firstEnv("", "VERSIONLAB_LORE_AUTH_REPOSITORY_CATALOG_URL"),
 		},
 		OTLP: OTLPConfig{
-			Endpoint:  firstEnv("", "SOURCELAB_LORE_OTLP_ENDPOINT"),
-			QueueSize: envPositiveInt(defaultOTLPQueueSize, "SOURCELAB_LORE_OTLP_QUEUE_SIZE"),
-			Timeout:   time.Duration(envPositiveInt(int(defaultOTLPTimeout/time.Millisecond), "SOURCELAB_LORE_OTLP_TIMEOUT_MILLIS")) * time.Millisecond,
+			Endpoint:  firstEnv("", "VERSIONLAB_LORE_OTLP_ENDPOINT"),
+			QueueSize: envPositiveInt(defaultOTLPQueueSize, "VERSIONLAB_LORE_OTLP_QUEUE_SIZE"),
+			Timeout:   time.Duration(envPositiveInt(int(defaultOTLPTimeout/time.Millisecond), "VERSIONLAB_LORE_OTLP_TIMEOUT_MILLIS")) * time.Millisecond,
 		},
-		AllowUnscopedPublicGrants: envBool("SOURCELAB_LORE_ALLOW_UNSCOPED_PUBLIC_GRANTS"),
+		AllowUnscopedPublicGrants: envBool("VERSIONLAB_LORE_ALLOW_UNSCOPED_PUBLIC_GRANTS"),
 	}
-	if raw := os.Getenv("SOURCELAB_LORE_AUTH_OIDC_CLIENT_ID"); raw != "" {
+	if raw := brandmigration.Getenv("VERSIONLAB_LORE_AUTH_OIDC_CLIENT_ID"); raw != "" {
 		cfg.Auth.OIDC = &OIDCConfig{
 			ClientID:                raw,
-			Scopes:                  splitList(os.Getenv("SOURCELAB_LORE_AUTH_OIDC_SCOPES")),
-			ClientCredentialsScopes: splitList(os.Getenv("SOURCELAB_LORE_AUTH_OIDC_CLIENT_CREDENTIALS_SCOPES")),
-			Preferred:               envBool("SOURCELAB_LORE_AUTH_OIDC_PREFERRED"),
-			ResourceTemplate:        os.Getenv("SOURCELAB_LORE_AUTH_OIDC_RESOURCE_TEMPLATE"),
-			ScopeTemplate:           os.Getenv("SOURCELAB_LORE_AUTH_OIDC_SCOPE_TEMPLATE"),
+			Scopes:                  splitList(brandmigration.Getenv("VERSIONLAB_LORE_AUTH_OIDC_SCOPES")),
+			ClientCredentialsScopes: splitList(brandmigration.Getenv("VERSIONLAB_LORE_AUTH_OIDC_CLIENT_CREDENTIALS_SCOPES")),
+			Preferred:               envBool("VERSIONLAB_LORE_AUTH_OIDC_PREFERRED"),
+			ResourceTemplate:        brandmigration.Getenv("VERSIONLAB_LORE_AUTH_OIDC_RESOURCE_TEMPLATE"),
+			ScopeTemplate:           brandmigration.Getenv("VERSIONLAB_LORE_AUTH_OIDC_SCOPE_TEMPLATE"),
 		}
 	}
-	if raw := os.Getenv("SOURCELAB_LORE_AUTH_IMPLICIT_ACTIONS"); raw != "" {
+	if raw := brandmigration.Getenv("VERSIONLAB_LORE_AUTH_IMPLICIT_ACTIONS"); raw != "" {
 		cfg.Auth.ImplicitActions = splitList(raw)
 	}
-	if raw := os.Getenv("SOURCELAB_LORE_SHUTDOWN_GRACE_SECONDS"); raw != "" {
+	if raw := brandmigration.Getenv("VERSIONLAB_LORE_SHUTDOWN_GRACE_SECONDS"); raw != "" {
 		if seconds, err := strconv.Atoi(raw); err == nil && seconds > 0 {
 			cfg.StopGrace = time.Duration(seconds) * time.Second
 		}
@@ -525,7 +526,7 @@ func ConfigFromEnv() Config {
 
 func firstEnv(fallback string, names ...string) string {
 	for _, name := range names {
-		if value := strings.TrimSpace(os.Getenv(name)); value != "" {
+		if value := strings.TrimSpace(brandmigration.Getenv(name)); value != "" {
 			return value
 		}
 	}
@@ -533,7 +534,7 @@ func firstEnv(fallback string, names ...string) string {
 }
 
 func envInt(fallback int, name string) int {
-	raw := strings.TrimSpace(os.Getenv(name))
+	raw := strings.TrimSpace(brandmigration.Getenv(name))
 	if raw == "" {
 		return fallback
 	}
@@ -546,7 +547,7 @@ func envInt(fallback int, name string) int {
 
 // envPositiveInt reads a positive integer without the port range clamp.
 func envPositiveInt(fallback int, name string) int {
-	raw := strings.TrimSpace(os.Getenv(name))
+	raw := strings.TrimSpace(brandmigration.Getenv(name))
 	if raw == "" {
 		return fallback
 	}
@@ -558,7 +559,7 @@ func envPositiveInt(fallback int, name string) int {
 }
 
 func envBool(name string) bool {
-	return parseBool(os.Getenv(name))
+	return parseBool(brandmigration.Getenv(name))
 }
 
 func parseBool(raw string) bool {

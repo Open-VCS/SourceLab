@@ -12,8 +12,8 @@ const sampleSetting = {
   label: 'Instance name',
   description: 'Name shown in the instance header.',
   type: 'string',
-  value: 'SourceLab',
-  default: 'SourceLab',
+  value: 'VersionLab',
+  default: 'VersionLab',
   source: 'toml',
   editable: true,
   sensitive: false,
@@ -25,7 +25,7 @@ const fixture = { revision: 'abc', settings: [sampleSetting] };
 
 afterEach(() => {
   vi.unstubAllGlobals();
-  document.cookie = 'sourcelab_csrf=; Max-Age=0';
+  document.cookie = 'versionlab_csrf=; Max-Age=0';
 });
 
 describe('instance configuration API', () => {
@@ -43,7 +43,7 @@ describe('instance configuration API', () => {
   });
 
   it('sends the revision and typed changes under CSRF protection', async () => {
-    document.cookie = 'sourcelab_csrf=test-csrf';
+    document.cookie = 'versionlab_csrf=test-csrf';
     const fetch = vi.fn().mockResolvedValue(Response.json(fixture));
     vi.stubGlobal('fetch', fetch);
     await updateInstanceConfiguration('abc', {

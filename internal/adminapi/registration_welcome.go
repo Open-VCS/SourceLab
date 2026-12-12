@@ -3,7 +3,7 @@ package adminapi
 import (
 	"net/http"
 
-	"github.com/Open-VCS/SourceLab/internal/instance"
+	"github.com/Open-VCS/VersionLab/internal/instance"
 )
 
 const RegistrationWelcomePath = "/api/v1/instance/registration-welcome"

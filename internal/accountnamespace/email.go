@@ -6,7 +6,7 @@ import (
 	"strings"
 )
 
-// SourceLab's login is case-insensitive. Accept an address only (not display
+// VersionLab's login is case-insensitive. Accept an address only (not display
 // names, comments, quoted local parts or internationalized mailbox syntax).
 // Keep this equivalent to the browser account schema's email grammar.
 var loginAddress = regexp.MustCompile(`^[a-z0-9_'+-]+(?:[.][a-z0-9_'+-]+)*@(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?[.])+[a-z]{2,63}$`)

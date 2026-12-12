@@ -3,12 +3,12 @@
 In **Administration → Server settings → Repositories**, set **User-owned
 managed repository limit** to cap the repositories credited to each account.
 The TOML setting is `repositories.user_owned_limit`; set the environment
-override `SOURCELAB_USER_OWNED_REPOSITORY_LIMIT` if your deployment manages
+override `VERSIONLAB_USER_OWNED_REPOSITORY_LIMIT` if your deployment manages
 the value. The default, zero, means unlimited. The limit applies to every
 account, including administrators, when creating a managed repository or
 accepting its ownership. It does not grant repository permissions.
 
-SourceLab counts repositories owned directly by an account, including those in
+VersionLab counts repositories owned directly by an account, including those in
 ordinary Team projects. Repositories durably governed by a team and
 reserved Team profile repositories are exempt. An ordinary repository
 does not become exempt just because it is visible to a Team or
@@ -32,7 +32,7 @@ even across teams and servers sharing the database.
 
 This is **not** a disk quota or a ceiling on native Lore storage. Direct Lore
 creation is governed separately by the existing **Allow users to create
-repositories** policy. Native create authorization does not have a SourceLab
-project or governance context, and does not itself publish a SourceLab
-repository row. A subsequent SourceLab-managed publication must still pass
+repositories** policy. Native create authorization does not have a VersionLab
+project or governance context, and does not itself publish a VersionLab
+repository row. A subsequent VersionLab-managed publication must still pass
 its own admission checks.

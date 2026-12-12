@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 
-	"github.com/Open-VCS/SourceLab/internal/cijob"
+	"github.com/Open-VCS/VersionLab/internal/cijob"
 	"gorm.io/gorm"
 )
 

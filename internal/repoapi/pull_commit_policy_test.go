@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
+	"github.com/Open-VCS/VersionLab/internal/instanceconfig"
 )
 
 func TestCommitPolicyRechecksLiveConfigurationAtAdmission(t *testing.T) {
@@ -51,7 +51,7 @@ func TestPullCommitAdmissionUsesFreshNativeTips(t *testing.T) {
 	if _, err := db.Exec("UPDATE repositories SET lore_repository_id=? WHERE id=?", loreID, id); err != nil {
 		t.Fatal(err)
 	}
-	config, err := instanceconfig.Open(filepath.Join(t.TempDir(), "sourcelab.toml"), instanceconfig.Options{})
+	config, err := instanceconfig.Open(filepath.Join(t.TempDir(), "versionlab.toml"), instanceconfig.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -6,7 +6,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Open-VCS/SourceLab/internal/store"
+	"github.com/Open-VCS/VersionLab/internal/store"
 	"gorm.io/gorm"
 )
 

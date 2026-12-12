@@ -35,7 +35,7 @@ test('production surface sets and clears the icon in repository General settings
   if (!baseURL) throw Error('Preview URL is required');
   await page.setViewportSize({ width: 390, height: 844 });
   await context.addCookies([
-    { name: 'sourcelab_csrf', value: 'test-csrf', url: baseURL },
+    { name: 'versionlab_csrf', value: 'test-csrf', url: baseURL },
   ]);
   let iconVersion: string | undefined;
   await page.route('**/api/v1/auth/me', (route) =>
@@ -52,7 +52,7 @@ test('production surface sets and clears the icon in repository General settings
   await page.route('**/api/v1/instance', (route) =>
     route.fulfill({
       json: {
-        name: 'SourceLab',
+        name: 'VersionLab',
         allow_public_registration: true,
         default_repository_visibility: 'private',
       },

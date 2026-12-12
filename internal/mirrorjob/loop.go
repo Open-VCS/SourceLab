@@ -5,7 +5,7 @@ import (
 	"time"
 )
 
-// Run drains due work on a polling interval until SourceLab shuts down. It
+// Run drains due work on a polling interval until VersionLab shuts down. It
 // waits between database errors so a disconnected database cannot spin it.
 func (r Runner) Run(ctx context.Context, onDatabaseError func(error)) {
 	for ctx.Err() == nil {

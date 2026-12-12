@@ -19,7 +19,7 @@ type testConfigurationHistory struct {
 }
 
 func TestConfigurationHistoryRecordsChangesThroughBothAPIsWithoutValues(t *testing.T) {
-	env, path := configurationFixture(t, map[string]string{"SOURCELAB_DEFAULT_REPOSITORY_VISIBILITY": "private"})
+	env, path := configurationFixture(t, map[string]string{"VERSIONLAB_DEFAULT_REPOSITORY_VISIBILITY": "private"})
 	admin := env.register("alice", "alice@example.test", "password-alice")
 	member := env.register("bob", "bob@example.test", "password-bob")
 	assertError(t, env.request(http.MethodGet, configurationHistoryEndpoint, testClient{}, nil), http.StatusUnauthorized, "")

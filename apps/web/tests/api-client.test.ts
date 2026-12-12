@@ -23,7 +23,7 @@ describe('fetchHealth', () => {
   });
   it('keeps a descriptive fallback if the health endpoint fails without an error envelope', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { status: 500 })));
-    await expect(fetchHealth()).rejects.toThrow('SourceLab API returned 500');
+    await expect(fetchHealth()).rejects.toThrow('VersionLab API returned 500');
   });
 
 });

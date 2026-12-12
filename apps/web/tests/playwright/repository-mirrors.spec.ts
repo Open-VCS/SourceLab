@@ -23,7 +23,7 @@ for (const [width, colorScheme] of [[390, 'dark'], [1440, 'light']] as const) {
     if (!baseURL) throw Error('Preview URL is required');
     await page.setViewportSize({ width, height: 844 });
     await page.emulateMedia({ colorScheme });
-    await context.addCookies([{ name: 'sourcelab_csrf', value: 'mirror-fixture', url: baseURL }]);
+    await context.addCookies([{ name: 'versionlab_csrf', value: 'mirror-fixture', url: baseURL }]);
     await page.route('**/api/v1/auth/me', (route) =>
       route.fulfill({ json: { user: { id: userId, username: 'river', email: 'river@example.test' } } }));
     await page.route('**/api/v1/repos/by-path/river/renderer', (route) =>
@@ -39,7 +39,7 @@ for (const [width, colorScheme] of [[390, 'dark'], [1440, 'light']] as const) {
     await page.route(`**/api/v1/repos/${repoId}/permissions`, (route) =>
       route.fulfill({ json: { can_view: true, can_write: true, can_admin: true, can_create_issue: true, archived: false, issues_enabled: true, pulls_enabled: true } }));
     await page.route('**/api/v1/instance', (route) =>
-      route.fulfill({ json: { name: 'SourceLab', allow_public_registration: true, default_repository_visibility: 'private' } }));
+      route.fulfill({ json: { name: 'VersionLab', allow_public_registration: true, default_repository_visibility: 'private' } }));
     await page.route(`**/api/v1/repos/${repoId}/open-counts`, (route) =>
       route.fulfill({ json: { open_issues: 0, open_pull_requests: 0 } }));
     await page.route(`**/api/v1/repos/${repoId}/branch-catalog*`, (route) =>

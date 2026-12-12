@@ -12,11 +12,11 @@ for (const [width, scheme] of [[390, 'dark'], [1440, 'light']] as const) {
     if (!baseURL) throw Error('Preview URL is required');
     await page.setViewportSize({ width, height: 880 });
     await page.emulateMedia({ colorScheme: scheme });
-    await context.addCookies([{ name: 'sourcelab_csrf', value: 'fixture-lock-csrf', url: baseURL }]);
+    await context.addCookies([{ name: 'versionlab_csrf', value: 'fixture-lock-csrf', url: baseURL }]);
     await page.route('**/api/v1/auth/me', (req) => req.fulfill({ json: {
       user: { id: '00000000-0000-4000-8000-000000000042', username: 'river', email: 'river@example.test' },
     } }));
-    await page.route('**/api/v1/instance', (req) => req.fulfill({ json: { name: 'SourceLab', default_repository_visibility: 'private', allow_public_registration: true } }));
+    await page.route('**/api/v1/instance', (req) => req.fulfill({ json: { name: 'VersionLab', default_repository_visibility: 'private', allow_public_registration: true } }));
     await page.route('**/api/v1/repos/by-path/river/renderer', (req) => req.fulfill({ json: {
       id: repo, project_id: '00000000-0000-4000-8000-000000000043', owner: 'river', slug: 'renderer',
       description: '', visibility: 'private', archived: false, issues_enabled: true, pulls_enabled: true,

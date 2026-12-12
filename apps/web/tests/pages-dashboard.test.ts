@@ -7,9 +7,9 @@ describe('work dashboard rows', () => {
     render(WorkRow, {
       props: {
         kind: 'issue',
-        href: '/river/sourcelab/issues/42',
+        href: '/river/versionlab/issues/42',
         title: 'Document the workflow',
-        context: 'river/sourcelab',
+        context: 'river/versionlab',
         state: 'open',
       },
     });
@@ -17,8 +17,8 @@ describe('work dashboard rows', () => {
       screen
         .getByRole('link', { name: 'Document the workflow' })
         .getAttribute('href'),
-    ).toBe('/river/sourcelab/issues/42');
-    expect(screen.getByText('river/sourcelab')).toBeTruthy();
+    ).toBe('/river/versionlab/issues/42');
+    expect(screen.getByText('river/versionlab')).toBeTruthy();
     expect(screen.getByText('open')).toBeTruthy();
   });
 
@@ -26,9 +26,9 @@ describe('work dashboard rows', () => {
     const { container } = render(WorkRow, {
       props: {
         kind: 'issue_closed',
-        href: '/river/sourcelab/issues/42',
+        href: '/river/versionlab/issues/42',
         title: 'Document the workflow',
-        context: 'Closed an issue · river/sourcelab',
+        context: 'Closed an issue · river/versionlab',
         occurredAt: '2026-12-03T10:00:00Z',
         timeline: true,
       },
@@ -36,6 +36,6 @@ describe('work dashboard rows', () => {
     expect(container.querySelector('time')?.getAttribute('datetime')).toBe(
       '2026-12-03T10:00:00Z',
     );
-    expect(screen.getByText('Closed an issue · river/sourcelab')).toBeTruthy();
+    expect(screen.getByText('Closed an issue · river/versionlab')).toBeTruthy();
   });
 });

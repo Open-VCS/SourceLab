@@ -49,11 +49,11 @@ func TestSystemHookSignedDeliveryAndRevocation(t *testing.T) {
 	receiver := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		raw, err := io.ReadAll(r.Body)
 		h := hmac.New(sha256.New, []byte(secret))
-		h.Write([]byte(r.Header.Get("X-SourceLab-Timestamp") + "." + r.Header.Get("X-SourceLab-Delivery") + "." + string(raw)))
+		h.Write([]byte(r.Header.Get("X-VersionLab-Timestamp") + "." + r.Header.Get("X-VersionLab-Delivery") + "." + string(raw)))
 		var payload Payload
 		if err != nil || json.Unmarshal(raw, &payload) != nil || r.Method != http.MethodPost || r.URL.Path != "/hooks" ||
-			r.Header.Get("X-SourceLab-Signature") != "sha256="+hex.EncodeToString(h.Sum(nil)) ||
-			r.Header.Get("X-SourceLab-Delivery") != payload.DeliveryID || r.Header.Get("X-SourceLab-Event") != payload.Event {
+			r.Header.Get("X-VersionLab-Signature") != "sha256="+hex.EncodeToString(h.Sum(nil)) ||
+			r.Header.Get("X-VersionLab-Delivery") != payload.DeliveryID || r.Header.Get("X-VersionLab-Event") != payload.Event {
 			t.Error("webhook signature, payload or headers do not match")
 		}
 		observed <- payload

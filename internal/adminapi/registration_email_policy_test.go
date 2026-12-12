@@ -6,16 +6,16 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Open-VCS/SourceLab/internal/authapi"
-	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
+	"github.com/Open-VCS/VersionLab/internal/authapi"
+	"github.com/Open-VCS/VersionLab/internal/instanceconfig"
 )
 
 func TestRegistrationEmailPolicyEnforcedByPublicAndInvitedSignup(t *testing.T) {
 	e := newTestEnv(t)
 	admin := e.register("operator", "operator@elsewhere.example", "password-long-enough")
 	member := e.register("member", "member@elsewhere.example", "password-long-enough")
-	manager, err := instanceconfig.Open(filepath.Join(t.TempDir(), "sourcelab.toml"), instanceconfig.Options{
-		Getenv: func(key string) (string, bool) { return testOrigin, key == "SOURCELAB_PUBLIC_URL" },
+	manager, err := instanceconfig.Open(filepath.Join(t.TempDir(), "versionlab.toml"), instanceconfig.Options{
+		Getenv: func(key string) (string, bool) { return testOrigin, key == "VERSIONLAB_PUBLIC_URL" },
 	})
 	if err != nil {
 		t.Fatal(err)

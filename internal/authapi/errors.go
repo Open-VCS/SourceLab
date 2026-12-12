@@ -9,7 +9,7 @@ import (
 
 // Error is the HTTP-facing error type returned by this package. Status is the
 // HTTP status code and Message is the value written to the flat JSON error
-// envelope used by the existing SourceLab API ({"error": "..."}).
+// envelope used by the existing VersionLab API ({"error": "..."}).
 type Error struct {
 	Status  int
 	Message string

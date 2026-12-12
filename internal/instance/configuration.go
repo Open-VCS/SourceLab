@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
+	"github.com/Open-VCS/VersionLab/internal/instanceconfig"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -30,7 +30,7 @@ var legacyPolicyKeys = map[string]string{
 
 // Policy is the runtime projection of the one authoritative configuration.
 // The nil-manager branch supports embedded callers of the old package APIs;
-// the SourceLab executable always supplies a manager after startup migration.
+// the VersionLab executable always supplies a manager after startup migration.
 func Policy(ctx context.Context, orm *gorm.DB, manager *instanceconfig.Manager) (Settings, error) {
 	if manager == nil {
 		return LoadSettings(ctx, orm)

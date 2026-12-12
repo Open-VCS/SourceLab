@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { runnerDocumentationURL } from '$lib/ci/runner-upgrade';
   import {
     executorLabels, fetchSharedRunners, parseRunnerTags, registerSharedRunner, revokeSharedRunner,
     type RegisteredSharedRunner, type RunnerExecutor, type RunnerScope, type SharedRunner,
@@ -141,7 +142,7 @@
         <option value="kubernetes">Kubernetes</option>
       </select></label>
       {#if executor === 'kubernetes'}
-        <p class="pool-help">Kubernetes runs on Linux x86-64 and requires a dedicated, isolated build namespace. Follow the <a href="https://github.com/Open-VCS/sourcelab-runner">Runner setup guide</a> before registering.</p>
+        <p class="pool-help">Kubernetes runs on Linux x86-64 and requires a dedicated, isolated build namespace. Follow the <a href={runnerDocumentationURL}>Runner setup guide</a> before registering.</p>
       {:else}
       <label>Architecture <select bind:value={arch} disabled={busy}>
         <option value="amd64">Linux x86-64</option>
@@ -158,7 +159,7 @@
   {#if registered}
     <div class="pool-card">
       <strong>{registered.name} registered</strong>
-      <p>This token is shown only once. Save it in a private file and follow the <a href="https://github.com/Open-VCS/sourcelab-runner">SourceLab Runner setup guide</a>.</p>
+      <p>This token is shown only once. Save it in a private file and follow the <a href={runnerDocumentationURL}>VersionLab Runner setup guide</a>.</p>
       <p>Use <code>trigger = "server_shared_jobs"</code> with <code>runner_token_file</code>. Shared workers use per-job Lore credentials; do not put a personal Lore token on the worker.</p>
       <label>Runner token <input readonly value={registered.token} autocomplete="off" spellcheck="false" /></label>
       <div class="pool-actions">

@@ -149,13 +149,13 @@
   }
 </script>
 
-<svelte:head><title>Announcements · SourceLab</title></svelte:head>
+<svelte:head><title>Announcements · VersionLab</title></svelte:head>
 
 <section class="admin-announcements" aria-labelledby="announcements-title">
   <header>
     {#if authState.isAdmin}<a href={resolve('/admin/settings')}>Server settings</a>{/if}
     <h1 id="announcements-title">Announcements</h1>
-    <p>Publish time-limited or ongoing messages at the top of SourceLab’s website. The five most recent active announcements that match a visitor’s audience are shown. No email or native Lore notifications are sent.</p>
+    <p>Publish time-limited or ongoing messages at the top of VersionLab’s website. The five most recent active announcements that match a visitor’s audience are shown. No email or native Lore notifications are sent.</p>
   </header>
 
   {#if authState.isLoading}

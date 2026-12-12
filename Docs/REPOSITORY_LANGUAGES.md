@@ -17,5 +17,5 @@ downloading file contents, syncing, or creating a checkout. Code supplies the
 revision reported by Lore when loading the tree. Successful summaries are
 reused in a bounded per-instance cache keyed by storage ID and revision, not
 by branch name. Older revisions may require a metadata-only remote request.
-On timeout, output limits, an unverifiable tree, or a busy scanner, SourceLab
+On timeout, output limits, an unverifiable tree, or a busy scanner, VersionLab
 shows an unavailable state instead of a partial breakdown.

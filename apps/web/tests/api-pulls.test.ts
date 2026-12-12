@@ -113,14 +113,14 @@ describe('fetchUserPulls', () => {
 
   it('signals required web acceptance only on the server policy header', async () => {
     const policyRequired = vi.fn();
-    window.addEventListener('sourcelab:web-policy-required', policyRequired);
+    window.addEventListener('versionlab:web-policy-required', policyRequired);
     try {
       const forbidden = { error: 'Access denied' };
       const fetchMock = vi.fn()
         .mockResolvedValueOnce(new Response(JSON.stringify(forbidden), { status: 403 }))
         .mockResolvedValueOnce(new Response(JSON.stringify(forbidden), {
           status: 403,
-          headers: { 'X-SourceLab-Web-Policy': 'required' },
+          headers: { 'X-VersionLab-Web-Policy': 'required' },
         }));
       vi.stubGlobal('fetch', fetchMock);
       await expect(fetchUserPulls()).rejects.toThrow('Access denied');
@@ -128,7 +128,7 @@ describe('fetchUserPulls', () => {
       await expect(fetchUserPulls()).rejects.toThrow('Access denied');
       expect(policyRequired).toHaveBeenCalledTimes(1);
     } finally {
-      window.removeEventListener('sourcelab:web-policy-required', policyRequired);
+      window.removeEventListener('versionlab:web-policy-required', policyRequired);
     }
   });
 

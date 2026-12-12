@@ -13,7 +13,7 @@ func webSessionLifetimeSetting() Setting {
 		Key: WebSessionLifetimeKey, Label: "Maximum web session lifetime",
 		Description: "Absolute time after sign-in before a browser session expires. Applies to new sessions immediately. Existing sessions keep their recorded expiry; rotating credentials does not extend it. External OIDC sessions may end sooner. Native Lore credentials are unaffected.",
 		Constraints: "5–43200 minutes (up to 30 days).",
-		Default:     DefaultWebSessionLifetimeMinutes, Env: []string{"SOURCELAB_WEB_SESSION_LIFETIME_MINUTES"},
+		Default:     DefaultWebSessionLifetimeMinutes, Env: []string{"VERSIONLAB_WEB_SESSION_LIFETIME_MINUTES"},
 		Editable: true, Validate: integerRange(minWebSessionLifetimeMinutes, DefaultWebSessionLifetimeMinutes),
 	}
 }

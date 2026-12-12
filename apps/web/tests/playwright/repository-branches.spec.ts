@@ -12,8 +12,8 @@ test('production surface filters Lore branch activity and publishes a pinned bra
   await page.clock.setFixedTime(new Date('2026-12-07T18:00:00Z'));
   await page.setViewportSize({ width: 390, height: 844 });
   await context.addCookies([
-    { name: 'sourcelab_csrf', value: 'test-csrf', url: baseURL },
-    { name: 'sourcelab_session', value: 'test-session', httpOnly: true, url: baseURL },
+    { name: 'versionlab_csrf', value: 'test-csrf', url: baseURL },
+    { name: 'versionlab_session', value: 'test-session', httpOnly: true, url: baseURL },
   ]);
   await page.route('**/api/v1/auth/me', (request) => request.fulfill({ json: { user: {
     id: '00000000-0000-4000-8000-000000000045',
@@ -70,7 +70,7 @@ test('production surface filters Lore branch activity and publishes a pinned bra
   });
   await context.route(`**/branches/${feature.id}/snapshot?*`, async (request) => {
     expect(new URL(request.request().url()).searchParams.get('revision')).toBe(feature.revision);
-    expect((await request.request().allHeaders()).cookie).toContain('sourcelab_session=test-session');
+    expect((await request.request().allHeaders()).cookie).toContain('versionlab_session=test-session');
     return request.fulfill({
       contentType: 'application/zip', body: 'PK zip fixture',
       headers: { 'content-disposition': `attachment; filename="renderer-${feature.revision.slice(0, 12)}.zip"` },
@@ -156,7 +156,7 @@ test('production surface filters Lore branch activity and publishes a pinned bra
   let releaseUnavailable = true;
   await context.route(`**/branches/${release.id}/snapshot?*`, async (request) => {
     expect(new URL(request.request().url()).searchParams.get('revision')).toBe(release.revision);
-    expect((await request.request().allHeaders()).cookie).toContain('sourcelab_session=test-session');
+    expect((await request.request().allHeaders()).cookie).toContain('versionlab_session=test-session');
     if (releaseUnavailable) return request.fulfill({ status: 503, json: { error: 'Unable to read the pinned Lore tree' } });
     return request.fulfill({
       contentType: 'application/zip', body: 'PK release fixture',

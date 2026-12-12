@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Exercise a fresh production image, not historical images or host data.
 set -euo pipefail
-image=${1:?pass the local SourceLab image}
+image=${1:?pass the local VersionLab image}
 mode=${2:?pass docker, rootless-docker or podman}
 engine=docker
 case "$mode" in
@@ -10,7 +10,7 @@ case "$mode" in
     *) exit 2 ;;
 esac
 work=$(mktemp -d)
-name="sourcelab-runtime-$RANDOM-$$"
+name="versionlab-runtime-$RANDOM-$$"
 cleanup() {
     if [[ ${1:-0} != 0 ]]; then "$engine" logs "$name" >&2 || true; fi
     "$engine" rm -f "$name" >/dev/null 2>&1 || true
@@ -25,7 +25,7 @@ volume="type=volume,src=$name,dst=/data"
 start() {
     "$engine" run -d --name "$name" --network none --security-opt no-new-privileges "$@" "$image"
     for _ in {1..60}; do
-        if "$engine" exec "$name" sourcelab healthcheck --ready; then return; fi
+        if "$engine" exec "$name" versionlab healthcheck --ready; then return; fi
         if [[ $("$engine" inspect --format '{{.State.Running}}' "$name") != true ]]; then return 1; fi
         sleep 2
     done
@@ -53,15 +53,15 @@ assert_runtime() {
         test "$(id -u):$(id -g)" = "$1:$2"
         test "$HOME" = "$3"
         test "$(stat -c "%u:%g:%a" "$HOME")" = "$1:$2:700"
-        test "$(stat -c "%u:%g:%a" /data/sourcelab.toml)" = "$1:$2:600"
-        test -s /data/sourcelab.db
-        test ! -w /usr/local/bin/sourcelab
+        test "$(stat -c "%u:%g:%a" /data/versionlab.toml)" = "$1:$2:600"
+        test -s /data/versionlab.db
+        test ! -w /usr/local/bin/versionlab
         grep -Eq "^NoNewPrivs:[[:space:]]+1$" /proc/1/status
         found=0
         for proc in /proc/[0-9]*; do
             process=$(cat "$proc/comm" 2>/dev/null) || continue
             case "$process" in
-                sourcelab|loreserver)
+                versionlab|loreserver)
                     test "$(stat -c "%u:%g" "$proc")" = "$1:$2"
                     test "$(tr "\000" "\n" <"$proc/environ" | grep "^HOME=")" = "HOME=$3"
                     found=$((found+1)) ;;
@@ -76,13 +76,13 @@ sign_in() {
 
 # A new named volume must work with no permission commands or uid override.
 start --mount "$volume"
-assert_runtime 1000 1000 /home/sourcelab
+assert_runtime 1000 1000 /home/versionlab
 assert_build_identity
 sign_in register '{"email":"runtime@example.test","username":"runtime","password":"fixture-password-only"}'
 cert=$("$engine" exec "$name" sha256sum /data/lore/tls/ca.crt)
 stop
 start --mount "$volume"
-assert_runtime 1000 1000 /home/sourcelab
+assert_runtime 1000 1000 /home/versionlab
 sign_in login '{"email":"runtime@example.test","password":"fixture-password-only"}'
 test "$("$engine" exec "$name" sha256sum /data/lore/tls/ca.crt)" = "$cert"
 stop
@@ -123,16 +123,16 @@ reject() {
 }
 reject 'run as a non-root UID' --user 0:0
 reject 'HOME (/tmp)' --env HOME=/tmp
-reject 'HOME (/home/sourcelab)' "${identity[@]}"
+reject 'HOME (/home/versionlab)' "${identity[@]}"
 # The fixture was not created by an older image. The runtime must not modify
 # an inaccessible configuration, regardless of the engine's host mapping.
 chmod 0755 "$work/locked"
-(umask 077; printf '%s\n' 'untouched' >"$work/locked/sourcelab.toml")
-if [[ $mode == docker ]]; then sudo chown 0:0 "$work/locked/sourcelab.toml"; fi
+(umask 077; printf '%s\n' 'untouched' >"$work/locked/versionlab.toml")
+if [[ $mode == docker ]]; then sudo chown 0:0 "$work/locked/versionlab.toml"; fi
 reject 'cannot access the mounted configuration' --mount "type=bind,src=$work/locked,dst=/data"
 if [[ $mode == docker ]]; then
-    test "$(sudo cat "$work/locked/sourcelab.toml")" = untouched
+    test "$(sudo cat "$work/locked/versionlab.toml")" = untouched
 else
-    test "$(cat "$work/locked/sourcelab.toml")" = untouched
+    test "$(cat "$work/locked/versionlab.toml")" = untouched
 fi
-test "$(stat -c %a "$work/locked/sourcelab.toml")" = 600
+test "$(stat -c %a "$work/locked/versionlab.toml")" = 600

@@ -12,12 +12,12 @@ for (const [width, colorScheme] of [[390, 'dark'], [1440, 'light']] as const) {
     if (!baseURL) throw new Error('Preview URL required');
     await page.setViewportSize({ width, height: 900 });
     await page.emulateMedia({ colorScheme });
-    await context.addCookies([{ name: 'sourcelab_csrf', value: 'review-pins', url: baseURL }]);
+    await context.addCookies([{ name: 'versionlab_csrf', value: 'review-pins', url: baseURL }]);
     await page.route('**/api/v1/auth/me', (route) => route.fulfill({ json: {
       user: { id: user, username: 'fern', email: 'fern@example.test' },
     } }));
     await page.route('**/api/v1/instance', (route) => route.fulfill({ json: {
-      name: 'SourceLab', default_repository_visibility: 'private', allow_public_registration: true,
+      name: 'VersionLab', default_repository_visibility: 'private', allow_public_registration: true,
     } }));
     await page.route('**/api/v1/user/work/items?*', (route) => route.fulfill({ json: { items: [], counts: {}, next_offset: null } }));
     await page.route('**/api/v1/user/work/todos?*', (route) => route.fulfill({ json: { items: [], total: 0, next_offset: null } }));
@@ -68,7 +68,7 @@ for (const [width, colorScheme] of [[390, 'dark'], [1440, 'light']] as const) {
     await page.getByRole('button', { name: 'Check merge', exact: true }).click();
     await page.getByRole('button', { name: 'Refresh source revision', exact: true }).click();
     await expect(checks.getByText('An older build failed', { exact: true })).toHaveCount(0);
-    await expect(checks.getByText('SourceLab returned statuses for a different revision.')).toBeVisible();
+    await expect(checks.getByText('VersionLab returned statuses for a different revision.')).toBeVisible();
     await checks.getByRole('button', { name: 'Refresh revision statuses' }).click();
     await expect(checks.getByText('No external status reports for this revision.')).toBeVisible();
     expect(fetched).toEqual([earlier, newer, newer]);

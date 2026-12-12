@@ -121,7 +121,7 @@
   }
 </script>
 
-<svelte:head><title>Access groups · SourceLab administration</title></svelte:head>
+<svelte:head><title>Access groups · VersionLab administration</title></svelte:head>
 
 <section class="directory" aria-labelledby="teams-title">
   <header>

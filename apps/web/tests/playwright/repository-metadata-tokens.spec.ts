@@ -13,9 +13,9 @@ for (const { width, theme } of [{ width: 390, theme: 'dark' }, { width: 1440, th
     if (!baseURL) throw Error('Preview URL is required');
     await page.setViewportSize({ width, height: 850 });
     await page.emulateMedia({ colorScheme: theme });
-    await context.addCookies([{ name: 'sourcelab_csrf', value: 'metadata-test', url: baseURL }]);
+    await context.addCookies([{ name: 'versionlab_csrf', value: 'metadata-test', url: baseURL }]);
     await page.route('**/api/v1/auth/me', (route) => route.fulfill({ json: { user } }));
-    await page.route('**/api/v1/instance', (route) => route.fulfill({ json: { name: 'SourceLab', allow_public_registration: true, default_repository_visibility: 'private' } }));
+    await page.route('**/api/v1/instance', (route) => route.fulfill({ json: { name: 'VersionLab', allow_public_registration: true, default_repository_visibility: 'private' } }));
     await page.route('**/api/v1/repos/by-path/river/renderer', (route) => route.fulfill({ json: repo }));
     const path = `**/api/v1/repos/${repo.id}`;
     await page.route(`${path}/permissions`, (route) => route.fulfill({ json: {

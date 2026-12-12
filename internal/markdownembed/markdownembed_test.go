@@ -8,11 +8,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
+	"github.com/Open-VCS/VersionLab/internal/instanceconfig"
 )
 
 func TestRoutesEnforceLivePolicyAndProviderBoundaries(t *testing.T) {
-	m, err := instanceconfig.Open(filepath.Join(t.TempDir(), "sourcelab.toml"), instanceconfig.Options{})
+	m, err := instanceconfig.Open(filepath.Join(t.TempDir(), "versionlab.toml"), instanceconfig.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,7 +66,7 @@ func TestRoutesEnforceLivePolicyAndProviderBoundaries(t *testing.T) {
 	set(instanceconfig.MarkdownEmbedsEnabledKey, "true")
 	policy(instanceconfig.MarkdownEmbedProviders{YouTube: true, Figma: true})
 	check(youtube, youtubeOrigin+"/embed/jNQXAC9IVRw", "strict-origin")
-	check(figma, figmaOrigin+"/design/nrPSsILSYjesyc5UHjYYa4?embed-host=sourcelab", "no-referrer")
+	check(figma, figmaOrigin+"/design/nrPSsILSYjesyc5UHjYYa4?embed-host=versionlab", "no-referrer")
 	for _, bad := range []string{
 		youtube + "?redirect=https%3A%2F%2Fnot-allowed.example",
 		"/api/v1/markdown-embeds/youtube/invalid/jNQXAC9IVRw",
@@ -79,7 +79,7 @@ func TestRoutesEnforceLivePolicyAndProviderBoundaries(t *testing.T) {
 	set(instanceconfig.MarkdownYouTubeEnabledKey, "false")
 	policy(instanceconfig.MarkdownEmbedProviders{Figma: true})
 	check(youtube, "", "")
-	check(figma, figmaOrigin+"/design/nrPSsILSYjesyc5UHjYYa4?embed-host=sourcelab", "no-referrer")
+	check(figma, figmaOrigin+"/design/nrPSsILSYjesyc5UHjYYa4?embed-host=versionlab", "no-referrer")
 	set(instanceconfig.MarkdownFigmaEnabledKey, "false")
 	policy(instanceconfig.MarkdownEmbedProviders{})
 	check(figma, "", "")

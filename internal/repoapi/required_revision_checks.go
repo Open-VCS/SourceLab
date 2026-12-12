@@ -5,7 +5,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/Open-VCS/SourceLab/internal/revisionstatus"
+	"github.com/Open-VCS/VersionLab/internal/revisionstatus"
 )
 
 const maxRequiredRevisionChecks = 20

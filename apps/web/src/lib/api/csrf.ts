@@ -1,4 +1,5 @@
-const CSRF_COOKIE_NAME = 'sourcelab_csrf';
+const CSRF_COOKIE_NAME = 'versionlab_csrf';
+const LEGACY_CSRF_COOKIE_NAME = 'sourcelab_csrf'; // Existing browser sessions after upgrade.
 
 /**
  * Read the CSRF synchronizer token from the non-HttpOnly cookie.
@@ -6,9 +7,9 @@ const CSRF_COOKIE_NAME = 'sourcelab_csrf';
  */
 export const readCsrfToken = (): string | undefined => {
   if (typeof document === 'undefined') return undefined;
-  const match = document.cookie
-    .split('; ')
-    .find((pair) => pair.startsWith(`${CSRF_COOKIE_NAME}=`));
+  const cookies = document.cookie.split('; ');
+  const match = cookies.find((pair) => pair.startsWith(`${CSRF_COOKIE_NAME}=`))
+    ?? cookies.find((pair) => pair.startsWith(`${LEGACY_CSRF_COOKIE_NAME}=`));
   return match?.split('=').slice(1).join('=');
 };
 

@@ -50,8 +50,8 @@ func TestObservedBranchTipSignedRetryAndAuthorization(t *testing.T) {
 			t.Errorf("wrong branch payload: %s", payload)
 		}
 		mac := hmac.New(sha256.New, []byte(key))
-		_, _ = mac.Write([]byte(r.Header.Get("X-SourceLab-Timestamp") + "." + p.DeliveryID + "." + string(payload)))
-		if get := r.Header.Get("X-SourceLab-Signature"); get != "sha256="+hex.EncodeToString(mac.Sum(nil)) {
+		_, _ = mac.Write([]byte(r.Header.Get("X-VersionLab-Timestamp") + "." + p.DeliveryID + "." + string(payload)))
+		if get := r.Header.Get("X-VersionLab-Signature"); get != "sha256="+hex.EncodeToString(mac.Sum(nil)) {
 			t.Errorf("invalid branch signature: %s", get)
 		}
 		if deliveries.Add(1) == 1 {

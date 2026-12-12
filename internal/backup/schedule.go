@@ -195,7 +195,7 @@ func (s Schedule) Due(now time.Time, runner Scope) (bool, error) {
 }
 
 // destination requires an existing, private-enough operator-created directory.
-// The mount and every component below it must be actual directories. SourceLab
+// The mount and every component below it must be actual directories. VersionLab
 // must not have an untrusted local user with permission to replace components.
 func (s Schedule) destination() (string, error) {
 	base := s.Policy.StorageRoot
@@ -250,7 +250,7 @@ func (s Schedule) Preflight(ctx context.Context, runner Scope) error {
 		return err
 	}
 	opts := s.CreateOptions
-	opts.Scope, opts.OutputPath, opts.DryRun = runner, filepath.Join(dest, ".sourcelab-backup-preflight"+opts.CompressionFormat.Extension()), true
+	opts.Scope, opts.OutputPath, opts.DryRun = runner, filepath.Join(dest, ".versionlab-backup-preflight"+opts.CompressionFormat.Extension()), true
 	if runner == ScopeDatabase {
 		opts.Roots = nil
 	}
@@ -326,7 +326,7 @@ func (s Schedule) Try(ctx context.Context, now time.Time, runner Scope) (bool, e
 		}
 		prefix := s.ArchivePrefix
 		if prefix == "" {
-			prefix = "sourcelab"
+			prefix = "versionlab"
 		}
 		if !validArchivePrefix(prefix) {
 			return errors.New("invalid scheduled archive prefix")

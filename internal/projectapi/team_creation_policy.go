@@ -7,7 +7,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/Open-VCS/SourceLab/internal/teamcreation"
+	"github.com/Open-VCS/VersionLab/internal/teamcreation"
 	"gorm.io/gorm"
 )
 

@@ -5,12 +5,12 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
-	"github.com/Open-VCS/SourceLab/internal/teamprofile"
+	"github.com/Open-VCS/VersionLab/internal/instanceconfig"
+	"github.com/Open-VCS/VersionLab/internal/teamprofile"
 	"gorm.io/gorm"
 )
 
-var profileRepositorySlugs = []string{teamprofile.PublicRepository, teamprofile.PrivateRepository}
+var profileRepositorySlugs = teamprofile.ReservedSlugs()
 
 func (s *Server) userOwnedRepositoryLimit() int64 {
 	return instanceconfig.UserOwnedRepositoryLimit(s.configuration)

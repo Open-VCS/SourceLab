@@ -13,11 +13,11 @@ for (const { width, theme } of [{ width: 390, theme: 'dark' }, { width: 1440, th
     if (!baseURL) throw Error('Preview URL is required');
     await page.setViewportSize({ width, height: 860 });
     await page.emulateMedia({ colorScheme: theme });
-    await context.addCookies([{ name: 'sourcelab_csrf', value: 'ci-identity-browser-fixture', url: baseURL }]);
+    await context.addCookies([{ name: 'versionlab_csrf', value: 'ci-identity-browser-fixture', url: baseURL }]);
     const api = `**/api/v1/repos/${repo.id}`;
     await page.route('**/api/v1/auth/me', (route) => route.fulfill({ json: { user } }));
     await page.route('**/api/v1/instance', (route) => route.fulfill({ json: {
-      name: 'SourceLab', allow_public_registration: true, default_repository_visibility: 'private',
+      name: 'VersionLab', allow_public_registration: true, default_repository_visibility: 'private',
     } }));
     await page.route('**/api/v1/repos/by-path/river/renderer', (route) => route.fulfill({ json: repo }));
     await page.route(`${api}/settings*`, (route) => route.fulfill({ json: {

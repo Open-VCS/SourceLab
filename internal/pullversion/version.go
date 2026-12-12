@@ -1,5 +1,5 @@
 // Package pullversion records the exact Lore comparison pins observed by
-// SourceLab. It does not copy revisions or modify native branches.
+// VersionLab. It does not copy revisions or modify native branches.
 package pullversion
 
 import (

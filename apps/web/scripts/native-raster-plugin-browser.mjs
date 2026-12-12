@@ -4,7 +4,7 @@ import { chromium, expect } from '@playwright/test';
 const [origin, base, head] = process.argv.slice(2);
 const root = `${origin}/owner/native-merge`;
 const browser = await chromium.launch({
-  ...(process.env.SOURCELAB_TEST_CHROMIUM ? { executablePath: process.env.SOURCELAB_TEST_CHROMIUM } : {}),
+  ...(process.env.VERSIONLAB_TEST_CHROMIUM ? { executablePath: process.env.VERSIONLAB_TEST_CHROMIUM } : {}),
   args: ['--no-sandbox'],
 });
 

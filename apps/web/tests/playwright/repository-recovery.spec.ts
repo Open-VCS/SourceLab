@@ -7,7 +7,7 @@ test('production surface stops waiting for stalled repository metadata and allow
   test.setTimeout(35_000);
   await page.route('**/api/v1/auth/me', (route) => route.fulfill({ status: 401, json: { error: 'Not signed in' } }));
   await page.route('**/api/v1/instance', (route) => route.fulfill({
-    json: { name: 'SourceLab', allow_public_registration: true, default_repository_visibility: 'private' },
+    json: { name: 'VersionLab', allow_public_registration: true, default_repository_visibility: 'private' },
   }));
   await page.route(`**/api/v1/repos/${repositoryID}/**`, (route) => route.fulfill({ status: 404, json: { error: 'Not found' } }));
   await page.route(`**/api/v1/repos/by-path${path}`, async (route) => {

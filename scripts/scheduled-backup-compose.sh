@@ -3,17 +3,17 @@
 set -Eeuo pipefail
 umask 077
 
-service=${SOURCELAB_COMPOSE_SERVICE:-sourcelab}
+service=${VERSIONLAB_COMPOSE_SERVICE:-versionlab}
 if [[ ! $service =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*$ ]]; then
     printf 'Invalid Compose service name.\n' >&2
     exit 2
 fi
 compose=(docker compose)
 command -v flock >/dev/null
-exec 9>./.sourcelab-backup-host.lock
+exec 9>./.versionlab-backup-host.lock
 flock -n 9 || exit 0
 
-due=$("${compose[@]}" run --rm -T --no-deps --pull never "$service" sourcelab scheduled-backup due)
+due=$("${compose[@]}" run --rm -T --no-deps --pull never "$service" versionlab scheduled-backup due)
 case "$due" in
     not-due) exit 0 ;;
     due) ;;
@@ -42,7 +42,7 @@ if [[ -n $was_running ]]; then
     for id in $was_running; do
         status=$(docker inspect --format '{{.State.Status}}:{{.State.ExitCode}}' "$id")
         if [[ $status != exited:0 ]]; then
-            printf 'SourceLab did not exit cleanly (%s); full backup skipped.\n' "$status" >&2
+            printf 'VersionLab did not exit cleanly (%s); full backup skipped.\n' "$status" >&2
             exit 1
         fi
     done
@@ -50,16 +50,16 @@ else
     # A manually stopped service still has to be known to have stopped cleanly.
     stopped=$("${compose[@]}" ps --all --quiet "$service")
     if [[ -z $stopped ]]; then
-        printf 'No existing SourceLab container; cannot confirm a clean shutdown.\n' >&2
+        printf 'No existing VersionLab container; cannot confirm a clean shutdown.\n' >&2
         exit 1
     fi
     for id in $stopped; do
         status=$(docker inspect --format '{{.State.Status}}:{{.State.ExitCode}}' "$id")
         if [[ $status != exited:0 ]]; then
-            printf 'SourceLab does not have a clean stopped state (%s); full backup skipped.\n' "$status" >&2
+            printf 'VersionLab does not have a clean stopped state (%s); full backup skipped.\n' "$status" >&2
             exit 1
         fi
     done
 fi
 
-"${compose[@]}" run --rm -T --no-deps --pull never "$service" sourcelab scheduled-backup run --offline
+"${compose[@]}" run --rm -T --no-deps --pull never "$service" versionlab scheduled-backup run --offline

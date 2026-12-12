@@ -25,8 +25,8 @@ for (const [width, colorScheme] of [[320, 'dark'], [1440, 'light']] as const) {
   test(`real server: email and password changes preserve only the replacement session at ${width}px in ${colorScheme}`, async (
     { page, context, browser, baseURL }, info,
   ) => {
-    test.skip(info.project.name !== 'api', 'Requires a real SourceLab server.');
-    if (!baseURL) throw new Error('SourceLab URL is required');
+    test.skip(info.project.name !== 'api', 'Requires a real VersionLab server.');
+    if (!baseURL) throw new Error('VersionLab URL is required');
     const origin = baseURL;
     const username = `credential-browser-${Date.now().toString(36)}-${width}`;
     const email = `${username}@example.test`;
@@ -38,7 +38,7 @@ for (const [width, colorScheme] of [[320, 'dark'], [1440, 'light']] as const) {
     const second = await browser.newContext({ baseURL });
     const isolated = await browser.newContext({ baseURL });
     async function post(target: BrowserContext, path: string, data: Record<string, string>) {
-      const csrf = (await target.cookies()).find(({ name }) => name === 'sourcelab_csrf')?.value;
+      const csrf = (await target.cookies()).find(({ name }) => name === 'versionlab_csrf')?.value;
       return target.request.post(path, { headers: { Origin: origin, ...(csrf ? { 'X-CSRF-Token': csrf } : {}) }, data });
     }
     try {
@@ -60,7 +60,7 @@ for (const [width, colorScheme] of [[320, 'dark'], [1440, 'light']] as const) {
       const other = await post(second, '/api/v1/auth/login', { email, password, mfa_code: otherProof });
       expect(other.status()).toBe(200);
       expect((await isolated.request.get('/api/v1/auth/credentials')).status()).toBe(401);
-      const before = (await context.cookies()).find(({ name }) => name === 'sourcelab_session')?.value;
+      const before = (await context.cookies()).find(({ name }) => name === 'versionlab_session')?.value;
 
       await page.goto('/@me/preferences');
       const settings = page.getByRole('region', { name: 'Sign-in credentials' });
@@ -81,7 +81,7 @@ for (const [width, colorScheme] of [[320, 'dark'], [1440, 'light']] as const) {
       await expect(settings.getByText(nextEmail, { exact: true })).toBeVisible();
       await expect(settings.getByRole('status')).toHaveText(/Login email changed/);
       expect((await second.request.get('/api/v1/auth/me')).status()).toBe(401);
-      expect((await context.cookies()).find(({ name }) => name === 'sourcelab_session')?.value).not.toBe(before);
+      expect((await context.cookies()).find(({ name }) => name === 'versionlab_session')?.value).not.toBe(before);
       expect((await context.request.get('/api/v1/auth/me')).status()).toBe(200);
 
       await settings.getByRole('button', { name: 'Change password' }).click();

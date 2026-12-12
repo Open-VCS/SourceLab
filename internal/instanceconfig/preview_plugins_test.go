@@ -7,11 +7,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Open-VCS/SourceLab/internal/previewplugins"
+	"github.com/Open-VCS/VersionLab/internal/previewplugins"
 )
 
 func TestPreviewPluginSettingsOffAndLive(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "sourcelab.toml")
+	path := filepath.Join(t.TempDir(), "versionlab.toml")
 	if err := os.WriteFile(path, []byte("[instance]\nname = 'old configuration'\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -51,10 +51,10 @@ func TestPreviewPluginSettingsOffAndLive(t *testing.T) {
 
 func TestPreviewPluginEnvironmentOverridesAreIndependentAndReadOnly(t *testing.T) {
 	env := map[string]string{
-		"SOURCELAB_PREVIEW_RASTER": "true",
-		"SOURCELAB_PREVIEW_MEDIA":  "false",
+		"VERSIONLAB_PREVIEW_RASTER": "true",
+		"VERSIONLAB_PREVIEW_MEDIA":  "false",
 	}
-	manager, err := Open(filepath.Join(t.TempDir(), "sourcelab.toml"), Options{Getenv: func(key string) (string, bool) {
+	manager, err := Open(filepath.Join(t.TempDir(), "versionlab.toml"), Options{Getenv: func(key string) (string, bool) {
 		v, ok := env[key]
 		return v, ok
 	}})

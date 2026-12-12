@@ -8,7 +8,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/Open-VCS/SourceLab/internal/mergejob"
+	"github.com/Open-VCS/VersionLab/internal/mergejob"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -67,7 +67,7 @@ func mergeJobView(j *mergejob.Job, actor string, enabled bool) mergeQueueView {
 			"prepare":   "Lore could not safely prepare this merge. Refresh readiness before requesting another attempt.",
 			"conflicts": "Lore found conflicts in the pinned revisions. No push was attempted.",
 			"capacity":  "The merge worker was interrupted before publication. No push was attempted.",
-			"unknown":   "SourceLab cannot prove whether Lore accepted this exact revision. No automatic re-push will be attempted.",
+			"unknown":   "VersionLab cannot prove whether Lore accepted this exact revision. No automatic re-push will be attempted.",
 		}
 		out.Job = &mergeQueueJobView{ID: j.ID, State: j.State, Reason: reasons[j.Reason], Revision: j.Revision,
 			CanCancel: j.ActorID == actor && (j.State == "queued" || j.State == "preparing")}

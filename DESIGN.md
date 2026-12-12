@@ -1,8 +1,8 @@
-# SourceLab forge UI design contract
+# VersionLab forge UI design contract
 
 ## 1. Product posture
 
-SourceLab is a calm, exact, Lore-first forge for people who need to find a repository, understand its current state, and move into source work without ceremony. The interface is an operational workbench: information order and density carry the hierarchy, compact controls make actions discoverable, and quiet tonal surfaces keep attention on repository content. SourceLab is both hosted and self-managed; the UI must never imply a workflow that the current Lore or SourceLab contract cannot perform.
+VersionLab is a calm, exact, Lore-first forge for people who need to find a repository, understand its current state, and move into source work without ceremony. The interface is an operational workbench: information order and density carry the hierarchy, compact controls make actions discoverable, and quiet tonal surfaces keep attention on repository content. VersionLab is both hosted and self-managed; the UI must never imply a workflow that the current Lore or VersionLab contract cannot perform.
 
 The signature is **quiet repository depth**: a near-black canvas, cyan system signals, compact monospace repository data, and horizontal information bands that become a readable single column on small screens.
 
@@ -15,7 +15,7 @@ The stable reference captures are structural references for the forge surface:
 - `.omo/evidence/reference/forgejo-landing-2560x1280.png` establishes the landing order: global shell, left-aligned proposition, restrained supporting copy, deliberate actions, and feature/value content with generous breathing room.
 - `.omo/evidence/reference/forgejo-repository-1440x1000.png` establishes forge order: global navigation, owner/repository identity, repository tabs, branch/path controls, dense file rows, and documentation below the tree.
 
-The references are used for information architecture, density, responsive intent, and surface hierarchy. Allowed deviations are mandatory where SourceLab differs: use the SourceLab wordmark and teal/cyan signal ramp; use Lore terminology and truthful showcase labels; use neutral system or project-owned icons; and adapt controls to supported SourceLab workflows. Do not copy Forgejo logos, marks, orange palette, illustrations, fonts, text, screenshots, or trademarked assets. Do not reproduce a pixel-identical brand clone.
+The references are used for information architecture, density, responsive intent, and surface hierarchy. Allowed deviations are mandatory where VersionLab differs: use the VersionLab wordmark and teal/cyan signal ramp; use Lore terminology and truthful showcase labels; use neutral system or project-owned icons; and adapt controls to supported VersionLab workflows. Do not copy Forgejo logos, marks, orange palette, illustrations, fonts, text, screenshots, or trademarked assets. Do not reproduce a pixel-identical brand clone.
 
 Reference priorities, in order: information order and density; dark surface and border hierarchy; compact controls and file rows; responsive collapse. Landing layouts may be more spacious than repository layouts, but both use the same shell and token system.
 
@@ -175,8 +175,8 @@ Motion communicates feedback or state change only. Micro interactions use 100–
 
 ## 7. Accepted debt and evidence
 
-Stage 0 no-forge debt is retired: repository navigation, forge shell, repository browsing hierarchy, file rows, README placement, and the named states are now part of the contract even before all backing workflows exist. The landing page is not a showcase-data surface: it must contain no illustrative or sample repository, fake files, fake revisions, fake metrics, fake customers, or unavailable pseudo-controls. Marketing sections may use abstract, SourceLab-owned diagrams and panels, but those visuals must never impersonate live repository data.
+Stage 0 no-forge debt is retired: repository navigation, forge shell, repository browsing hierarchy, file rows, README placement, and the named states are now part of the contract even before all backing workflows exist. The landing page is not a showcase-data surface: it must contain no illustrative or sample repository, fake files, fake revisions, fake metrics, fake customers, or unavailable pseudo-controls. Marketing sections may use abstract, VersionLab-owned diagrams and panels, but those visuals must never impersonate live repository data.
 
-Remaining accepted debt: the current frontend CSS is a Stage 0 implementation baseline and must be migrated toward these named tokens as primitives are built; actual repository data, permissions, and error contracts are not yet available; light theme is intentionally out of scope for the forge milestone; and reference captures describe desktop layouts, so responsive behavior is this contract's explicit SourceLab adaptation rather than a claim about the source sites.
+Remaining accepted debt: the current frontend CSS is a Stage 0 implementation baseline and must be migrated toward these named tokens as primitives are built; actual repository data, permissions, and error contracts are not yet available; light theme is intentionally out of scope for the forge milestone; and reference captures describe desktop layouts, so responsive behavior is this contract's explicit VersionLab adaptation rather than a claim about the source sites.
 
-Evidence for this contract is immutable in `.omo/evidence/reference/manifest.json`. Captures are viewport-only, DPR 1, `en-US`, UTC, dark scheme, reduced motion, network-idle, and `document.fonts.ready`; do not recapture them during later QA. No external Forgejo trademark, logo, palette, copy, font, or asset is incorporated into SourceLab.
+Evidence for this contract is immutable in `.omo/evidence/reference/manifest.json`. Captures are viewport-only, DPR 1, `en-US`, UTC, dark scheme, reduced motion, network-idle, and `document.fonts.ready`; do not recapture them during later QA. No external Forgejo trademark, logo, palette, copy, font, or asset is incorporated into VersionLab.

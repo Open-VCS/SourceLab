@@ -7,8 +7,8 @@ for (const [width, colorScheme, useReadme, license] of [
   [390, 'dark', true, 'Apache-2.0'],
 ] as const) {
   test(`repository initialization at ${width}px: README ${useReadme}, license ${license || 'none'}`, async ({ browser, baseURL }, info) => {
-    test.skip(info.project.name !== 'api', 'Requires disposable SourceLab with official Lore.');
-    if (!baseURL) throw new Error('SourceLab URL is required');
+    test.skip(info.project.name !== 'api', 'Requires disposable VersionLab with official Lore.');
+    if (!baseURL) throw new Error('VersionLab URL is required');
     const context = await browser.newContext({ baseURL, viewport: { width, height: 900 }, colorScheme });
     const username = `initializer-${Date.now().toString(36)}`;
     try {

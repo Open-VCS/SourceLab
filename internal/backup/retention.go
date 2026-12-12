@@ -37,7 +37,8 @@ func (a scheduledFullArchive) matches(info fs.FileInfo) bool {
 }
 
 func validArchivePrefix(prefix string) bool {
-	return prefix == "sourcelab" || prefix == "sourcelab-sql"
+	return prefix == "versionlab" || prefix == "versionlab-sql" ||
+		prefix == "sourcelab" || prefix == "sourcelab-sql" // Existing scheduler journals.
 }
 
 func (a scheduledFullArchive) validName() bool {

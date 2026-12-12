@@ -11,7 +11,7 @@ key encrypts it at rest.
 
 | Event | When it is sent | What it contains |
 | --- | --- | --- |
-| `release.published` | A new SourceLab release for any active, public repository on the instance. Editing a release does not trigger it. | Repository ID and slug, release ID and version, Lore branch ID and pinned revision. No source content, release notes, author information, or credentials. |
+| `release.published` | A new VersionLab release for any active, public repository on the instance. Editing a release does not trigger it. | Repository ID and slug, release ID and version, Lore branch ID and pinned revision. No source content, release notes, author information, or credentials. |
 | `ping` | An administrator selects a hook to test. | Event type, delivery ID and timestamp, with no repository information. |
 
 System hooks do not send private or archived repository events, although a
@@ -40,5 +40,5 @@ a URL and signing secret, and `DELETE /{hook}` to remove it. `GET
 queued. Every mutation uses the administrator session and normal CSRF token.
 
 System hooks are HTTPS webhooks, not server-side executable scripts.
-SourceLab does not offer File hooks or arbitrary command execution through
+VersionLab does not offer File hooks or arbitrary command execution through
 this page.

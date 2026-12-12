@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
+	"github.com/Open-VCS/VersionLab/internal/instanceconfig"
 )
 
 // diffFake serves revision comparisons and a one-entry history.
@@ -166,7 +166,7 @@ func TestCompareDisplayLimitsApplyLiveAndKeepAccurateTotals(t *testing.T) {
 	seed := seedBase(t, db)
 	repoID, _ := insertActiveRepository(t, db, seed, "private")
 	dir := t.TempDir()
-	manager, err := instanceconfig.Open(filepath.Join(dir, "sourcelab.toml"), instanceconfig.Options{})
+	manager, err := instanceconfig.Open(filepath.Join(dir, "versionlab.toml"), instanceconfig.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

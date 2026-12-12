@@ -16,10 +16,10 @@ for (const { width, theme } of [
     if (!baseURL) throw Error('Preview URL is required');
     await page.setViewportSize({ width, height: 860 });
     await page.emulateMedia({ colorScheme: theme });
-    await context.addCookies([{ name: 'sourcelab_csrf', value: 'webhook-fixture-csrf', url: baseURL }]);
+    await context.addCookies([{ name: 'versionlab_csrf', value: 'webhook-fixture-csrf', url: baseURL }]);
     const path = `**/api/v1/repos/${repo.id}`;
     await page.route('**/api/v1/auth/me', (route) => route.fulfill({ json: { user } }));
-    await page.route('**/api/v1/instance', (route) => route.fulfill({ json: { name: 'SourceLab', allow_public_registration: true, default_repository_visibility: 'private' } }));
+    await page.route('**/api/v1/instance', (route) => route.fulfill({ json: { name: 'VersionLab', allow_public_registration: true, default_repository_visibility: 'private' } }));
     await page.route('**/api/v1/repos/by-path/river/renderer', (route) => route.fulfill({ json: repo }));
     let admin = true;
     await page.route(`${path}/settings*`, (route) => admin ? route.fulfill({ json: {

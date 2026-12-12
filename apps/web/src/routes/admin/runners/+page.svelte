@@ -6,13 +6,13 @@
   initialiseAuth();
 </script>
 
-<svelte:head><title>Instance runners — SourceLab</title></svelte:head>
+<svelte:head><title>Instance runners — VersionLab</title></svelte:head>
 
 <section aria-labelledby="instance-runners-heading">
   <header>
 
     <h1 id="instance-runners-heading">Instance runners</h1>
-    <p>Manage runners that repositories across this SourceLab instance can opt in to.</p>
+    <p>Manage runners that repositories across this VersionLab instance can opt in to.</p>
     {#if authState.isAdmin}
       <a class="jobs-link" href={resolve('/admin/background-jobs')}>Background jobs</a>
     {/if}

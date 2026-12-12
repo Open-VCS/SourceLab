@@ -176,7 +176,7 @@ describe('login', () => {
 describe('logout', () => {
   it('sends POST /api/v1/auth/logout with CSRF header when cookie exists', async () => {
     vi.spyOn(document, 'cookie', 'get').mockReturnValue(
-      'sourcelab_csrf=test-csrf-token',
+      'versionlab_csrf=test-csrf-token',
     );
     const fetchMock = vi.fn(() => Promise.resolve(noBodyResponse(204)));
     vi.stubGlobal('fetch', fetchMock);
@@ -209,7 +209,7 @@ describe('logout', () => {
 
   it('resolves on 204 No Content', async () => {
     vi.spyOn(document, 'cookie', 'get').mockReturnValue(
-      'sourcelab_csrf=test-csrf-token',
+      'versionlab_csrf=test-csrf-token',
     );
     vi.stubGlobal(
       'fetch',
@@ -221,7 +221,7 @@ describe('logout', () => {
 
   it('throws the server error message on failure', async () => {
     vi.spyOn(document, 'cookie', 'get').mockReturnValue(
-      'sourcelab_csrf=test-csrf-token',
+      'versionlab_csrf=test-csrf-token',
     );
     vi.stubGlobal(
       'fetch',
@@ -304,7 +304,7 @@ describe('fetchCurrentUser', () => {
 describe('createLoreToken', () => {
   it('returns ManagedLoreToken on success', async () => {
     vi.spyOn(document, 'cookie', 'get').mockReturnValue(
-      'sourcelab_csrf=test-csrf-token',
+      'versionlab_csrf=test-csrf-token',
     );
     vi.stubGlobal(
       'fetch',
@@ -320,7 +320,7 @@ describe('createLoreToken', () => {
 
   it('exposes the additive auth_url returned by the server', async () => {
     vi.spyOn(document, 'cookie', 'get').mockReturnValue(
-      'sourcelab_csrf=test-csrf-token',
+      'versionlab_csrf=test-csrf-token',
     );
     vi.stubGlobal(
       'fetch',
@@ -340,7 +340,7 @@ describe('createLoreToken', () => {
 
   it('sends X-CSRF-Token header when cookie exists', async () => {
     vi.spyOn(document, 'cookie', 'get').mockReturnValue(
-      'sourcelab_csrf=test-csrf-token',
+      'versionlab_csrf=test-csrf-token',
     );
     const fetchMock = vi.fn(() => Promise.resolve(okResponse(validManagedLoreTokenPayload)));
     vi.stubGlobal('fetch', fetchMock);
@@ -372,7 +372,7 @@ describe('createLoreToken', () => {
 
   it('throws the server error message on failure', async () => {
     vi.spyOn(document, 'cookie', 'get').mockReturnValue(
-      'sourcelab_csrf=test-csrf-token',
+      'versionlab_csrf=test-csrf-token',
     );
     vi.stubGlobal(
       'fetch',
@@ -386,7 +386,7 @@ describe('createLoreToken', () => {
 
   it('POSTs with name, scopes, and expires_in_days in body', async () => {
     vi.spyOn(document, 'cookie', 'get').mockReturnValue(
-      'sourcelab_csrf=test-csrf-token',
+      'versionlab_csrf=test-csrf-token',
     );
     const fetchMock = vi.fn(() => Promise.resolve(okResponse(validManagedLoreTokenPayload)));
     vi.stubGlobal('fetch', fetchMock);
@@ -462,7 +462,7 @@ describe('revokeLoreToken', () => {
 
   it('sends DELETE /api/v1/auth/lore-tokens/{id} with CSRF header', async () => {
     vi.spyOn(document, 'cookie', 'get').mockReturnValue(
-      'sourcelab_csrf=test-csrf-token',
+      'versionlab_csrf=test-csrf-token',
     );
     const fetchMock = vi.fn(() => Promise.resolve(noBodyResponse(204)));
     vi.stubGlobal('fetch', fetchMock);
@@ -494,7 +494,7 @@ describe('revokeLoreToken', () => {
 
   it('resolves on 204 No Content', async () => {
     vi.spyOn(document, 'cookie', 'get').mockReturnValue(
-      'sourcelab_csrf=test-csrf-token',
+      'versionlab_csrf=test-csrf-token',
     );
     vi.stubGlobal(
       'fetch',
@@ -506,7 +506,7 @@ describe('revokeLoreToken', () => {
 
   it('throws the server error message on failure', async () => {
     vi.spyOn(document, 'cookie', 'get').mockReturnValue(
-      'sourcelab_csrf=test-csrf-token',
+      'versionlab_csrf=test-csrf-token',
     );
     vi.stubGlobal(
       'fetch',
@@ -518,7 +518,7 @@ describe('revokeLoreToken', () => {
 
   it('encodes special characters in the token id', async () => {
     vi.spyOn(document, 'cookie', 'get').mockReturnValue(
-      'sourcelab_csrf=test-csrf-token',
+      'versionlab_csrf=test-csrf-token',
     );
     const fetchMock = vi.fn(() => Promise.resolve(noBodyResponse(204)));
     vi.stubGlobal('fetch', fetchMock);

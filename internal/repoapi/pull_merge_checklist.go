@@ -105,7 +105,7 @@ func (s *Server) inspectMergeChecklist(ctx context.Context, user string, repo *r
 		case !fullMergeHash(pull.MergeRevision, 64):
 			previous = mergeCheck("previous_attempt", checkUnavailable, "The stored merge candidate could not be verified.")
 		case summary.confirmed:
-			previous = mergeCheck("previous_attempt", checkPending, "Lore contains the recorded merge. SourceLab still needs to record the result.")
+			previous = mergeCheck("previous_attempt", checkPending, "Lore contains the recorded merge. VersionLab still needs to record the result.")
 		default:
 			previous = mergeCheck("previous_attempt", checkPending, "A recorded merge attempt requires confirmation. Resume it rather than starting another merge.")
 		}

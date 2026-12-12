@@ -13,12 +13,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
-	"github.com/Open-VCS/SourceLab/internal/lore"
-	"github.com/Open-VCS/SourceLab/internal/loreserver"
-	"github.com/Open-VCS/SourceLab/internal/store"
-	"github.com/Open-VCS/SourceLab/internal/testfixture"
-	"github.com/Open-VCS/SourceLab/internal/workqueue"
+	"github.com/Open-VCS/VersionLab/internal/instanceconfig"
+	"github.com/Open-VCS/VersionLab/internal/lore"
+	"github.com/Open-VCS/VersionLab/internal/loreserver"
+	"github.com/Open-VCS/VersionLab/internal/store"
+	"github.com/Open-VCS/VersionLab/internal/testfixture"
+	"github.com/Open-VCS/VersionLab/internal/workqueue"
 	"github.com/google/uuid"
 )
 
@@ -170,8 +170,8 @@ func TestOfficialRemoteWebMergeRecordsNativeResult(t *testing.T) {
 	seed := seedBase(t, db)
 	mux := http.NewServeMux()
 	probe := &requiredCheckPublishProbe{CLI: cli}
-	t.Setenv("SOURCELAB_MINIMUM_WEB_MERGE_APPROVALS", "1")
-	manager, err := instanceconfig.Open(filepath.Join(t.TempDir(), "sourcelab.toml"), instanceconfig.Options{})
+	t.Setenv("VERSIONLAB_MINIMUM_WEB_MERGE_APPROVALS", "1")
+	manager, err := instanceconfig.Open(filepath.Join(t.TempDir(), "versionlab.toml"), instanceconfig.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -214,7 +214,7 @@ func TestOfficialRemoteWebMergeRecordsNativeResult(t *testing.T) {
 	}
 	endpoint := "/api/v1/repos/" + repoID + "/pulls/" + id + "/merge"
 	settingsPath := "/api/v1/repos/" + repoID + "/pull-settings"
-	template := pullSettings{PullsEnabled: true, MinimumApprovals: 0, InvalidateApprovalsOnSourceRefresh: true, MergeMessageTemplate: "-Merge %{title} [%{source_branch} → %{target_branch}]\n\nSourceLab pull %{id}"}
+	template := pullSettings{PullsEnabled: true, MinimumApprovals: 0, InvalidateApprovalsOnSourceRefresh: true, MergeMessageTemplate: "-Merge %{title} [%{source_branch} → %{target_branch}]\n\nVersionLab pull %{id}"}
 	if rec := request(t, mux, http.MethodPatch, settingsPath, seed.OwnerID, template); rec.Code != http.StatusOK {
 		t.Fatalf("configure repository merge policy: %d %s", rec.Code, rec.Body)
 	}
@@ -438,7 +438,7 @@ func TestOfficialRemoteWebMergeRecordsNativeResult(t *testing.T) {
 	}
 	clone := f.clone("verify", target.ID)
 	history := f.run(clone, "--remote", "history", "--revision", target.ID+"@"+revision, "1")
-	if !strings.Contains(history, "-Merge Web merge [feature → main]\\n\\nSourceLab pull "+id) {
+	if !strings.Contains(history, "-Merge Web merge [feature → main]\\n\\nVersionLab pull "+id) {
 		t.Fatalf("official Lore history missing the configured native message: %s", history)
 	}
 	for name, want := range map[string]string{"src.txt": "source content", "target.txt": "target content"} {
@@ -506,5 +506,5 @@ func TestOfficialRemoteWebMergeRecordsNativeResult(t *testing.T) {
 }
 
 func safeTestMergePath(root, id, revision string) string {
-	return filepath.Join(root, ".sourcelab-merges", id+"-"+revision)
+	return filepath.Join(root, ".versionlab-merges", id+"-"+revision)
 }

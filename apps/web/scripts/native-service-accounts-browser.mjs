@@ -5,7 +5,7 @@ const [origin, repoID] = process.argv.slice(2);
 const endpoint = '/api/v1/admin/service-accounts';
 const browser = await chromium.launch({
   args: ['--no-sandbox'],
-  ...(process.env.SOURCELAB_TEST_CHROMIUM ? { executablePath: process.env.SOURCELAB_TEST_CHROMIUM } : {}),
+  ...(process.env.VERSIONLAB_TEST_CHROMIUM ? { executablePath: process.env.VERSIONLAB_TEST_CHROMIUM } : {}),
 });
 try {
   for (const [width, colorScheme] of [[1440, 'light'], [390, 'dark']]) {
@@ -40,6 +40,6 @@ try {
     await expect(page.getByRole('button', { name: `Disable build-${width}` })).toHaveCount(0);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
     await context.close();
-    console.log(`Real SourceLab service-account creation, search and revoke verified at ${width}px ${colorScheme}.`);
+    console.log(`Real VersionLab service-account creation, search and revoke verified at ${width}px ${colorScheme}.`);
   }
 } finally { await browser.close(); }

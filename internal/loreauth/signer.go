@@ -1,7 +1,7 @@
-// Package loreauth implements SourceLab's side of Lore's official auth
+// Package loreauth implements VersionLab's side of Lore's official auth
 // boundaries: the epic_urc.UrcAuthApi and ucs.auth.RebacApi gRPC services, the
 // JWKS document an official loreserver fetches, and the token translation
-// between SourceLab's legacy HS256 managed tokens and the asymmetric,
+// between VersionLab's legacy HS256 managed tokens and the asymmetric,
 // resource-free JWT the supervised Lore server verifies.
 //
 // The package deliberately depends only on the standard library and
@@ -22,24 +22,23 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"github.com/Open-VCS/VersionLab/internal/brandmigration"
 	"math/big"
 	"strings"
 )
 
 const (
-	// AlgorithmRS256 is the only asymmetric algorithm SourceLab signs Lore
+	// AlgorithmRS256 is the only asymmetric algorithm VersionLab signs Lore
 	// tokens with. Official Lore v0.15.0 infers RS256 for RSA JWKs that omit
 	// "alg", and RS256 is the OpenID Connect mandatory-to-implement algorithm.
 	AlgorithmRS256 = "RS256"
-	// AlgorithmHS256 is the legacy SourceLab managed-token algorithm.
+	// AlgorithmHS256 is the legacy VersionLab managed-token algorithm.
 	AlgorithmHS256 = "HS256"
-	// DefaultKeyID deliberately matches the kid the Rust and Go authapi
-	// implementations wrote, so a rotated asymmetric key can reuse the
-	// identifier without inventing a second trust entry.
-	DefaultKeyID = "sourcelab"
+	// DefaultKeyID is the identifier for newly issued Lore credentials.
+	DefaultKeyID = "versionlab"
 )
 
-// Signer owns the RSA key that signs SourceLab-issued asymmetric Lore tokens.
+// Signer owns the RSA key that signs VersionLab-issued asymmetric Lore tokens.
 // The private key never leaves the process; only the public half is served by
 // JWKS.
 type Signer struct {
@@ -155,7 +154,7 @@ func (s *Signer) VerifyToken(token string) ([]byte, error) {
 	if header.Algorithm != AlgorithmRS256 {
 		return nil, fmt.Errorf("loreauth: unexpected JWT algorithm %q", header.Algorithm)
 	}
-	if header.KeyID != s.keyID {
+	if header.KeyID != s.keyID && !(s.keyID == DefaultKeyID && header.KeyID == brandmigration.LoreSigningKeyID) {
 		return nil, fmt.Errorf("loreauth: unknown JWT key id %q", header.KeyID)
 	}
 
@@ -204,5 +203,13 @@ func (s *Signer) PublicJWK() JWK {
 	}
 }
 
-// JWKS returns the one-key set for this signer.
-func (s *Signer) JWKS() JWKS { return JWKS{Keys: []JWK{s.PublicJWK()}} }
+// JWKS retains the previous identifier for the same signing key during upgrades.
+func (s *Signer) JWKS() JWKS {
+	k := s.PublicJWK()
+	keys := []JWK{k}
+	if s.keyID == DefaultKeyID {
+		k.KeyID = brandmigration.LoreSigningKeyID
+		keys = append(keys, k)
+	}
+	return JWKS{Keys: keys}
+}

@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
+	"github.com/Open-VCS/VersionLab/internal/instanceconfig"
 	"github.com/google/uuid"
 )
 
@@ -73,7 +73,7 @@ func TestRepositoryQuotaCountsArchivedAndBlocksOwnershipTransfer(t *testing.T) {
 	exec("INSERT INTO access_group_repository_lineage(repository_id,access_group_id,team_id,project_id) VALUES (?,?,?,?)",
 		teamRepo, uuid.NewString(), seed.TeamNamespaceID, seed.ProjectID)
 	expect("POST", "/api/v1/repos/"+teamRepo+"/transfer", seed.OwnerID, map[string]string{"user_id": seed.OutsiderID}, http.StatusOK, "")
-	expect("POST", path, seed.OwnerID, map[string]string{"slug": ".sourcelab-private"}, http.StatusCreated, "")
+	expect("POST", path, seed.OwnerID, map[string]string{"slug": ".versionlab-private"}, http.StatusCreated, "")
 	expect("POST", path, seed.OwnerID, map[string]string{"slug": "denied"}, http.StatusConflict, "limit (1)")
 
 	exec("DELETE FROM repositories WHERE id=?", owned)

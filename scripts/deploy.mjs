@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 
 /**
- * Deploy SourceLab to a remote server via SSH and Docker Compose.
+ * Deploy VersionLab to a remote server via SSH and Docker Compose.
  *
  * Required .env variables:
- *   SOURCELAB_DEPLOY_HOST   — SSH target (e.g. user@hostname)
- *   SOURCELAB_DEPLOY_PATH   — path on the server (e.g. /opt/sourcelab)
+ *   VERSIONLAB_DEPLOY_HOST   — SSH target (e.g. user@hostname)
+ *   VERSIONLAB_DEPLOY_PATH   — path on the server (e.g. /opt/versionlab)
  *
  * Builds the frontend locally as a preflight check, syncs the Go sources and
  * the existing Dockerfile/Compose files, then builds and starts the image on
@@ -41,15 +41,15 @@ function run(cmd, args) {
 }
 
 async function deploy() {
-  const host = process.env.SOURCELAB_DEPLOY_HOST;
-  const remotePath = process.env.SOURCELAB_DEPLOY_PATH;
+  const host = process.env.VERSIONLAB_DEPLOY_HOST;
+  const remotePath = process.env.VERSIONLAB_DEPLOY_PATH;
 
   if (!host) {
-    error('SOURCELAB_DEPLOY_HOST not set in .env (e.g. user@hostname)');
+    error('VERSIONLAB_DEPLOY_HOST not set in .env (e.g. user@hostname)');
     process.exit(1);
   }
   if (!remotePath) {
-    error('SOURCELAB_DEPLOY_PATH not set in .env (e.g. /opt/sourcelab)');
+    error('VERSIONLAB_DEPLOY_PATH not set in .env (e.g. /opt/versionlab)');
     process.exit(1);
   }
 

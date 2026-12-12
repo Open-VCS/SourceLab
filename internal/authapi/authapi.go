@@ -1,4 +1,4 @@
-// Package authapi ports SourceLab's cookie-session authentication endpoints and
+// Package authapi ports VersionLab's cookie-session authentication endpoints and
 // the shared request-principal seam to the Go backend.
 //
 // It preserves the existing HTTP contract:
@@ -32,11 +32,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Open-VCS/SourceLab/internal/clientip"
-	"github.com/Open-VCS/SourceLab/internal/instance"
-	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
-	"github.com/Open-VCS/SourceLab/internal/mfa"
-	"github.com/Open-VCS/SourceLab/internal/store"
+	"github.com/Open-VCS/VersionLab/internal/clientip"
+	"github.com/Open-VCS/VersionLab/internal/instance"
+	"github.com/Open-VCS/VersionLab/internal/instanceconfig"
+	"github.com/Open-VCS/VersionLab/internal/mfa"
+	"github.com/Open-VCS/VersionLab/internal/store"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 )
@@ -316,7 +316,7 @@ func (s *server) register(w http.ResponseWriter, r *http.Request) {
 	// startup and later registrations retry the idempotent seed.
 	promoted, err := instance.EnsureBootstrapAdminORM(ctx, s.orm)
 	if err != nil {
-		log.Printf("sourcelab: bootstrap administrator: %v", err)
+		log.Printf("versionlab: bootstrap administrator: %v", err)
 	} else if promoted {
 		// The response is built from the pre-bootstrap record. Reload it so
 		// is_admin reflects the account that actually holds the promotion.

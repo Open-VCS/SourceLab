@@ -7,7 +7,7 @@ measures 360px of page width and leaves a gutter around the overlay. The panel a
 
 From `apps/web`, run `npx playwright install chromium` and then
 `npx playwright test --project=preview tests/playwright/frosted-overlays.spec.ts`.
-Set `SOURCELAB_GLASS_CAPTURE` to a local output directory to save the dashboard
+Set `VERSIONLAB_GLASS_CAPTURE` to a local output directory to save the dashboard
 captures. The test also compares rendered pixels with blur disabled and
 with an opaque fill, and checks the create menu, mobile navigation, clone
 popover, and repository settings dialog for overflow.

@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"net/url"
 
-	"github.com/Open-VCS/SourceLab/internal/websession"
+	"github.com/Open-VCS/VersionLab/internal/websession"
 )
 
 // requiresCSRF reports whether method is unsafe and therefore needs the

@@ -1,11 +1,11 @@
 # Pausing managed repository mirroring
 
 Use **Administration → Server settings → Mirroring → Allow managed repository mirroring**
-to pause and resume SourceLab-managed Git and Lore mirroring in both directions.
+to pause and resume VersionLab-managed Git and Lore mirroring in both directions.
 The default is enabled. The persistent setting is `mirroring.enabled`. A
-deployment can override it with `SOURCELAB_MANAGED_MIRRORS_ENABLED`.
+deployment can override it with `VERSIONLAB_MANAGED_MIRRORS_ENABLED`.
 
-While paused, SourceLab does not claim scheduled jobs, accept new mirror
+While paused, VersionLab does not claim scheduled jobs, accept new mirror
 destinations or mappings, re-enable mappings, or accept manual sync requests.
 Repository admins can inspect records, disable individual schedules, and
 remove mappings and unused destinations. Admins can still edit instance

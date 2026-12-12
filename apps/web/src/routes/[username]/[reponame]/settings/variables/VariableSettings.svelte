@@ -22,7 +22,7 @@
     masked_and_hidden: 'Masked and hidden',
   };
   const bytes = (value: string) => new TextEncoder().encode(value).length;
-  const reserved = /^(SOURCELAB_|CI_|LORE_|LD_|BASH_FUNC_)|^(PATH|HOME|IFS|ENV|BASH_ENV|CDPATH|SHELLOPTS|BASHOPTS|PS4|TMPDIR|PWD|OLDPWD)$/;
+  const reserved = /^(VERSIONLAB_|CI_|LORE_|LD_|BASH_FUNC_)|^(PATH|HOME|IFS|ENV|BASH_ENV|CDPATH|SHELLOPTS|BASHOPTS|PS4|TMPDIR|PWD|OLDPWD)$/;
   const keyError = $derived(editor && (!/^[A-Z_][A-Z0-9_]{0,127}$/.test(editor.key) || reserved.test(editor.key))
     ? 'Use uppercase letters, digits and underscores, starting with a letter or underscore. Runtime keys are reserved.'
     : editor && !editingExisting && rows.some(({ key }) => key === editor?.key) ? 'A variable with this key already exists.' : '');

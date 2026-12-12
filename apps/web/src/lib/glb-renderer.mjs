@@ -168,4 +168,4 @@ function receive(event) {
   void openModel(buffer, event.ports[0], compare, inline, obj);
 }
 globalThis.addEventListener('message', receive);
-if (parent !== globalThis) parent.postMessage('sourcelab-glb-frame-ready', '*');
+if (parent !== globalThis) parent.postMessage('versionlab-glb-frame-ready', '*');

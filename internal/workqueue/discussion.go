@@ -6,7 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"github.com/Open-VCS/SourceLab/internal/repositoryacl"
+	"github.com/Open-VCS/VersionLab/internal/repositoryacl"
 	"github.com/google/uuid"
 	"io"
 	"net/http"

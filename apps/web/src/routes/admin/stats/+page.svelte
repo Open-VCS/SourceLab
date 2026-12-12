@@ -132,7 +132,7 @@
 </script>
 
 <svelte:head>
-  <title>Stats and usage — SourceLab</title>
+  <title>Stats and usage — VersionLab</title>
 </svelte:head>
 
 <section class="instance-stats" aria-labelledby="stats-heading">
@@ -144,7 +144,7 @@
     <div>
       <p class="eyebrow">Instance administration</p>
       <h1 id="stats-heading">Stats and usage</h1>
-      <p>Repository, account, activity, and storage totals for this SourceLab instance.</p>
+      <p>Repository, account, activity, and storage totals for this VersionLab instance.</p>
     </div>
   </header>
 
@@ -193,13 +193,13 @@
         </dl>
         {#if usage?.scope === 'linux_cgroup_v2'}
           <p>CPU and memory cover this Linux control group and may include other services. 100% CPU means one fully used core.</p>
-        {:else if usage?.scope === 'sourcelab_process'}
-          <p>CPU and resident memory cover the SourceLab process only, not the Lore server or other processes. 100% CPU means one fully used core.</p>
+        {:else if usage?.scope === 'versionlab_process'}
+          <p>CPU and resident memory cover the VersionLab process only, not the Lore server or other processes. 100% CPU means one fully used core.</p>
         {:else}
           <p>CPU and memory counters are not available on this server.</p>
         {/if}
         <p>Resource readings refresh every five seconds while this tab is visible. Use Refresh statistics to update repository and account totals.</p>
-        <p>HTTP rate counts body bytes from completed SourceLab responses. It excludes native Lore transfers and is not total network traffic.</p>
+        <p>HTTP rate counts body bytes from completed VersionLab responses. It excludes native Lore transfers and is not total network traffic.</p>
         {#if usage?.storage}
           <p>Volume figures cover the entire filesystem backing Lore data, including unrelated files on that volume.</p>
         {/if}
@@ -255,7 +255,7 @@
       <section class="card" aria-labelledby="system-heading">
         <h2 id="system-heading">System</h2>
         <dl class="system-details">
-          <div><dt>SourceLab version</dt><dd>{stats.version || 'Unknown'}</dd></div>
+          <div><dt>VersionLab version</dt><dd>{stats.version || 'Unknown'}</dd></div>
           <div><dt>Database engine</dt><dd>{stats.database.backend}</dd></div>
           <div><dt>Lore CLI</dt><dd>{stats.lore.status === 'available' ? stats.lore.version || 'Available' : 'Unavailable'}</dd></div>
         </dl>

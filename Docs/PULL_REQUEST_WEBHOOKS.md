@@ -6,9 +6,9 @@ To add or remove pull events on an existing endpoint, choose **Edit events**.
 Subscription changes apply to new events; previously queued deliveries remain
 in the queue. Test deliveries send `ping` regardless of the subscription.
 
-| Event | When SourceLab queues it |
+| Event | When VersionLab queues it |
 | --- | --- |
-| `pull_request.opened` | A user opens a native, ordinary pull request in SourceLab. |
+| `pull_request.opened` | A user opens a native, ordinary pull request in VersionLab. |
 | `pull_request.source_updated` | A user explicitly refreshes the source pin of an ordinary PR after pushing to Lore. |
 
 A direct native push does not trigger these events on its own. Mirror automation,

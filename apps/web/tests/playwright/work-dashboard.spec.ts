@@ -5,10 +5,10 @@ const timestamp = '2026-12-06T13:35:00Z';
 const repo = {
   id: repoId,
   kind: 'repository',
-  title: 'river/sourcelab',
-  repository: 'river/sourcelab',
+  title: 'river/versionlab',
+  repository: 'river/versionlab',
   occurred_at: timestamp,
-  href: '/river/sourcelab',
+  href: '/river/versionlab',
   repository_id: repoId,
   starred: false,
 };
@@ -16,16 +16,16 @@ const issue = {
   id: '00000000-0000-4000-8000-000000000063',
   kind: 'issue',
   title: 'Document native Lore authentication',
-  repository: 'river/sourcelab',
+  repository: 'river/versionlab',
   occurred_at: timestamp,
-  href: '/river/sourcelab/issues/00000000-0000-4000-8000-000000000063',
+  href: '/river/versionlab/issues/00000000-0000-4000-8000-000000000063',
   state: 'open',
 };
 const pull = {
   id: '00000000-0000-4000-8000-000000000064',
   kind: 'pull',
   title: 'Improve the repository activity feed',
-  repository: 'river/sourcelab',
+  repository: 'river/versionlab',
   occurred_at: timestamp,
   href: '/dashboard/pulls/00000000-0000-4000-8000-000000000064',
   state: 'open',
@@ -58,7 +58,7 @@ async function workspace(page: Page): Promise<void> {
   await page.route('**/api/v1/instance', (route) =>
     route.fulfill({
       json: {
-        name: 'SourceLab',
+        name: 'VersionLab',
         allow_public_registration: true,
         default_repository_visibility: 'private',
       },
@@ -176,7 +176,7 @@ for (const [colorScheme, width, height] of [
       expect(secondary.y).toBe(primary.y);
       expect(primary.width / secondary.width).toBeGreaterThan(1.5);
     }
-    const screenshotDir = process.env.SOURCELAB_DASHBOARD_CAPTURE;
+    const screenshotDir = process.env.VERSIONLAB_DASHBOARD_CAPTURE;
     if (screenshotDir)
       await page.screenshot({
         path: `${screenshotDir}/dashboard-${colorScheme}-${width}.png`,

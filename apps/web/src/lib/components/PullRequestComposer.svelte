@@ -142,7 +142,7 @@
   });
 </script>
 
-<svelte:head><title>New pull request · SourceLab</title></svelte:head>
+<svelte:head><title>New pull request · VersionLab</title></svelte:head>
 
 <DashboardSubpage title="New pull request" {backHref} backLabel={backHref ? 'Pull requests' : undefined} intro="Propose changes between two existing branches in a Lore repository.">
   <form onsubmit={submit} novalidate>

@@ -65,7 +65,7 @@ func gitCandidate(ctx context.Context, dir, parent string, source Snapshot, repl
 		return Result{}, nil, err
 	}
 
-	tmp, err := os.MkdirTemp(dir, "sourcelab-lfs-index-")
+	tmp, err := os.MkdirTemp(dir, "versionlab-lfs-index-")
 	if err != nil {
 		return Result{}, nil, errors.New("could not allocate Git mirror index storage")
 	}

@@ -8,7 +8,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/Open-VCS/SourceLab/internal/instancemail"
+	"github.com/Open-VCS/VersionLab/internal/instancemail"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 	"gorm.io/gorm/logger"
@@ -46,7 +46,7 @@ func (s *server) testSMTP(w http.ResponseWriter, r *http.Request) {
 	}
 	settings := s.opts.Configuration.SMTPSettings()
 	if settings.Address == "" {
-		writeError(w, http.StatusConflict, "configure the SMTP relay in sourcelab.toml or your deployment environment first")
+		writeError(w, http.StatusConflict, "configure the SMTP relay in versionlab.toml or your deployment environment first")
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)

@@ -40,7 +40,7 @@ func testSigner(t *testing.T) *Signer {
 
 func signLegacy(t *testing.T, claims map[string]any) string {
 	t.Helper()
-	header := base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"HS256","typ":"JWT","kid":"sourcelab"}`))
+	header := base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"HS256","typ":"JWT","kid":"versionlab"}`))
 	payloadJSON, err := json.Marshal(claims)
 	if err != nil {
 		t.Fatalf("marshal claims: %v", err)
@@ -229,7 +229,7 @@ func TestIssueAddsRootDomainsForLoreClients(t *testing.T) {
 	auth := NewTokenAuthenticator(
 		signer, legacySecret, store,
 		func() time.Time { return now }, DefaultIssuer, []string{"lore"},
-		[]string{"sourcelab.example"},
+		[]string{"versionlab.example"},
 	)
 	identity := Identity{UserID: "alice", JTI: "jti-1", Scopes: "lore:read", ExpiresAt: now.Add(time.Hour)}
 	issued, err := auth.Issue(identity, "alice")
@@ -246,14 +246,14 @@ func TestIssueAddsRootDomainsForLoreClients(t *testing.T) {
 	if err := json.Unmarshal(payload, &claims); err != nil {
 		t.Fatalf("unmarshal claims: %v", err)
 	}
-	if len(claims.RootDomains) != 1 || claims.RootDomains[0] != "sourcelab.example" {
+	if len(claims.RootDomains) != 1 || claims.RootDomains[0] != "versionlab.example" {
 		t.Fatalf("root_domains = %v", claims.RootDomains)
 	}
 }
 
 func TestDeriveRootDomains(t *testing.T) {
-	got := deriveRootDomains(nil, "https://sourcelab.example:8443/path", "http://127.0.0.1:41340", []string{"lore", "example.com"})
-	if len(got) != 3 || got[0] != "sourcelab.example" || got[1] != "127.0.0.1" || got[2] != "example.com" {
+	got := deriveRootDomains(nil, "https://versionlab.example:8443/path", "http://127.0.0.1:41340", []string{"lore", "example.com"})
+	if len(got) != 3 || got[0] != "versionlab.example" || got[1] != "127.0.0.1" || got[2] != "example.com" {
 		t.Fatalf("derived root domains = %v", got)
 	}
 	if explicit := deriveRootDomains([]string{"only.example"}, "https://ignored.example", "", nil); len(explicit) != 1 || explicit[0] != "only.example" {

@@ -17,8 +17,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Open-VCS/SourceLab/internal/packageblob"
-	"github.com/Open-VCS/SourceLab/internal/store"
+	"github.com/Open-VCS/VersionLab/internal/packageblob"
+	"github.com/Open-VCS/VersionLab/internal/store"
 )
 
 // Root names one configured storage tree and where restore should put it.
@@ -38,7 +38,7 @@ type CreateOptions struct {
 	PackageRoot       string // private package store; the staging and lock directories are never archived
 	PackageS3         packageblob.S3Config
 	OutputPath        string
-	SourceLabVersion  string
+	VersionLabVersion string
 	LoreVersion       string
 	Overwrite         bool
 	DryRun            bool
@@ -223,10 +223,10 @@ func Create(ctx context.Context, opts CreateOptions) (*Manifest, error) {
 	}
 
 	manifest := &Manifest{
-		FormatVersion:    FormatVersion,
-		CreatedAt:        time.Now().UTC(),
-		SourceLabVersion: opts.SourceLabVersion,
-		LoreVersion:      opts.LoreVersion,
+		FormatVersion:     FormatVersion,
+		CreatedAt:         time.Now().UTC(),
+		VersionLabVersion: opts.VersionLabVersion,
+		LoreVersion:       opts.LoreVersion,
 		Database: DatabaseManifest{
 			Backend: string(dialect),
 			Method:  databaseMethod(dialect),
@@ -295,7 +295,7 @@ func Create(ctx context.Context, opts CreateOptions) (*Manifest, error) {
 		return manifest, nil
 	}
 
-	tempDir, err := os.MkdirTemp("", "sourcelab-backup-*")
+	tempDir, err := os.MkdirTemp("", "versionlab-backup-*")
 	if err != nil {
 		return nil, fmt.Errorf("backup: create temporary directory: %w", err)
 	}
@@ -622,7 +622,7 @@ func Restore(ctx context.Context, opts RestoreOptions) (*Manifest, error) {
 	}
 	if manifest.Database.Backend != string(dialect) {
 		return nil, fmt.Errorf(
-			"backup: archive database backend is %s but this SourceLab is configured for %s",
+			"backup: archive database backend is %s but this VersionLab is configured for %s",
 			manifest.Database.Backend, dialect,
 		)
 	}
@@ -708,7 +708,7 @@ func Restore(ctx context.Context, opts RestoreOptions) (*Manifest, error) {
 		installs = append(installs, rootInstall{src: prefix, dst: dst})
 	}
 
-	staging, err := os.MkdirTemp("", "sourcelab-restore-*")
+	staging, err := os.MkdirTemp("", "versionlab-restore-*")
 	if err != nil {
 		return nil, fmt.Errorf("backup: create restore staging directory: %w", err)
 	}
@@ -1028,7 +1028,7 @@ func dumpSQLite(ctx context.Context, databaseURL, dir string) (DatabaseManifest,
 	if dbPath == "" {
 		return DatabaseManifest{}, errors.New("backup: SQLite backups require a file-backed database")
 	}
-	artifact := filepath.Join(dir, "sourcelab.db")
+	artifact := filepath.Join(dir, "versionlab.db")
 	db, err := store.Open(ctx, databaseURL)
 	if err != nil {
 		return DatabaseManifest{}, fmt.Errorf("backup: open SQLite database: %w", err)
@@ -1173,7 +1173,7 @@ func checkSQLRestoreTarget(ctx context.Context, databaseURL string, overwrite bo
 		return fmt.Errorf("backup: inspect target database: %w", err)
 	}
 	if present > 0 && !overwrite {
-		return fmt.Errorf("backup: target database already contains %d SourceLab tables (pass --overwrite to restore into it)", present)
+		return fmt.Errorf("backup: target database already contains %d VersionLab tables (pass --overwrite to restore into it)", present)
 	}
 	return nil
 }
@@ -1437,7 +1437,7 @@ func installSQLiteDatabase(source, destination string, overwrite bool) (string, 
 		return "", fmt.Errorf("backup: inspect SQLite destination: %w", err)
 	}
 
-	tmp, err := os.CreateTemp(parent, ".sourcelab-restore-*.db")
+	tmp, err := os.CreateTemp(parent, ".versionlab-restore-*.db")
 	if err != nil {
 		return aside, fmt.Errorf("backup: create database staging file: %w", err)
 	}

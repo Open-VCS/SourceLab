@@ -165,8 +165,8 @@
 </script>
 
 <svelte:head>
-  <title>{view === 'home' ? 'Dashboard' : views[view]} — SourceLab</title>
-  <meta name="description" content="Your SourceLab workspace and repository activity." />
+  <title>{view === 'home' ? 'Dashboard' : views[view]} — VersionLab</title>
+  <meta name="description" content="Your VersionLab workspace and repository activity." />
 </svelte:head>
 
 {#snippet attentionPanel()}

@@ -8,7 +8,7 @@ const now = '2026-12-01T00:00:00Z';
 
 test('production surface: pinned raster opens inline and preserves source and download', async ({ page }) => {
   await page.route('**/api/v1/auth/me', (req) => req.fulfill({ status: 401, json: { error: 'Not signed in' } }));
-  await page.route('**/api/v1/instance', (req) => req.fulfill({ json: { name: 'SourceLab', default_repository_visibility: 'public', allow_public_registration: true } }));
+  await page.route('**/api/v1/instance', (req) => req.fulfill({ json: { name: 'VersionLab', default_repository_visibility: 'public', allow_public_registration: true } }));
   await page.route('**/api/v1/repos/by-path/river/renderer', (req) => req.fulfill({ json: {
     id: repo, project_id: '00000000-0000-4000-8000-000000000043', owner: 'river', slug: 'renderer',
     description: '', visibility: 'public', archived: false, issues_enabled: true, pulls_enabled: true,

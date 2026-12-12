@@ -77,7 +77,7 @@
   }
 </script>
 
-<svelte:head><title>Registration invitations · SourceLab</title></svelte:head>
+<svelte:head><title>Registration invitations · VersionLab</title></svelte:head>
 
 <section class="invitations" aria-labelledby="invitations-heading">
   <header>

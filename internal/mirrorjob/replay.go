@@ -4,8 +4,8 @@ import (
 	"context"
 	"errors"
 
-	"github.com/Open-VCS/SourceLab/internal/mirrorbridge"
-	"github.com/Open-VCS/SourceLab/internal/mirrorpolicy"
+	"github.com/Open-VCS/VersionLab/internal/mirrorbridge"
+	"github.com/Open-VCS/VersionLab/internal/mirrorpolicy"
 )
 
 const ReplayCommitLimit = mirrorbridge.MaxLinearReplayCommits

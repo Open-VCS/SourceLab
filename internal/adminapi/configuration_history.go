@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
-	"github.com/Open-VCS/SourceLab/internal/store"
+	"github.com/Open-VCS/VersionLab/internal/instanceconfig"
+	"github.com/Open-VCS/VersionLab/internal/store"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 )
@@ -33,7 +33,7 @@ func (s *server) updateConfigurationAudited(ctx context.Context, actor, revision
 		auditCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()
 		if err := db.WithContext(auditCtx).Create(&row).Error; err != nil {
-			log.Print("sourcelab: could not record configuration audit intent")
+			log.Print("versionlab: could not record configuration audit intent")
 			return nil, errConfigurationAuditUnavailable
 		}
 		return func(writeErr error) {
@@ -48,7 +48,7 @@ func (s *server) updateConfigurationAudited(ctx context.Context, actor, revision
 			result := db.WithContext(finalCtx).Model(&store.AdminConfigurationAudit{}).
 				Where("id = ?", row.ID).UpdateColumn("outcome", outcome)
 			if result.Error != nil || result.RowsAffected != 1 {
-				log.Printf("sourcelab: could not finalize configuration audit entry id=%d outcome=%s", row.ID, outcome)
+				log.Printf("versionlab: could not finalize configuration audit entry id=%d outcome=%s", row.ID, outcome)
 			}
 		}, nil
 	})
@@ -119,7 +119,7 @@ func (s *server) getConfigurationHistory(w http.ResponseWriter, r *http.Request)
 		ActorUsername string
 	}
 	if err := q.Scan(&rows).Error; err != nil {
-		log.Print("sourcelab: unable to read configuration audit history")
+		log.Print("versionlab: unable to read configuration audit history")
 		writeError(w, http.StatusInternalServerError, "unable to read configuration audit history")
 		return
 	}

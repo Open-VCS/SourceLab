@@ -27,7 +27,7 @@
   });
 </script>
 
-<svelte:head><title>Usage trends · SourceLab</title></svelte:head>
+<svelte:head><title>Usage trends · VersionLab</title></svelte:head>
 
 <section class="usage-trends" aria-labelledby="usage-trends-heading">
   <header>
@@ -49,7 +49,7 @@
   {:else if trend.samples.length === 0}
     <div class="panel" role="status">
       <h2>No daily samples yet</h2>
-      <p>There is nothing to chart until SourceLab records its first count. Earlier activity cannot be reconstructed.</p>
+      <p>There is nothing to chart until VersionLab records its first count. Earlier activity cannot be reconstructed.</p>
     </div>
   {:else}
     <div class="snapshot">

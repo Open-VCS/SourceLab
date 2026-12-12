@@ -3,9 +3,10 @@ package repoapi
 import (
 	"encoding/json"
 	"errors"
-	"github.com/Open-VCS/SourceLab/internal/pullversion"
-	"github.com/Open-VCS/SourceLab/internal/repositoryacl"
-	"github.com/Open-VCS/SourceLab/internal/repositoryhook"
+	"github.com/Open-VCS/VersionLab/internal/brandmigration"
+	"github.com/Open-VCS/VersionLab/internal/pullversion"
+	"github.com/Open-VCS/VersionLab/internal/repositoryacl"
+	"github.com/Open-VCS/VersionLab/internal/repositoryhook"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -150,7 +151,7 @@ func (s *Server) createPull(w http.ResponseWriter, r *http.Request) {
 	// These fields are immutable for a retry and scoped to the authenticated
 	// actor and repository. The exact first committed request owns this ID.
 	if request.RequestID != "" {
-		pullID = uuid.NewSHA1(uuid.NameSpaceOID, []byte("sourcelab-web-pull:"+repo.ID+":"+id+":"+strings.ToLower(request.RequestID))).String()
+		pullID = uuid.NewSHA1(uuid.NameSpaceOID, []byte(brandmigration.PullIDContext+repo.ID+":"+id+":"+strings.ToLower(request.RequestID))).String()
 		// A completed retry does not need to re-resolve current branch tips.
 		var count int64
 		if err := s.orm.WithContext(r.Context()).Table("pull_requests").Where("id=? AND repository_id=? AND author_id=?", pullID, repo.ID, id).Count(&count).Error; err != nil {

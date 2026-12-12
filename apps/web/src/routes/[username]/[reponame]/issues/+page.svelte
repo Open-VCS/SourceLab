@@ -293,7 +293,7 @@ const clearAssignee = (): void => {
 </script>
 
 <svelte:head>
-  <title>Issues · {username}/{reponame} — SourceLab</title>
+  <title>Issues · {username}/{reponame} — VersionLab</title>
 </svelte:head>
 
 {#if authState.status === 'loading' || loading}

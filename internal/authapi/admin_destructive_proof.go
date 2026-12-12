@@ -4,7 +4,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/Open-VCS/SourceLab/internal/clientip"
+	"github.com/Open-VCS/VersionLab/internal/clientip"
 	"gorm.io/gorm"
 )
 

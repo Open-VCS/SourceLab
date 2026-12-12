@@ -12,7 +12,7 @@ import (
 )
 
 // Argon2id parameters matching Rust's argon2::Argon2::default() so hashes
-// written by the existing SourceLab auth crate verify unchanged.
+// written by the existing VersionLab auth crate verify unchanged.
 const (
 	argonMemory      uint32 = 19456 // KiB (19 MiB)
 	argonTime        uint32 = 2

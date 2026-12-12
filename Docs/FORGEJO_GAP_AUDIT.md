@@ -1,11 +1,11 @@
-# Forgejo → SourceLab Gap Audit
+# Forgejo → VersionLab Gap Audit
 
 Baseline: `origin/Dev` at `15792632486fed334d482df3ceed3e9423b88956` (2026-12-06).
 Only this committed baseline is audited. Unmerged feature branches in the worktree
 (`feature/issues-ui`, `feature/labels-milestones`, `feature/repository-search`, and
 others) are out of scope, so the gaps below describe what `Dev` actually ships.
 
-This audit compares Forgejo's core forge capabilities with what SourceLab implements
+This audit compares Forgejo's core forge capabilities with what VersionLab implements
 today, what the official Lore v0.15.0 boundary actually supports, and what should be
 built next. It is a planning document, not a claim of parity.
 
@@ -16,7 +16,7 @@ The review read the current repository only:
 - `README.md`, `Docs/*`, `Docs/adr/*`;
 - `internal/*` (API handlers, stores, Lore adapter, Lore auth, supervisor);
 - `apps/web/src/*` (routes and API clients);
-- `cmd/sourcelab/*` (process lifecycle and operator commands).
+- `cmd/versionlab/*` (process lifecycle and operator commands).
 
 Each area is classified with one or more of these labels:
 
@@ -29,11 +29,11 @@ Each area is classified with one or more of these labels:
 | **Upstream limit** | Official Lore v0.15.0 is documented as unable to perform the operation. |
 | **Needs upstream verification** | This repository does not establish whether Lore supports it. Do not infer support. |
 
-Absence of a Lore command in SourceLab is evidence of missing integration, not proof
+Absence of a Lore command in VersionLab is evidence of missing integration, not proof
 that Lore lacks the capability. The reverse is also true: this audit does not invent
 Lore features that the integration docs and CLI usage do not demonstrate.
 
-Documented SourceLab↔Lore operations are listed in `Docs/LORE_INTEGRATION.md:32-48`.
+Documented VersionLab↔Lore operations are listed in `Docs/LORE_INTEGRATION.md:32-48`.
 Concrete CLI usage in this baseline is limited to:
 
 - `--version`, `status`, `repository create`, `repository delete`, `repository info`;
@@ -47,7 +47,7 @@ See `internal/lore/cli.go:30-63`, `internal/repoapi/browse.go:94-153`,
 
 ## Executive summary
 
-SourceLab already has a credible **repository-hosting core**: accounts and sessions,
+VersionLab already has a credible **repository-hosting core**: accounts and sessions,
 teams and projects, repository creation and provisioning, repository browsing,
 file viewing, revision history, two-revision comparison, collaborator permissions,
 repository settings, archive/transfer/delete, native Lore token login, and a supervised
@@ -62,7 +62,7 @@ It does not yet have a credible **full forge**. The largest gaps are:
    UI. Labels, milestones, pull requests, reviews, notifications, and webhooks are absent.
 3. **Branch model.** There is no branch management, no branch selector, and no default
    branch configuration. The default-branch limitation is genuine upstream Lore v0.15.0
-   behavior, not merely an unfinished SourceLab screen.
+   behavior, not merely an unfinished VersionLab screen.
 4. **Self-hosting operations.** Backup/restore is documented as a requirement but has no
    product command. Instance administration is limited to health, readiness, and an
    unauthenticated diagnostics endpoint.
@@ -77,21 +77,21 @@ assumptions about Lore.
 
 ## Capability matrix
 
-| Forgejo core area | SourceLab state | Lore v0.15.0 position | Priority |
+| Forgejo core area | VersionLab state | Lore v0.15.0 position | Priority |
 | --- | --- | --- | --- |
 | Repository browsing/navigation | Partial: tree, file, README, raw/download, commits, compare; dead Issues/Pulls tabs; no discovery | Tree/file/history CLI documented; no search or branch selector integration | P0 |
 | Revision history, comparison, diffs | Partial: revision list and two-revision unified diff; no author/date, commit detail, or pagination | `history` and `diff` used successfully | P1 |
 | Branch management | Absent: no branch APIs, UI, or default branch | No documented branch operations; default branch explicitly unsupported | P0 decision |
 | Repository creation/admin/settings | Implemented core: create, visibility, settings, archive, transfer, delete, storage stats | `create`, `info`, `delete` supported; rename `UNIMPLEMENTED`; no default branch | P0 polish |
-| Users/orgs/teams | Partial: users, orgs, memberships, projects; no teams | SourceLab-owned; not a Lore concern | P1 |
+| Users/orgs/teams | Partial: users, orgs, memberships, projects; no teams | VersionLab-owned; not a Lore concern | P1 |
 | Permissions/access | Partial: owner/collaborator/org precedence, native scopes; inconsistent issue auth; no teams or protection | `UrcAuthApi`/`RebacApi`; revocation only on new sessions/calls | P0 fix consistency |
-| Issues/comments/labels/milestones | Partial: issue/comment API; no repository UI; labels and milestones absent | SourceLab-owned collaboration data | P1 |
+| Issues/comments/labels/milestones | Partial: issue/comment API; no repository UI; labels and milestones absent | VersionLab-owned collaboration data | P1 |
 | PRs/merging/code review | Absent: table and user listing only; no create/merge/review | No documented PR/merge API; needs upstream verification | P1 spike |
 | Branch protection | Absent: archive only; Lore action vocabulary hints at protected refs | Needs upstream verification | P1 investigate |
 | Native file locking | Absent | No documented lock command or API in this repo; needs upstream verification | P2 verify |
 | Releases/archives | Partial: repository archive flag; no releases, tags, assets, or source archives | Revisions only; no release/export command evidenced | P2 |
 | Repository/source search | Absent: only user search and exact owner/slug lookup | No search integration evidenced | P0 metadata, P2 code |
-| Notifications/activity | Absent: dashboard lists own issues/pulls only | Lore `[notification] mode="local"` is daemon config, not SourceLab notifications | P2 |
+| Notifications/activity | Absent: dashboard lists own issues/pulls only | Lore `[notification] mode="local"` is daemon config, not VersionLab notifications | P2 |
 | Webhooks/CI | Absent | No webhook/CI integration evidenced | P2/P3 |
 | Backup/restore | Documentation only: requirements, no command or automation | Repository storage owned by Lore; must be copied consistently | P0 |
 | Instance administration | Partial: health, ready, diagnostics, logs; no admin surface | Supervisor reports version/readiness; no admin API | P0 protect, P1 build |
@@ -209,7 +209,7 @@ per-file history in a supported shape is **needs upstream verification**.
 **Missing or partial**
 
 Everything: list, create, rename, delete, switch, compare across branches, default
-branch selection, and branch-protected workflows. SourceLab effectively presents one
+branch selection, and branch-protected workflows. VersionLab effectively presents one
 linear revision line per repository.
 
 **Lore support and limits**
@@ -232,7 +232,7 @@ may change (`Docs/adr/0003-lore-integration-gate.md:45`).
    branch list/create/switch/delete, default branch, and how a revision maps to a
    branch.
 2. If Lore exposes the operations, model branches explicitly and add a selector.
-3. If it does not, document SourceLab's single-line model in the UI and docs. Do not
+3. If it does not, document VersionLab's single-line model in the UI and docs. Do not
    render a branch selector that cannot work, and do not treat the Forgejo branch
    selector as a UI-only deliverable.
 
@@ -242,7 +242,7 @@ may change (`Docs/adr/0003-lore-integration-gate.md:45`).
 
 - Creation is project-scoped, requires `manage_project`, validates name/visibility,
   allocates an immutable Lore repository ID, provisions the native remote, then inserts
-  the SourceLab row (`internal/repoapi/repositories.go:170-293`,
+  the VersionLab row (`internal/repoapi/repositories.go:170-293`,
   `:295-380`).
 - Provisioning is idempotent by Lore ID and cleans up failed workspaces
   (`internal/repoapi/repositories.go:295-460`).
@@ -251,7 +251,7 @@ may change (`Docs/adr/0003-lore-integration-gate.md:45`).
   statistics (`internal/repoapi/settings.go:20-180`).
 - Archive caps native permissions at read; unarchive restores them
   (`internal/repoapi/settings.go:254-288`; `Docs/LORE_INTEGRATION.md:201-203`).
-- Transfer changes the SourceLab owner without changing the native remote
+- Transfer changes the VersionLab owner without changing the native remote
   (`internal/repoapi/settings.go:290-345`).
 - Delete requires the full repository name, marks `deleting`, deletes the native
   repository with the owner's credential, then removes metadata and workspace
@@ -320,9 +320,9 @@ verification**; none is documented or integrated.
 
 **Lore support and limits**
 
-Identity, teams, and permissions are SourceLab-owned
+Identity, teams, and permissions are VersionLab-owned
 (`Docs/ARCHITECTURE.md:5-9`); Lore only verifies issuer-signed tokens and calls back
-for grants. There is no upstream dependency for teams, so this is a SourceLab product
+for grants. There is no upstream dependency for teams, so this is a VersionLab product
 gap, not a Lore limitation.
 
 **Recommendation (P1)**
@@ -348,7 +348,7 @@ gap, not a Lore limitation.
   (`Docs/LORE_INTEGRATION.md:201-203`; `internal/repoapi/browse.go:656-659`).
 - Native tokens intersect persisted scopes with repository grants; `lore:read` cannot
   push, administer, or delete (`Docs/LORE_INTEGRATION.md:80-88`).
-- Lore calls SourceLab through the official `UrcAuthApi`/`RebacApi` services
+- Lore calls VersionLab through the official `UrcAuthApi`/`RebacApi` services
   (`Docs/LORE_INTEGRATION.md:73-90`).
 
 **Missing or partial**
@@ -369,7 +369,7 @@ gap, not a Lore limitation.
 Lore enforces grants on new QUIC sessions and gRPC calls. Stock v0.15.0 has no
 supported way to selectively disconnect an already-open QUIC session
 (`README.md:39`; `Docs/ARCHITECTURE.md:15-17`;
-`Docs/LORE_INTEGRATION.md:109-111`). SourceLab must omit the `resources` claim from
+`Docs/LORE_INTEGRATION.md:109-111`). VersionLab must omit the `resources` claim from
 native tokens or Lore skips the permission callback
 (`Docs/LORE_INTEGRATION.md:80`). These are real deployment limits and must stay
 documented.
@@ -410,16 +410,16 @@ documented.
 
 **Lore support and limits**
 
-Issues, comments, labels, and milestones are SourceLab collaboration data, not Lore
+Issues, comments, labels, and milestones are VersionLab collaboration data, not Lore
 repository data. `Docs/ARCHITECTURE.md:5-9` assigns collaboration and permission
-decisions to SourceLab. There is no upstream blocker for these features.
+decisions to VersionLab. There is no upstream blocker for these features.
 
 **Recommendation (P1, highest collaboration value)**
 
 1. Add the missing repository issue routes and connect the existing API.
 2. Add labels and milestones next; they are schema-only features with no Lore risk.
 3. Fix issue authorization before exposing the UI broadly.
-4. Keep issue data in SourceLab's database, consistent with the ownership boundary.
+4. Keep issue data in VersionLab's database, consistent with the ownership boundary.
 
 ### 8. Pull requests, merging, and code review
 
@@ -451,7 +451,7 @@ Lore-supported workflows" and "Inline review comments" as Phase 2 deliverables
 
 Whether Lore v0.15.0 exposes any change-request, merge, or review primitive is
 **needs upstream verification**. Git-style branches, pull requests, and merges must not
-be assumed. If Lore only supports a linear pushed revision line, SourceLab should not
+be assumed. If Lore only supports a linear pushed revision line, VersionLab should not
 render a merge button or promise Git semantics.
 
 **Recommendation (P1 spike, build only on real support)**
@@ -471,9 +471,9 @@ render a merge button or promise Git semantics.
 - Archive is the only write restriction: it caps every native permission set at read
   and rejects web commits (`Docs/LORE_INTEGRATION.md:201-203`).
 - Lore's action vocabulary includes `push-protected` and `set-protected`
-  (`internal/loreauth/service.go:193-203`), and SourceLab grants those actions to
+  (`internal/loreauth/service.go:193-203`), and VersionLab grants those actions to
   admin/owner levels (`internal/loreauth/sql.go:326-338`). This shows Lore has a
-  protected-push concept in its authorization model, but SourceLab exposes no way to
+  protected-push concept in its authorization model, but VersionLab exposes no way to
   configure which refs are protected or what the policy is.
 
 **Missing or partial**
@@ -487,7 +487,7 @@ is a capability name, not a configured policy.
 The action names suggest upstream protection semantics, but the integration docs do not
 describe how to set protection, and no CLI call configures it. This is **needs upstream
 verification**: determine whether v0.15.0 has a supported set-protected operation, what
-it protects, and how SourceLab would read or write that policy.
+it protects, and how VersionLab would read or write that policy.
 
 **Recommendation (P1 investigate, P2 build if supported)**
 
@@ -542,7 +542,7 @@ source archives, and release-based comparison. The draft UI has no Releases tab.
 
 Lore provides revisions and history. No release, tag, or archive-export operation is
 documented or used. Whether Lore can export a repository snapshot at a revision is
-**needs upstream verification**. Releases could be implemented as SourceLab metadata
+**needs upstream verification**. Releases could be implemented as VersionLab metadata
 plus artefacts, but the source snapshot still depends on a supported export or a safe
 server-side archive of the managed workspace.
 
@@ -550,7 +550,7 @@ server-side archive of the managed workspace.
 
 1. Prefer a source archive at a revision first if Lore can export it; it is useful even
    without release management.
-2. Add releases as SourceLab metadata with attached artefacts only after that.
+2. Add releases as VersionLab metadata with attached artefacts only after that.
 3. Do not call the existing repository archive flag a "release".
 
 ### 12. Repository and source search
@@ -594,7 +594,7 @@ search. Whether Lore offers an index/search API is **needs upstream verification
   (`apps/web/src/routes/dashboard/+page.svelte:38-100`), which is a personal summary,
   not an activity feed.
 - `[notification] mode = "local"` in the generated Lore config
-  (`internal/loreserver/render.go:112`) is Lore daemon configuration, not a SourceLab
+  (`internal/loreserver/render.go:112`) is Lore daemon configuration, not a VersionLab
   notification system.
 
 **Missing or partial**
@@ -604,7 +604,7 @@ event feed for repository activity.
 
 **Lore support and limits**
 
-No Lore notification API is documented or used. Notifications are SourceLab-owned
+No Lore notification API is documented or used. Notifications are VersionLab-owned
 collaboration data. `Docs/ROADMAP.md:79` lists notifications and activity feeds as
 Phase 2, confirming they are future work.
 
@@ -632,13 +632,13 @@ status reporting, and runner orchestration.
 **Lore support and limits**
 
 No webhook or CI operation is documented or used. Whether Lore emits events suitable
-for webhooks is **needs upstream verification**. A SourceLab webhook system can be
-built from SourceLab events independently of Lore, but native push events must be
+for webhooks is **needs upstream verification**. A VersionLab webhook system can be
+built from VersionLab events independently of Lore, but native push events must be
 observed or reconciled first.
 
 **Recommendation (P2 webhooks, P3 CI)**
 
-1. Add webhooks after a SourceLab event model exists (see §13).
+1. Add webhooks after a VersionLab event model exists (see §13).
 2. Do not promise CI until there is a real runner or external status integration.
 
 ### 15. Backup and restore
@@ -647,12 +647,12 @@ observed or reconciled first.
 
 - `Docs/DEPLOYMENT.md:269-293` specifies the requirement: database-consistent backup,
   Lore repository storage, instance configuration, secrets and signing keys, active
-  SourceLab and Lore versions, and tested restore in a clean environment.
-- There is no `sourcelab backup` or `sourcelab restore` command. The operator commands
-  are only `serve`, `migrate`, and `healthcheck` (`cmd/sourcelab/main.go:271`).
+  VersionLab and Lore versions, and tested restore in a clean environment.
+- There is no `versionlab backup` or `versionlab restore` command. The operator commands
+  are only `serve`, `migrate`, and `healthcheck` (`cmd/versionlab/main.go:271`).
 - `Docs/LORE_INTEGRATION.md:229-247` requires backup and restore coverage in integration
   tests, but this baseline contains no product backup automation and no backup test.
-- Repository storage is owned by Lore and lives under the managed data root; SourceLab
+- Repository storage is owned by Lore and lives under the managed data root; VersionLab
   metadata lives in the configured SQL database.
 
 **Missing or partial**
@@ -665,8 +665,8 @@ workspace without coordination.
 **Lore support and limits**
 
 Lore owns repository storage and integrity (`Docs/LORE_INTEGRATION.md:50-72`). A
-backup must capture that storage consistently with SourceLab metadata. Lore's own
-backup/export surface, if any, is **needs upstream verification**; SourceLab currently
+backup must capture that storage consistently with VersionLab metadata. Lore's own
+backup/export surface, if any, is **needs upstream verification**; VersionLab currently
 has no supported way to quiesce or snapshot a live Lore repository beyond stopping the
 managed process.
 
@@ -683,12 +683,12 @@ managed process.
 
 **Current state**
 
-- `GET /health` reports process liveness (`cmd/sourcelab/main.go:156`).
+- `GET /health` reports process liveness (`cmd/versionlab/main.go:156`).
 - `GET /ready` checks database and supervised Lore readiness
-  (`cmd/sourcelab/main.go:196-235`).
+  (`cmd/versionlab/main.go:196-235`).
 - `GET /api/v1/diagnostics` reports build version, database backend, migration state,
   connection-pool size, and Lore CLI availability
-  (`cmd/sourcelab/main.go:613-660`).
+  (`cmd/versionlab/main.go:613-660`).
 - This diagnostics endpoint is registered before authentication and has no caller
   check, so it is reachable without a session.
 - Administrative repository actions emit structured `repository_audit` log lines
@@ -711,7 +711,7 @@ managed process.
 
 The supervisor exposes process status for readiness, and the integration records the
 active Lore version (`Docs/LORE_INTEGRATION.md:174-188`). Lore has no instance-admin
-API used here. Instance administration is a SourceLab product gap.
+API used here. Instance administration is a VersionLab product gap.
 
 **Recommendation (P0 protect, P1 build basics)**
 
@@ -724,13 +724,13 @@ API used here. Instance administration is a SourceLab product gap.
 
 ## Genuine upstream Lore limitations
 
-These are documented constraints. They must not be presented as SourceLab bugs or
+These are documented constraints. They must not be presented as VersionLab bugs or
 papered over with UI that cannot work.
 
 1. **No default branch configuration.** Stock Lore v0.15.0 has no supported CLI or gRPC
    operation for setting a repository default branch
    (`Docs/LORE_INTEGRATION.md:213-215`; `internal/repoapi/settings.go:50-53`).
-2. **Repository rename is `UNIMPLEMENTED`.** SourceLab renames display metadata only;
+2. **Repository rename is `UNIMPLEMENTED`.** VersionLab renames display metadata only;
    the native repository name, identity, and clone URL stay stable
    (`Docs/LORE_INTEGRATION.md:188`, `:195`; `Docs/ARCHITECTURE.md:21`).
 3. **Revocation is not instantaneous for open QUIC sessions.** Lore checks permissions
@@ -738,7 +738,7 @@ papered over with UI that cannot work.
    already-open QUIC session can retain the grants it established
    (`README.md:39`; `Docs/ARCHITECTURE.md:15-17`;
    `Docs/LORE_INTEGRATION.md:109-111`).
-4. **The `resources` claim bypasses the permission callback.** SourceLab-issued native
+4. **The `resources` claim bypasses the permission callback.** VersionLab-issued native
    tokens must omit it (`Docs/LORE_INTEGRATION.md:80`).
 5. **Lore is pre-1.0.** APIs may change between releases, so the version is pinned and
    checked at startup (`Docs/adr/0003-lore-integration-gate.md:45`;
@@ -746,7 +746,7 @@ papered over with UI that cannot work.
 6. **No documented Git-style branches, pull requests, merges, labels, milestones,
    releases, tags, webhooks, code search, or file locking.** These are not integrated
    and must be treated as **needs upstream verification**, not assumed capabilities.
-   Labels, milestones, issues, comments, and notifications are SourceLab-owned and do
+   Labels, milestones, issues, comments, and notifications are VersionLab-owned and do
    not depend on Lore; branches, merges, releases, and locks would.
 
 ## Prioritised recommendations
@@ -785,7 +785,7 @@ papered over with UI that cannot work.
 
 13. **Releases and source archives**, starting with a revision snapshot if Lore supports
     export.
-14. **Webhooks** built on a SourceLab event/outbox model.
+14. **Webhooks** built on a VersionLab event/outbox model.
 15. **Branch protection** only if upstream set-protected semantics are verified.
 16. **Native file locking** only if Lore exposes a real lock primitive; otherwise
     document it as unsupported.
@@ -815,5 +815,5 @@ around them.
    search?
 8. What is the supported way to quiesce or snapshot a live repository for backup?
 
-Until these are answered, SourceLab should not claim Forgejo parity for branches,
+Until these are answered, VersionLab should not claim Forgejo parity for branches,
 merges, releases, locks, search, or CI.

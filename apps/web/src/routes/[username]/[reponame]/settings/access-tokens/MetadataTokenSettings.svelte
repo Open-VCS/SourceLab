@@ -100,7 +100,7 @@
   <summary>Repository metadata API tokens</summary>
   <div class="contents">
     <p>Read basic information about this repository over the web API. These credentials cannot read source files, use Lore, submit CI results, or change anything.</p>
-    <p><code>GET /api/v1/repos/{repoId}/metadata</code> with <code>Authorization: Bearer &lt;token&gt;</code>, or run <code>sourcelabctl metadata &lt;https-origin&gt; {repoId}</code> and enter the token when prompted.</p>
+    <p><code>GET /api/v1/repos/{repoId}/metadata</code> with <code>Authorization: Bearer &lt;token&gt;</code>, or run <code>versionlabctl metadata &lt;https-origin&gt; {repoId}</code> and enter the token when prompted.</p>
     {#if error}<p role="alert">{error}</p>{/if}
     {#if message}<p role="status">{message}</p>{/if}
     {#if !ready}

@@ -6,9 +6,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Open-VCS/SourceLab/internal/accountnamespace"
-	"github.com/Open-VCS/SourceLab/internal/authapi"
-	"github.com/Open-VCS/SourceLab/internal/instanceusage"
+	"github.com/Open-VCS/VersionLab/internal/accountnamespace"
+	"github.com/Open-VCS/VersionLab/internal/authapi"
+	"github.com/Open-VCS/VersionLab/internal/instanceusage"
 )
 
 func TestAdminResourceStatsReadOnlySample(t *testing.T) {
@@ -23,7 +23,7 @@ func TestAdminResourceStatsReadOnlySample(t *testing.T) {
 	}, Options{
 		ResourceUsage: func() instanceusage.Snapshot {
 			reads++
-			return instanceusage.Snapshot{SampledAt: stamp, Scope: "sourcelab_process"}
+			return instanceusage.Snapshot{SampledAt: stamp, Scope: "versionlab_process"}
 		},
 		LoreStatus: func(context.Context) LoreStatus {
 			t.Fatal("resource polling queried Lore health")
@@ -54,7 +54,7 @@ func TestAdminResourceStatsReadOnlySample(t *testing.T) {
 	data := decodeJSONBody[struct {
 		ResourceUsage instanceusage.Snapshot `json:"resource_usage"`
 	}](t, rec)
-	if reads != 1 || !data.ResourceUsage.SampledAt.Equal(stamp) || data.ResourceUsage.Scope != "sourcelab_process" {
+	if reads != 1 || !data.ResourceUsage.SampledAt.Equal(stamp) || data.ResourceUsage.Scope != "versionlab_process" {
 		t.Fatalf("unexpected resource data: %+v (reads=%d)", data, reads)
 	}
 }

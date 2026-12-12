@@ -1,4 +1,4 @@
-// Package previewplugins identifies SourceLab's bundled, opt-in preview features.
+// Package previewplugins identifies VersionLab's bundled, opt-in preview features.
 // Its registry describes only built-ins; it does not load external code.
 package previewplugins
 
@@ -33,7 +33,7 @@ type Descriptor struct {
 
 func (d Descriptor) SettingKey() string { return "preview_plugins." + string(d.ID) }
 func (d Descriptor) EnvironmentVariable() string {
-	return "SOURCELAB_PREVIEW_" + strings.ToUpper(string(d.ID))
+	return "VERSIONLAB_PREVIEW_" + strings.ToUpper(string(d.ID))
 }
 
 var builtins = [...]Descriptor{

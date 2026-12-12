@@ -112,7 +112,7 @@ describe('new repository page', () => {
     vi.doMock('$lib/api/projects', () => ({
       fetchRepositoryDestinations: vi
         .fn()
-        .mockResolvedValue([{ id: projectId, name: 'SourceLab', personal_default: true }]),
+        .mockResolvedValue([{ id: projectId, name: 'VersionLab', personal_default: true }]),
     }));
     vi.doMock('$lib/auth.svelte', () => ({
       authState: {
@@ -131,7 +131,7 @@ describe('new repository page', () => {
     );
     const view = render(NewRepositoryPage);
 
-    await waitFor(() => expect(view.getByText('SourceLab (personal)')).toBeTruthy());
+    await waitFor(() => expect(view.getByText('VersionLab (personal)')).toBeTruthy());
     const description = view.container.querySelector('textarea');
     if (!(description instanceof HTMLTextAreaElement)) {
       throw new Error('Description field was not rendered');
@@ -152,7 +152,7 @@ describe('new repository page', () => {
     vi.doMock('$lib/api/projects', () => ({
       fetchRepositoryDestinations: vi
         .fn()
-        .mockResolvedValue([{ id: projectId, name: 'SourceLab', personal_default: true }]),
+        .mockResolvedValue([{ id: projectId, name: 'VersionLab', personal_default: true }]),
     }));
     vi.doMock('$lib/auth.svelte', () => ({
       authState: {
@@ -221,7 +221,7 @@ describe('new repository page', () => {
     vi.doMock('$lib/api/projects', () => ({
       fetchRepositoryDestinations: vi
         .fn()
-        .mockResolvedValue([{ id: projectId, name: 'SourceLab', personal_default: true }]),
+        .mockResolvedValue([{ id: projectId, name: 'VersionLab', personal_default: true }]),
     }));
     vi.doMock('$lib/auth.svelte', () => ({
       authState: {
@@ -259,9 +259,9 @@ describe('new repository page', () => {
 });
 
 describe('createRepository CSRF', () => {
-  it('sends X-CSRF-Token header when sourcelab_csrf cookie exists', async () => {
+  it('sends X-CSRF-Token header when versionlab_csrf cookie exists', async () => {
     vi.spyOn(document, 'cookie', 'get').mockReturnValue(
-      'sourcelab_csrf=test-csrf-token-value',
+      'versionlab_csrf=test-csrf-token-value',
     );
 
     const fetchMock = vi.fn(() =>

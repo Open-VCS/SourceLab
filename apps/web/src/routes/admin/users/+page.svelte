@@ -158,7 +158,7 @@
   }
 </script>
 
-<svelte:head><title>Users · SourceLab administration</title></svelte:head>
+<svelte:head><title>Users · VersionLab administration</title></svelte:head>
 
 <section class="users" aria-labelledby="users-title">
   <header class="heading">

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { chromium, expect } from '@playwright/test';
 
 const [origin, width, colorScheme] = process.argv.slice(2);
-const opts = { args: ['--no-sandbox'], ...(process.env.SOURCELAB_TEST_CHROMIUM ? { executablePath: process.env.SOURCELAB_TEST_CHROMIUM } : {}) };
+const opts = { args: ['--no-sandbox'], ...(process.env.VERSIONLAB_TEST_CHROMIUM ? { executablePath: process.env.VERSIONLAB_TEST_CHROMIUM } : {}) };
 const browser = await chromium.launch(opts);
 const password = 'disposable-terms-browser-password';
 const config = '/api/v1/admin/configuration';
@@ -56,5 +56,5 @@ try {
   assert.equal((await receipt.json()).accepted, true);
   const stillAdmin = await admin.request.get(config);
   assert.equal(stillAdmin.status(), 200);
-  console.log(`Real SourceLab policy publication, server gating and explicit consent verified at ${width}px ${colorScheme}.`);
+  console.log(`Real VersionLab policy publication, server gating and explicit consent verified at ${width}px ${colorScheme}.`);
 } finally { await browser.close(); }

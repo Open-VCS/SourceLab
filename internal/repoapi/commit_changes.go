@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Open-VCS/SourceLab/internal/lore"
+	"github.com/Open-VCS/VersionLab/internal/lore"
 )
 
 var emptyCommitParent = strings.Repeat("0", 64)

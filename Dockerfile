@@ -1,14 +1,14 @@
 # syntax=docker/dockerfile:1.7
 #
-# Go-based SourceLab image. Build with:
-#   docker build -t sourcelab .
+# Go-based VersionLab image. Build with:
+#   docker build -t versionlab .
 #
-# SourceLab ships as one deployable image: the Go application, the compiled
+# VersionLab ships as one deployable image: the Go application, the compiled
 # SvelteKit assets, and the unmodified official Lore CLI plus Lore server
 # binaries. The application supervises loreserver as a child process.
 
-ARG SOURCELAB_BUILD_VERSION=0.1.0-dev
-ARG SOURCELAB_BUILD_REVISION=unknown
+ARG VERSIONLAB_BUILD_VERSION=0.1.0-dev
+ARG VERSIONLAB_BUILD_REVISION=unknown
 
 # ---- Go backend -----------------------------------------------------------
 FROM --platform=$BUILDPLATFORM golang:1.27.4-bookworm AS go-build
@@ -20,13 +20,13 @@ COPY config ./config
 COPY cmd ./cmd
 COPY internal ./internal
 ARG TARGETARCH
-ARG SOURCELAB_BUILD_VERSION
-ARG SOURCELAB_BUILD_REVISION
+ARG VERSIONLAB_BUILD_VERSION
+ARG VERSIONLAB_BUILD_REVISION
 RUN arch="${TARGETARCH:-$(go env GOARCH)}"; \
     GOOS=linux GOARCH="$arch" \
-    go build -trimpath -ldflags="-s -w -X main.version=$SOURCELAB_BUILD_VERSION -X main.revision=$SOURCELAB_BUILD_REVISION" -o /out/sourcelab ./cmd/sourcelab && \
+    go build -trimpath -ldflags="-s -w -X main.version=$VERSIONLAB_BUILD_VERSION -X main.revision=$VERSIONLAB_BUILD_REVISION" -o /out/versionlab ./cmd/versionlab && \
     GOOS=linux GOARCH="$arch" \
-    go build -trimpath -ldflags='-s -w' -o /out/sourcelabctl ./cmd/sourcelabctl
+    go build -trimpath -ldflags='-s -w' -o /out/versionlabctl ./cmd/versionlabctl
 
 # ---- Optional Unreal metadata parser (build-time only) ------------------
 FROM --platform=$BUILDPLATFORM rust:1.91.1-bookworm AS unreal-preview-build
@@ -72,50 +72,56 @@ RUN --network=none --mount=from=lore-archives,source=/archives,target=/archives 
 
 # ---- Runtime --------------------------------------------------------------
 FROM ubuntu:24.04
-ARG SOURCELAB_BUILD_VERSION
-ARG SOURCELAB_BUILD_REVISION
-LABEL org.opencontainers.image.version="$SOURCELAB_BUILD_VERSION" \
-      org.opencontainers.image.revision="$SOURCELAB_BUILD_REVISION"
+ARG VERSIONLAB_BUILD_VERSION
+ARG VERSIONLAB_BUILD_REVISION
+LABEL org.opencontainers.image.version="$VERSIONLAB_BUILD_VERSION" \
+      org.opencontainers.image.revision="$VERSIONLAB_BUILD_REVISION"
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates curl git libgcc-s1 \
     && rm -rf /var/lib/apt/lists/*
 
-WORKDIR /opt/sourcelab
-COPY --from=go-build /out/sourcelab /usr/local/bin/sourcelab
-COPY --from=go-build /out/sourcelabctl /usr/local/bin/sourcelabctl
-COPY --from=web-build /src/apps/web/build /opt/sourcelab/web
+WORKDIR /opt/versionlab
+COPY --from=go-build /out/versionlab /usr/local/bin/versionlab
+COPY --from=go-build /out/versionlabctl /usr/local/bin/versionlabctl
+COPY --from=web-build /src/apps/web/build /opt/versionlab/web
 COPY --from=lore-bin /out/lore /usr/local/bin/lore
 COPY --from=lore-bin /out/loreserver /usr/local/bin/loreserver
 
 # SQLite, Lore stores, CLI repository data, and generated TLS material live
 # under /data so one volume persists them. The container advertises lores:// by
 # default, so a persistent CA and leaf are generated under /data/lore/tls and
-# reused across restarts. Supply SOURCELAB_LORE_TLS_CERT_FILE and
-# SOURCELAB_LORE_TLS_KEY_FILE (mounted into the container) to use an operator
-# certificate instead. SourceLab always configures Lore authentication.
+# reused across restarts. Supply VERSIONLAB_LORE_TLS_CERT_FILE and
+# VERSIONLAB_LORE_TLS_KEY_FILE (mounted into the container) to use an operator
+# certificate instead. VersionLab always configures Lore authentication.
 # Override the public URLs and port mappings for a different hostname.
 # Enable the container defaults from the same schema that generates TOML.
 # Operator-supplied legacy environment variables remain true overrides.
-ENV SOURCELAB_CONTAINER_DEFAULTS=1 HOME=/home/sourcelab
+ENV VERSIONLAB_CONTAINER_DEFAULTS=1 HOME=/home/versionlab
 
 # Noble can ship an unused ubuntu account on UID/GID 1000. Replace it only
-# in the image build so SourceLab owns its stable runtime identity and HOME.
+# in the image build so VersionLab owns its stable runtime identity and HOME.
 RUN if getent passwd ubuntu >/dev/null; then userdel --remove ubuntu; fi \
     && if getent group ubuntu >/dev/null; then groupdel ubuntu; fi \
-    && groupadd --gid 1000 sourcelab \
-    && useradd --uid 1000 --gid 1000 --create-home --no-log-init --shell /usr/sbin/nologin sourcelab \
-    && chmod 0700 /home/sourcelab \
-    && install -d -m 0750 -o sourcelab -g sourcelab /data /data/repos /data/lore
-COPY --chmod=0555 scripts/container-entrypoint.sh /usr/local/bin/sourcelab-entrypoint
+    && groupadd --gid 1000 versionlab \
+    && useradd --uid 1000 --gid 1000 --create-home --no-log-init --shell /usr/sbin/nologin versionlab \
+    && chmod 0700 /home/versionlab \
+    && install -d -m 0750 -o versionlab -g versionlab /data /data/repos /data/lore
+# Upgrade aliases let existing stack healthchecks, HOME overrides and web paths
+# keep working when only the image is replaced. New deployments use VersionLab.
+RUN ln -s versionlab /usr/local/bin/sourcelab \
+    && ln -s versionlabctl /usr/local/bin/sourcelabctl \
+    && ln -s /opt/versionlab /opt/sourcelab \
+    && ln -s /home/versionlab /home/sourcelab
+COPY --chmod=0555 scripts/container-entrypoint.sh /usr/local/bin/versionlab-entrypoint
 USER 1000:1000
 
 EXPOSE 8080
 # Native Lore clients use 41337 for gRPC (TCP) and QUIC (UDP); publish both.
 # 41339 is the unauthenticated Lore health endpoint and should stay on host
-# loopback. SourceLab configures the supervised server's authentication
+# loopback. VersionLab configures the supervised server's authentication
 # automatically.
 EXPOSE 41337/tcp 41337/udp 41339/tcp
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=5 \
-    CMD ["sourcelab", "healthcheck"]
-ENTRYPOINT ["/usr/local/bin/sourcelab-entrypoint"]
-CMD ["sourcelab"]
+    CMD ["versionlab", "healthcheck"]
+ENTRYPOINT ["/usr/local/bin/versionlab-entrypoint"]
+CMD ["versionlab"]

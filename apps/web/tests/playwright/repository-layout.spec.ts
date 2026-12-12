@@ -17,7 +17,7 @@ test('production surface keeps one repository layout through Issues, Branches an
     id: '00000000-0000-4000-8000-000000000042', username: 'river', email: 'river@example.test',
   } } }));
   await page.route('**/api/v1/instance', (route) => route.fulfill({ json: {
-    name: 'SourceLab', allow_public_registration: true, default_repository_visibility: 'private',
+    name: 'VersionLab', allow_public_registration: true, default_repository_visibility: 'private',
   } }));
   await page.route('**/api/v1/user/work/recent', (route) => route.fulfill({ status: 204 }));
   await page.route(`**/api/v1/repos/by-path${repositoryPath}`, (route) => {

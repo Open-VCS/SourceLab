@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { runnerDocumentationURL } from '$lib/ci/runner-upgrade';
   import {
     fetchProjectRunners, registerProjectRunner, revokeProjectRunner, type ProjectRunner, type RegisteredProjectRunner,
   } from '$lib/api/ci-pool';
@@ -86,7 +87,7 @@
 
 <SettingsSection id="project-runners" title="Legacy project runners">
   <div class="pool-content">
-    <p>Keep existing project runners or register a runner that uses the legacy project-pool protocol. It polls SourceLab over HTTPS for queued runs; no webhook or inbound port is needed.</p>
+    <p>Keep existing project runners or register a runner that uses the legacy project-pool protocol. It polls VersionLab over HTTPS for queued runs; no webhook or inbound port is needed.</p>
     <p>Choose a branch when you <a href={`${repoPath}/pipelines`}>run a pipeline</a>, not when you register a runner. Existing branch-bound runners remain in <a href={`${repoPath}/settings/revision-status`}>Revision status</a>.</p>
     {#if error}<p role="alert">{error}</p>{/if}
     {#if notice}<p role="status">{notice}</p>{/if}
@@ -102,7 +103,7 @@
     {#if registered}
       <div class="pool-card">
         <strong>{registered.name} registered</strong>
-        <p>This token is shown only once. Save it in a private file and configure the standalone <a href="https://github.com/Open-VCS/sourcelab-runner">SourceLab Runner</a> to read it through <code>runner_token_file</code>.</p>
+        <p>This token is shown only once. Save it in a private file and configure the standalone <a href={runnerDocumentationURL}>VersionLab Runner</a> to read it through <code>runner_token_file</code>.</p>
         <label>Runner token <input readonly value={registered.token} autocomplete="off" spellcheck="false" /></label>
         <p>Set <code>trigger = "server_pool_jobs"</code>. Repository ID: <code>{registered.repository_id}</code>. Native repository ID: <code>{registered.native_repository_id}</code>.</p>
         <p>Use a separate read-only Lore access token for checkout, and follow the Runner setup guide for the remaining configuration.</p>

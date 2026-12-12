@@ -6,7 +6,7 @@ import (
 	"errors"
 	"log"
 
-	"github.com/Open-VCS/SourceLab/internal/websession"
+	"github.com/Open-VCS/VersionLab/internal/websession"
 )
 
 // migrateSessionDigests replaces legacy bearer and CSRF tokens in-place in one
@@ -81,7 +81,7 @@ func migrateSessionDigests(ctx context.Context, db *sql.DB, dialect Dialect) err
 		return errors.New("store: commit web session credential migration")
 	}
 	if revoked > 0 {
-		log.Printf("sourcelab: revoked %d invalid legacy web session records during upgrade", revoked)
+		log.Printf("versionlab: revoked %d invalid legacy web session records during upgrade", revoked)
 	}
 	return nil
 }

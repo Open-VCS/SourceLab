@@ -9,12 +9,12 @@ test('production surface moves actual issue links on a mobile board', async ({ p
   if (!baseURL) throw Error('Missing test route');
   await page.setViewportSize({ width: 390, height: 850 });
   await page.emulateMedia({ colorScheme: 'dark' });
-  await context.addCookies([{ name: 'sourcelab_csrf', value: 'board-test', url: baseURL }]);
+  await context.addCookies([{ name: 'versionlab_csrf', value: 'board-test', url: baseURL }]);
   await page.route('**/api/v1/auth/me', (route) => route.fulfill({ json: {
     user: { id: owner, username: 'river', email: 'river@example.test' },
   } }));
   await page.route('**/api/v1/instance', (route) => route.fulfill({ json: {
-    name: 'SourceLab', allow_public_registration: true, default_repository_visibility: 'private',
+    name: 'VersionLab', allow_public_registration: true, default_repository_visibility: 'private',
   } }));
   await page.route('**/api/v1/repos/by-path/river/board', (route) => route.fulfill({ json: {
     id, project_id: '00000000-0000-4000-8000-000000000017', owner: 'river', slug: 'board', description: '',

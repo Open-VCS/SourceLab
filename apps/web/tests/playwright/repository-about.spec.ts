@@ -9,7 +9,7 @@ const projectId = '00000000-0000-4000-8000-000000000041';
 test('About links to real repository resources and remains usable at desktop and mobile widths', async ({ page }) => {
   let canAdmin = true;
   let hasLicense = true;
-  let metadata = { website: 'https://sourcelab.example/forge', topics: ['lore', 'version-control'] };
+  let metadata = { website: 'https://versionlab.example/forge', topics: ['lore', 'version-control'] };
   const repository = {
     id: repoId, project_id: projectId, owner: 'river', slug: 'renderer',
     description: 'Native Lore repository for the renderer and asset pipeline.',
@@ -22,7 +22,7 @@ test('About links to real repository resources and remains usable at desktop and
     user: { id: ownerId, username: 'river', email: 'river@example.test' },
   } }));
   await page.route('**/api/v1/instance', (route) => route.fulfill({ json: {
-    name: 'SourceLab', allow_public_registration: true, default_repository_visibility: 'private',
+    name: 'VersionLab', allow_public_registration: true, default_repository_visibility: 'private',
   } }));
   await page.route('**/api/v1/user/work/recent', (route) => route.fulfill({ status: 204 }));
   await page.route(`**/api/v1/repos/by-path${repositoryPath}`, (route) =>
@@ -65,7 +65,7 @@ test('About links to real repository resources and remains usable at desktop and
   await page.goto(repositoryPath);
   const about = page.getByRole('complementary', { name: 'About' });
   await expect(about.getByText(repository.description)).toBeVisible({ timeout: 20_000 });
-  await expect(about.getByRole('link', { name: 'sourcelab.example/forge' })).toHaveAttribute('href', metadata.website);
+  await expect(about.getByRole('link', { name: 'versionlab.example/forge' })).toHaveAttribute('href', metadata.website);
   await expect(about.getByRole('list', { name: 'Topics' })).toHaveText('loreversion-control');
   await expect(about.getByRole('link', { name: 'README', exact: true })).toHaveAttribute('href', '#readme-heading');
   await expect(about.getByRole('link', { name: 'Activity 1 commit' })).toHaveAttribute('href', `${repositoryPath}/commits`);

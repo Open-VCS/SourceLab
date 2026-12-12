@@ -158,7 +158,7 @@ mod tests {
     use super::*;
 
     fn fixture(name: &str) -> Option<Package> {
-        let root = std::env::var_os("SOURCELAB_TEST_UNREAL_FIXTURES")?;
+        let root = std::env::var_os("VERSIONLAB_TEST_UNREAL_FIXTURES")?;
         let contents = std::fs::read(std::path::Path::new(&root).join(name)).expect("verified UMG fixture");
         Some(Package::from_bytes(contents).expect("read real UMG fixture"))
     }

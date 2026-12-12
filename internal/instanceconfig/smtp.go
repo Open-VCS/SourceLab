@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/Open-VCS/SourceLab/internal/instancemail"
+	"github.com/Open-VCS/VersionLab/internal/instancemail"
 )
 
 const (
@@ -19,15 +19,15 @@ const (
 )
 
 func smtpSettings() []Setting {
-	const relayReason = "Manage trusted mail relay destinations and sender identities in sourcelab.toml or the deployment environment."
+	const relayReason = "Manage trusted mail relay destinations and sender identities in versionlab.toml or the deployment environment."
 	return []Setting{
-		{Key: smtpAddressKey, Label: "SMTP relay address", Description: "Trusted SMTP submission relay. An empty address disables outbound test delivery. Configuring a relay does not enable automatic mail.", Constraints: "Host:port, or empty. Bracket IPv6 addresses.", Default: "", Env: []string{"SOURCELAB_SMTP_ADDRESS"}, DeploymentReason: relayReason, Validate: validateSMTPAddress},
-		{Key: smtpTLSKey, Label: "SMTP TLS mode", Description: "Require verified STARTTLS (usually port 587), or start with implicit TLS (usually port 465). Plaintext delivery is never allowed.", Default: instancemail.ModeSTARTTLS, Env: []string{"SOURCELAB_SMTP_TLS"}, DeploymentReason: relayReason, Validate: oneOf(instancemail.ModeSTARTTLS, instancemail.ModeImplicitTLS), Choices: []string{instancemail.ModeSTARTTLS, instancemail.ModeImplicitTLS}},
-		{Key: smtpFromKey, Label: "SMTP sender", Description: "Mailbox the relay permits SourceLab to send from.", Constraints: "A single bare ASCII email address, or empty when disabled.", Default: "", Env: []string{"SOURCELAB_SMTP_FROM"}, DeploymentReason: relayReason, Validate: validateSMTPFrom},
-		{Key: smtpUserKey, Label: "SMTP username", Description: "Relay login when using SMTP AUTH PLAIN over verified TLS. Leave both username and password empty for an operator-trusted relay that does not require login.", Default: "", Env: []string{"SOURCELAB_SMTP_USERNAME"}, Sensitive: true, Validate: validateSMTPCredential},
-		{Key: smtpPasswordKey, Label: "SMTP password", Description: "Relay password. Use a read-only mounted secret in preference to inline TOML.", Default: "", Env: []string{"SOURCELAB_SMTP_PASSWORD"}, Sensitive: true, SecretFileKey: "smtp.password_file", Validate: validateSMTPCredential},
-		{Key: "smtp.password_file", Label: "SMTP password secret file", Description: "Optional file supplying the relay password. Reload configuration after secret rotation.", Default: "", Env: []string{"SOURCELAB_SMTP_SECRET_PATH"}, Sensitive: true},
-		{Key: smtpCAKey, Label: "SMTP CA bundle", Description: "Optional PEM trust bundle for the relay only, replacing system trust for SMTP. Empty uses the system's certificate authorities. SourceLab still checks the relay's hostname.", Default: "", Env: []string{"SOURCELAB_SMTP_CA_FILE"}, Sensitive: true},
+		{Key: smtpAddressKey, Label: "SMTP relay address", Description: "Trusted SMTP submission relay. An empty address disables outbound test delivery. Configuring a relay does not enable automatic mail.", Constraints: "Host:port, or empty. Bracket IPv6 addresses.", Default: "", Env: []string{"VERSIONLAB_SMTP_ADDRESS"}, DeploymentReason: relayReason, Validate: validateSMTPAddress},
+		{Key: smtpTLSKey, Label: "SMTP TLS mode", Description: "Require verified STARTTLS (usually port 587), or start with implicit TLS (usually port 465). Plaintext delivery is never allowed.", Default: instancemail.ModeSTARTTLS, Env: []string{"VERSIONLAB_SMTP_TLS"}, DeploymentReason: relayReason, Validate: oneOf(instancemail.ModeSTARTTLS, instancemail.ModeImplicitTLS), Choices: []string{instancemail.ModeSTARTTLS, instancemail.ModeImplicitTLS}},
+		{Key: smtpFromKey, Label: "SMTP sender", Description: "Mailbox the relay permits VersionLab to send from.", Constraints: "A single bare ASCII email address, or empty when disabled.", Default: "", Env: []string{"VERSIONLAB_SMTP_FROM"}, DeploymentReason: relayReason, Validate: validateSMTPFrom},
+		{Key: smtpUserKey, Label: "SMTP username", Description: "Relay login when using SMTP AUTH PLAIN over verified TLS. Leave both username and password empty for an operator-trusted relay that does not require login.", Default: "", Env: []string{"VERSIONLAB_SMTP_USERNAME"}, Sensitive: true, Validate: validateSMTPCredential},
+		{Key: smtpPasswordKey, Label: "SMTP password", Description: "Relay password. Use a read-only mounted secret in preference to inline TOML.", Default: "", Env: []string{"VERSIONLAB_SMTP_PASSWORD"}, Sensitive: true, SecretFileKey: "smtp.password_file", Validate: validateSMTPCredential},
+		{Key: "smtp.password_file", Label: "SMTP password secret file", Description: "Optional file supplying the relay password. Reload configuration after secret rotation.", Default: "", Env: []string{"VERSIONLAB_SMTP_SECRET_PATH"}, Sensitive: true},
+		{Key: smtpCAKey, Label: "SMTP CA bundle", Description: "Optional PEM trust bundle for the relay only, replacing system trust for SMTP. Empty uses the system's certificate authorities. VersionLab still checks the relay's hostname.", Default: "", Env: []string{"VERSIONLAB_SMTP_CA_FILE"}, Sensitive: true},
 	}
 }
 

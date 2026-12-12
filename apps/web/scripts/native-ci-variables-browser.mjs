@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { chromium, expect } from '@playwright/test';
 
 const [origin, repositoryId] = process.argv.slice(2);
-const executablePath = process.env.SOURCELAB_TEST_CHROMIUM;
+const executablePath = process.env.VERSIONLAB_TEST_CHROMIUM;
 const browser = await chromium.launch({ args: ['--no-sandbox'], ...(executablePath ? { executablePath } : {}) });
 try {
   for (const [width, colorScheme] of [[1440, 'light'], [390, 'dark']]) {

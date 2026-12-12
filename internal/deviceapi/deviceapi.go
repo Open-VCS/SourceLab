@@ -1,7 +1,7 @@
 // Package deviceapi exposes browser approval for RFC 8628 and stock Lore gRPC
 // device sign-in. The native protocol endpoints live on the Lore auth listener;
 // these session-authenticated
-// routes let a signed-in SourceLab user review, approve, or deny a pending
+// routes let a signed-in VersionLab user review, approve, or deny a pending
 // native-client login.
 //
 // The handlers never return device code hashes, approving user IDs, or token
@@ -22,9 +22,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Open-VCS/SourceLab/internal/authapi"
-	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
-	"github.com/Open-VCS/SourceLab/internal/loreauth"
+	"github.com/Open-VCS/VersionLab/internal/authapi"
+	"github.com/Open-VCS/VersionLab/internal/instanceconfig"
+	"github.com/Open-VCS/VersionLab/internal/loreauth"
 )
 
 // BrowserPath is the session-cookie device-approval mount. Native credential exchange uses different endpoints.

@@ -54,7 +54,7 @@ const js = (payload: unknown, status = 200): Response =>
 
 afterEach(() => {
   vi.unstubAllGlobals();
-  document.cookie = 'sourcelab_csrf=; Max-Age=0; path=/';
+  document.cookie = 'versionlab_csrf=; Max-Age=0; path=/';
 });
 
 describe('label and milestone schemas', () => {
@@ -120,7 +120,7 @@ describe('label transport', () => {
   });
 
   it('creates a label with CSRF headers', async () => {
-    document.cookie = 'sourcelab_csrf=token-123; path=/';
+    document.cookie = 'versionlab_csrf=token-123; path=/';
     const fetchMock = vi.fn(() => Promise.resolve(js(labelPayload, 201)));
     vi.stubGlobal('fetch', fetchMock);
 

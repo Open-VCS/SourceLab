@@ -24,7 +24,7 @@ func TestRepositoryAboutUsesExistingSettingsPermissionsAndStorage(t *testing.T) 
 		t.Fatalf("legacy default: %+v", old)
 	}
 
-	update := map[string]any{"website": " https://sourcelab.example/forge ", "topics": []string{"Lore", "version-control", " lore "}}
+	update := map[string]any{"website": " https://versionlab.example/forge ", "topics": []string{"Lore", "version-control", " lore "}}
 	if rec := request(t, mux, http.MethodPatch, path, seed.OutsiderID, update); rec.Code != http.StatusForbidden {
 		t.Fatalf("outsider can write About = %d %s", rec.Code, rec.Body)
 	}
@@ -38,7 +38,7 @@ func TestRepositoryAboutUsesExistingSettingsPermissionsAndStorage(t *testing.T) 
 	mux = newTestMux(t, db, &fakeCLI{}, root)
 	public := decode[repositoryResponse](t, request(t, mux, http.MethodGet, "/api/v1/repos/by-path/owner/about", "", nil))
 	settings := decode[repositorySettingsResponse](t, request(t, mux, http.MethodGet, path+"/settings?include_storage=false", seed.OwnerID, nil))
-	if public.Website != "https://sourcelab.example/forge" || !slices.Equal(public.Topics, expectedTopics) ||
+	if public.Website != "https://versionlab.example/forge" || !slices.Equal(public.Topics, expectedTopics) ||
 		settings.Repository.Website != public.Website || !slices.Equal(settings.Repository.Topics, expectedTopics) {
 		t.Fatalf("public = %+v; settings = %+v", public, settings.Repository)
 	}

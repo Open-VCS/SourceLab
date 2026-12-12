@@ -11,10 +11,10 @@ func TestBuiltinsAreKnownAndStable(t *testing.T) {
 		id       ID
 		key, env string
 	}{
-		{Raster, "preview_plugins.raster", "SOURCELAB_PREVIEW_RASTER"},
-		{Unreal, "preview_plugins.unreal", "SOURCELAB_PREVIEW_UNREAL"},
-		{Media, "preview_plugins.media", "SOURCELAB_PREVIEW_MEDIA"},
-		{GLB, "preview_plugins.glb", "SOURCELAB_PREVIEW_GLB"},
+		{Raster, "preview_plugins.raster", "VERSIONLAB_PREVIEW_RASTER"},
+		{Unreal, "preview_plugins.unreal", "VERSIONLAB_PREVIEW_UNREAL"},
+		{Media, "preview_plugins.media", "VERSIONLAB_PREVIEW_MEDIA"},
+		{GLB, "preview_plugins.glb", "VERSIONLAB_PREVIEW_GLB"},
 	} {
 		d, ok := Lookup(expected.id)
 		if !ok || d != descriptors[i] || d.SettingKey() != expected.key || d.EnvironmentVariable() != expected.env || d.Name == "" || d.Description == "" {

@@ -41,7 +41,7 @@
   let revision = 0;
 
   const directionLabels: Record<MirrorDirection, string> = {
-    pull: 'Pull to SourceLab', push: 'Push from SourceLab', two_way: 'Two-way sync',
+    pull: 'Pull to VersionLab', push: 'Push from VersionLab', two_way: 'Two-way sync',
   };
   const statuses: Record<string, string> = {
     pending: 'Waiting for first sync',
@@ -59,21 +59,21 @@
     sync_failed: 'Sync failed; will retry',
     network_policy_blocked: 'Sync blocked by destination network policy',
     mirror_setup_failed: 'Could not start the mirror; check destination availability and storage',
-    git_dns_failed: 'SourceLab could not resolve the Git host',
-    git_tls_failed: 'SourceLab could not verify the Git server’s TLS certificate',
+    git_dns_failed: 'VersionLab could not resolve the Git host',
+    git_tls_failed: 'VersionLab could not verify the Git server’s TLS certificate',
     git_http_rejected: 'The Git server rejected the HTTPS request; check the clone URL and access',
     git_https_failed: 'Git HTTPS request failed; check the clone URL and server connectivity',
     git_tree_unsupported: 'Git tree contains a symlink, submodule, or unsupported file mode',
-    local_read_failed: 'Could not read the SourceLab branch',
-    local_tip_unavailable: 'SourceLab could not resolve the latest commit on the local branch',
-    local_checkout_failed: 'SourceLab could not clone the local branch at the selected commit',
+    local_read_failed: 'Could not read the VersionLab branch',
+    local_tip_unavailable: 'VersionLab could not resolve the latest commit on the local branch',
+    local_checkout_failed: 'VersionLab could not clone the local branch at the selected commit',
     local_manifest_unsupported_node: 'The Lore branch has an unsupported tree entry, such as a Lore link',
     local_manifest_path_conflict: 'The Lore branch has conflicting or non-portable paths',
     local_empty_directory_conflict: 'An incoming file conflicts with an empty folder on the Lore branch',
-    local_manifest_failed: 'SourceLab could not verify the pinned Lore file tree',
-    local_snapshot_failed: 'SourceLab cloned the local branch but could not read the files at that commit',
+    local_manifest_failed: 'VersionLab could not verify the pinned Lore file tree',
+    local_snapshot_failed: 'VersionLab cloned the local branch but could not read the files at that commit',
     remote_read_failed: 'Could not read the remote branch',
-    local_publish_failed: 'Could not write the snapshot to the SourceLab branch',
+    local_publish_failed: 'Could not write the snapshot to the VersionLab branch',
     remote_publish_failed: 'Could not write the snapshot to the remote branch',
     publication_verification_failed: 'Could not verify the published snapshot',
     lfs_origin_required: 'Git LFS storage origin is not configured on the destination',
@@ -241,7 +241,7 @@
 {/if}
 
 <SettingsSection id="repository-mirrors" title="Branch mappings">
-  <p class="section-intro">Map one remote branch to one local Lore branch per row. Reuse the same Git destination for more branches without entering the URL or credential again. By default, mirrors copy the selected files into one snapshot commit. Pull and two-way mirrors open a SourceLab pull request when incoming changes would overwrite local work.</p>
+  <p class="section-intro">Map one remote branch to one local Lore branch per row. Reuse the same Git destination for more branches without entering the URL or credential again. By default, mirrors copy the selected files into one snapshot commit. Pull and two-way mirrors open a VersionLab pull request when incoming changes would overwrite local work.</p>
 
   {#if loading}
     <p role="status" class="section-intro">Loading mirrors…</p>
@@ -332,7 +332,7 @@
           {/if}
           {#if direction !== 'two_way'}
             <label class="check"><input type="checkbox" bind:checked={overwrite} disabled={busy || reviewLocked || replay} /> Overwrite destination changes</label>
-            <p class="help">Off by default. When enabled, SourceLab replaces the destination files in a new commit without rewriting history or bypassing branch protection.</p>
+            <p class="help">Off by default. When enabled, VersionLab replaces the destination files in a new commit without rewriting history or bypassing branch protection.</p>
             {#if direction === 'pull' && !overwrite}
               <p class="help">If the local branch would be overwritten, open a pull request instead. This mirror never writes back to the remote.</p>
             {/if}

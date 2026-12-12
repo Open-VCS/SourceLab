@@ -1,4 +1,4 @@
-// Package lore is SourceLab's process boundary to the upstream Lore CLI.
+// Package lore is VersionLab's process boundary to the upstream Lore CLI.
 package lore
 
 import (
@@ -7,7 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/Open-VCS/SourceLab/internal/processlease"
+	"github.com/Open-VCS/VersionLab/internal/processlease"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -23,8 +23,8 @@ type CLI struct{ binary string }
 func (c CLI) BinaryPath() string { return c.binary }
 
 // trustedCA is passed to CLI subprocesses as SSL_CERT_FILE so they can verify
-// SourceLab's generated Lore transport CA. It is scoped to the child process
-// instead of the SourceLab environment, which must keep its normal system roots
+// VersionLab's generated Lore transport CA. It is scoped to the child process
+// instead of the VersionLab environment, which must keep its normal system roots
 // for outbound HTTPS.
 var trustedCA atomic.Value
 
@@ -228,7 +228,7 @@ func (c CLI) runLimited(ctx context.Context, dir string, offline bool, limit int
 	cmd.Dir = dir
 	if ca, ok := trustedCA.Load().(string); ok && ca != "" {
 		// rustls-native-certs and Go both honour SSL_CERT_FILE. Scoping it to
-		// the CLI process avoids replacing SourceLab's own root store.
+		// the CLI process avoids replacing VersionLab's own root store.
 		cmd.Env = append(os.Environ(), "SSL_CERT_FILE="+ca)
 	}
 	if transfer && token != nil {

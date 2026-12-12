@@ -23,7 +23,7 @@ function mockResponse(data: unknown, status = 200) {
 }
 
 afterEach(() => {
-  document.cookie = 'sourcelab_csrf=; Max-Age=0';
+  document.cookie = 'versionlab_csrf=; Max-Age=0';
   vi.unstubAllGlobals();
 });
 
@@ -49,7 +49,7 @@ describe('repository pull request settings', () => {
 
   it('sends only changed settings with same-origin CSRF protection', async () => {
     const transport = mockResponse(payload);
-    document.cookie = 'sourcelab_csrf=test-token';
+    document.cookie = 'versionlab_csrf=test-token';
     await savePullSettings(id, { minimum_approvals: 2 });
     expect(transport).toHaveBeenCalledWith(
       '/api/v1/repos/example%20repo/pull-settings',

@@ -263,7 +263,7 @@ const stubFetch = (
 };
 
 afterEach(() => {
-  document.cookie = 'sourcelab_csrf=; Max-Age=0; path=/';
+  document.cookie = 'versionlab_csrf=; Max-Age=0; path=/';
 });
 
 describe('issuePageSchema', () => {
@@ -423,7 +423,7 @@ describe('repository issue client', () => {
   });
 
   it('creates an issue with the CSRF header', async () => {
-    document.cookie = 'sourcelab_csrf=csrf-token';
+    document.cookie = 'versionlab_csrf=csrf-token';
     const fetchMock = stubFetch(validIssue, 201);
 
     await createRepositoryIssue(repositoryId, {
@@ -477,7 +477,7 @@ describe('repository issue client', () => {
   });
 
   it('reopens an issue through the reopen endpoint', async () => {
-    document.cookie = 'sourcelab_csrf=csrf-token';
+    document.cookie = 'versionlab_csrf=csrf-token';
     const fetchMock = stubFetch({ ...validIssue, state: 'open' });
 
     const result = await reopenRepositoryIssue(repositoryId, issueId);
@@ -536,7 +536,7 @@ describe('comment client', () => {
   });
 
   it('creates a comment', async () => {
-    document.cookie = 'sourcelab_csrf=csrf-token';
+    document.cookie = 'versionlab_csrf=csrf-token';
     const fetchMock = stubFetch(validComment, 201);
 
     await createIssueComment(issueId, { body: 'A comment' });

@@ -3,8 +3,8 @@
 # credentials, database names, buckets, certificates, or storage paths.
 set -euo pipefail
 umask 077
-: "${SOURCELAB_TEST_RUSTFS:?Set an absolute path to the RustFS 1.0.7 binary}"
-if [[ "$SOURCELAB_TEST_RUSTFS" != /* || ! -x "$SOURCELAB_TEST_RUSTFS" ]]; then
+: "${VERSIONLAB_TEST_RUSTFS:?Set an absolute path to the RustFS 1.0.7 binary}"
+if [[ "$VERSIONLAB_TEST_RUSTFS" != /* || ! -x "$VERSIONLAB_TEST_RUSTFS" ]]; then
   echo 'RustFS must be an absolute executable path.' >&2
   exit 2
 fi
@@ -53,35 +53,35 @@ PY
 mkdir "$scratch"/{tls,objects}
 password="$(openssl rand -hex 24)"
 printf '%s\n' "$password" > "$scratch/password"
-initdb -D "$scratch/database" -U sourcelab_fixture --auth-local=scram-sha-256 \
+initdb -D "$scratch/database" -U versionlab_fixture --auth-local=scram-sha-256 \
   --auth-host=scram-sha-256 --pwfile="$scratch/password" --no-locale --encoding=UTF8 \
   > "$scratch/postgres.log" 2>&1
 rm -f -- "$scratch/password"
 postgres -D "$scratch/database" -h 127.0.0.1 -p "$pg_port" -k '' \
   >> "$scratch/postgres.log" 2>&1 &
 pg_pid=$!
-pg_local=(env PGPASSWORD="$password" psql -X --no-password --host=127.0.0.1 --port="$pg_port" --username=sourcelab_fixture --dbname=postgres --set=ON_ERROR_STOP=1)
+pg_local=(env PGPASSWORD="$password" psql -X --no-password --host=127.0.0.1 --port="$pg_port" --username=versionlab_fixture --dbname=postgres --set=ON_ERROR_STOP=1)
 for ((attempt=0; attempt<100; attempt++)); do
   if "${pg_local[@]}" -c 'SELECT 1' >/dev/null 2>&1; then break; fi
   kill -0 "$pg_pid"
   sleep 0.1
 done
 "${pg_local[@]}" <<'SQL'
-CREATE DATABASE sourcelab_fixture_source;
-CREATE DATABASE sourcelab_fixture_full;
-CREATE DATABASE sourcelab_fixture_standalone;
+CREATE DATABASE versionlab_fixture_source;
+CREATE DATABASE versionlab_fixture_full;
+CREATE DATABASE versionlab_fixture_standalone;
 SQL
 
-openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=SourceLab S3 drill' \
+openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=VersionLab S3 drill' \
   -addext 'subjectAltName=IP:127.0.0.1' -addext 'basicConstraints=critical,CA:TRUE' \
   -keyout "$scratch/tls/rustfs_key.pem" -out "$scratch/tls/rustfs_cert.pem" > /dev/null 2>&1
 endpoint="https://127.0.0.1:$s3_port"
-access=sourcelab-fixture-access
-secret=sourcelab-fixture-secret-for-local-testing
+access=versionlab-fixture-access
+secret=versionlab-fixture-secret-for-local-testing
 (
   cd "$scratch"
   exec env RUSTFS_ACCESS_KEY="$access" RUSTFS_SECRET_KEY="$secret" RUSTFS_REGION=us-east-1 \
-    RUSTFS_CONSOLE_ENABLE=false "$SOURCELAB_TEST_RUSTFS" server \
+    RUSTFS_CONSOLE_ENABLE=false "$VERSIONLAB_TEST_RUSTFS" server \
     --address "127.0.0.1:$s3_port" --tls-path "$scratch/tls" "$scratch/objects"
 ) > "$scratch/rustfs.log" 2>&1 &
 s3_pid=$!
@@ -92,7 +92,7 @@ for ((attempt=0; attempt<100; attempt++)); do
   kill -0 "$s3_pid"
   sleep 0.1
 done
-for bucket in sourcelab-primary sourcelab-destination; do
+for bucket in versionlab-primary versionlab-destination; do
   "${aws[@]}" -X PUT "$endpoint/$bucket" >/dev/null
 done
 bundle="$scratch/ca-bundle.pem"
@@ -103,12 +103,12 @@ fi
 printf "\n" >> "$bundle"
 cat "$scratch/tls/rustfs_cert.pem" >> "$bundle"
 # Only the disposable fixture process inherits these generated credentials.
-dsn="postgres://sourcelab_fixture:$password@127.0.0.1:$pg_port"
-export SOURCELAB_TEST_S3_PG_SOURCE="$dsn/sourcelab_fixture_source?sslmode=disable"
-export SOURCELAB_TEST_S3_PG_FULL="$dsn/sourcelab_fixture_full?sslmode=disable"
-export SOURCELAB_TEST_S3_PG_STANDALONE="$dsn/sourcelab_fixture_standalone?sslmode=disable"
-export SOURCELAB_TEST_S3_ENDPOINT="$endpoint" SSL_CERT_FILE="$bundle"
+dsn="postgres://versionlab_fixture:$password@127.0.0.1:$pg_port"
+export VERSIONLAB_TEST_S3_PG_SOURCE="$dsn/versionlab_fixture_source?sslmode=disable"
+export VERSIONLAB_TEST_S3_PG_FULL="$dsn/versionlab_fixture_full?sslmode=disable"
+export VERSIONLAB_TEST_S3_PG_STANDALONE="$dsn/versionlab_fixture_standalone?sslmode=disable"
+export VERSIONLAB_TEST_S3_ENDPOINT="$endpoint" SSL_CERT_FILE="$bundle"
 export NO_PROXY="${NO_PROXY:+$NO_PROXY,}127.0.0.1" no_proxy="${no_proxy:+$no_proxy,}127.0.0.1"
-printf 'SourceLab checkout: %s\n' "$(git rev-parse HEAD)"
+printf 'VersionLab checkout: %s\n' "$(git rev-parse HEAD)"
 go test -timeout=5m -count=1 -v ./internal/backup \
   -run '^TestS3Packages(Postgres)?ArchivingAndRecovery$'

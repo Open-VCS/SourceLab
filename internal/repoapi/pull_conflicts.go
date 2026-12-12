@@ -93,7 +93,7 @@ func (s *Server) checkPullConflicts(parent context.Context, user string, repo *r
 	if err != nil {
 		return result
 	}
-	staging, err := os.MkdirTemp(s.root, ".sourcelab-conflict-")
+	staging, err := os.MkdirTemp(s.root, ".versionlab-conflict-")
 	if err != nil {
 		return result
 	}

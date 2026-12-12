@@ -12,7 +12,7 @@ func minimumPasswordLengthSetting() Setting {
 		Key: MinimumPasswordLengthKey, Label: "Minimum local password length",
 		Description: "Minimum Unicode characters for new local passwords on registration, administrator provisioning, password changes, and operator resets. Existing passwords, passkeys, external sign-in, and native Lore credentials are unaffected.",
 		Constraints: "8–128 characters. New passwords must also be at most 1024 UTF-8 bytes.",
-		Default:     DefaultMinimumPasswordLength, Env: []string{"SOURCELAB_MINIMUM_PASSWORD_LENGTH"},
+		Default:     DefaultMinimumPasswordLength, Env: []string{"VERSIONLAB_MINIMUM_PASSWORD_LENGTH"},
 		Editable: true, Validate: integerRange(minimumAllowedPasswordLength, maximumAllowedPasswordLength),
 	}
 }

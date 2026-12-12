@@ -6,11 +6,11 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/Open-VCS/SourceLab/internal/instance"
-	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
-	"github.com/Open-VCS/SourceLab/internal/repositoryacl"
-	"github.com/Open-VCS/SourceLab/internal/teamcreation"
-	"github.com/Open-VCS/SourceLab/internal/teamprofile"
+	"github.com/Open-VCS/VersionLab/internal/instance"
+	"github.com/Open-VCS/VersionLab/internal/instanceconfig"
+	"github.com/Open-VCS/VersionLab/internal/repositoryacl"
+	"github.com/Open-VCS/VersionLab/internal/teamcreation"
+	"github.com/Open-VCS/VersionLab/internal/teamprofile"
 	"gorm.io/gorm"
 )
 

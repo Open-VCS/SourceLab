@@ -5,8 +5,8 @@ import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 
 test('real server: sole admin rename preserves historic private links and native clone address', async ({ page, context, browser, baseURL }, info) => {
-  test.skip(info.project.name !== 'api', 'Requires an isolated SourceLab API and stock Lore.');
-  if (!baseURL) throw new Error('SourceLab URL is required');
+  test.skip(info.project.name !== 'api', 'Requires an isolated VersionLab API and stock Lore.');
+  if (!baseURL) throw new Error('VersionLab URL is required');
   const origin = baseURL;
   const tag = Date.now().toString(36);
   const oldName = `owner-${tag}`;
@@ -15,7 +15,7 @@ test('real server: sole admin rename preserves historic private links and native
   const email = `${oldName}@example.test`;
   const slug = 'private-renderer';
   const headers = async () => {
-    const csrf = (await context.cookies()).find((cookie) => cookie.name === 'sourcelab_csrf')?.value;
+    const csrf = (await context.cookies()).find((cookie) => cookie.name === 'versionlab_csrf')?.value;
     return { Origin: origin, ...(csrf ? { 'X-CSRF-Token': csrf } : {}) };
   };
   async function create<T>(path: string, data: Record<string, unknown>) {
@@ -30,9 +30,9 @@ test('real server: sole admin rename preserves historic private links and native
   const installed = await create<{ id: string; lore_remote_name: string; lore_remote_url: string }>(`/api/v1/projects/${project.id}/repos`, { slug, visibility: 'private', initialize_readme: true });
   expect(installed.lore_remote_name).toBe(`${oldName}/${slug}`);
   const token = await create<{ token: string }>('/api/v1/auth/lore-tokens', { name: 'Rename fixture token', scopes: 'lore:read', expires_in_days: 30 });
-  const work = mkdtempSync(join(tmpdir(), 'sourcelab-admin-rename-'));
+  const work = mkdtempSync(join(tmpdir(), 'versionlab-admin-rename-'));
   function clone(before: boolean) {
-    const lore = process.env.SOURCELAB_RENAME_TEST_LORE_BIN;
+    const lore = process.env.VERSIONLAB_RENAME_TEST_LORE_BIN;
     if (!lore) return;
     const target = join(work, before ? 'before' : 'after');
     const options = {

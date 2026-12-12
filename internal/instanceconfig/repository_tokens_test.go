@@ -8,11 +8,11 @@ import (
 )
 
 func TestRepositoryTokenLifetimeUsesLiveTOMLAndEnvironmentPrecedence(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "sourcelab.toml")
+	path := filepath.Join(t.TempDir(), "versionlab.toml")
 	override := ""
 	m := open(t, path, Options{Getenv: func(string) (string, bool) { return "", false }})
 	opts := Options{Getenv: func(key string) (string, bool) {
-		return override, key == "SOURCELAB_REPOSITORY_TOKEN_MAX_DAYS" && override != ""
+		return override, key == "VERSIONLAB_REPOSITORY_TOKEN_MAX_DAYS" && override != ""
 	}}
 	if got := m.RepositoryTokenMaxDays(); got != 365 {
 		t.Fatalf("default = %d", got)

@@ -3,28 +3,28 @@
 Repository administrators can add a public HTTPS receiver in **Settings →
 Webhooks**, queue a test delivery, view recent outcomes, and remove the
 endpoint. Add the same high-entropy random signing secret on both ends. The
-secret is write-only in SourceLab and encrypted at rest using the instance’s
+secret is write-only in VersionLab and encrypted at rest using the instance’s
 persistent signing key. To rotate a secret or change the URL, replace the
 endpoint. An already in-flight request cannot be recalled by removal.
 
 Supported events:
 
 - `ping`: sent only to the endpoint selected by an administrator.
-- `release.published`: queued in the same transaction as a new SourceLab
+- `release.published`: queued in the same transaction as a new VersionLab
   release. Carries the immutable Lore release revision and branch IDs,
   version, repository ID and slug. It does not include the release notes,
   source contents, or credentials. Editing a release does not trigger it.
 
 - `pull_request.opened` and `pull_request.source_updated`: opt-in events for
-  SourceLab-managed native pull request activity. See [Pull request
+  VersionLab-managed native pull request activity. See [Pull request
   webhooks](PULL_REQUEST_WEBHOOKS.md) for payload details and coverage.
 
 This is an outbound event integration, not a CI runner. Native branch tip
 observations are opt-in and do not provide historical backfill.
 
-The receiver handles a JSON POST. `X-SourceLab-Signature` contains
+The receiver handles a JSON POST. `X-VersionLab-Signature` contains
 `sha256=<lowercase hex HMAC-SHA256>`, using the signing secret over the exact
-bytes `<X-SourceLab-Timestamp>.<X-SourceLab-Delivery>.<raw HTTP body>`.
+bytes `<X-VersionLab-Timestamp>.<X-VersionLab-Delivery>.<raw HTTP body>`.
 The timestamp is decimal Unix seconds and changes between attempts. The
 delivery ID stays stable. Verify the signature in constant time, check
 timestamp freshness, and deduplicate by delivery ID. The JSON body includes
@@ -34,7 +34,7 @@ The worker leases queue records and retries network failures, HTTP 429 and
 5xx after 1 minute, 5 minutes, 30 minutes and 2 hours (at most five attempts).
 Other HTTP statuses are terminal. A restart preserves the delivery ID,
 backoff and attempt history; a request already acknowledged by the receiver
-can be repeated if SourceLab stopped before recording it. Configuration is
+can be repeated if VersionLab stopped before recording it. Configuration is
 limited to five endpoints per repository and fifty recent/queued records per
 endpoint. Terminal history is evicted first; if the queue is all pending,
 new subscribed events increment the visible dropped counter without blocking
@@ -52,7 +52,7 @@ the receiver. The attempt count is cumulative. Refresh the delivery list to
 see the outcome.
 
 A retry does not restart automatic backoff or recreate an evicted delivery.
-SourceLab still requires the current event subscription, an active repository
+VersionLab still requires the current event subscription, an active repository
 and any native branch observation authorization. It does not retry deliveries
 blocked by destination policy. The repository audit log records who queued it,
 not its payload or signing secret.
@@ -74,14 +74,14 @@ independently managed public HTTPS endpoint.
 ### Observed native branch tips
 
 Select **Observed branch tip changed** to receive `branch.tip_changed` after
-SourceLab sees an existing Lore branch move to a different immutable revision.
+VersionLab sees an existing Lore branch move to a different immutable revision.
 It works for direct native Lore pushes as well as changes made through
-SourceLab. Use the repository and revision from the event to report exact
+VersionLab. Use the repository and revision from the event to report exact
 [external CI revision statuses](REVISION_STATUS_REPORTING.md); never infer that the
 observed revision is still the current branch tip when a job runs.
 
 Along with the signed delivery envelope, this event contains
-`repository_id` (SourceLab), `native_repository_id` (Lore), and a
+`repository_id` (VersionLab), `native_repository_id` (Lore), and a
 `branch` object with immutable `id`, `previous_revision`, and
 `revision`. It does not contain a branch name, identity of the person who
 pushed, file paths, contents, or credentials.

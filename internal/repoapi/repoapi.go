@@ -1,4 +1,4 @@
-// Package repoapi ports SourceLab's repository, collaborator, and Lore
+// Package repoapi ports VersionLab's repository, collaborator, and Lore
 // browsing/commit HTTP endpoints to the Go backend.
 //
 // Access control mirrors the Rust service layer: repository owners,
@@ -19,16 +19,16 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Open-VCS/SourceLab/internal/civariable"
-	"github.com/Open-VCS/SourceLab/internal/codesearch"
-	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
-	"github.com/Open-VCS/SourceLab/internal/lore"
-	"github.com/Open-VCS/SourceLab/internal/loreauth"
-	"github.com/Open-VCS/SourceLab/internal/mirrorconfig"
-	"github.com/Open-VCS/SourceLab/internal/mirrorjob"
-	"github.com/Open-VCS/SourceLab/internal/packageblob"
-	"github.com/Open-VCS/SourceLab/internal/repositoryhook"
-	"github.com/Open-VCS/SourceLab/internal/store"
+	"github.com/Open-VCS/VersionLab/internal/civariable"
+	"github.com/Open-VCS/VersionLab/internal/codesearch"
+	"github.com/Open-VCS/VersionLab/internal/instanceconfig"
+	"github.com/Open-VCS/VersionLab/internal/lore"
+	"github.com/Open-VCS/VersionLab/internal/loreauth"
+	"github.com/Open-VCS/VersionLab/internal/mirrorconfig"
+	"github.com/Open-VCS/VersionLab/internal/mirrorjob"
+	"github.com/Open-VCS/VersionLab/internal/packageblob"
+	"github.com/Open-VCS/VersionLab/internal/repositoryhook"
+	"github.com/Open-VCS/VersionLab/internal/store"
 	"gorm.io/gorm"
 )
 
@@ -41,7 +41,7 @@ type LoreCLI interface {
 }
 
 // TokenProvider supplies a native Lore authorization token for an
-// authenticated SourceLab user. repoapi passes the token to the official CLI
+// authenticated VersionLab user. repoapi passes the token to the official CLI
 // as --access-token; it never logs or persists it. Implementations are
 // expected to mint a short-lived, resource-free token bound to the caller so
 // Lore's per-repository authorization callback applies the same ACL as the web

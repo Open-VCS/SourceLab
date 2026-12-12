@@ -35,7 +35,7 @@ function safeRepositoryHref(value: string): boolean {
 }
 
 /**
- * Translate a relative Markdown destination into the current SourceLab
+ * Translate a relative Markdown destination into the current VersionLab
  * repository viewer. Split before decoding so encoded ? and # may be literal
  * filename characters. Never pass through query keys that can change the view,
  * branch, or revision in the constructed link.

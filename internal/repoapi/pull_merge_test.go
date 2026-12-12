@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
+	"github.com/Open-VCS/VersionLab/internal/instanceconfig"
 )
 
 func TestWebMergeChecksNativeEvidence(t *testing.T) {
@@ -68,7 +68,7 @@ func TestDecodeExpectedMergeHead(t *testing.T) {
 }
 
 func TestRequireMergeHeadRevisionLiveAPI(t *testing.T) {
-	t.Setenv("SOURCELAB_REQUIRE_MERGE_HEAD_REVISION", "")
+	t.Setenv("VERSIONLAB_REQUIRE_MERGE_HEAD_REVISION", "")
 	db := newPullSettingsDB(t)
 	seed := seedBase(t, db)
 	repo, _ := insertActiveRepository(t, db, seed, "private")
@@ -77,7 +77,7 @@ func TestRequireMergeHeadRevisionLiveAPI(t *testing.T) {
 	if _, err := db.Exec("UPDATE pull_requests SET draft=TRUE WHERE id=?", id); err != nil {
 		t.Fatal(err)
 	}
-	cfg, err := instanceconfig.Open(filepath.Join(t.TempDir(), "sourcelab.toml"), instanceconfig.Options{})
+	cfg, err := instanceconfig.Open(filepath.Join(t.TempDir(), "versionlab.toml"), instanceconfig.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

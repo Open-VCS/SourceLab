@@ -227,7 +227,7 @@
   }
 </script>
 
-<svelte:head><title>Milestones · {owner}/{slug} · SourceLab</title></svelte:head>
+<svelte:head><title>Milestones · {owner}/{slug} · VersionLab</title></svelte:head>
 
 <section class="milestones" aria-labelledby="milestone-title">
   <header class="page-heading">

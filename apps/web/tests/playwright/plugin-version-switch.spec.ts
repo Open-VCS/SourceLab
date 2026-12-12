@@ -17,12 +17,12 @@ for (const [width, theme] of [[390, 'dark'], [1440, 'light']] as const) {
     await page.emulateMedia({ colorScheme: theme });
     let active = firstID;
     let mutations = 0;
-    await context.addCookies([{ name: 'sourcelab_csrf', value: 'catalog-version-csrf', url: baseURL }]);
+    await context.addCookies([{ name: 'versionlab_csrf', value: 'catalog-version-csrf', url: baseURL }]);
     await page.route('**/api/v1/auth/me', (route) => route.fulfill({ json: { user: {
       id: '11111111-1111-4111-8111-111111111111', username: 'operator', email: 'operator@example.test', is_admin: true,
     } } }));
     await page.route('**/api/v1/instance', (route) => route.fulfill({ json: {
-      name: 'SourceLab', allow_public_registration: false, default_repository_visibility: 'private',
+      name: 'VersionLab', allow_public_registration: false, default_repository_visibility: 'private',
     } }));
     await page.route('**/api/v1/preview-plugins', (route) => route.fulfill({ json: {
       png: false, wav: false, webm: false, glb: false, markdown_extensions: [],

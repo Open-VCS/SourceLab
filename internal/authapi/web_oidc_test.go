@@ -17,15 +17,15 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
-	"github.com/Open-VCS/SourceLab/internal/mfa"
-	"github.com/Open-VCS/SourceLab/internal/store"
+	"github.com/Open-VCS/VersionLab/internal/instanceconfig"
+	"github.com/Open-VCS/VersionLab/internal/mfa"
+	"github.com/Open-VCS/VersionLab/internal/store"
 	jose "github.com/go-jose/go-jose/v4"
 	"github.com/go-jose/go-jose/v4/jwt"
 )
 
 const (
-	oidcFixtureClient = "sourcelab-web"
+	oidcFixtureClient = "versionlab-web"
 	oidcFixtureSecret = "fixture-client-secret"
 	oidcFixtureOrigin = "https://source.example.test"
 	oidcLocalPassword = "local-sign-in-not-shared-with-idp"
@@ -353,14 +353,14 @@ func TestExternalWebOIDCLinkSignInLocalMFAAndUnlink(t *testing.T) {
 	// The provider still advertises the original email. Its linked subject
 	// signs in as the same account without transferring the mailbox claim.
 	settings := map[string]string{
-		"SOURCELAB_PUBLIC_URL":                   oidcFixtureOrigin,
-		"SOURCELAB_WEB_OIDC_ENABLED":             "true",
-		"SOURCELAB_WEB_OIDC_ISSUER":              provider.URL,
-		"SOURCELAB_WEB_OIDC_CLIENT_ID":           oidcFixtureClient,
-		"SOURCELAB_WEB_OIDC_CLIENT_SECRET":       oidcFixtureSecret,
-		"SOURCELAB_WEB_SESSION_LIFETIME_MINUTES": "5",
+		"VERSIONLAB_PUBLIC_URL":                   oidcFixtureOrigin,
+		"VERSIONLAB_WEB_OIDC_ENABLED":             "true",
+		"VERSIONLAB_WEB_OIDC_ISSUER":              provider.URL,
+		"VERSIONLAB_WEB_OIDC_CLIENT_ID":           oidcFixtureClient,
+		"VERSIONLAB_WEB_OIDC_CLIENT_SECRET":       oidcFixtureSecret,
+		"VERSIONLAB_WEB_SESSION_LIFETIME_MINUTES": "5",
 	}
-	manager, err := instanceconfig.Open(filepath.Join(t.TempDir(), "sourcelab.toml"), instanceconfig.Options{
+	manager, err := instanceconfig.Open(filepath.Join(t.TempDir(), "versionlab.toml"), instanceconfig.Options{
 		Getenv: func(key string) (string, bool) { value, found := settings[key]; return value, found },
 	})
 	if err != nil {

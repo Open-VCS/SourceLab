@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Run on a disposable CI host after the subordinate UID/GID prerequisites.
 set -euo pipefail
-image=${1:?pass the local SourceLab image}
+image=${1:?pass the local VersionLab image}
 test "$(id -u)" != 0
 work=$(mktemp -d)
 export XDG_RUNTIME_DIR="$work/runtime"

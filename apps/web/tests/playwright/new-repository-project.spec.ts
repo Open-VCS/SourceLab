@@ -2,8 +2,8 @@ import { expect, test, type BrowserContext } from '@playwright/test';
 
 for (const [width, colorScheme] of [[1280, 'light'], [390, 'dark']] as const) {
   test(`create a Lore repository in a selected project at ${width}px`, async ({ browser, baseURL }, info) => {
-    test.skip(info.project.name !== 'api', 'Requires a disposable SourceLab server with stock Lore.');
-    if (!baseURL) throw new Error('SourceLab URL is required');
+    test.skip(info.project.name !== 'api', 'Requires a disposable VersionLab server with stock Lore.');
+    if (!baseURL) throw new Error('VersionLab URL is required');
     const origin = baseURL;
     const context = await browser.newContext({ baseURL, viewport: { width, height: 900 }, colorScheme });
     const other = await browser.newContext({ baseURL });
@@ -16,7 +16,7 @@ for (const [width, colorScheme] of [[1280, 'light'], [390, 'dark']] as const) {
         data: { username: name, email: `${name}@example.test`, password: 'disposable-project-picker-test-passphrase' },
       });
       expect(response.status()).toBe(201);
-      const csrf = (await ctx.cookies()).find(({ name }) => name === 'sourcelab_csrf')?.value;
+      const csrf = (await ctx.cookies()).find(({ name }) => name === 'versionlab_csrf')?.value;
       if (!csrf) throw new Error('Expected CSRF cookie');
       return { Origin: origin, 'X-CSRF-Token': csrf };
     }

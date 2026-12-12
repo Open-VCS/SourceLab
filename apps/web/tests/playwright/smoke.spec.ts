@@ -7,7 +7,7 @@ test('production surface has a cinematic landing story', async ({ page }) => {
     return;
   }
   await page.goto('/');
-  await expect(page).toHaveTitle(/SourceLab/);
+  await expect(page).toHaveTitle(/VersionLab/);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Source work, with its context intact.');
   await expect(page.getByText('The foundation')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'The record is more than a list of files.' })).toBeVisible();
@@ -28,7 +28,7 @@ test('mobile shell makes no operational requests and closes its menu on navigati
   const requests: string[] = [];
   await page.route('**/api/v1/instance', (route) => route.fulfill({
     json: {
-      name: 'SourceLab',
+      name: 'VersionLab',
       allow_public_registration: true,
       default_repository_visibility: 'private',
     },

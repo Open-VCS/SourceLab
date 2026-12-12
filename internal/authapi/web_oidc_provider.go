@@ -12,7 +12,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
+	"github.com/Open-VCS/VersionLab/internal/brandmigration"
+	"github.com/Open-VCS/VersionLab/internal/instanceconfig"
 	"github.com/coreos/go-oidc/v3/oidc"
 	"golang.org/x/oauth2"
 )
@@ -47,7 +48,7 @@ func (c oidcSettings) active() bool {
 }
 
 func oidcDigest(domain, value string) string {
-	sum := sha256.Sum256([]byte("SourceLab web OIDC/" + domain + "\x00" + value))
+	sum := sha256.Sum256([]byte(brandmigration.OIDCDigestContext + domain + "\x00" + value))
 	return hex.EncodeToString(sum[:])
 }
 

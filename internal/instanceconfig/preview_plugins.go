@@ -1,6 +1,6 @@
 package instanceconfig
 
-import "github.com/Open-VCS/SourceLab/internal/previewplugins"
+import "github.com/Open-VCS/VersionLab/internal/previewplugins"
 
 // Generate the live operator settings from the bundled preview registry so the
 // runtime gates, environment overrides, and examples use the same identifiers.

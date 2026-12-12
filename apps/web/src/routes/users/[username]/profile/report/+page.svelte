@@ -36,7 +36,7 @@
 </script>
 
 <svelte:head>
-  <title>Report profile · SourceLab</title>
+  <title>Report profile · VersionLab</title>
   <meta name="robots" content="noindex" />
 </svelte:head>
 

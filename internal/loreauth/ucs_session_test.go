@@ -55,7 +55,7 @@ func TestUCSBrowserSessionLifecycle(t *testing.T) {
 	// An approved login is redeemable only by its initiating protocol/client.
 	get(code, "other-client", grpcNotFound)
 	oauth := h.post(t, h.service.ServeDeviceToken, url.Values{
-		"grant_type": {DeviceGrantType}, "client_id": {"sourcelab"}, "device_code": {code},
+		"grant_type": {DeviceGrantType}, "client_id": {"versionlab"}, "device_code": {code},
 	})
 	if oauth.Code != http.StatusBadRequest {
 		t.Fatalf("unexpected non-UCS redemption response: %d", oauth.Code)

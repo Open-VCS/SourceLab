@@ -22,7 +22,7 @@ async function instance(page: Page, environment = false) {
     default: '',
     editable: !environment,
     source: environment ? 'environment' : 'toml',
-    ...(environment ? { environment: 'SOURCELAB_INSTANCE_ICON' } : {}),
+    ...(environment ? { environment: 'VERSIONLAB_INSTANCE_ICON' } : {}),
     sensitive: false,
     restart_required: false,
     restart_pending: false,
@@ -42,7 +42,7 @@ async function instance(page: Page, environment = false) {
   await page.route('**/api/v1/instance', (route) =>
     route.fulfill({
       json: {
-        name: 'SourceLab',
+        name: 'VersionLab',
         allow_public_registration: true,
         default_repository_visibility: 'private',
         ...(value && { icon_url: iconURL }),
@@ -75,7 +75,7 @@ test('production surface uploads and resets an instance icon without mobile over
   if (!baseURL) throw Error('Preview URL is required');
   await page.setViewportSize({ width: 390, height: 844 });
   await context.addCookies([
-    { name: 'sourcelab_csrf', value: 'test-csrf', url: baseURL },
+    { name: 'versionlab_csrf', value: 'test-csrf', url: baseURL },
   ]);
   const fixture = await instance(page);
   await page.goto('/admin/settings');
@@ -102,11 +102,11 @@ test('production surface uploads and resets an instance icon without mobile over
     page.getByText('Selected example.png.', { exact: false }),
   ).toBeVisible();
   await expect(
-    page.getByRole('link', { name: 'SourceLab home' }).locator('img'),
+    page.getByRole('link', { name: 'VersionLab home' }).locator('img'),
   ).toHaveCount(0);
   await save.click();
   const brand = page
-    .getByRole('link', { name: 'SourceLab home' })
+    .getByRole('link', { name: 'VersionLab home' })
     .locator('img');
   await expect(brand).toHaveAttribute('src', iconURL);
   await expect(page.locator('link[rel="icon"]')).toHaveAttribute(
@@ -124,7 +124,7 @@ test('production surface uploads and resets an instance icon without mobile over
   await expect(brand).toHaveCount(0);
   await expect(page.locator('link[rel="icon"]')).toHaveAttribute(
     'href',
-    /branding\/sourcelab\.svg$/,
+    /branding\/versionlab\.svg$/,
   );
   expect(fixture.saves()).toBe(2);
 });
@@ -135,7 +135,7 @@ test('production surface shows configured icon as read-only when supplied by the
   await instance(page, true);
   await page.goto('/admin/settings');
   await expect(page.getByAltText('Current instance icon')).toBeVisible();
-  await expect(page.getByText('SOURCELAB_INSTANCE_ICON')).toBeVisible();
+  await expect(page.getByText('VERSIONLAB_INSTANCE_ICON')).toBeVisible();
   await expect(
     page.getByRole('button', { name: 'Use default icon' }),
   ).toHaveCount(0);
@@ -147,7 +147,7 @@ test('production surface goes directly to Your work from the signed-in brand', a
 }) => {
   await instance(page);
   await page.goto('/admin/settings');
-  const brand = page.getByRole('link', { name: 'SourceLab home' });
+  const brand = page.getByRole('link', { name: 'VersionLab home' });
   await expect(brand).toHaveAttribute('href', /\/dashboard$/);
   const seen: string[] = [];
   page.on('framenavigated', (frame) => {

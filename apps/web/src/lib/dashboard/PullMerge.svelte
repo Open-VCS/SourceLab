@@ -38,13 +38,13 @@
   const jobAvailable = $derived(Boolean(jobStatus && !jobError && !jobLocked));
   const queueReady = $derived(jobStatus?.enabled === true && result?.state === 'ready');
   const jobCopy = {
-    queued: 'Merge queued. You can leave this page while SourceLab works.',
-    preparing: 'SourceLab is preparing the merge and checking the pinned Lore revisions.',
-    publishing: 'SourceLab is publishing or confirming the merge in Lore. It can no longer be cancelled.',
+    queued: 'Merge queued. You can leave this page while VersionLab works.',
+    preparing: 'VersionLab is preparing the merge and checking the pinned Lore revisions.',
+    publishing: 'VersionLab is publishing or confirming the merge in Lore. It can no longer be cancelled.',
     merged: 'Background merge completed.',
     cancelled: 'Background merge cancelled.',
     failed: 'Background merge failed. Check merge status before starting another attempt.',
-    indeterminate: 'SourceLab could not confirm the outcome. Do not retry. Inspect the target branch in Lore before taking further action.',
+    indeterminate: 'VersionLab could not confirm the outcome. Do not retry. Inspect the target branch in Lore before taking further action.',
   } as const;
 
   const merged = $derived(pull.state === 'merged' || postedMerge);
@@ -302,7 +302,7 @@
   {:else if jobLocked}
     {#if job}<p role="status">{jobCopy[job.state]}</p>{/if}
   {:else if recording}
-    <p>Lore reports the merge revision on the remote. Finish recording the merge in SourceLab.</p>
+    <p>Lore reports the merge revision on the remote. Finish recording the merge in VersionLab.</p>
   {:else if result?.state === 'ready'}
     <p>The pre-merge checks passed. Lore still checks for file conflicts while preparing the merge.</p>
   {:else if result?.state === 'pending'}
@@ -364,9 +364,9 @@
 <dialog use:dismissOnBackdrop bind:this={confirmation} aria-labelledby="merge-confirmation-title" aria-describedby="merge-confirmation-copy">
   <div class="confirm-content">
     <h2 id="merge-confirmation-title">{recording ? 'Finish recording merge?' : result?.state === 'pending' ? 'Resume merge?' : queueReady ? 'Queue this merge?' : 'Merge this pull request?'}</h2>
-    <p id="merge-confirmation-copy">{recording ? 'SourceLab will verify the remote result before recording it.'
-      : queueReady ? 'SourceLab will verify the pinned Lore revisions and merge in the background. You can leave this page.'
-      : 'SourceLab will verify the pinned Lore revisions before updating the target.'}</p>
+    <p id="merge-confirmation-copy">{recording ? 'VersionLab will verify the remote result before recording it.'
+      : queueReady ? 'VersionLab will verify the pinned Lore revisions and merge in the background. You can leave this page.'
+      : 'VersionLab will verify the pinned Lore revisions before updating the target.'}</p>
     <dl>
       <dt>Source</dt><dd><strong>{pull.source_branch}</strong><code>{pull.head_revision || 'Not available'}</code></dd>
       <dt>Target</dt><dd><strong>{pull.target_branch}</strong><code>{pull.base_revision || 'Not available'}</code></dd>

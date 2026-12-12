@@ -1,16 +1,16 @@
-# SourceLab instance configuration
+# VersionLab instance configuration
 
-SourceLab stores instance-wide application settings in `/data/sourcelab.toml`.
+VersionLab stores instance-wide application settings in `/data/versionlab.toml`.
 With the official container, persist the **directory** `/data` as a volume.
-Use `SOURCELAB_CONFIG_FILE` to pick a different path (the bootstrap alias
-`SOURCELAB_CONFIG` also works). This is especially useful for a native process
+Use `VERSIONLAB_CONFIG_FILE` to pick a different path (the bootstrap alias
+`VERSIONLAB_CONFIG` also works). This is especially useful for a native process
 without access to `/data`. The path itself is resolved before loading TOML.
 
-- [Complete official-container example](../config/sourcelab.container.example.toml)
-- [Complete native example](../config/sourcelab.example.toml)
+- [Complete official-container example](../config/versionlab.container.example.toml)
+- [Complete native example](../config/versionlab.example.toml)
 
 To print an example without opening a database or writing any configuration,
-run `sourcelab config-example` (add `--container` for the official image profile).
+run `versionlab config-example` (add `--container` for the official image profile).
 
 ## Custom instance icon
 
@@ -22,9 +22,9 @@ shortcuts may refresh their icon on the browser's own schedule.
 To manage it in TOML instead, set `icon` in the `[instance]` section to a
 single-line `data:image/png;base64,...` or `data:image/jpeg;base64,...` string.
 Use `icon = ""` or the web **Use default icon** button to restore the bundled
-SourceLab icon. SourceLab accepts images up to 64 KiB decoded and 512 pixels
+VersionLab icon. VersionLab accepts images up to 64 KiB decoded and 512 pixels
 on each side; URLs, SVGs, and other formats are not accepted. A nonempty
-`SOURCELAB_INSTANCE_ICON` overrides the TOML value.
+`VERSIONLAB_INSTANCE_ICON` overrides the TOML value.
 
 ## Configuration change history
 
@@ -54,8 +54,8 @@ through the UI/API and follows the instance database's backup lifecycle.
 ### Configuration change history retention
 
 Set **Logging → Configuration change history retention** in Server settings
-or `logging.configuration_audit_retention_days` in `sourcelab.toml`. The
-`SOURCELAB_CONFIGURATION_AUDIT_RETENTION_DAYS` environment variable takes
+or `logging.configuration_audit_retention_days` in `versionlab.toml`. The
+`VERSIONLAB_CONFIGURATION_AUDIT_RETENTION_DAYS` environment variable takes
 precedence. The default, **0**, keeps all entries. An explicit value of
 **1–3650** permanently removes confirmed saves older than that many days
 from the instance database. Export or back up the database first if you
@@ -93,11 +93,11 @@ intended value there, then remove the corresponding override when recreating
 the container. Do not change an existing database or repository path to
 “move” data; that selects different storage rather than migrating it.
 
-The schema documents settings the supervised SourceLab server actually uses.
-SourceLab controls the official Lore authorization exchange. Some old
-low-level `SOURCELAB_LORE_AUTH_*` knobs were always superseded by that exchange
+The schema documents settings the supervised VersionLab server actually uses.
+VersionLab controls the official Lore authorization exchange. Some old
+low-level `VERSIONLAB_LORE_AUTH_*` knobs were always superseded by that exchange
 in the managed server; they are not exposed as editable no-op settings.
-SourceLab uses the official, unmodified Lore binaries and continues to pin
+VersionLab uses the official, unmodified Lore binaries and continues to pin
 their release version.
 
 ## First start and upgrades
@@ -105,19 +105,19 @@ their release version.
 - On a fresh start, the server writes a complete, commented file. Keep each
   setting in its own section; the comments give defaults, allowed values or
   ranges where applicable, and whether a restart is required.
-- At startup, SourceLab validates the syntax and types, applies numbered
+- At startup, VersionLab validates the syntax and types, applies numbered
   `config_version` migrations, and inserts missing keys into their sections.
   Existing values and unrelated comments are retained. Unknown keys are kept
   and reported rather than deleted. Versioned renames and deletions are
-  backed up beside the configuration file first (`sourcelab.toml.bak-*`).
+  backed up beside the configuration file first (`versionlab.toml.bak-*`).
   A document written by a newer unsupported schema, a malformed value, or a
-  failed write stops startup; SourceLab does not substitute a default file.
+  failed write stops startup; VersionLab does not substitute a default file.
 - Files are written through a private temporary file in the same directory,
   synchronized, then atomically installed. New files and backups use
   restrictive filesystem permissions. A no-op reconciliation leaves the file
   unchanged. Bind-mount the parent directory, not one file, so that atomic
   replacement and migration backups can work.
-- On the first upgrade from database-backed instance policy, SourceLab imports
+- On the first upgrade from database-backed instance policy, VersionLab imports
   the display name, public registration, authentication requirement, and
   default repository visibility **only for missing TOML keys**. Environment
   overrides still win without changing the values stored in TOML. Accounts,
@@ -130,10 +130,10 @@ their release version.
 - If that database has already migrated and the TOML file goes missing,
   startup stops rather than reopening registration or anonymous access with
   defaults. Restore the same TOML file (or restore it to a new path and point
-  `SOURCELAB_CONFIG_FILE` at it).
+  `VERSIONLAB_CONFIG_FILE` at it).
 - Keep a protected backup of TOML and mounted secrets in addition to the
   database/repository backup. Restoring a database archive does not restore
-  TOML, external secret mounts or other operator files. Older SourceLab
+  TOML, external secret mounts or other operator files. Older VersionLab
   binaries still read their old database settings; if rolling back, review
   the archived settings before exposing the downgraded server.
 
@@ -158,17 +158,17 @@ the repository default only affects newly created repositories.
 A **Requires restart** badge is not a lock. Save those changes normally;
 **Instance restart required** appears at the top of Server settings until
 the saved values become active or are changed back to their active values.
-Saving does not restart SourceLab.
+Saving does not restart VersionLab.
 
 A **Read-only** badge is separate. For example, the example Compose file
-sets `SOURCELAB_PUBLIC_URL` and `SOURCELAB_LORE_PUBLIC_URL`. To manage
+sets `VERSIONLAB_PUBLIC_URL` and `VERSIONLAB_LORE_PUBLIC_URL`. To manage
 those URLs from the panel instead, first put the existing URLs in
 `server.public_url` and `lore.public_url` in the mounted TOML file. Remove
 the corresponding entries from the container environment, then recreate the
 container. Keep any matching reverse-proxy and hostname mappings in place.
 
-For manual TOML edits on Unix, send `SIGHUP` to the SourceLab process
-(for example, `docker kill --signal=HUP sourcelab`). A successful reload
+For manual TOML edits on Unix, send `SIGHUP` to the VersionLab process
+(for example, `docker kill --signal=HUP versionlab`). A successful reload
 applies only the live settings; restart settings are marked pending. The panel’s
 refresh action fetches the current snapshot and does not replace a process reload. Invalid
 edits are rejected and leave the running configuration intact. Changing
@@ -183,10 +183,10 @@ Only non-sensitive public presentation fields are exposed by `/api/v1/instance`.
 ## Mounted secrets
 
 For a mounted database connection string or legacy JWT secret, set
-`SOURCELAB_DATABASE_URL_FILE` or `SOURCELAB_LORE_JWT_SECRET_FILE`, respectively.
-For a private signing key mount, use `SOURCELAB_LORE_SIGNING_KEY_SECRET_FILE`.
-The older `SOURCELAB_LORE_SIGNING_KEY_FILE` is intentionally different: it
-designates the persistent key path that SourceLab may create if absent.
+`VERSIONLAB_DATABASE_URL_FILE` or `VERSIONLAB_LORE_JWT_SECRET_FILE`, respectively.
+For a private signing key mount, use `VERSIONLAB_LORE_SIGNING_KEY_SECRET_FILE`.
+The older `VERSIONLAB_LORE_SIGNING_KEY_FILE` is intentionally different: it
+designates the persistent key path that VersionLab may create if absent.
 Equivalent file-path settings are in the generated TOML. Use absolute
 container paths and mount the secret files read-only. A direct environment
 value for a secret takes precedence over its corresponding mounted file.
@@ -201,7 +201,7 @@ and any legacy environment aliases together in
 for consumers; do not add an independent call to `os.Getenv` for application
 settings. The schema table drives both first-start generation and reconciliation
 and the administrator API. Regenerate both checked-in examples with
-`sourcelab config-example` (pass `--container` for the container
+`versionlab config-example` (pass `--container` for the container
 example). CI compares the examples with the live schema. For a rename or
 removal, add a numbered step to the same file’s `schemaMigrations` registry
 and a test proving preservation and backup.
@@ -215,10 +215,10 @@ Browser tests check the signed-in settings forms, changes with and without a res
 
 Server settings has two independent, live boolean controls:
 
-- **Repositories → Allow users to create repositories** (`repositories.allow_user_creation`) governs new SourceLab and native Lore repositories.
+- **Repositories → Allow users to create repositories** (`repositories.allow_user_creation`) governs new VersionLab and native Lore repositories.
 - **Teams → Allow users to create access groups** (`teams.allow_user_access_group_creation`) governs new access groups, not top-level teams or projects.
 
-Both default to enabled. Disabling one limits that operation to instance administrators, without making them project maintainers or Team owners. Existing access, team management, and work in existing repositories are unchanged. The deployment overrides are `SOURCELAB_ALLOW_USER_REPOSITORY_CREATION` and `SOURCELAB_ALLOW_USER_TEAM_CREATION`. No restart is needed when saving in Server settings.
+Both default to enabled. Disabling one limits that operation to instance administrators, without making them project maintainers or Team owners. Existing access, team management, and work in existing repositories are unchanged. The deployment overrides are `VERSIONLAB_ALLOW_USER_REPOSITORY_CREATION` and `VERSIONLAB_ALLOW_USER_TEAM_CREATION`. No restart is needed when saving in Server settings.
 
 ### Administration dashboard
 

@@ -38,7 +38,7 @@ type SMTPRelayOptions struct {
 	ServerName string
 }
 
-// StartSMTPRelay serves just the SMTP commands needed by SourceLab's transport,
+// StartSMTPRelay serves just the SMTP commands needed by VersionLab's transport,
 // with real certificate verification and an optional TLS upgrade.
 func StartSMTPRelay(t *testing.T, options SMTPRelayOptions) SMTPRelay {
 	t.Helper()
@@ -47,7 +47,7 @@ func StartSMTPRelay(t *testing.T, options SMTPRelayOptions) SMTPRelay {
 		t.Fatal(err)
 	}
 	cert := &x509.Certificate{
-		SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "SourceLab fixture relay"},
+		SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "VersionLab fixture relay"},
 		NotBefore: time.Now().Add(-time.Minute), NotAfter: time.Now().Add(time.Hour),
 		BasicConstraintsValid: true, IsCA: true,
 		KeyUsage:    x509.KeyUsageDigitalSignature | x509.KeyUsageCertSign,
@@ -96,7 +96,7 @@ func serveSMTPFixture(original net.Conn, config *tls.Config, options SMTPRelayOp
 	}
 	reader := textproto.NewConn(conn)
 	reply := func(line string) error { return reader.PrintfLine("%s", line) }
-	if reply("220 sourcelab-fixture ESMTP") != nil {
+	if reply("220 versionlab-fixture ESMTP") != nil {
 		return
 	}
 	var message SMTPMessage
@@ -113,11 +113,11 @@ func serveSMTPFixture(original net.Conn, config *tls.Config, options SMTPRelayOp
 		switch command {
 		case "EHLO":
 			if secure {
-				err = reply("250-sourcelab-fixture\r\n250 AUTH PLAIN")
+				err = reply("250-versionlab-fixture\r\n250 AUTH PLAIN")
 			} else if options.STARTTLS {
-				err = reply("250-sourcelab-fixture\r\n250 STARTTLS")
+				err = reply("250-versionlab-fixture\r\n250 STARTTLS")
 			} else {
-				err = reply("250-sourcelab-fixture\r\n250 AUTH PLAIN")
+				err = reply("250-versionlab-fixture\r\n250 AUTH PLAIN")
 			}
 		case "STARTTLS":
 			if !options.STARTTLS || secure {

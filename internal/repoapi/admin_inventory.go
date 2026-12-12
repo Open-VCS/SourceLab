@@ -9,7 +9,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/Open-VCS/SourceLab/internal/authapi"
+	"github.com/Open-VCS/VersionLab/internal/authapi"
 )
 
 const repositoryInventoryPageSize = 25

@@ -201,7 +201,7 @@ export const logout = async (): Promise<void> => {
 export const fetchCurrentUser = async (): Promise<UserProfile> => {
   const payload = await readWithDeadline(
     (signal) => requestJson('/api/v1/auth/me', { allowNonOk: true, signal }),
-    'SourceLab did not respond to the session check.',
+    'VersionLab did not respond to the session check.',
   );
   // Backend returns { user: { id, username, email, created_at } }
   return parseAuthResponse(payload).user;
@@ -250,7 +250,7 @@ export type AccountCredentialChange = { current_password: string; code?: string 
 export async function fetchAccountCredentialStatus(): Promise<AccountCredentialStatus> {
   const payload = await readWithDeadline(
     (signal) => requestJson('/api/v1/auth/credentials', { signal }),
-    'SourceLab did not respond to the account security check.',
+    'VersionLab did not respond to the account security check.',
   );
   return credentialStatusSchema.parse(payload);
 }

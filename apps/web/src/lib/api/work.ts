@@ -188,7 +188,7 @@ export async function checkPullMerge(
     await requestJson(pullMergePath(repositoryId, pullId), {
       cache: 'no-store',
       errorLabel: 'Pull merge check',
-      headers: { 'X-SourceLab-Merge-Checklist': '1' },
+      headers: { 'X-VersionLab-Merge-Checklist': '1' },
     }),
   );
 }

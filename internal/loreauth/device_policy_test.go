@@ -11,7 +11,7 @@ func TestDeviceApprovalPolicyGatesBothProtocolsAndKeepsIssuedTokens(t *testing.T
 	h := newDeviceHarness(t)
 	open := true
 	h.service.deviceApprovalAllowed = func() bool { return open }
-	const client = "sourcelab"
+	const client = "versionlab"
 	const state = "fixture-device-client-state"
 	approved := h.authorize(t, client, ScopeRead)
 	pending := h.authorize(t, client, ScopeRead)

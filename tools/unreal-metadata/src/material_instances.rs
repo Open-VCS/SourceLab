@@ -176,7 +176,7 @@ mod tests {
 
     #[test]
     fn ue58_authored_material_instance_references_and_overrides() {
-        let Ok(root) = std::env::var("SOURCELAB_TEST_UNREAL_FIXTURES") else {
+        let Ok(root) = std::env::var("VERSIONLAB_TEST_UNREAL_FIXTURES") else {
             eprintln!("Skipping optional real Material Instance fixtures");
             return;
         };

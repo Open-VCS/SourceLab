@@ -136,7 +136,7 @@
   }
 </script>
 
-<svelte:head><title>Team invitations · SourceLab</title></svelte:head>
+<svelte:head><title>Team invitations · VersionLab</title></svelte:head>
 
 <DashboardSubpage title="Team invitations" intro="Accept or decline invitations, or invite an existing account to a team you own.">
   <div class="links">

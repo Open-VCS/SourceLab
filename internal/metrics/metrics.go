@@ -1,4 +1,4 @@
-// Package metrics owns SourceLab's isolated, opt-in Prometheus registry.
+// Package metrics owns VersionLab's isolated, opt-in Prometheus registry.
 package metrics
 
 import (
@@ -63,21 +63,21 @@ type Metrics struct {
 }
 
 func newMetrics() *Metrics {
-	const namespace = "sourcelab"
+	const namespace = "versionlab"
 	m := &Metrics{
 		registry: prometheus.NewRegistry(),
 		requests: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Namespace: namespace, Name: "http_requests_total",
-			Help: "Completed requests on the main SourceLab HTTP listener by HTTP status class.",
+			Help: "Completed requests on the main VersionLab HTTP listener by HTTP status class.",
 		}, []string{"status_class"}),
 		duration: prometheus.NewHistogram(prometheus.HistogramOpts{
 			Namespace: namespace, Name: "http_request_duration_seconds",
-			Help:    "Time spent serving completed requests on the main SourceLab HTTP listener.",
+			Help:    "Time spent serving completed requests on the main VersionLab HTTP listener.",
 			Buckets: []float64{.005, .025, .05, .1, .25, .5, 1, 2.5, 5, 15, 60},
 		}),
 		inFlight: prometheus.NewGauge(prometheus.GaugeOpts{
 			Namespace: namespace, Name: "http_requests_in_flight",
-			Help: "Requests currently being served on the main SourceLab HTTP listener.",
+			Help: "Requests currently being served on the main VersionLab HTTP listener.",
 		}),
 		probes: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Namespace: namespace, Name: "readiness_checks_total",
@@ -187,7 +187,7 @@ func Start(address string, currentToken func() string) (*Metrics, func(), error)
 	go func() {
 		defer close(done)
 		if err := server.Serve(listener); !errors.Is(err, http.ErrServerClosed) {
-			log.Print("sourcelab: Prometheus metrics listener stopped unexpectedly")
+			log.Print("versionlab: Prometheus metrics listener stopped unexpectedly")
 		}
 	}()
 	return m, func() {

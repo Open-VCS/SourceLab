@@ -46,7 +46,7 @@
 
 <section aria-labelledby="merge-governance-heading">
   <h2 id="merge-governance-heading">Merge policies</h2>
-  <p>Set a minimum number of independent approvals for pull requests merged through SourceLab. This does not change native Lore branch protection.</p>
+  <p>Set a minimum number of independent approvals for pull requests merged through VersionLab. This does not change native Lore branch protection.</p>
   {#if loading}<p role="status">Loading merge policies…</p>{/if}
   {#if error}<p role="alert">{error}</p>{/if}
   {#if policy}

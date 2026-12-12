@@ -65,7 +65,7 @@ func documentedPatterns(t *testing.T) map[string]string {
 		"../workdirectory",
 		"../workfeed",
 		"../workqueue",
-		"../../cmd/sourcelab",
+		"../../cmd/versionlab",
 	}
 	patterns := make(map[string]string)
 	for _, dir := range dirs {

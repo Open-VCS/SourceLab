@@ -204,7 +204,7 @@ func TestSQLRepositoryAccessReflectsVisibilityAndArchiveChanges(t *testing.T) {
 	access := SQLRepositoryAccess{DB: db}
 	ctx := context.Background()
 
-	// Visibility changes are read live from SourceLab's database.
+	// Visibility changes are read live from VersionLab's database.
 	if got, err := access.Permissions(ctx, "erin", "urc-abc"); err != nil || len(got) != 0 {
 		t.Fatalf("private permissions = %v, %v", got, err)
 	}

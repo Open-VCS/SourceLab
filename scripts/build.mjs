@@ -38,8 +38,8 @@ try {
 
   log('Building backend...');
   await mkdir('.data/bin', { recursive: true });
-  await run('go', ['build', '-o', '.data/bin/sourcelab', './cmd/sourcelab']);
-  await run('go', ['build', '-o', '.data/bin/sourcelabctl', './cmd/sourcelabctl']);
+  await run('go', ['build', '-o', '.data/bin/versionlab', './cmd/versionlab']);
+  await run('go', ['build', '-o', '.data/bin/versionlabctl', './cmd/versionlabctl']);
   log('Backend build succeeded');
 } catch (e) {
   error(e.message);

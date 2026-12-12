@@ -47,14 +47,14 @@
     <button type="button" disabled={loading} onclick={() => { refresh += 1; }}>Refresh status</button>
   </div>
   {#if error}
-    <p role="status">SourceLab couldn’t check backup status. Refresh to try again.</p>
+    <p role="status">VersionLab couldn’t check backup status. Refresh to try again.</p>
   {:else if !status}
     <p role="status">Checking backup status…</p>
   {:else}
     <dl>
       <div><dt>Schedule</dt><dd>{status.enabled ? 'Enabled' : 'Disabled'}</dd></div>
       <div><dt>Backup method</dt><dd>{status.mode === 'incremental' ? 'Incremental (restic)' : 'Full archive (compressed tar)'}</dd></div>
-      <div><dt>Runner</dt><dd>{status.runner === 'offline_host' ? 'Host scheduler (SourceLab stopped)' : 'SourceLab (online)'}</dd></div>
+      <div><dt>Runner</dt><dd>{status.runner === 'offline_host' ? 'Host scheduler (VersionLab stopped)' : 'VersionLab (online)'}</dd></div>
       <div><dt>Outcome</dt><dd>{outcomes[status.result]}</dd></div>
       <div><dt>Next scheduled time</dt><dd>{datetime(status.next_run_at, 'Not scheduled')}</dd></div>
       <div><dt>Last attempted</dt><dd>{datetime(status.last_attempt_at, 'Never')}</dd></div>
@@ -65,7 +65,7 @@
       <p>Automatic database archives do not include Lore repository history. Keep an off-host copy for disaster recovery.</p>
     {/if}
     {#if status.runner === 'offline_host'}
-      <p>A host scheduler must be configured. It stops SourceLab before copying Lore storage and restarts it afterwards.</p>
+      <p>A host scheduler must be configured. It stops VersionLab before copying Lore storage and restarts it afterwards.</p>
     {/if}
     {#if status.mode === 'incremental'}
       <p>Incremental backups require restic, an initialized backup repository, and a password file configured on the server.</p>

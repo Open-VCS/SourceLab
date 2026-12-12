@@ -109,9 +109,9 @@ export function parseRepositoryHTML(tree: Root, scope: string): { nodes: Element
  * has no CORS support. Only our public dogfood badge has a documented
  * Shields equivalent; do not send an arbitrary GitHub repo/branch to Shields. */
 export function trustedReadmeBadge(src: string): string | null {
-  const sourceLabCI = 'https://github.com/Open-VCS/SourceLab/actions/workflows/ci.yml/badge.svg';
-  if (src === `${sourceLabCI}?branch=main` || src === `${sourceLabCI}?branch=Dev`) {
-    return 'https://img.shields.io/github/actions/workflow/status/Open-VCS/SourceLab/ci.yml?branch=main';
+  const VersionLabCI = 'https://github.com/Open-VCS/VersionLab/actions/workflows/ci.yml/badge.svg';
+  if (src === `${VersionLabCI}?branch=main` || src === `${VersionLabCI}?branch=Dev`) {
+    return 'https://img.shields.io/github/actions/workflow/status/Open-VCS/VersionLab/ci.yml?branch=main';
   }
   return /^https:\/\/img\.shields\.io\/badge\/[A-Za-z0-9_]{1,64}-[A-Za-z0-9_]{1,64}-[A-Za-z0-9]{1,20}$/.test(src) ? src : null;
 }

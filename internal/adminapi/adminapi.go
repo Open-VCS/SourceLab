@@ -34,12 +34,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Open-VCS/SourceLab/internal/authapi"
-	"github.com/Open-VCS/SourceLab/internal/backup"
-	"github.com/Open-VCS/SourceLab/internal/instance"
-	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
-	"github.com/Open-VCS/SourceLab/internal/instanceusage"
-	"github.com/Open-VCS/SourceLab/internal/store"
+	"github.com/Open-VCS/VersionLab/internal/authapi"
+	"github.com/Open-VCS/VersionLab/internal/backup"
+	"github.com/Open-VCS/VersionLab/internal/instance"
+	"github.com/Open-VCS/VersionLab/internal/instanceconfig"
+	"github.com/Open-VCS/VersionLab/internal/instanceusage"
+	"github.com/Open-VCS/VersionLab/internal/store"
 	"gorm.io/gorm"
 )
 
@@ -231,7 +231,7 @@ func (s *server) updateSettings(w http.ResponseWriter, r *http.Request) {
 			writeInternal(w, err)
 			return
 		}
-		log.Printf("sourcelab: instance_admin_audit actor=%s action=update_settings", actorID)
+		log.Printf("versionlab: instance_admin_audit actor=%s action=update_settings", actorID)
 		writeJSON(w, http.StatusOK, settingsResponseFrom(settings))
 		return
 	}
@@ -264,7 +264,7 @@ func (s *server) updateSettings(w http.ResponseWriter, r *http.Request) {
 	}
 
 	log.Printf(
-		"sourcelab: instance_admin_audit actor=%s action=update_settings registration=%t authentication_required=%t visibility=%s",
+		"versionlab: instance_admin_audit actor=%s action=update_settings registration=%t authentication_required=%t visibility=%s",
 		actorID,
 		settings.AllowPublicRegistration,
 		settings.RequireAuthentication,
@@ -424,7 +424,7 @@ func (s *server) createUser(w http.ResponseWriter, r *http.Request) {
 	}
 
 	log.Printf(
-		"sourcelab: instance_admin_audit actor=%s action=create_user target=%s is_admin=%t",
+		"versionlab: instance_admin_audit actor=%s action=create_user target=%s is_admin=%t",
 		actorID, user.ID, user.IsAdmin,
 	)
 	created, err := s.findUser(r.Context(), user.ID)
@@ -467,7 +467,7 @@ func (s *server) updateUser(w http.ResponseWriter, r *http.Request) {
 	}
 
 	log.Printf(
-		"sourcelab: instance_admin_audit actor=%s action=update_user target=%s is_admin=%t suspended=%t",
+		"versionlab: instance_admin_audit actor=%s action=update_user target=%s is_admin=%t suspended=%t",
 		actorID, targetID, updated.IsAdmin, updated.Suspended,
 	)
 	writeJSON(w, http.StatusOK, updated.response())
@@ -524,7 +524,7 @@ func (s *server) deleteUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	log.Printf("sourcelab: instance_admin_audit actor=%s action=delete_user target=%s", actorID, targetID)
+	log.Printf("versionlab: instance_admin_audit actor=%s action=delete_user target=%s", actorID, targetID)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -575,7 +575,7 @@ func writeError(w http.ResponseWriter, status int, message string) {
 
 func writeInternal(w http.ResponseWriter, err error) {
 	// Keep database details out of responses; operators get the server log.
-	log.Printf("sourcelab: adminapi internal error: %v", err)
+	log.Printf("versionlab: adminapi internal error: %v", err)
 	writeError(w, http.StatusInternalServerError, "internal error")
 }
 

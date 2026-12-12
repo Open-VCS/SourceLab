@@ -7,13 +7,13 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Open-VCS/SourceLab/config"
+	"github.com/Open-VCS/VersionLab/config"
 )
 
 func TestUpstreamCLI(t *testing.T) {
-	binary := os.Getenv("SOURCELAB_TEST_LORE")
+	binary := os.Getenv("VERSIONLAB_TEST_LORE")
 	if binary == "" {
-		t.Skip("set SOURCELAB_TEST_LORE to the upstream Lore executable")
+		t.Skip("set VERSIONLAB_TEST_LORE to the upstream Lore executable")
 	}
 	cli, err := Open(binary)
 	if err != nil {
@@ -27,7 +27,7 @@ func TestUpstreamCLI(t *testing.T) {
 	}
 	t.Log(version)
 	dir := t.TempDir()
-	id, err := cli.Create(ctx, dir, "sourcelab-integration")
+	id, err := cli.Create(ctx, dir, "versionlab-integration")
 	if err != nil {
 		t.Fatal(err)
 	}

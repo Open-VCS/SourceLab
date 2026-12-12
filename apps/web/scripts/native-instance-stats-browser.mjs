@@ -5,8 +5,8 @@ const [origin] = process.argv.slice(2);
 const expect = baseExpect.configure({ timeout: 12_000 });
 const browser = await chromium.launch({
   args: ['--no-sandbox'],
-  ...(process.env.SOURCELAB_TEST_CHROMIUM
-    ? { executablePath: process.env.SOURCELAB_TEST_CHROMIUM }
+  ...(process.env.VERSIONLAB_TEST_CHROMIUM
+    ? { executablePath: process.env.VERSIONLAB_TEST_CHROMIUM }
     : {}),
 });
 const password = 'disposable-stats-fixture-password';

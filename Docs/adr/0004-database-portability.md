@@ -6,7 +6,7 @@ Accepted
 
 ## Context
 
-SourceLab targets SQLite, PostgreSQL, MySQL, and MariaDB. The architecture requires schema creation that works on all four engines without maintaining separate schemas.
+VersionLab targets SQLite, PostgreSQL, MySQL, and MariaDB. The architecture requires schema creation that works on all four engines without maintaining separate schemas.
 
 ## Decision
 
@@ -54,7 +54,7 @@ A fresh schema and representative metadata workflows must be tested against:
 - SQLite;
 - PostgreSQL;
 - MySQL;
-- each MariaDB release SourceLab claims to support.
+- each MariaDB release VersionLab claims to support.
 
 ## Consequences
 

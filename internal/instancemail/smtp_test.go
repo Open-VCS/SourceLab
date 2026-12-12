@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Open-VCS/SourceLab/internal/testfixture"
+	"github.com/Open-VCS/VersionLab/internal/testfixture"
 )
 
 func TestSMTPTestDeliveryVerifiesTLSAndHasExactRecipient(t *testing.T) {

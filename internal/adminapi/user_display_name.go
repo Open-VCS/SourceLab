@@ -7,7 +7,7 @@ import (
 	"log"
 	"net/http"
 
-	"github.com/Open-VCS/SourceLab/internal/store"
+	"github.com/Open-VCS/VersionLab/internal/store"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -56,6 +56,6 @@ func (s *server) updateUserDisplayName(w http.ResponseWriter, r *http.Request) {
 		s.writeUserError(w, err)
 		return
 	}
-	log.Printf("sourcelab: instance_admin_audit actor=%s action=update_user_display_name target=%s", actorID, id.String())
+	log.Printf("versionlab: instance_admin_audit actor=%s action=update_user_display_name target=%s", actorID, id.String())
 	w.WriteHeader(http.StatusNoContent)
 }

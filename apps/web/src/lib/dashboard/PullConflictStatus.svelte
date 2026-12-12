@@ -48,7 +48,7 @@
       <div role="status" aria-atomic="true">
         {#if checking}
           <strong>Checking for merge conflicts…</strong>
-          <p>SourceLab is asking Lore to check the reviewed revisions without changing either branch.</p>
+          <p>VersionLab is asking Lore to check the reviewed revisions without changing either branch.</p>
         {:else if result?.state === 'conflicting'}
           <strong>{result.count} conflicted {result.count === 1 ? 'file' : 'files'}</strong>
           <p>{result.detail}</p>
@@ -60,7 +60,7 @@
           <p>{result.detail}</p>
         {:else}
           <strong>Merge conflicts not checked</strong>
-          <p>{result?.detail ?? (failed ? 'SourceLab could not read the native Lore conflict check.' : 'This pull request does not have verified native revisions.')}</p>
+          <p>{result?.detail ?? (failed ? 'VersionLab could not read the native Lore conflict check.' : 'This pull request does not have verified native revisions.')}</p>
         {/if}
       </div>
       {#if supported}

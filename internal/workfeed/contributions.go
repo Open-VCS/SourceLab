@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Open-VCS/SourceLab/internal/accountnamespace"
-	"github.com/Open-VCS/SourceLab/internal/repositoryacl"
+	"github.com/Open-VCS/VersionLab/internal/accountnamespace"
+	"github.com/Open-VCS/VersionLab/internal/repositoryacl"
 	"gorm.io/gorm"
 )
 
@@ -125,7 +125,7 @@ func loadContributions(ctx context.Context, db *gorm.DB, username, viewer, from,
 			if i != 0 {
 				q.WriteString(" UNION ALL ")
 			}
-			// SourceLab stores timestamps in UTC. Date-string bounds retain
+			// VersionLab stores timestamps in UTC. Date-string bounds retain
 			// indexed timestamps and accept both ISO and legacy space delimiters.
 			date := "SUBSTR(" + source.occurredAt + ", 1, 10)"
 			fmt.Fprintf(&q, `SELECT '%s' AS kind, %s AS event_id, %s AS title,

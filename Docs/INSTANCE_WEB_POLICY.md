@@ -2,7 +2,7 @@
 
 To publish an instance policy, open **Administration → Settings → Account and
 access**, enter your own Terms of Service and Privacy Policy as Markdown, and
-save. The text is public at `/terms`, and SourceLab does not supply legal text.
+save. The text is public at `/terms`, and VersionLab does not supply legal text.
 Images and raw HTML are not executed by the policy renderer. The policy is
 plain configuration, so do not include secrets or private data.
 
@@ -16,13 +16,13 @@ account and explicit acceptance of this exact document. Existing sessions
 must accept as well; signing in or registering never accepts automatically.
 Administrators are subject to the same rule. Editing the Markdown creates a
 different revision. Reverting to exactly the same text recognizes that
-previous acceptance rather than creating a second timestamp. SourceLab stores
+previous acceptance rather than creating a second timestamp. VersionLab stores
 the user ID, SHA-256 document revision and original acceptance time.
 
 Users can still read the policy, sign in, accept or sign out from its page.
 Loss of browser access is recoverable by accepting the policy or temporarily
-setting `SOURCELAB_REQUIRE_WEB_POLICY_ACCEPTANCE=false` in the deployment and
-restarting. In `sourcelab.toml`, the settings are:
+setting `VERSIONLAB_REQUIRE_WEB_POLICY_ACCEPTANCE=false` in the deployment and
+restarting. In `versionlab.toml`, the settings are:
 
 - `authentication.require_web_policy_acceptance`
 - `authentication.web_policy_markdown`

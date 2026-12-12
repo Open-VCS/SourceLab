@@ -21,17 +21,17 @@ Open **Pull request rules** from Settings to enable pull requests, require
 independent reviewer approvals, or configure the default merge-commit message.
 A requirement of zero preserves the existing policy. Only the latest decision
 from each eligible person counts, self-approval does not count, and unresolved
-change requests still block. These settings are enforced by SourceLab’s web
+change requests still block. These settings are enforced by VersionLab’s web
 merge. They are not branch protection for a push performed directly in Lore.
 
-Leave the message template blank to keep SourceLab’s default. Supported
+Leave the message template blank to keep VersionLab’s default. Supported
 placeholders are `%{title}`, `%{id}`, `%{source_branch}` and
-`%{target_branch}`. SourceLab passes the resulting plain text as the
+`%{target_branch}`. VersionLab passes the resulting plain text as the
 message for the stock Lore merge.
 
 ## Usage
 
-Open **Usage** in the same repository sidebar. SourceLab measures the tracked
+Open **Usage** in the same repository sidebar. VersionLab measures the tracked
 files at the native default branch’s displayed immutable revision. The
 **Locations** view groups sizes by top-level folder or root files.
 **File types** groups the same files by their final filename extension:

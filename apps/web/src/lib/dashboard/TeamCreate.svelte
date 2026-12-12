@@ -49,7 +49,7 @@
   </button>
   <form id="new-team" hidden={!expanded} onsubmit={create}>
     <h2>Create a team</h2>
-    <p>You’ll be its owner. Add members from their existing SourceLab accounts after creating it.</p>
+    <p>You’ll be its owner. Add members from their existing VersionLab accounts after creating it.</p>
     <label>Team name
       <input bind:this={formInput} bind:value={name} required maxlength="255" disabled={saving} />
     </label>

@@ -21,8 +21,8 @@ const fetchAPI = async (path: string, init: RequestInit): Promise<Response> => {
     },
   });
 
-  if (response.status === 403 && response.headers.get('X-SourceLab-Web-Policy') === 'required' && typeof window !== 'undefined') {
-    window.dispatchEvent(new Event('sourcelab:web-policy-required'));
+  if (response.status === 403 && response.headers.get('X-VersionLab-Web-Policy') === 'required' && typeof window !== 'undefined') {
+    window.dispatchEvent(new Event('versionlab:web-policy-required'));
   }
   return response;
 };

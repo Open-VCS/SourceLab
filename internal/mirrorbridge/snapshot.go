@@ -21,6 +21,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/Open-VCS/VersionLab/internal/brandmigration"
 	"golang.org/x/text/cases"
 	"golang.org/x/text/unicode/norm"
 )
@@ -120,7 +121,7 @@ func (s Snapshot) DigestContext(ctx context.Context) (string, error) {
 		return "", err
 	}
 	h := sha256.New()
-	io.WriteString(h, "sourcelab-mirror-tree-v1\x00")
+	io.WriteString(h, brandmigration.MirrorTreeContext)
 	for _, f := range files {
 		_ = binary.Write(h, binary.BigEndian, uint64(len(f.Path)))
 		io.WriteString(h, f.Path)
@@ -219,7 +220,7 @@ func sourceMessage(s Snapshot) (string, error) {
 		s.VCS == "git" && !validRevision(s.Revision, 40, 64) || s.VCS == "lore" && !validRevision(s.Revision, 64) {
 		return "", errors.New("mirror source must have an immutable revision")
 	}
-	return "Mirror " + s.VCS + " snapshot\n\nSourceLab-Mirror-Source: " + s.VCS + ":" + s.Revision, nil
+	return "Mirror " + s.VCS + " snapshot\n\nVersionLab-Mirror-Source: " + s.VCS + ":" + s.Revision, nil
 }
 
 type limited struct {
@@ -272,6 +273,6 @@ func git(ctx context.Context, dir, index string, limit int, input io.Reader, arg
 	if index != "" {
 		env = append(env, "GIT_INDEX_FILE="+index)
 	}
-	fixed := []string{"--no-pager", "-c", "core.hooksPath=" + os.DevNull, "-c", "core.fsmonitor=false", "-c", "gc.auto=0", "-c", "user.name=SourceLab Mirror", "-c", "user.email=mirror@sourcelab.invalid", "-c", "commit.gpgSign=false"}
+	fixed := []string{"--no-pager", "-c", "core.hooksPath=" + os.DevNull, "-c", "core.fsmonitor=false", "-c", "gc.auto=0", "-c", "user.name=VersionLab Mirror", "-c", "user.email=mirror@versionlab.invalid", "-c", "commit.gpgSign=false"}
 	return command(ctx, "git", dir, 0, limit, input, env, append(fixed, args...)...)
 }

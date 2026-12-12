@@ -1,4 +1,4 @@
-# SourceLab production-readiness drills
+# VersionLab production-readiness drills
 
 Use disposable instances to validate recovery and upgrades before trusting a
 backup policy. Archive verification proves that the archive matches its
@@ -7,21 +7,21 @@ or that the archive was taken at a consistent point across stores.
 
 ## Repeatable SQLite upgrade and restore drill
 
-From a full SourceLab Git checkout with both commits present and the Go version
+From a full VersionLab Git checkout with both commits present and the Go version
 listed in `go.mod`, run:
 
 ```sh
-SOURCELAB_TEST_LORE=/absolute/path/to/lore \
-SOURCELAB_TEST_LORESERVER=/absolute/path/to/loreserver \
+VERSIONLAB_TEST_LORE=/absolute/path/to/lore \
+VERSIONLAB_TEST_LORESERVER=/absolute/path/to/loreserver \
 bash scripts/test-source-restore-drill.sh
 ```
 
 Use the official, unmodified binaries at the version pinned by
-`config/lore.version`. This drill builds the earlier SourceLab from
-[commit 1d01915](https://github.com/Open-VCS/SourceLab/commit/1d01915e8c9bbb2ca0025ff68d59cffc0dabf615)
+`config/lore.version`. This drill builds the earlier VersionLab from
+commit `1d01915e8c9bbb2ca0025ff68d59cffc0dabf615`
 (the database CI matrix, before browser credentials were hashed at rest) and
 builds the new binary from the current checkout. Use a clean checkout for a
-reproducible comparison. An alternate `SOURCELAB_DRILL_BASELINE` must be an
+reproducible comparison. An alternate `VERSIONLAB_DRILL_BASELINE` must be an
 older commit in that checkout's history using the same Lore version and the
 pre-digest browser session schema. This is not an upgrade test across Lore
 binary releases.
@@ -32,9 +32,9 @@ It accepts no live database URL, instance URL, backup path or credential.
 Go may need to download build dependencies on the first run. In order it:
 
 1. Starts the old binary and creates a user, Team, project and private
-   repository through SourceLab. Records two real native Lore revisions,
+   repository through VersionLab. Records two real native Lore revisions,
    legacy web session credentials and a native credential.
-2. Gracefully stops SourceLab and its supervised native server, then backs up
+2. Gracefully stops VersionLab and its supervised native server, then backs up
    the SQLite database and both storage roots using the old binary.
 3. Uses the current binary to verify and dry-run the archive without writing
    recovery data, then restores to a fresh directory. Preserves the signing
@@ -67,23 +67,23 @@ included for each backup mode.
 
 ## PostgreSQL and TLS S3 package-recovery drill
 
-Run the following as a regular Linux user from a SourceLab checkout. Use the Go
+Run the following as a regular Linux user from a VersionLab checkout. Use the Go
 version in `go.mod`, `python3`, `curl` with SigV4 support, OpenSSL, matching
 PostgreSQL server and client tools (`initdb`, `postgres`, `pg_dump`, `psql` on
 `PATH`), and the [RustFS 1.0.7 release](https://github.com/rustfs/rustfs/releases/tag/1.0.7).
 
 ```sh
-SOURCELAB_TEST_RUSTFS=/absolute/path/to/rustfs \
+VERSIONLAB_TEST_RUSTFS=/absolute/path/to/rustfs \
 bash scripts/test-source-s3-recovery.sh
 ```
 
 The script starts a fresh PostgreSQL cluster and a RustFS server bound to
 random loopback ports, creates three empty databases and two private test
 buckets, and uses a generated TLS certificate trusted only by the drill. It
-starts no SourceLab or Lore service, accepts no production credentials or
+starts no VersionLab or Lore service, accepts no production credentials or
 destinations, and removes the local services and their scratch volumes when
 it exits. The Go tests exercise the actual backup/restore commands underneath
-the SourceLab CLI and test the equivalent SQLite and PostgreSQL paths.
+the VersionLab CLI and test the equivalent SQLite and PostgreSQL paths.
 
 On each SQL backend the fixture:
 
@@ -97,7 +97,7 @@ On each SQL backend the fixture:
    SQL remains uninstalled. It retries with the verified object store and
    checks the imported database references.
 
-This test is not an end-to-end SourceLab version upgrade on PostgreSQL, does
+This test is not an end-to-end VersionLab version upgrade on PostgreSQL, does
 not restore real Lore revisions from the PostgreSQL fixture's empty native
 roots, and does not qualify a public S3 provider. The SQLite/Lore upgrade
 drill above covers real native recovery; rehearse the combined deployment
@@ -109,7 +109,7 @@ data before signing off on that topology.
 [Stock Lore v0.15.0 server configuration](https://github.com/EpicGames/lore/blob/v0.15.0/docs/reference/lore-server-config.md#store-settings)
 documents separate mutable and immutable local stores with background disk
 flushes. We found no documented, supported `loreserver` or stock CLI
-checkpoint that atomically fences both stores and the independent SourceLab
+checkpoint that atomically fences both stores and the independent VersionLab
 SQL database. Reading an immutable revision through the Lore CLI is useful
 for verifying a recovered individual pin, but is not an instance backup.
 
@@ -117,5 +117,5 @@ A live SQLite database backup is supported, but it does not make a concurrent
 copy of repository files a consistent full-instance backup. Do not claim a
 point-in-time full backup by pausing a process, sleeping for a flush
 interval, or combining independent volume snapshots. For this managed local
-deployment, gracefully stop SourceLab and its supervised Lore server before
+deployment, gracefully stop VersionLab and its supervised Lore server before
 taking the backup, then test recovery with the stock client.

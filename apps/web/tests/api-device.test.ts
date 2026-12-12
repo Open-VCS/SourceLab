@@ -8,7 +8,7 @@ import {
 
 const authorizationPayload = {
   user_code: 'ABCD-EFGH',
-  client_id: 'sourcelab',
+  client_id: 'versionlab',
   scopes: ['lore:read', 'lore:write'],
   status: 'pending',
   expires_at: '2026-12-06T13:00:00Z',
@@ -21,7 +21,7 @@ const jsonResponse = (body: unknown, status = 200): Response =>
   });
 
 const clearCsrfCookie = (): void => {
-  document.cookie = 'sourcelab_csrf=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/';
+  document.cookie = 'versionlab_csrf=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/';
 };
 
 beforeEach(() => {
@@ -100,7 +100,7 @@ describe('fetchDeviceAuthorization', () => {
 
 describe('approveDevice', () => {
   it('posts the user code with the CSRF token', async () => {
-    document.cookie = 'sourcelab_csrf=csrf-value; path=/';
+    document.cookie = 'versionlab_csrf=csrf-value; path=/';
     const fetchMock = vi.fn(() =>
       Promise.resolve(jsonResponse({ user_code: 'ABCD-EFGH', status: 'approved' })),
     );
@@ -170,7 +170,7 @@ describe('approveDevice', () => {
 
 describe('denyDevice', () => {
   it('posts the denial with the CSRF token', async () => {
-    document.cookie = 'sourcelab_csrf=csrf-value; path=/';
+    document.cookie = 'versionlab_csrf=csrf-value; path=/';
     const fetchMock = vi.fn(() =>
       Promise.resolve(jsonResponse({ user_code: 'ABCD-EFGH', status: 'denied' })),
     );

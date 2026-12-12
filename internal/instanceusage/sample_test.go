@@ -21,7 +21,7 @@ func TestSnapshotCPURate(t *testing.T) {
 	}
 
 	for _, pair := range [][2]counters{
-		{new, counters{scope: "sourcelab_process", cpu: &initial}},
+		{new, counters{scope: "versionlab_process", cpu: &initial}},
 		{old, new},
 		{counters{scope: old.scope}, old},
 	} {

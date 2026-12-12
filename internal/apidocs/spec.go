@@ -2,14 +2,14 @@ package apidocs
 
 // openAPISpecJSON is the OpenAPI 3 description of the routes actually
 // registered by internal/{authapi,deviceapi,projectapi,issueapi,repoapi} plus the health
-// and diagnostics handlers owned by cmd/sourcelab. It is kept as a checked-in
+// and diagnostics handlers owned by cmd/versionlab. It is kept as a checked-in
 // JSON document so the served description can be inspected and diffed.
 const openAPISpecJSON = `{
   "openapi": "3.0.3",
   "info": {
-    "title": "SourceLab API",
+    "title": "VersionLab API",
     "version": "0.1.0",
-    "description": "SourceLab web API. Authentication uses the HttpOnly sourcelab_session cookie. Unsafe requests also require the X-CSRF-Token header (or _csrf query parameter) matching the sourcelab_csrf cookie, and an Origin header accepted by the configured allowed origins. Reads of public repositories (metadata, tree, file, history, compare, README, issues, labels, and milestones) are available anonymously; private repositories remain concealed with 404 for callers without a view grant, and writes always require authentication."
+    "description": "VersionLab web API. Authentication uses the HttpOnly versionlab_session cookie. Unsafe requests also require the X-CSRF-Token header (or _csrf query parameter) matching the versionlab_csrf cookie, and an Origin header accepted by the configured allowed origins. Reads of public repositories (metadata, tree, file, history, compare, README, issues, labels, and milestones) are available anonymously; private repositories remain concealed with 404 for callers without a view grant, and writes always require authentication."
   },
   "servers": [
     { "url": "/" }
@@ -31,18 +31,18 @@ const openAPISpecJSON = `{
   ],
   "components": {
     "securitySchemes": {
-      "revisionStatusBearer": { "type": "http", "scheme": "bearer", "description": "One-time-issued SourceLab credential restricted to revision-status reporting for a repository and check context." },
+      "revisionStatusBearer": { "type": "http", "scheme": "bearer", "description": "One-time-issued VersionLab credential restricted to revision-status reporting for a repository and check context." },
       "sessionCookie": {
         "type": "apiKey",
         "in": "cookie",
-        "name": "sourcelab_session",
+        "name": "versionlab_session",
         "description": "HttpOnly session cookie issued by /api/v1/auth/register and /api/v1/auth/login. Unsafe requests additionally require the X-CSRF-Token header and an allowed Origin."
       },
       "csrfToken": {
         "type": "apiKey",
         "in": "header",
         "name": "X-CSRF-Token",
-        "description": "Synchronizer token from the sourcelab_csrf cookie. Required for POST, PUT, PATCH, and DELETE requests authenticated with the session cookie."
+        "description": "Synchronizer token from the versionlab_csrf cookie. Required for POST, PUT, PATCH, and DELETE requests authenticated with the session cookie."
       }
     },
     "parameters": {
@@ -50,7 +50,7 @@ const openAPISpecJSON = `{
         "name": "X-CSRF-Token",
         "in": "header",
         "required": true,
-        "description": "CSRF token matching the sourcelab_csrf cookie.",
+        "description": "CSRF token matching the versionlab_csrf cookie.",
         "schema": { "type": "string" }
       },
       "TeamNamespaceID": {
@@ -405,7 +405,7 @@ const openAPISpecJSON = `{
         "required": ["user_code", "client_id", "scopes", "status", "expires_at"],
         "properties": {
           "user_code": { "type": "string", "example": "ABCD-EFGH" },
-          "client_id": { "type": "string", "example": "sourcelab" },
+          "client_id": { "type": "string", "example": "versionlab" },
           "scopes": { "type": "array", "items": { "type": "string", "enum": ["lore:read", "lore:write"] } },
           "status": { "type": "string", "enum": ["pending", "approved", "denied", "consumed", "expired"] },
           "expires_at": { "type": "string", "format": "date-time" },
@@ -462,7 +462,7 @@ const openAPISpecJSON = `{
         "required": ["role"],
         "oneOf": [{ "required": ["user_id"] }, { "required": ["username"] }],
         "properties": {
-          "username": { "type": "string", "description": "Exact username of an existing active SourceLab account." },
+          "username": { "type": "string", "description": "Exact username of an existing active VersionLab account." },
           "user_id": { "type": "string", "format": "uuid" },
           "role": { "type": "string", "enum": ["guest", "reporter", "developer", "maintainer"] }
         }
@@ -645,9 +645,9 @@ const openAPISpecJSON = `{
         "properties": {
           "invalidate_approvals_on_source_refresh": { "type": "boolean", "default": true },
           "pulls_enabled": { "type": "boolean", "default": true },
-          "minimum_approvals": { "type": "integer", "minimum": 0, "maximum": 20, "default": 0, "description": "Number of distinct current participants (other than the author) who must approve a SourceLab web merge." },
-          "required_check_contexts": { "type": "array", "uniqueItems": true, "maxItems": 20, "items": { "type": "string", "maxLength": 80 }, "description": "Contexts that must report success for the current source pin before a SourceLab web merge. An empty array clears this rule." },
-          "merge_message_template": { "type": "string", "maxLength": 1000, "default": "", "description": "Default message for new SourceLab web merges. Blank uses the built-in message. Variables: %{title}, %{id}, %{source_branch}, %{target_branch}." }
+          "minimum_approvals": { "type": "integer", "minimum": 0, "maximum": 20, "default": 0, "description": "Number of distinct current participants (other than the author) who must approve a VersionLab web merge." },
+          "required_check_contexts": { "type": "array", "uniqueItems": true, "maxItems": 20, "items": { "type": "string", "maxLength": 80 }, "description": "Contexts that must report success for the current source pin before a VersionLab web merge. An empty array clears this rule." },
+          "merge_message_template": { "type": "string", "maxLength": 1000, "default": "", "description": "Default message for new VersionLab web merges. Blank uses the built-in message. Variables: %{title}, %{id}, %{source_branch}, %{target_branch}." }
         }
       },
       "RepositoryPullSettingsUpdate": {
@@ -657,9 +657,9 @@ const openAPISpecJSON = `{
         "properties": {
           "invalidate_approvals_on_source_refresh": { "type": "boolean" },
           "pulls_enabled": { "type": "boolean", "default": true },
-          "minimum_approvals": { "type": "integer", "minimum": 0, "maximum": 20, "default": 0, "description": "Number of distinct current participants (other than the author) who must approve a SourceLab web merge." },
-          "required_check_contexts": { "type": "array", "uniqueItems": true, "maxItems": 20, "items": { "type": "string", "maxLength": 80 }, "description": "Contexts that must report success for the current source pin before a SourceLab web merge. An empty array clears this rule." },
-          "merge_message_template": { "type": "string", "maxLength": 1000, "default": "", "description": "Default message for new SourceLab web merges. Blank uses the built-in message. Variables: %{title}, %{id}, %{source_branch}, %{target_branch}." }
+          "minimum_approvals": { "type": "integer", "minimum": 0, "maximum": 20, "default": 0, "description": "Number of distinct current participants (other than the author) who must approve a VersionLab web merge." },
+          "required_check_contexts": { "type": "array", "uniqueItems": true, "maxItems": 20, "items": { "type": "string", "maxLength": 80 }, "description": "Contexts that must report success for the current source pin before a VersionLab web merge. An empty array clears this rule." },
+          "merge_message_template": { "type": "string", "maxLength": 1000, "default": "", "description": "Default message for new VersionLab web merges. Blank uses the built-in message. Variables: %{title}, %{id}, %{source_branch}, %{target_branch}." }
         }
       },
       "RepositorySettings": {
@@ -1161,7 +1161,7 @@ const openAPISpecJSON = `{
         "required": ["name", "allow_public_registration", "allow_invitation_registration", "allow_user_repository_creation", "allow_user_team_creation", "allow_user_access_group_creation", "allow_user_public_visibility", "default_repository_visibility"],
         "properties": {
           "minimum_password_length": { "type": "integer", "minimum": 8, "maximum": 128, "description": "Minimum Unicode code points for newly written local passwords." },
-          "name": { "type": "string", "description": "Public name of this SourceLab instance." },
+          "name": { "type": "string", "description": "Public name of this VersionLab instance." },
           "allow_public_registration": { "type": "boolean" },
           "allow_invitation_registration": { "type": "boolean" },
           "allow_user_public_visibility": { "type": "boolean", "description": "Whether non-instance-administrators may create a public repository or change a private repository to public, subject to existing project and repository permissions." },
@@ -1199,7 +1199,7 @@ const openAPISpecJSON = `{
           "read_only_reason": { "type": "string", "description": "Operator guidance for a locked setting. Does not disclose secret values." },
           "sensitive": { "type": "boolean", "description": "Sensitive settings omit value and default even for administrators." },
           "restart_required": { "type": "boolean" },
-          "restart_pending": { "type": "boolean", "description": "A saved value will not take effect until SourceLab restarts." }
+          "restart_pending": { "type": "boolean", "description": "A saved value will not take effect until VersionLab restarts." }
         }
       },
       "InstanceConfiguration": {
@@ -1270,7 +1270,7 @@ const openAPISpecJSON = `{
         "properties": {
           "instance_name": { "type": "string" },
           "allow_public_registration": { "type": "boolean", "description": "When false, self-service registration requires an enabled, valid invitation, or is refused." },
-          "require_authentication": { "type": "boolean", "description": "When true, SourceLab requires authentication for anonymous browsing." },
+          "require_authentication": { "type": "boolean", "description": "When true, VersionLab requires authentication for anonymous browsing." },
           "default_repository_visibility": { "type": "string", "enum": ["public", "private"], "description": "Visibility applied when a repository is created without an explicit value." }
         }
       },
@@ -1329,9 +1329,9 @@ const openAPISpecJSON = `{
         "required": ["sampled_at", "scope", "cpu_percent", "memory_bytes", "memory_limit_bytes", "http_response_bytes_per_second", "storage"],
         "properties": {
           "sampled_at": { "type": "string", "format": "date-time" },
-          "scope": { "type": "string", "enum": ["linux_cgroup_v2", "sourcelab_process", "unavailable"] },
+          "scope": { "type": "string", "enum": ["linux_cgroup_v2", "versionlab_process", "unavailable"] },
           "cpu_percent": { "type": "number", "minimum": 0, "nullable": true, "description": "100 represents one fully used logical CPU. Null before two comparable samples or if unavailable." },
-          "http_response_bytes_per_second": { "type": "number", "minimum": 0, "nullable": true, "description": "Completed SourceLab HTTP response body bytes per second; excludes native Lore and network overhead." },
+          "http_response_bytes_per_second": { "type": "number", "minimum": 0, "nullable": true, "description": "Completed VersionLab HTTP response body bytes per second; excludes native Lore and network overhead." },
           "memory_bytes": { "type": "integer", "format": "int64", "minimum": 0, "nullable": true },
           "memory_limit_bytes": { "type": "integer", "format": "int64", "minimum": 0, "nullable": true },
           "storage": {
@@ -2302,7 +2302,7 @@ const openAPISpecJSON = `{
         "tags": ["auth"],
         "summary": "Register a user and start a session",
         "operationId": "register",
-        "description": "The request must carry an allowed Origin header. On success the sourcelab_session and sourcelab_csrf cookies are set.",
+        "description": "The request must carry an allowed Origin header. On success the versionlab_session and versionlab_csrf cookies are set.",
         "security": [],
         "requestBody": {
           "required": true,
@@ -2334,14 +2334,14 @@ const openAPISpecJSON = `{
       "post": {"tags": ["auth"], "summary":"Complete a verified external web sign-in or account link", "operationId":"webOIDCComplete", "security":[], "description":"Same-origin POST, requiring a pending browser proof. Local MFA applies at sign-in; linking requires the original authenticated session and its CSRF token.","responses":{"204":{"description":"Completed."},"401":{"description":"Invalid or expired proof, or local MFA required."},"429":{"description":"Authentication rate limit."}}}
     },
     "/api/v1/auth/oidc/unlink": {
-      "post": {"tags": ["auth"], "summary":"Remove the linked external identity and revoke its SourceLab sessions", "operationId":"webOIDCUnlink", "parameters":[{"$ref":"#/components/parameters/CSRFToken"}], "responses":{"204":{"description":"External identity and derived local sessions removed."},"401":{"description":"Local password and applicable MFA reauthentication required."},"404":{"description":"No external identity linked."}}}
+      "post": {"tags": ["auth"], "summary":"Remove the linked external identity and revoke its VersionLab sessions", "operationId":"webOIDCUnlink", "parameters":[{"$ref":"#/components/parameters/CSRFToken"}], "responses":{"204":{"description":"External identity and derived local sessions removed."},"401":{"description":"Local password and applicable MFA reauthentication required."},"404":{"description":"No external identity linked."}}}
     },
     "/api/v1/auth/login": {
       "post": {
         "tags": ["auth"],
         "summary": "Log in and start a session",
         "operationId": "login",
-        "description": "The request must carry an allowed Origin header. On success the sourcelab_session and sourcelab_csrf cookies are set.",
+        "description": "The request must carry an allowed Origin header. On success the versionlab_session and versionlab_csrf cookies are set.",
         "security": [],
         "requestBody": {
           "required": true,
@@ -2461,7 +2461,7 @@ const openAPISpecJSON = `{
       "get": {
         "tags": ["auth"],
         "summary": "Review a pending device authorization",
-        "description": "Browser approval step for RFC 8628 device login. Requires a signed-in SourceLab session; the response never includes device code hashes, approving user IDs, or token metadata.",
+        "description": "Browser approval step for RFC 8628 device login. Requires a signed-in VersionLab session; the response never includes device code hashes, approving user IDs, or token metadata.",
         "operationId": "getDeviceAuthorization",
         "parameters": [
           {
@@ -3327,7 +3327,7 @@ const openAPISpecJSON = `{
       },
       "put": {
         "tags": ["repositories"],
-        "summary": "Watch a readable repository for new SourceLab web collaboration",
+        "summary": "Watch a readable repository for new VersionLab web collaboration",
         "operationId": "watchRepository",
         "parameters": [ { "$ref": "#/components/parameters/RepoID" }, { "$ref": "#/components/parameters/CSRFToken" } ],
         "responses": { "200": { "description": "The caller is watching. No notifications are backfilled." }, "401": { "description": "Authentication required." }, "404": { "description": "Repository not found or private." } }
@@ -3346,7 +3346,7 @@ const openAPISpecJSON = `{
       "get": {
         "tags": ["repositories"],
         "summary": "List in-app notifications for watched repositories",
-        "description": "Only SourceLab web issues, pull requests and supported discussion events from other users. Current read access is required.",
+        "description": "Only VersionLab web issues, pull requests and supported discussion events from other users. Current read access is required.",
         "operationId": "getRepositoryNotifications",
         "parameters": [ { "name": "offset", "in": "query", "schema": { "type": "integer", "minimum": 0, "maximum": 5000 } } ],
         "responses": { "200": { "description": "A page of notifications with per-item read status." }, "401": { "description": "Authentication required." } }
@@ -4159,7 +4159,7 @@ const openAPISpecJSON = `{
         "tags": ["system"],
         "summary": "Read public instance information",
         "operationId": "getInstanceProfile",
-        "description": "Public name and policies needed to render the SourceLab sign-in and repository creation screens. No credentials or internal settings are returned.",
+        "description": "Public name and policies needed to render the VersionLab sign-in and repository creation screens. No credentials or internal settings are returned.",
         "security": [],
         "responses": {
           "200": { "description": "Public instance information.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/InstanceProfile" } } } }
@@ -4444,7 +4444,7 @@ const openAPISpecJSON = `{
       "patch": {
         "tags": ["admin"],
         "summary": "Change one account security setting with fresh administrator proof",
-        "description": "SourceLab can rename a username, replace a local password or login email, or disable its authenticator. Only username changes are allowed for the acting administrator. Renames preserve existing sessions, Lore clone addresses, and linked providers. Other successful actions revoke the target browser sessions and managed Lore tokens.",
+        "description": "VersionLab can rename a username, replace a local password or login email, or disable its authenticator. Only username changes are allowed for the acting administrator. Renames preserve existing sessions, Lore clone addresses, and linked providers. Other successful actions revoke the target browser sessions and managed Lore tokens.",
         "operationId": "updateAdminUserCredentials",
         "parameters": [{"$ref": "#/components/parameters/UserID"}, {"$ref": "#/components/parameters/CSRFToken"}],
         "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "required": ["current_password"], "additionalProperties": false, "properties": {"current_password": {"type": "string", "writeOnly": true, "format": "password"}, "code": {"type": "string", "writeOnly": true}, "username": {"type": "string", "minLength": 2, "maxLength": 39}, "email": {"type": "string", "format": "email"}, "new_password": {"type": "string", "writeOnly": true, "format": "password"}, "disable_totp": {"type": "boolean"}}}}}},
@@ -4793,7 +4793,7 @@ const openAPISpecJSON = `{
     "/api/v1/ci/revision-status": {
       "post": { "tags": ["work"], "summary": "Report an external check for a verified Lore revision", "operationId": "postRevisionStatus",
         "security": [{"revisionStatusBearer": []}],
-        "requestBody": {"required":true,"content":{"application/json":{"schema":{"type":"object","required":["branch_id","revision","state"],"properties":{"branch_id":{"type":"string","pattern":"^[a-fA-F0-9]{32}$"},"revision":{"type":"string","pattern":"^[a-fA-F0-9]{64}$"},"state":{"type":"string","enum":["pending","running","success","failure","cancelled"]},"description":{"type":"string","maxLength":512},"target_url":{"type":"string","maxLength":1024,"description":"Optional HTTPS link with no credentials, query, or fragment. Not fetched by SourceLab."}}}}}},
+        "requestBody": {"required":true,"content":{"application/json":{"schema":{"type":"object","required":["branch_id","revision","state"],"properties":{"branch_id":{"type":"string","pattern":"^[a-fA-F0-9]{32}$"},"revision":{"type":"string","pattern":"^[a-fA-F0-9]{64}$"},"state":{"type":"string","enum":["pending","running","success","failure","cancelled"]},"description":{"type":"string","maxLength":512},"target_url":{"type":"string","maxLength":1024,"description":"Optional HTTPS link with no credentials, query, or fragment. Not fetched by VersionLab."}}}}}},
         "responses":{"204":{"description":"Status accepted for the credential's repository and context."},"401":{"description":"Reporting credential not valid."},"422":{"description":"Invalid fields or unverifiable revision."},"429":{"description":"Retry according to Retry-After."},"503":{"description":"Native verification is not available."}} }
     },
     "/api/v1/repos/{repo_id}/revision-statuses": {
@@ -4927,7 +4927,7 @@ const openAPISpecJSON = `{
       }
     },
     "/api/v1/repos/{repo_id}/pulls/{id}/merge": {
-      "get": {"tags": ["work"],"summary": "Check native merge readiness and recorded result","operationId": "getPullMerge","parameters": [{"$ref": "#/components/parameters/RepoID"},{"name": "id","in": "path","required": true,"schema": {"type": "string"}},{"name":"X-SourceLab-Merge-Checklist","in":"header","description":"Set to 1 to include independent results and retain readable facts if a native probe fails.","schema":{"type":"string","enum":["1"]}}],"responses": {"200": {"description": "Check native merge readiness and recorded result","content": {"application/json": {"schema": {"type": "object","required": ["state"],"properties": {"state": {"type": "string","enum": ["ready","blocked","merged","pending"]},"reason": {"type": "string"},"revision": {"type": "string"},"can_refresh_mirror": {"type": "boolean"},"can_refresh_source": {"type": "boolean"},"checks":{"type":"array","items":{"$ref":"#/components/schemas/PullMergeChecklistItem"}}}}}}},"401": {"description": "Sign-in required."},"403": {"description": "Insufficient permissions."},"404": {"description": "Repository or pull request not found."}}},
+      "get": {"tags": ["work"],"summary": "Check native merge readiness and recorded result","operationId": "getPullMerge","parameters": [{"$ref": "#/components/parameters/RepoID"},{"name": "id","in": "path","required": true,"schema": {"type": "string"}},{"name":"X-VersionLab-Merge-Checklist","in":"header","description":"Set to 1 to include independent results and retain readable facts if a native probe fails.","schema":{"type":"string","enum":["1"]}}],"responses": {"200": {"description": "Check native merge readiness and recorded result","content": {"application/json": {"schema": {"type": "object","required": ["state"],"properties": {"state": {"type": "string","enum": ["ready","blocked","merged","pending"]},"reason": {"type": "string"},"revision": {"type": "string"},"can_refresh_mirror": {"type": "boolean"},"can_refresh_source": {"type": "boolean"},"checks":{"type":"array","items":{"$ref":"#/components/schemas/PullMergeChecklistItem"}}}}}}},"401": {"description": "Sign-in required."},"403": {"description": "Insufficient permissions."},"404": {"description": "Repository or pull request not found."}}},
       "post": {"tags": ["work"],"summary": "Merge the reviewed Lore revisions or reconcile the same candidate","operationId": "mergePull","parameters": [{"$ref": "#/components/parameters/RepoID"},{"name": "id","in": "path","required": true,"schema": {"type": "string"}},{"$ref": "#/components/parameters/CSRFToken"}],"requestBody":{"required":false,"description":"Direct merge requests accept a full reviewed source pin. Set repositories.require_merge_head_revision to require it. The background endpoint always requires both source and target pins.","content":{"application/json":{"schema":{"type":"object","additionalProperties":false,"properties":{"head_revision":{"type":"string","pattern":"^[0-9a-fA-F]{64}$","description":"Exact reviewed Lore source revision."}}}}}},"responses": {"200": {"description": "Merge the reviewed Lore revisions or reconcile the same candidate","content": {"application/json": {"schema": {"type": "object","required": ["state"],"properties": {"state": {"type": "string","enum": ["ready","blocked","merged","pending"]},"reason": {"type": "string"},"revision": {"type": "string"},"can_refresh_mirror": {"type": "boolean"},"can_refresh_source": {"type": "boolean"}}}}}},"400":{"description":"Invalid JSON or invalid head_revision."},"428":{"description":"This instance requires an explicit head_revision."},"401": {"description": "Sign-in required."},"403": {"description": "Insufficient permissions."},"404": {"description": "Repository or pull request not found."},"409": {"description": "Merge blocked, source pin changed or awaiting confirmation.","content": {"application/json": {"schema": {"type": "object","required": ["state"],"properties": {"state": {"type": "string","enum": ["ready","blocked","merged","pending"]},"reason": {"type": "string"},"revision": {"type": "string"},"can_refresh_mirror": {"type": "boolean"},"can_refresh_source": {"type": "boolean"}}}}}}}}
     },
     "/api/v1/repos/{repo_id}/labels": {

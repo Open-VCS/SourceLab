@@ -122,7 +122,7 @@
   }
 </script>
 
-<svelte:head><title>Preview package catalog · SourceLab</title></svelte:head>
+<svelte:head><title>Preview package catalog · VersionLab</title></svelte:head>
 
 <section class="catalog" aria-labelledby="catalog-title">
   <header>
@@ -228,7 +228,7 @@
         </form>
         <form onsubmit={importRemotePackage}>
           <h3>Import a signed package from HTTPS</h3>
-          <p>Fetch a public signed JSON package once. SourceLab checks the selected publisher before adding it; it never installs or enables it automatically.</p>
+          <p>Fetch a public signed JSON package once. VersionLab checks the selected publisher before adding it; it never installs or enables it automatically.</p>
           {#if !trustedPublishers.length}<p>Trust a publisher above before importing from HTTPS.</p>{/if}
           <label>Trusted publisher
             <select required disabled={busy || !trustedPublishers.length} bind:value={remotePublisher}>

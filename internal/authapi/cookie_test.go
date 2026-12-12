@@ -56,8 +56,8 @@ func TestClearAuthCookies(t *testing.T) {
 	rec := httptest.NewRecorder()
 	clearAuthCookies(rec, config{secureCookies: false})
 	cookies := rec.Result().Cookies()
-	if len(cookies) != 2 {
-		t.Fatalf("clear cookies = %d, want 2", len(cookies))
+	if len(cookies) != 4 {
+		t.Fatalf("clear cookies = %d, want 4 including legacy deletions", len(cookies))
 	}
 	for _, cookie := range cookies {
 		if cookie.MaxAge >= 0 {

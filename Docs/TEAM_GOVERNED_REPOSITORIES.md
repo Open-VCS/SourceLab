@@ -21,7 +21,7 @@ assignment from the allowlist. Rejoining the team does not restore permission.
 The New Repository page shows the governing team before submission.
 
 This authorises **creation in one project only**. Repositories still belong
-to their SourceLab project and the creator remains the individual repository
+to their VersionLab project and the creator remains the individual repository
 owner. A repository created under the policy also has a durable governing
 team association, distinct from access grants. It confers no extra access to
 existing repositories and creates no team write grant for the new one.
@@ -41,5 +41,5 @@ created native storage is not treated as absent. It remains a blocker until
 the original creation completes under its authorized scope and can be
 deleted normally. If the original workflow cannot be recovered, contact an
 operator rather than altering the database or assuming external state was
-never created. Stock Lore native-only resources have no SourceLab project
-creation context; this rule controls managed SourceLab project repositories.
+never created. Stock Lore native-only resources have no VersionLab project
+creation context; this rule controls managed VersionLab project repositories.

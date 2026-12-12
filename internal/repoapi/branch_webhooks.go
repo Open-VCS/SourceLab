@@ -6,7 +6,7 @@ import (
 	"errors"
 	"strings"
 
-	"github.com/Open-VCS/SourceLab/internal/repositoryhook"
+	"github.com/Open-VCS/VersionLab/internal/repositoryhook"
 	"gorm.io/gorm"
 )
 

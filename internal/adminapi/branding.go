@@ -11,7 +11,7 @@ import (
 	"strconv"
 	"sync"
 
-	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
+	"github.com/Open-VCS/VersionLab/internal/instanceconfig"
 )
 
 func (s *server) configuredIcon() string {
@@ -128,8 +128,8 @@ type manifestIcon struct {
 
 func (s *server) getInstanceManifest(w http.ResponseWriter, _ *http.Request) {
 	icons := []manifestIcon{
-		{"branding/sourcelab-192.png", "192x192", "image/png", "any"},
-		{"branding/sourcelab-512.png", "512x512", "image/png", "any maskable"},
+		{"branding/versionlab-192.png", "192x192", "image/png", "any"},
+		{"branding/versionlab-512.png", "512x512", "image/png", "any maskable"},
 	}
 	if url := iconURL(s.configuredIcon()); url != "" {
 		icons = []manifestIcon{
@@ -141,7 +141,7 @@ func (s *server) getInstanceManifest(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "application/manifest+json")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	_ = json.NewEncoder(w).Encode(map[string]any{
-		"id": "./", "name": "SourceLab", "short_name": "SourceLab",
+		"id": "./", "name": "VersionLab", "short_name": "VersionLab",
 		"description": "A self-hosted forge for Lore repositories.",
 		"start_url":   "./", "scope": "./", "display": "standalone",
 		"background_color": "#0b0d10", "theme_color": "#0b0d10", "icons": icons,

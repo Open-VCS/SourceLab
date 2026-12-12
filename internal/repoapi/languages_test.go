@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Open-VCS/SourceLab/internal/lore"
+	"github.com/Open-VCS/VersionLab/internal/lore"
 )
 
 func languageNode(name string, bytes int) string {

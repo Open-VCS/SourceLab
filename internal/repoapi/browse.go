@@ -16,8 +16,8 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/Open-VCS/SourceLab/internal/previewplugins"
-	"github.com/Open-VCS/SourceLab/internal/workfeed"
+	"github.com/Open-VCS/VersionLab/internal/previewplugins"
+	"github.com/Open-VCS/VersionLab/internal/workfeed"
 )
 
 // maxFilePreviewBytes bounds how much text is returned in the JSON file view so
@@ -110,7 +110,7 @@ func (s *Server) syncForBrowse(ctx context.Context, workspace, callerID string) 
 	if s.remote == "" || s.lore == nil {
 		return
 	}
-	// All callers must first authorize the repository read. A SourceLab
+	// All callers must first authorize the repository read. A VersionLab
 	// user ID is also the identity used when minting the native credential.
 	s.browseSyncs.wait(ctx, browseSyncKey{workspace: workspace, callerID: callerID}, func(shared context.Context) {
 		s.syncFromRemote(shared, workspace, callerID)
@@ -591,7 +591,7 @@ func (f *loreFileRead) cleanup() { _ = os.RemoveAll(f.root) }
 // the returned request owns this directory; an aborted Lore command can leave
 // a .~loretemp sidecar that must be removed together with its output.
 func (s *Server) fetchFileTemp(ctx context.Context, workspace, callerID, filePath, revision string) (*loreFileRead, error) {
-	root, err := os.MkdirTemp(workspace, ".sourcelab-file-*")
+	root, err := os.MkdirTemp(workspace, ".versionlab-file-*")
 	if err != nil {
 		return nil, err
 	}
@@ -954,7 +954,7 @@ func (s *Server) commitFiles(w http.ResponseWriter, r *http.Request) {
 		if err := workfeed.RecordRevision(r.Context(), s.orm, repo.ID, callerID, revision, body.Message); err != nil {
 			// The commit already exists in Lore. Failing the HTTP operation at
 			// this point would invite a retry of an already published revision.
-			log.Print("sourcelab: unable to record a web revision in work activity")
+			log.Print("versionlab: unable to record a web revision in work activity")
 		}
 	}
 	writeJSON(w, http.StatusOK, commitResponse{Revision: revision, Message: body.Message})

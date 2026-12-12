@@ -37,7 +37,7 @@ func startGitMirrorProxy(ctx context.Context, origin string, dial func(context.C
 			return
 		}
 		if subtle.ConstantTimeCompare([]byte(expectedAuth), []byte(r.Header.Get("Proxy-Authorization"))) != 1 {
-			w.Header().Set("Proxy-Authenticate", `Basic realm="SourceLab mirror transport"`)
+			w.Header().Set("Proxy-Authenticate", `Basic realm="VersionLab mirror transport"`)
 			http.Error(w, "proxy authentication required", http.StatusProxyAuthRequired)
 			return
 		}

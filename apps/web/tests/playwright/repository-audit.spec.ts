@@ -7,7 +7,7 @@ const stamp = '2026-12-07T18:20:30.000000001Z';
 
 async function repositoryRoutes(page: Page, canAdmin: boolean) {
   await page.route('**/api/v1/instance', (route) => route.fulfill({ json: {
-    name: 'SourceLab', allow_public_registration: true, default_repository_visibility: 'private',
+    name: 'VersionLab', allow_public_registration: true, default_repository_visibility: 'private',
   } }));
   await page.route(`**/api/v1/repos/${repoId}/open-counts`, (route) =>
     route.fulfill({ json: { open_issues: 0, open_pull_requests: 0 } }),

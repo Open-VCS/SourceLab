@@ -6,18 +6,18 @@ import (
 	"fmt"
 	"net"
 	"net/url"
-	"os"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
-	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
+	"github.com/Open-VCS/VersionLab/internal/brandmigration"
+	"github.com/Open-VCS/VersionLab/internal/instanceconfig"
 )
 
 const (
-	sessionCookieName = "sourcelab_session"
-	csrfCookieName    = "sourcelab_csrf"
+	sessionCookieName = "versionlab_session"
+	csrfCookieName    = "versionlab_csrf"
 
 	defaultWebSessionLifetime = time.Duration(instanceconfig.DefaultWebSessionLifetimeMinutes) * time.Minute
 	sessionRotationAfter      = 7 * 24 * time.Hour
@@ -38,13 +38,13 @@ type config struct {
 
 // loadConfig mirrors ServerConfig::from_env for the auth-related settings.
 func loadConfig() config {
-	publicURL := os.Getenv("SOURCELAB_PUBLIC_URL")
+	publicURL := brandmigration.Getenv("VERSIONLAB_PUBLIC_URL")
 	if publicURL == "" {
 		publicURL = "http://localhost:8080"
 	}
 
 	origins := []string{publicURL}
-	if raw := os.Getenv("SOURCELAB_ALLOWED_ORIGINS"); raw != "" {
+	if raw := brandmigration.Getenv("VERSIONLAB_ALLOWED_ORIGINS"); raw != "" {
 		origins = origins[:0]
 		for _, origin := range strings.Split(raw, ",") {
 			if origin = strings.TrimSpace(origin); origin != "" {
@@ -56,23 +56,23 @@ func loadConfig() config {
 		}
 	}
 
-	loreJWTSecret := os.Getenv("SOURCELAB_LORE_JWT_SECRET")
+	loreJWTSecret := brandmigration.Getenv("VERSIONLAB_LORE_JWT_SECRET")
 	if loreJWTSecret == "" {
 		// Match the previous behaviour: when no explicit signing secret is
 		// configured, generate one for this process. Tokens therefore do not
-		// survive a restart unless SOURCELAB_LORE_JWT_SECRET is set.
+		// survive a restart unless VERSIONLAB_LORE_JWT_SECRET is set.
 		loreJWTSecret = processLoreJWTSecret()
 	}
 
 	lorePort := defaultLorePort
-	if raw := os.Getenv("SOURCELAB_LORE_PORT"); raw != "" {
+	if raw := brandmigration.Getenv("VERSIONLAB_LORE_PORT"); raw != "" {
 		if parsed, err := strconv.Atoi(raw); err == nil && parsed > 0 && parsed <= 65535 {
 			lorePort = parsed
 		}
 	}
 
-	lorePublicURL := strings.TrimSpace(os.Getenv("SOURCELAB_LORE_PUBLIC_URL"))
-	loreAuthURL := strings.TrimSpace(os.Getenv("SOURCELAB_LORE_AUTH_URL"))
+	lorePublicURL := strings.TrimSpace(brandmigration.Getenv("VERSIONLAB_LORE_PUBLIC_URL"))
+	loreAuthURL := strings.TrimSpace(brandmigration.Getenv("VERSIONLAB_LORE_AUTH_URL"))
 	if loreAuthURL == "" {
 		loreAuthURL = publicURL
 	}
@@ -136,7 +136,7 @@ func (s *server) webSessionLifetime() time.Duration {
 func TemporaryLoreJWTSecret() string { return processLoreJWTSecret() }
 
 // processLoreJWTSecret returns one random signing secret per process. It is
-// only used when SOURCELAB_LORE_JWT_SECRET is unset, so loadConfig can stay
+// only used when VERSIONLAB_LORE_JWT_SECRET is unset, so loadConfig can stay
 // cheap and idempotent while keeping a stable key for the process lifetime.
 var processLoreJWTSecret = sync.OnceValue(func() string {
 	raw := make([]byte, 32)

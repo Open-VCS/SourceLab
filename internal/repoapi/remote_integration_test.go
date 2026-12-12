@@ -13,30 +13,30 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Open-VCS/SourceLab/internal/lore"
-	"github.com/Open-VCS/SourceLab/internal/loreserver"
-	"github.com/Open-VCS/SourceLab/internal/testfixture"
+	"github.com/Open-VCS/VersionLab/internal/lore"
+	"github.com/Open-VCS/VersionLab/internal/loreserver"
+	"github.com/Open-VCS/VersionLab/internal/testfixture"
 )
 
 // These tests require the official v0.15.0 binaries, for example:
 //
-//	SOURCELAB_TEST_LORESERVER=/tmp/loreserver-v0.15.0/loreserver \
-//	SOURCELAB_TEST_LORE=/tmp/lore-v0.15.0/lore \
+//	VERSIONLAB_TEST_LORESERVER=/tmp/loreserver-v0.15.0/loreserver \
+//	VERSIONLAB_TEST_LORE=/tmp/lore-v0.15.0/lore \
 //	go test ./internal/repoapi -run TestOfficialRemote -v
 func officialLoreBinary(t *testing.T) string {
 	t.Helper()
-	binary := os.Getenv("SOURCELAB_TEST_LORE")
+	binary := os.Getenv("VERSIONLAB_TEST_LORE")
 	if binary == "" {
-		t.Skip("set SOURCELAB_TEST_LORE to the official Lore CLI")
+		t.Skip("set VERSIONLAB_TEST_LORE to the official Lore CLI")
 	}
 	return binary
 }
 
 func officialLoreServerBinary(t *testing.T) string {
 	t.Helper()
-	binary := os.Getenv("SOURCELAB_TEST_LORESERVER")
+	binary := os.Getenv("VERSIONLAB_TEST_LORESERVER")
 	if binary == "" {
-		t.Skip("set SOURCELAB_TEST_LORESERVER to the official loreserver")
+		t.Skip("set VERSIONLAB_TEST_LORESERVER to the official loreserver")
 	}
 	return binary
 }
@@ -122,7 +122,7 @@ func TestOfficialRemoteProvisioningSharesContentWithNativeClients(t *testing.T) 
 		t.Fatalf("read workspace config: %v", err)
 	}
 	// Stock Lore records only the base endpoint in remote_url; the repository
-	// is identified by .lore/id, which must be the identity SourceLab persisted
+	// is identified by .lore/id, which must be the identity VersionLab persisted
 	// before the call so retries and the authorization callback agree.
 	if !strings.Contains(string(configData), `remote_url = "lore://`+supervisor.GRPCAddress()+`"`) {
 		t.Fatalf("workspace is not bound to the native remote endpoint:\n%s", configData)

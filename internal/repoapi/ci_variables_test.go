@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Open-VCS/SourceLab/internal/civariable"
+	"github.com/Open-VCS/VersionLab/internal/civariable"
 )
 
 func TestCIVariableAdministrationAccessAndHiddenMutation(t *testing.T) {

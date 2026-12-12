@@ -84,7 +84,7 @@ func newFixture(t *testing.T) *testFixture {
 		Users:        users,
 		Repositories: repos,
 		Now:          func() time.Time { return now },
-		PublicURL:    "https://sourcelab.example",
+		PublicURL:    "https://versionlab.example",
 	})
 	if err != nil {
 		t.Fatalf("New: %v", err)
@@ -206,7 +206,7 @@ func TestExchangeExternalTokenSwapsLegacyToken(t *testing.T) {
 	if err := json.Unmarshal(payload, &claims); err != nil {
 		t.Fatalf("unmarshal issued claims: %v", err)
 	}
-	if len(claims.RootDomains) != 1 || claims.RootDomains[0] != "sourcelab.example" {
+	if len(claims.RootDomains) != 1 || claims.RootDomains[0] != "versionlab.example" {
 		t.Fatalf("root_domains = %v", claims.RootDomains)
 	}
 }

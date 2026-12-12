@@ -28,14 +28,14 @@ test('production surface manages mirror destinations in the browser without show
   baseURL,
 }) => {
   if (!baseURL) throw Error('Preview URL is required');
-  await context.addCookies([{ name: 'sourcelab_csrf', value: 'mirror-admin-csrf', url: baseURL }]);
+  await context.addCookies([{ name: 'versionlab_csrf', value: 'mirror-admin-csrf', url: baseURL }]);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.emulateMedia({ colorScheme: 'dark' });
   const path = `**/api/v1/repos/${repoId}`;
   await page.route('**/api/v1/auth/me', (route) =>
     route.fulfill({ json: { user: { id: userId, username: 'river', email: 'river@example.test', is_admin: false } } }));
   await page.route('**/api/v1/instance', (route) =>
-    route.fulfill({ json: { name: 'SourceLab', allow_public_registration: true, default_repository_visibility: 'private' } }));
+    route.fulfill({ json: { name: 'VersionLab', allow_public_registration: true, default_repository_visibility: 'private' } }));
   await page.route('**/api/v1/repos/by-path/river/renderer', (route) =>
     route.fulfill({ json: repo }));
   await page.route(`${path}/settings*`, (route) =>

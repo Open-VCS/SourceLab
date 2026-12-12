@@ -15,7 +15,7 @@ describe('parseHealthResponse', () => {
 
   it('rejects an unrecognized health status', () => {
     // Given: a malformed backend payload
-    const payload: unknown = { status: 'unknown', service: 'sourcelab' };
+    const payload: unknown = { status: 'unknown', service: 'versionlab' };
 
     // When: the response crosses the API boundary
     const parse = (): unknown => parseHealthResponse(payload);

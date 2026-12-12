@@ -10,7 +10,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/Open-VCS/SourceLab/internal/plugincatalog"
+	"github.com/Open-VCS/VersionLab/internal/plugincatalog"
 )
 
 type fixtureTransport func(*http.Request) (*http.Response, error)

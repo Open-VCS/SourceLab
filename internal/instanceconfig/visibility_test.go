@@ -11,7 +11,7 @@ import (
 
 func TestDefaultRepositoryVisibilityChoicesPersistAndRespectEnvironment(t *testing.T) {
 	const key = "repositories.default_visibility"
-	const override = "SOURCELAB_DEFAULT_REPOSITORY_VISIBILITY"
+	const override = "VERSIONLAB_DEFAULT_REPOSITORY_VISIBILITY"
 	path := filepath.Join(t.TempDir(), "instance.toml")
 	vars := map[string]string{}
 	options := Options{Getenv: func(key string) (string, bool) {
@@ -89,7 +89,7 @@ func TestLivePolicyReadDoesNotWaitForConfigurationWriter(t *testing.T) {
 }
 
 func TestPublicVisibilityPolicyUsesAuthoritativeEnvironmentOverride(t *testing.T) {
-	const env = "SOURCELAB_ALLOW_USER_PUBLIC_VISIBILITY"
+	const env = "VERSIONLAB_ALLOW_USER_PUBLIC_VISIBILITY"
 	m := open(t, filepath.Join(t.TempDir(), "instance.toml"), Options{Getenv: func(key string) (string, bool) {
 		return "false", key == env
 	}})

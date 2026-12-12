@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Open-VCS/SourceLab/internal/lore"
-	"github.com/Open-VCS/SourceLab/internal/store"
+	"github.com/Open-VCS/VersionLab/internal/lore"
+	"github.com/Open-VCS/VersionLab/internal/store"
 	"github.com/google/uuid"
 )
 
@@ -94,7 +94,7 @@ func TestOfficialBranchArchiveGuardsAndNativeHistory(t *testing.T) {
 	feature := f.get(work, "feature", false)
 	f.run(work, "push", feature.ID)
 
-	// Pin the public native contract independently of the SourceLab HTTP guard:
+	// Pin the public native contract independently of the VersionLab HTTP guard:
 	// main is not checked out here, so this is default rejection, not current.
 	out, err := f.cli(work, "--remote", "branch", "archive", main.ID)
 	if err == nil || !strings.Contains(strings.ToLower(out), "default") {

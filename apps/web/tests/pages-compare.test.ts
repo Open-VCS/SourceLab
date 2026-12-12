@@ -49,7 +49,7 @@ const loadPage = async (
   auth: AuthSnapshot = { status: 'authenticated', isAuthenticated: true },
 ) => {
   currentAuthState = auth;
-  currentURL = new URL(`https://sourcelab.example/alice/demo-repository/compare${search}`);
+  currentURL = new URL(`https://versionlab.example/alice/demo-repository/compare${search}`);
   vi.doMock('$app/navigation', () => ({ goto }));
   vi.doMock('$app/state', () => ({
     page: {

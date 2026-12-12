@@ -4,7 +4,7 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/Open-VCS/SourceLab/internal/issueapi"
+	"github.com/Open-VCS/VersionLab/internal/issueapi"
 	"github.com/google/uuid"
 )
 

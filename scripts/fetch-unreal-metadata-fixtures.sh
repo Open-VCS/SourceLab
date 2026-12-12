@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Download publicly licensed, author-supplied Unreal packages for tests only.
-# This never writes fixtures into the SourceLab repository.
+# This never writes fixtures into the VersionLab repository.
 set -euo pipefail
 dest="${1:?absolute output directory required}"
 [[ "$dest" = /* ]] || { echo 'Use an absolute fixture directory' >&2; exit 1; }

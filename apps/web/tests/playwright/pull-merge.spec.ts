@@ -20,9 +20,9 @@ const details = {
   state: 'open',
   title: 'Merge the Lore documentation',
   description: 'This is a **test** pull request.',
-  repository: 'river/sourcelab',
+  repository: 'river/versionlab',
   repository_id: repositoryId,
-  repository_href: '/river/sourcelab',
+  repository_href: '/river/versionlab',
   href: location,
   occurred_at: timestamp,
   source_branch: 'review-documentation',
@@ -58,7 +58,7 @@ async function workspace(page: Page, authorized = true) {
   await page.route('**/api/v1/instance', (route) =>
     route.fulfill({
       json: {
-        name: 'SourceLab',
+        name: 'VersionLab',
         default_repository_visibility: 'private',
         allow_public_registration: true,
       },
@@ -140,7 +140,7 @@ test('production surface checks and confirms a pinned merge, refreshes detail, a
   if (!baseURL) throw new Error('Preview URL required');
   await page.setViewportSize({ width: 390, height: 900 });
   await context.addCookies([
-    { name: 'sourcelab_csrf', value: 'fixture-csrf', url: baseURL },
+    { name: 'versionlab_csrf', value: 'fixture-csrf', url: baseURL },
   ]);
   const runtime = await workspace(page);
   let checks = 0;
@@ -282,7 +282,7 @@ test('production surface explicitly refreshes a mirror resolution branch without
   page, context, baseURL,
 }) => {
   if (!baseURL) throw Error('Preview URL required');
-  await context.addCookies([{ name: 'sourcelab_csrf', value: 'mirror-csrf', url: baseURL }]);
+  await context.addCookies([{ name: 'versionlab_csrf', value: 'mirror-csrf', url: baseURL }]);
   const runtime = await workspace(page);
   let posts = 0;
   let reviewPin: string | undefined;
@@ -342,7 +342,7 @@ test('production surface explicitly refreshes a mirror resolution branch without
 
 test('production surface refreshes an ordinary source pin without merging and reloads the diff', async ({ page, context, baseURL }) => {
   if (!baseURL) throw Error('Preview URL required');
-  await context.addCookies([{ name: 'sourcelab_csrf', value: 'source-refresh-csrf', url: baseURL }]);
+  await context.addCookies([{ name: 'versionlab_csrf', value: 'source-refresh-csrf', url: baseURL }]);
   const runtime = await workspace(page);
   let posts = 0;
   const compared: (string | null)[] = [];
@@ -393,12 +393,12 @@ for (const [width, theme] of [[390, 'dark'], [1440, 'light']] as const) {
     if (!baseURL) throw new Error('Preview URL required');
     await page.setViewportSize({ width, height: 900 });
     await page.emulateMedia({ colorScheme: theme });
-    await context.addCookies([{ name: 'sourcelab_csrf', value: 'fixture-csrf', url: baseURL }]);
+    await context.addCookies([{ name: 'versionlab_csrf', value: 'fixture-csrf', url: baseURL }]);
     const fixture = await workspace(page);
     const sourceBranch = 'a'.repeat(32);
     const targetBranch = 'b'.repeat(32);
     await page.route('**/api/v1/user/work/access?*', (route) => route.fulfill({ json: { items: [{
-      id: repositoryId, kind: 'repository', title: 'sourcelab', repository: 'river/sourcelab', href: '/river/sourcelab',
+      id: repositoryId, kind: 'repository', title: 'versionlab', repository: 'river/versionlab', href: '/river/versionlab',
       occurred_at: timestamp, repository_id: repositoryId, starred: false,
     }], next_offset: null } }));
     await page.route(`**/api/v1/repos/${repositoryId}/pull-branches`, (route) => route.fulfill({ json: [
@@ -458,7 +458,7 @@ for (const width of [390, 1440]) {
     if (!baseURL) throw new Error('Preview URL required');
     await page.setViewportSize({ width, height: 900 });
     await page.emulateMedia({ colorScheme: width === 390 ? 'dark' : 'light' });
-    await context.addCookies([{ name: 'sourcelab_csrf', value: 'fixture-csrf', url: baseURL }]);
+    await context.addCookies([{ name: 'versionlab_csrf', value: 'fixture-csrf', url: baseURL }]);
     const runtime = await workspace(page);
     let job: { id: string; state: string; can_cancel: boolean; revision?: string } | null = null;
     let posts = 0;
@@ -504,7 +504,7 @@ for (const width of [390, 1440]) {
 
 test('production surface scopes cancellation and refuses retry after an indeterminate outcome', async ({ page, context, baseURL }) => {
   if (!baseURL) throw new Error('Preview URL required');
-  await context.addCookies([{ name: 'sourcelab_csrf', value: 'fixture-csrf', url: baseURL }]);
+  await context.addCookies([{ name: 'versionlab_csrf', value: 'fixture-csrf', url: baseURL }]);
   await workspace(page);
   let state = 'queued';
   let deletes = 0;
@@ -556,7 +556,7 @@ for (const [width, theme, canMerge] of [[390, 'dark', false], [1440, 'light', tr
     if (!baseURL) throw Error('Preview URL required');
     await page.setViewportSize({ width, height: 900 });
     await page.emulateMedia({ colorScheme: theme });
-    await context.addCookies([{ name: 'sourcelab_csrf', value: 'observation-csrf', url: baseURL }]);
+    await context.addCookies([{ name: 'versionlab_csrf', value: 'observation-csrf', url: baseURL }]);
     const runtime = await workspace(page, canMerge);
     let releaseObservation = () => {};
     const hold = new Promise<void>((resolve) => { releaseObservation = resolve; });
@@ -596,7 +596,7 @@ for (const [width, theme, canMerge] of [[390, 'dark', false], [1440, 'light', tr
     await expect.poll(() => [...compared]).toEqual([source]);
     releaseObservation();
     await expect(observation.getByRole('status')).toContainText('The source branch has moved.');
-    await expect(observation.getByRole('link', { name: 'View repository branches' })).toHaveAttribute('href', '/river/sourcelab/branches');
+    await expect(observation.getByRole('link', { name: 'View repository branches' })).toHaveAttribute('href', '/river/versionlab/branches');
     expect(posts).toBe(0);
     const refreshOptions = observation.getByRole('button', { name: 'Review refresh options' });
     if (canMerge) {
@@ -628,16 +628,16 @@ for (const [width, theme] of [[390, 'dark'], [1440, 'light']] as const) {
     if (!baseURL) throw new Error('Preview URL required');
     await page.setViewportSize({ width, height: 900 });
     await page.emulateMedia({ colorScheme: theme });
-    await context.addCookies([{ name: 'sourcelab_csrf', value: 'fixture-csrf', url: baseURL }]);
+    await context.addCookies([{ name: 'versionlab_csrf', value: 'fixture-csrf', url: baseURL }]);
     await workspace(page);
-    const repo = '/river/sourcelab';
+    const repo = '/river/versionlab';
     const api = `**/api/v1/repos/${repositoryId}`;
     const main = { id: 'a'.repeat(32), name: 'main', category: '', revision: target, current: false };
     const feature = { id: 'b'.repeat(32), name: 'documentation', category: 'review', revision: source, current: false };
-    await page.route('**/api/v1/repos/by-path/river/sourcelab', (route) => route.fulfill({ json: {
-      id: repositoryId, project_id: repositoryId, owner: 'river', slug: 'sourcelab', description: '', visibility: 'private',
+    await page.route('**/api/v1/repos/by-path/river/versionlab', (route) => route.fulfill({ json: {
+      id: repositoryId, project_id: repositoryId, owner: 'river', slug: 'versionlab', description: '', visibility: 'private',
       archived: false, issues_enabled: true, pulls_enabled: true,
-      provisioning_state: 'active', lore_remote_name: 'river/sourcelab', lore_remote_url: null, created_at: timestamp,
+      provisioning_state: 'active', lore_remote_name: 'river/versionlab', lore_remote_url: null, created_at: timestamp,
     } }));
     await page.route(`${api}/permissions`, (route) => route.fulfill({ json: {
       can_view: true, can_write: true, can_admin: false, can_create_issue: true,

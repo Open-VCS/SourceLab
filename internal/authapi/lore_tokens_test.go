@@ -84,7 +84,7 @@ func TestMintAndVerifyManagedToken(t *testing.T) {
 	if !ok || len(aud) != 2 || aud[0] != "lore" || aud[1] != "myhost.local" {
 		t.Fatalf("aud = %#v", raw["aud"])
 	}
-	if raw["iss"] != "sourcelab" || raw["username"] != "Alice" || raw["preferred_username"] != "Alice" {
+	if raw["iss"] != "versionlab" || raw["username"] != "Alice" || raw["preferred_username"] != "Alice" {
 		t.Fatalf("unexpected identity claims: %#v", raw)
 	}
 

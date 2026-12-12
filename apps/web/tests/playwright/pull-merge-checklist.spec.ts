@@ -15,7 +15,7 @@ for (const [width, colorScheme] of [[390, 'dark'], [1440, 'light']] as const) {
       id: user, username: 'fern', email: 'fern@example.test',
     } } }));
     await page.route('**/api/v1/instance', (route) => route.fulfill({ json: {
-      name: 'SourceLab', default_repository_visibility: 'private', allow_public_registration: true,
+      name: 'VersionLab', default_repository_visibility: 'private', allow_public_registration: true,
     } }));
     await page.route('**/api/v1/user/work/items?*', (route) => route.fulfill({ json: { items: [], counts: {}, next_offset: null } }));
     await page.route('**/api/v1/user/work/todos?*', (route) => route.fulfill({ json: { items: [], total: 0, next_offset: null } }));
@@ -52,7 +52,7 @@ for (const [width, colorScheme] of [[390, 'dark'], [1440, 'light']] as const) {
     );
     await page.route(`**/api/v1/repos/${repo}/pulls/${pull}/merge`, (route) => {
       expect(route.request().method()).toBe('GET');
-      expect(route.request().headers()['x-sourcelab-merge-checklist']).toBe('1');
+      expect(route.request().headers()['x-versionlab-merge-checklist']).toBe('1');
       reads++;
       if (reads === 1) return route.fulfill({ status: 503, json: { error: 'Temporary connection error' } });
       return route.fulfill({ json: {

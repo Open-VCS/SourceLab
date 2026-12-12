@@ -7,8 +7,8 @@ try {
   for (const [width, colorScheme] of [[390, 'dark'], [1440, 'light']]) {
     const context = await browser.newContext({ viewport: { width, height: 900 }, colorScheme });
     await context.addCookies([
-      { name: 'sourcelab_session', value: process.env.SL_FIXTURE_SESSION, url: origin, httpOnly: true },
-      { name: 'sourcelab_csrf', value: process.env.SL_FIXTURE_CSRF, url: origin },
+      { name: 'versionlab_session', value: process.env.SL_FIXTURE_SESSION, url: origin, httpOnly: true },
+      { name: 'versionlab_csrf', value: process.env.SL_FIXTURE_CSRF, url: origin },
     ]);
     const admin = await context.newPage();
     const identity = await admin.request.get(`${origin}/api/v1/auth/me`);
@@ -80,7 +80,7 @@ try {
     await admin.getByRole('button', { name: 'Remove publisher record' }).click();
     await expect(admin.getByText('No trusted publishers yet.')).toBeVisible();
     await context.close();
-    console.log(`Signed preview package, real SourceLab and stock Lore: ${width}px ${colorScheme} passed`);
+    console.log(`Signed preview package, real VersionLab and stock Lore: ${width}px ${colorScheme} passed`);
   }
 } finally {
   await browser.close();

@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Open-VCS/SourceLab/internal/repositoryacl"
+	"github.com/Open-VCS/VersionLab/internal/repositoryacl"
 )
 
 // pullRequestPerson records an actionable person-to-pull relationship, not a

@@ -1,4 +1,4 @@
-module github.com/Open-VCS/SourceLab
+module github.com/Open-VCS/VersionLab
 
 go 1.27.4
 

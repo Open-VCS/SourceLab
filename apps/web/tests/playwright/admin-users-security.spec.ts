@@ -8,14 +8,14 @@ const account = (id: string, username: string, is_admin: boolean) => ({
 for (const [width, colorScheme] of [[1440, 'light'], [390, 'dark']] as const) {
   test(`admin account security uses current proof and explicit target confirmation at ${width}`, async ({ page, context, baseURL }) => {
     if (!baseURL) throw new Error('Preview URL required');
-    await context.addCookies([{ name: 'sourcelab_csrf', value: 'security-fixture', url: baseURL }]);
+    await context.addCookies([{ name: 'versionlab_csrf', value: 'security-fixture', url: baseURL }]);
     await page.setViewportSize({ width, height: 844 });
     await page.emulateMedia({ colorScheme });
     const admin = account('00000000-0000-4000-8000-000000000001', 'instance-owner', true);
     const member = account('00000000-0000-4000-8000-000000000002', 'member', false);
     await page.route('**/api/v1/auth/me', (route) => route.fulfill({ json: { user: admin } }));
     await page.route('**/api/v1/instance', (route) => route.fulfill({ json: {
-      name: 'SourceLab', allow_public_registration: false, default_repository_visibility: 'private',
+      name: 'VersionLab', allow_public_registration: false, default_repository_visibility: 'private',
     } }));
     await page.route('**/api/v1/admin/users?*', (route) => route.fulfill({ json: { total: 2, per_page: 25, page: 1, users: [admin, member] } }));
     let failed = false;
@@ -93,7 +93,7 @@ for (const [width, colorScheme] of [[1440, 'light'], [390, 'dark']] as const) {
     await choose('factor');
     await expect(dialog.getByText('does not change MFA at an external identity provider', { exact: false })).toBeVisible();
     await authorise('123456');
-    await expect(page.getByText('SourceLab authenticator disabled.', { exact: false })).toBeVisible();
+    await expect(page.getByText('VersionLab authenticator disabled.', { exact: false })).toBeVisible();
     expect(disabledFactor).toBe(true);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
   });

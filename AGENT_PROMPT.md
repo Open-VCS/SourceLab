@@ -1,16 +1,16 @@
-# Build the SourceLab Initial Prototype
+# Build the VersionLab Initial Prototype
 
-You are the lead engineer and integration owner for SourceLab.
+You are the lead engineer and integration owner for VersionLab.
 
 Build a functional initial prototype. Delegate bounded work where useful, but remain responsible for architecture, integration, review, testing, documentation, and final delivery.
 
 ## Product
 
-SourceLab is the hosted and self-managed web platform for Lore repositories.
+VersionLab is the hosted and self-managed web platform for Lore repositories.
 
-Lore owns repository format, revisions, history, comparisons, integrity, and source-control protocol semantics. SourceLab owns accounts, teams, projects, permissions, repository presentation, issues, administration, and operations.
+Lore owns repository format, revisions, history, comparisons, integrity, and source-control protocol semantics. VersionLab owns accounts, teams, projects, permissions, repository presentation, issues, administration, and operations.
 
-SourceLab supports Lore only.
+VersionLab supports Lore only.
 
 ## Repository
 
@@ -50,10 +50,10 @@ Support these modes:
 
 1. native development with SQLite;
 2. native single-node execution with SQLite, PostgreSQL, MySQL, or a tested MariaDB version;
-3. one SourceLab container with SQLite;
-4. one SourceLab container with an external SQL service.
+3. one VersionLab container with SQLite;
+4. one VersionLab container with an external SQL service.
 
-The production SourceLab application remains one binary and one application process containing:
+The production VersionLab application remains one binary and one application process containing:
 
 - the compiled web UI;
 - the Actix Web API;
@@ -64,7 +64,7 @@ The production SourceLab application remains one binary and one application proc
 - the SeaORM persistence layer;
 - direct Lore repository integration.
 
-Do not create separate `sourcelab-web`, `sourcelab-server`, or `lore-server` production services.
+Do not create separate `versionlab-web`, `versionlab-server`, or `lore-server` production services.
 
 ## Native development experience
 
@@ -73,7 +73,7 @@ The default development setup must not require Docker or a separately installed 
 Use SQLite through:
 
 ```dotenv
-SOURCELAB_DATABASE_URL=sqlite://./.data/sourcelab.db?mode=rwc
+VERSIONLAB_DATABASE_URL=sqlite://./.data/versionlab.db?mode=rwc
 ```
 
 Provide:
@@ -104,7 +104,7 @@ Do not expose SeaORM `Model`, `ActiveModel`, `Entity`, `Relation`, or backend-sp
 
 Define domain-facing repository traits and map explicitly between domain models and SeaORM persistence models.
 
-Select the backend from `SOURCELAB_DATABASE_URL`:
+Select the backend from `VERSIONLAB_DATABASE_URL`:
 
 ```text
 sqlite://...
@@ -116,7 +116,7 @@ Support SQLite, PostgreSQL, and MySQL as first-class tested backends.
 
 Treat MariaDB as supported only for versions that pass a dedicated migration, integration, backup, and restore suite. Do not claim compatibility based solely on use of the MySQL driver.
 
-SQLite is the default for development and lightweight single-node self-hosting. Enable foreign keys, WAL, a busy timeout, and bounded connections. It must not be used for multiple SourceLab replicas.
+SQLite is the default for development and lightweight single-node self-hosting. Enable foreign keys, WAL, a busy timeout, and bounded connections. It must not be used for multiple VersionLab replicas.
 
 PostgreSQL is the recommended default for hosted deployments, high concurrency, and the first supported multi-replica configuration.
 
@@ -148,7 +148,7 @@ Use portable schema choices:
 
 Avoid PostgreSQL-only types, MySQL coercion assumptions, SQLite type-affinity assumptions, backend-specific collations, and raw SQL where SeaQuery is sufficient.
 
-Run migrations and integration tests against SQLite, PostgreSQL, and MySQL in CI. Run the same suite against every MariaDB version SourceLab claims to support.
+Run migrations and integration tests against SQLite, PostgreSQL, and MySQL in CI. Run the same suite against every MariaDB version VersionLab claims to support.
 
 ## Inspect Lore first
 
@@ -177,7 +177,7 @@ A separately deployed Lore service is not acceptable for the normal architecture
 Browser and Lore clients
          │
          ▼
-One SourceLab application
+One VersionLab application
 ├── compiled SvelteKit UI
 ├── Actix Web API
 ├── authentication and permissions
@@ -194,13 +194,13 @@ One SourceLab application
 
 Start as a modular monolith. Use Rust modules or crates for boundaries instead of network services.
 
-SourceLab must never edit Lore repository internals directly.
+VersionLab must never edit Lore repository internals directly.
 
 ## Prototype scope
 
 Deliver a vertical slice in which a user can:
 
-1. start SourceLab natively with one command and no Docker;
+1. start VersionLab natively with one command and no Docker;
 2. register and log in;
 3. create a Team or personal project;
 4. create a real Lore repository;
@@ -219,7 +219,7 @@ Implement remote Lore access only through a real supported mechanism. Do not cre
 ## Suggested source structure
 
 ```text
-SourceLab/
+VersionLab/
 ├── apps/
 │   ├── server/
 │   └── web/
@@ -275,7 +275,7 @@ Never expose physical repository paths.
 
 ### Operations
 
-Provide one production SourceLab binary and optional application image containing the Rust server, compiled frontend assets, SeaORM integration, and Lore integration.
+Provide one production VersionLab binary and optional application image containing the Rust server, compiled frontend assets, SeaORM integration, and Lore integration.
 
 Provide portable migrations, persistent repository storage, health checks, background jobs, backup and restore tooling, native development documentation, and Docker deployment documentation.
 
@@ -288,9 +288,9 @@ Provide portable migrations, persistent repository storage, health checks, backg
 5. Add PostgreSQL and MySQL and run equivalent migration and integration tests across all three.
 6. Add MariaDB compatibility only after its dedicated suite passes.
 7. Build the production frontend and serve it from Actix Web.
-8. Define the SourceLab domain and typed Lore integration boundary.
+8. Define the VersionLab domain and typed Lore integration boundary.
 9. Implement authentication, teams, projects, repository metadata, storage allocation, and permissions.
-10. Implement real Lore operations and supported transport endpoints in the SourceLab process.
+10. Implement real Lore operations and supported transport endpoints in the VersionLab process.
 11. Build repository and issue APIs and frontend pages.
 12. Complete persistence, backup, restore, and optional Docker packaging.
 13. Verify from clean SQLite, PostgreSQL, and MySQL environments.
@@ -344,7 +344,7 @@ Include:
 - which MariaDB versions are verified, if any;
 - how the single-process architecture works;
 - how Lore is integrated;
-- how to run SourceLab without Docker;
+- how to run VersionLab without Docker;
 - how to run it with Docker;
 - supported and unsupported Lore operations;
 - known limitations and security risks;

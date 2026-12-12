@@ -59,11 +59,11 @@
       <p role="alert" class="error">External sign-in could not be verified. Use local sign-in or start again.</p>
     {/if}
     {#if returned === 'continue' && info?.pending === 'link'}
-      <p>External identity verified. Confirm the link in your SourceLab preferences.</p>
+      <p>External identity verified. Confirm the link in your VersionLab preferences.</p>
       <a href="/@me/preferences?oidc=continue">Finish linking in Preferences</a>
     {:else if returned === 'continue' && info?.pending === 'sign_in'}
       <form onsubmit={finish}>
-        <p>Your external identity was verified. Continue to your linked SourceLab account.</p>
+        <p>Your external identity was verified. Continue to your linked VersionLab account.</p>
         {#if needsFactor}
           <label for="oidc-sign-in-factor">Authenticator or recovery code</label>
           <input id="oidc-sign-in-factor" name="factor" autocomplete="one-time-code" spellcheck="false"

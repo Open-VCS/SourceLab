@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 
-const fixtures = process.env.SOURCELAB_TEST_UNREAL_FIXTURES;
+const fixtures = process.env.VERSIONLAB_TEST_UNREAL_FIXTURES;
 const repo = '00000000-0000-4000-8000-000000000052';
 const api = `**/api/v1/repos/${repo}`;
 const pin = 'a'.repeat(64);
@@ -31,7 +31,7 @@ for (const sample of [
     const broken = 'Unsupported.uasset';
     await page.route('**/api/v1/**', (req) => req.fulfill({ status: 404, json: { error: 'Not available in this fixture' } }));
     await page.route('**/api/v1/auth/me', (req) => req.fulfill({ status: 401, json: { error: 'Not signed in' } }));
-    await page.route('**/api/v1/instance', (req) => req.fulfill({ json: { name: 'SourceLab', default_repository_visibility: 'public', allow_public_registration: true } }));
+    await page.route('**/api/v1/instance', (req) => req.fulfill({ json: { name: 'VersionLab', default_repository_visibility: 'public', allow_public_registration: true } }));
     await page.route('**/api/v1/repos/by-path/river/game', (req) => req.fulfill({ json: {
       id: repo, project_id: '00000000-0000-4000-8000-000000000053', owner: 'river', slug: 'game',
       description: '', visibility: 'public', archived: false, issues_enabled: true, pulls_enabled: true,

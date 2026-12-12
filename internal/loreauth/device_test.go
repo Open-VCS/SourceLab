@@ -189,7 +189,7 @@ func newDeviceHarness(t *testing.T) *deviceHarness {
 	service, err := New(Options{
 		DiscoveryIssuer: "https://code.example.com",
 		PublicURL:       "https://code.example.com",
-		OIDCClientID:    "sourcelab",
+		OIDCClientID:    "versionlab",
 		Devices:         harness.store,
 		Tokens:          harness.store,
 		Now:             func() time.Time { return harness.now },
@@ -311,7 +311,7 @@ func TestDiscoveryAdvertisesDeviceFlow(t *testing.T) {
 
 func TestDeviceAuthorizationLifecycleAndRevocation(t *testing.T) {
 	harness := newDeviceHarness(t)
-	authorization := harness.authorize(t, "sourcelab", "lore:read")
+	authorization := harness.authorize(t, "versionlab", "lore:read")
 
 	if authorization.DeviceCode == "" || authorization.UserCode == "" {
 		t.Fatalf("missing codes: %+v", authorization)
@@ -326,7 +326,7 @@ func TestDeviceAuthorizationLifecycleAndRevocation(t *testing.T) {
 		t.Fatalf("verification_uri_complete = %q", authorization.VerificationURIComplete)
 	}
 
-	recorder, _, failure := harness.token(t, "sourcelab", authorization.DeviceCode)
+	recorder, _, failure := harness.token(t, "versionlab", authorization.DeviceCode)
 	if recorder.Code != http.StatusBadRequest || failure.Error != "authorization_pending" {
 		t.Fatalf("first poll = %d %+v", recorder.Code, failure)
 	}
@@ -336,7 +336,7 @@ func TestDeviceAuthorizationLifecycleAndRevocation(t *testing.T) {
 	}
 	harness.advance(5 * time.Second)
 
-	recorder, success, failure := harness.token(t, "sourcelab", authorization.DeviceCode)
+	recorder, success, failure := harness.token(t, "versionlab", authorization.DeviceCode)
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("approved poll = %d %+v", recorder.Code, failure)
 	}
@@ -351,13 +351,13 @@ func TestDeviceAuthorizationLifecycleAndRevocation(t *testing.T) {
 		t.Fatalf("identity = %+v", identity)
 	}
 
-	second, _, secondFailure := harness.token(t, "sourcelab", authorization.DeviceCode)
+	second, _, secondFailure := harness.token(t, "versionlab", authorization.DeviceCode)
 	if second.Code != http.StatusBadRequest || secondFailure.Error != "invalid_grant" {
 		t.Fatalf("second poll = %d %+v", second.Code, secondFailure)
 	}
 
 	revoke := harness.post(t, harness.service.ServeDeviceRevocation, url.Values{
-		"client_id": {"sourcelab"},
+		"client_id": {"versionlab"},
 		"token":     {success.AccessToken},
 	})
 	if revoke.Code != http.StatusOK {
@@ -370,13 +370,13 @@ func TestDeviceAuthorizationLifecycleAndRevocation(t *testing.T) {
 
 func TestDevicePollSlowDown(t *testing.T) {
 	harness := newDeviceHarness(t)
-	authorization := harness.authorize(t, "sourcelab", "lore:read")
+	authorization := harness.authorize(t, "versionlab", "lore:read")
 
-	if recorder, _, failure := harness.token(t, "sourcelab", authorization.DeviceCode); recorder.Code != http.StatusBadRequest || failure.Error != "authorization_pending" {
+	if recorder, _, failure := harness.token(t, "versionlab", authorization.DeviceCode); recorder.Code != http.StatusBadRequest || failure.Error != "authorization_pending" {
 		t.Fatalf("first poll = %d %+v", recorder.Code, failure)
 	}
 	harness.advance(time.Second)
-	recorder, _, failure := harness.token(t, "sourcelab", authorization.DeviceCode)
+	recorder, _, failure := harness.token(t, "versionlab", authorization.DeviceCode)
 	if recorder.Code != http.StatusBadRequest || failure.Error != "slow_down" {
 		t.Fatalf("rapid poll = %d %+v", recorder.Code, failure)
 	}
@@ -389,19 +389,19 @@ func TestDevicePollSlowDown(t *testing.T) {
 	}
 
 	harness.advance(9 * time.Second)
-	if recorder, _, failure := harness.token(t, "sourcelab", authorization.DeviceCode); recorder.Code != http.StatusBadRequest || failure.Error != "slow_down" {
+	if recorder, _, failure := harness.token(t, "versionlab", authorization.DeviceCode); recorder.Code != http.StatusBadRequest || failure.Error != "slow_down" {
 		t.Fatalf("unsatisfied widened interval = %d %+v", recorder.Code, failure)
 	}
 }
 
 func TestDeviceDenial(t *testing.T) {
 	harness := newDeviceHarness(t)
-	authorization := harness.authorize(t, "sourcelab", "lore:read")
+	authorization := harness.authorize(t, "versionlab", "lore:read")
 
 	if err := harness.service.DenyDevice(context.Background(), authorization.UserCode); err != nil {
 		t.Fatalf("DenyDevice: %v", err)
 	}
-	recorder, _, failure := harness.token(t, "sourcelab", authorization.DeviceCode)
+	recorder, _, failure := harness.token(t, "versionlab", authorization.DeviceCode)
 	if recorder.Code != http.StatusBadRequest || failure.Error != "access_denied" {
 		t.Fatalf("denied poll = %d %+v", recorder.Code, failure)
 	}
@@ -418,10 +418,10 @@ func TestDeviceDenial(t *testing.T) {
 
 func TestDeviceExpiry(t *testing.T) {
 	harness := newDeviceHarness(t)
-	authorization := harness.authorize(t, "sourcelab", "lore:read")
+	authorization := harness.authorize(t, "versionlab", "lore:read")
 
 	harness.advance(DeviceAuthorizationLifetime + time.Second)
-	recorder, _, failure := harness.token(t, "sourcelab", authorization.DeviceCode)
+	recorder, _, failure := harness.token(t, "versionlab", authorization.DeviceCode)
 	if recorder.Code != http.StatusBadRequest || failure.Error != "expired_token" {
 		t.Fatalf("expired poll = %d %+v", recorder.Code, failure)
 	}
@@ -450,14 +450,14 @@ func TestDeviceInvalidClientAndScope(t *testing.T) {
 	}
 
 	recorder = harness.post(t, harness.service.ServeDeviceAuthorization, url.Values{
-		"client_id": {"sourcelab"},
+		"client_id": {"versionlab"},
 		"scope":     {"lore:admin"},
 	})
 	if recorder.Code != http.StatusBadRequest || !strings.Contains(recorder.Body.String(), "invalid_scope") {
 		t.Fatalf("invalid scope = %d %s", recorder.Code, recorder.Body.String())
 	}
 
-	authorization := harness.authorize(t, "sourcelab", "lore:write")
+	authorization := harness.authorize(t, "versionlab", "lore:write")
 	record, found, err := harness.store.FindDeviceCodeByUserCode(context.Background(), authorization.UserCode)
 	if err != nil || !found {
 		t.Fatalf("find scope record: found=%v err=%v", found, err)
@@ -473,7 +473,7 @@ func TestDeviceInvalidClientAndScope(t *testing.T) {
 
 	missing := harness.post(t, harness.service.ServeDeviceToken, url.Values{
 		"grant_type": {DeviceGrantType},
-		"client_id":  {"sourcelab"},
+		"client_id":  {"versionlab"},
 	})
 	if missing.Code != http.StatusBadRequest || !strings.Contains(missing.Body.String(), "invalid_request") {
 		t.Fatalf("missing device code = %d %s", missing.Code, missing.Body.String())
@@ -482,11 +482,11 @@ func TestDeviceInvalidClientAndScope(t *testing.T) {
 
 func TestDeviceRevocationByJTI(t *testing.T) {
 	harness := newDeviceHarness(t)
-	authorization := harness.authorize(t, "sourcelab", "lore:read")
+	authorization := harness.authorize(t, "versionlab", "lore:read")
 	if err := harness.service.ApproveDevice(context.Background(), "alice", authorization.UserCode); err != nil {
 		t.Fatalf("ApproveDevice: %v", err)
 	}
-	recorder, success, failure := harness.token(t, "sourcelab", authorization.DeviceCode)
+	recorder, success, failure := harness.token(t, "versionlab", authorization.DeviceCode)
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("token = %d %+v", recorder.Code, failure)
 	}
@@ -496,7 +496,7 @@ func TestDeviceRevocationByJTI(t *testing.T) {
 	}
 
 	revoke := harness.post(t, harness.service.ServeDeviceRevocation, url.Values{
-		"client_id": {"sourcelab"},
+		"client_id": {"versionlab"},
 		"jti":       {record.JTI},
 	})
 	if revoke.Code != http.StatusOK {
@@ -554,7 +554,7 @@ func TestSQLDeviceStoreLifecycle(t *testing.T) {
 	code := DeviceAuthorization{
 		DeviceCodeHash:  hashDeviceCode("device-secret"),
 		UserCode:        "ABCD-EFGH",
-		ClientID:        "sourcelab",
+		ClientID:        "versionlab",
 		RequestedScope:  "lore:read",
 		Scopes:          ScopeRead,
 		Status:          DeviceStatusPending,

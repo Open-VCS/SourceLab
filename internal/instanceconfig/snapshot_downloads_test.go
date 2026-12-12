@@ -10,12 +10,12 @@ import (
 
 func TestSnapshotDownloadSettings(t *testing.T) {
 	env := func(key string) (string, bool) {
-		if key == "SOURCELAB_SNAPSHOT_MAX_BYTES" {
+		if key == "VERSIONLAB_SNAPSHOT_MAX_BYTES" {
 			return "68719476736", true
 		}
 		return "", false
 	}
-	m, err := Open(filepath.Join(t.TempDir(), "sourcelab.toml"), Options{Getenv: env})
+	m, err := Open(filepath.Join(t.TempDir(), "versionlab.toml"), Options{Getenv: env})
 	if err != nil {
 		t.Fatal(err)
 	}

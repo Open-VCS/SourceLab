@@ -75,6 +75,6 @@ func (s *server) transferOwnership(w http.ResponseWriter, r *http.Request) {
 	if writeTeamNamespaceError(w, err) {
 		return
 	}
-	log.Printf("sourcelab: team_audit action=transfer_ownership teamNamespace=%s actor=%s successor=%s", orgID, actor, out.NewOwner.UserID)
+	log.Printf("versionlab: team_audit action=transfer_ownership teamNamespace=%s actor=%s successor=%s", orgID, actor, out.NewOwner.UserID)
 	writeJSON(w, http.StatusOK, out)
 }

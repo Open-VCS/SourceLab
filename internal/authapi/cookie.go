@@ -1,6 +1,7 @@
 package authapi
 
 import (
+	"github.com/Open-VCS/VersionLab/internal/brandmigration"
 	"net/http"
 	"time"
 )
@@ -8,6 +9,9 @@ import (
 // sessionToken extracts the session token from the request cookie.
 func sessionToken(r *http.Request) (string, bool) {
 	cookie, err := r.Cookie(sessionCookieName)
+	if err == http.ErrNoCookie {
+		cookie, err = r.Cookie(brandmigration.SessionCookie)
+	}
 	if err != nil || cookie.Value == "" {
 		return "", false
 	}
@@ -44,13 +48,13 @@ func setAuthCookies(w http.ResponseWriter, cfg config, session, csrf string, exp
 }
 
 func clearAuthCookies(w http.ResponseWriter, cfg config) {
-	for _, name := range []string{sessionCookieName, csrfCookieName} {
+	for _, name := range []string{sessionCookieName, csrfCookieName, brandmigration.SessionCookie, brandmigration.CSRFCookie} {
 		http.SetCookie(w, &http.Cookie{
 			Name:     name,
 			Value:    "",
 			Path:     "/",
 			MaxAge:   -1,
-			HttpOnly: name == sessionCookieName,
+			HttpOnly: name == sessionCookieName || name == brandmigration.SessionCookie,
 			Secure:   cfg.secureCookies,
 			SameSite: http.SameSiteStrictMode,
 		})

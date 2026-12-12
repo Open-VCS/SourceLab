@@ -45,7 +45,7 @@
   }
 </script>
 
-<svelte:head><title>Terms of Service and Privacy Policy · SourceLab</title></svelte:head>
+<svelte:head><title>Terms of Service and Privacy Policy · VersionLab</title></svelte:head>
 
 <section class="policy" aria-labelledby="policy-title">
   <header><h1 id="policy-title">Terms of Service and Privacy Policy</h1></header>
@@ -65,7 +65,7 @@
     {:else if policy.required && !policy.signed_in}
       <p><a href={signin}>Sign in</a> to accept this policy.</p>
     {:else if policy.accepted}
-      <p>You have accepted this version. <a href={resolve('/')}>Continue to SourceLab</a>.</p>
+      <p>You have accepted this version. <a href={resolve('/')}>Continue to VersionLab</a>.</p>
     {/if}
   {:else if !error}
     <p>This instance has not published a policy document.</p>

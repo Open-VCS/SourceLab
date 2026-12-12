@@ -14,9 +14,9 @@ const details = {
   state: 'open',
   title: 'Document repository review workflows',
   description: 'Please use the **official Lore client** for validation.',
-  repository: 'river/sourcelab',
+  repository: 'river/versionlab',
   repository_id: repositoryId,
-  repository_href: '/river/sourcelab',
+  repository_href: '/river/versionlab',
   href: `/dashboard/pulls/${pullId}`,
   occurred_at: timestamp,
   source_branch: 'review-documentation',
@@ -34,7 +34,7 @@ test('production surface previews pull feedback and submits a review using the d
   if (!baseURL) throw new Error('Preview server URL is required');
   await page.setViewportSize({ width: 390, height: 900 });
   await context.addCookies([
-    { name: 'sourcelab_csrf', value: 'fixture-csrf', url: baseURL },
+    { name: 'versionlab_csrf', value: 'fixture-csrf', url: baseURL },
   ]);
   const entries: PullDiscussionEvent[] = [];
   let latest: PullDiscussionDraft['verdict'] | undefined;
@@ -52,7 +52,7 @@ test('production surface previews pull feedback and submits a review using the d
   await page.route('**/api/v1/instance', (route) =>
     route.fulfill({
       json: {
-        name: 'SourceLab',
+        name: 'VersionLab',
         default_repository_visibility: 'private',
         allow_public_registration: true,
       },

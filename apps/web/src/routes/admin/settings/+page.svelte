@@ -221,15 +221,15 @@
 </script>
 
 <svelte:head>
-  <title>Server settings — SourceLab</title>
-  <meta name="description" content="Manage the persistent SourceLab instance configuration." />
+  <title>Server settings — VersionLab</title>
+  <meta name="description" content="Manage the persistent VersionLab instance configuration." />
 </svelte:head>
 
 <section class="instance-page" aria-labelledby="instance-title">
   <header class="page-heading">
     <p class="eyebrow">Instance administration</p>
     <h1 id="instance-title">Server settings</h1>
-    <p class="intro">Manage the settings for this SourceLab instance. Saved changes go to the server’s TOML file.</p>
+    <p class="intro">Manage the settings for this VersionLab instance. Saved changes go to the server’s TOML file.</p>
   </header>
 
   {#if authState.status === 'loading'}
@@ -243,7 +243,7 @@
         {#if pendingCount > 0}
           <div class="restart-banner">
             <h2>Instance restart required</h2>
-            <p>{pendingCount === 1 ? '1 saved setting takes' : `${pendingCount} saved settings take`} effect after you restart SourceLab. You can keep making changes in the meantime.</p>
+            <p>{pendingCount === 1 ? '1 saved setting takes' : `${pendingCount} saved settings take`} effect after you restart VersionLab. You can keep making changes in the meantime.</p>
           </div>
         {/if}
       </div>
@@ -335,7 +335,7 @@
                         {#if setting.read_only_reason}
                           {setting.read_only_reason}
                         {:else if setting.sensitive}
-                          This is a credential or secret-file setting. SourceLab keeps its value out of the browser.
+                          This is a credential or secret-file setting. VersionLab keeps its value out of the browser.
                         {:else if setting.source === 'environment'}
                           <code>{setting.environment ?? 'The deployment environment'}</code> overrides the TOML value.
                         {:else}
@@ -348,7 +348,7 @@
                         {#if instanceInfo.iconURL}
                           <img src={instanceInfo.iconURL} alt="Current instance icon" width="40" height="40" />
                         {/if}
-                        <span>{setting.value ? 'Custom icon saved' : 'Using the default SourceLab icon'}</span>
+                        <span>{setting.value ? 'Custom icon saved' : 'Using the default VersionLab icon'}</span>
                       </div>
                       {#if !readOnly}
                         <input id={inputId} type="file" accept="image/png,image/jpeg,.png,.jpg,.jpeg" aria-describedby={helpIds}
@@ -399,7 +399,7 @@
                     {#if setting.constraints || (!setting.sensitive && setting.default !== undefined)}
                       <div class="limits" id={`${inputId}-limits`}>
                         {#if setting.constraints}<span>{setting.constraints}</span>{/if}
-                        {#if !setting.sensitive && setting.default !== undefined}<span>Default: {setting.key === iconKey ? 'SourceLab icon' : display(setting.default)}</span>{/if}
+                        {#if !setting.sensitive && setting.default !== undefined}<span>Default: {setting.key === iconKey ? 'VersionLab icon' : display(setting.default)}</span>{/if}
                       </div>
                     {/if}
                   </div>

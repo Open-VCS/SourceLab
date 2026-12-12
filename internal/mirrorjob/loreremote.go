@@ -15,7 +15,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/Open-VCS/SourceLab/internal/mirrorbridge"
+	"github.com/Open-VCS/VersionLab/internal/mirrorbridge"
 	"github.com/pelletier/go-toml/v2"
 )
 
@@ -28,7 +28,7 @@ var errLoreRemoteCommand = errors.New("native Lore mirror operation failed")
 // LoreRemote is instance-operator configuration only. Never construct it from
 // repository users' inputs. URL must be a trusted native TLS origin (lores://),
 // optionally followed by the exact immutable RepositoryID. AllowedOrigin, if
-// supplied, must match that origin. Token is a scoped, unexpired SourceLab Lore
+// supplied, must match that origin. Token is a scoped, unexpired VersionLab Lore
 // repository JWT, not an OAuth refresh token or a personal PAT. Stock Lore
 // obtains service metadata from this origin: operators must also trust its
 // advertised backend endpoints and enforce an outbound network allowlist.
@@ -94,7 +94,7 @@ func scopedLoreToken(raw, hostname string) bool {
 		JTI     string   `json:"jti"`
 		Domains []string `json:"root_domains"`
 	}
-	// Prefixes are SourceLab's existing native repository credential
+	// Prefixes are VersionLab's existing native repository credential
 	// classes. An unverified claim is not authorization; require the
 	// remote server to validate the actual credential on every operation.
 	return json.Unmarshal(claims, &fields) == nil &&

@@ -12,7 +12,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/Open-VCS/SourceLab/internal/revisionstatus"
+	"github.com/Open-VCS/VersionLab/internal/revisionstatus"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 	"gorm.io/gorm/logger"
@@ -277,7 +277,7 @@ func (s *Server) checkStatusScope(ctx context.Context, db *gorm.DB, record revis
 func (s *Server) postRevisionStatus(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "private, no-store")
 	deny := func() {
-		w.Header().Set("WWW-Authenticate", `Bearer realm="SourceLab revision status"`)
+		w.Header().Set("WWW-Authenticate", `Bearer realm="VersionLab revision status"`)
 		fail(w, r, http.StatusUnauthorized, "valid status-report credential required")
 	}
 	id, secret, ok := revisionstatus.ParseBearer(r.Header.Get("Authorization"))

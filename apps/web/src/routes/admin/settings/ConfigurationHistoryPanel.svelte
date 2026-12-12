@@ -67,7 +67,7 @@
 <details bind:open>
   <summary>Configuration change history</summary>
   <div class="history" aria-busy={loading}>
-    <p>Shows validated configuration changes saved or attempted through SourceLab’s administration APIs. Direct TOML and environment edits are not recorded. Setting values are never stored here. Under Logging, you can set retention for confirmed saves only. Pending and unconfirmed writes are kept.</p>
+    <p>Shows validated configuration changes saved or attempted through VersionLab’s administration APIs. Direct TOML and environment edits are not recorded. Setting values are never stored here. Under Logging, you can set retention for confirmed saves only. Pending and unconfirmed writes are kept.</p>
     <form aria-label="Filter configuration changes" class="actions" onsubmit={(event) => { event.preventDefault(); setFilters(draft); }}>
       <div class="filter-field">
         <label for="configuration-history-outcome">Outcome</label>

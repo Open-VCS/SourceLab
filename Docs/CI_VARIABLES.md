@@ -26,7 +26,7 @@ or replace its runner settings.
   variables, cycles, file paths, or more restricted variables are rejected.
 
 Variables are encrypted at rest with a purpose-separated key derived from the
-persistent SourceLab signing key. Include that existing key with database
+persistent VersionLab signing key. Include that existing key with database
 backups; rotating it without a compatible migration requires re-entering the
 variables. The API and the audit log do not cache or record cleartext
 mutations. Keep descriptions free of sensitive data.
@@ -37,7 +37,7 @@ handle job credentials.
 
 ## Scope and runner upgrades
 
-Update SourceLab and the Runner together before configuring variables. A
+Update VersionLab and the Runner together before configuring variables. A
 variable-enabled repository's manual jobs are not eligible for legacy
 project runners, older shared runners, or unsupported executors. Branch
 status workers and direct Git automation do not receive these values.

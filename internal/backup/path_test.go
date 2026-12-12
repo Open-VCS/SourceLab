@@ -10,7 +10,7 @@ import (
 func TestSanitizeArchivePath(t *testing.T) {
 	valid := []string{
 		"manifest.json",
-		"database/sourcelab.db",
+		"database/versionlab.db",
 		"repositories/repo-id/objects/ab/cd",
 		"lore-data/config.toml",
 	}

@@ -15,10 +15,10 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/Open-VCS/SourceLab/internal/clientip"
-	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
-	"github.com/Open-VCS/SourceLab/internal/store"
-	"github.com/Open-VCS/SourceLab/internal/websession"
+	"github.com/Open-VCS/VersionLab/internal/clientip"
+	"github.com/Open-VCS/VersionLab/internal/instanceconfig"
+	"github.com/Open-VCS/VersionLab/internal/store"
+	"github.com/Open-VCS/VersionLab/internal/websession"
 	"github.com/go-webauthn/webauthn/protocol"
 	"github.com/go-webauthn/webauthn/webauthn"
 	"gorm.io/gorm"
@@ -30,7 +30,7 @@ const (
 	PasskeyStatusPath      = passkeyBase + "/status"
 	PasskeyLoginStartPath  = passkeyBase + "/login/start"
 	PasskeyLoginFinishPath = passkeyBase + "/login/finish"
-	passkeyCookie          = "sourcelab_passkey_flow"
+	passkeyCookie          = "versionlab_passkey_flow"
 	passkeyLifetime        = 3 * time.Minute
 	passkeyMaxBody         = 32 << 10
 	passkeyLimit           = 10
@@ -96,7 +96,7 @@ func (s *server) passkeyRP() (*webauthn.WebAuthn, string) {
 	}
 	origin := u.Scheme + "://" + authority
 	wa, err := webauthn.New(&webauthn.Config{
-		RPID: host, RPDisplayName: "SourceLab", RPOrigins: []string{origin},
+		RPID: host, RPDisplayName: "VersionLab", RPOrigins: []string{origin},
 		AttestationPreference: protocol.PreferNoAttestation,
 		AuthenticatorSelection: protocol.AuthenticatorSelection{
 			ResidentKey:      protocol.ResidentKeyRequirementRequired,
@@ -126,7 +126,7 @@ func (s *server) passkeyCheck(w http.ResponseWriter, r *http.Request) *webauthn.
 		return nil
 	}
 	if r.Header.Get("Origin") != origin {
-		WriteError(w, newError(http.StatusForbidden, "Open SourceLab using its configured public URL to use passkeys."))
+		WriteError(w, newError(http.StatusForbidden, "Open VersionLab using its configured public URL to use passkeys."))
 		return nil
 	}
 	if wait := s.loginGuard.takeClient(clientip.LoginKey(r, s.loginProxies)); wait > 0 {

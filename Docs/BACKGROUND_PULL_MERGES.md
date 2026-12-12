@@ -2,7 +2,7 @@
 
 In **Server settings**, enable **Background pull request merges**
 (`[features] background_pull_merges = true`, or
-`SOURCELAB_BACKGROUND_PULL_MERGES=true`). It is off by default. It applies
+`VERSIONLAB_BACKGROUND_PULL_MERGES=true`). It is off by default. It applies
 without a restart. If switched off, no new requests are queued; accepted
 jobs can still finish or reconcile.
 
@@ -27,7 +27,7 @@ reviewed source even if a concurrent direct native writer advances it
 immediately after the last preflight. Revoking permission or changing a
 review/check after publication has already started cannot recall a push.
 
-Before starting the native push, SourceLab stores the exact candidate and
+Before starting the native push, VersionLab stores the exact candidate and
 publication state atomically with the final permission, approval, check
 and pin gates. If interrupted after admission, a later worker checks the
 native target or up to 100 first-parent revisions. It never automatically
@@ -49,7 +49,7 @@ removes HTTP/proxy request lifetime from execution, not native storage or
 credential lifetimes. A retry after a verified pre-publication failure is
 a new explicit user action.
 
-Do not roll back to an older SourceLab binary while a background job is
+Do not roll back to an older VersionLab binary while a background job is
 publishing or has an indeterminate result. Older versions do not consult
 the queue. Resolve or complete outstanding jobs before deployment
 downgrade.

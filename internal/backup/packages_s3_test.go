@@ -18,9 +18,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Open-VCS/SourceLab/internal/packageblob"
-	"github.com/Open-VCS/SourceLab/internal/store"
-	"github.com/Open-VCS/SourceLab/internal/testfixture"
+	"github.com/Open-VCS/VersionLab/internal/packageblob"
+	"github.com/Open-VCS/VersionLab/internal/store"
+	"github.com/Open-VCS/VersionLab/internal/testfixture"
 	"github.com/google/uuid"
 )
 
@@ -28,14 +28,14 @@ func TestS3PackagesArchivingAndRecovery(t *testing.T) {
 	s3PackageArchiveAndRecovery(t, "", "", "")
 }
 
-var fixturePostgresDB = regexp.MustCompile(`^/sourcelab_fixture_[a-z0-9_]+$`)
+var fixturePostgresDB = regexp.MustCompile(`^/versionlab_fixture_[a-z0-9_]+$`)
 
 // Require a closed set of URI components so neither pgx nor libpq can be
 // redirected with host, hostaddr, service or search_path query parameters.
 func s3RecoveryFixtureDatabase(raw string) (*url.URL, bool) {
 	u, err := url.Parse(raw)
 	if err != nil || u.Scheme != "postgres" || !net.ParseIP(u.Hostname()).IsLoopback() || u.Port() == "" ||
-		u.User == nil || u.User.Username() != "sourcelab_fixture" || !fixturePostgresDB.MatchString(u.Path) ||
+		u.User == nil || u.User.Username() != "versionlab_fixture" || !fixturePostgresDB.MatchString(u.Path) ||
 		u.RawPath != "" || u.Fragment != "" || u.RawQuery != "sslmode=disable" {
 		return nil, false
 	}
@@ -43,18 +43,18 @@ func s3RecoveryFixtureDatabase(raw string) (*url.URL, bool) {
 }
 
 func TestS3RecoveryFixtureDatabaseRefusesAmbiguousTargets(t *testing.T) {
-	const prefix = "postgres://sourcelab_fixture:fixture@"
+	const prefix = "postgres://versionlab_fixture:fixture@"
 	for _, address := range []string{"127.0.0.1:5432", "[::1]:5432"} {
-		if _, ok := s3RecoveryFixtureDatabase(prefix + address + "/sourcelab_fixture_db?sslmode=disable"); !ok {
+		if _, ok := s3RecoveryFixtureDatabase(prefix + address + "/versionlab_fixture_db?sslmode=disable"); !ok {
 			t.Errorf("did not accept explicit loopback address %q", address)
 		}
 	}
 	for _, target := range []string{
-		prefix + "example.invalid:5432/sourcelab_fixture_db?sslmode=disable",
-		prefix + "127.0.0.1/sourcelab_fixture_db?sslmode=disable",
+		prefix + "example.invalid:5432/versionlab_fixture_db?sslmode=disable",
+		prefix + "127.0.0.1/versionlab_fixture_db?sslmode=disable",
 		prefix + "127.0.0.1:5432/existing_db?sslmode=disable",
-		prefix + "127.0.0.1:5432/sourcelab_fixture_db?sslmode=disable&host=192.0.2.1",
-		prefix + "127.0.0.1:5432/sourcelab_fixture_db?sslmode=disable&options=-csearch_path%3Delsewhere",
+		prefix + "127.0.0.1:5432/versionlab_fixture_db?sslmode=disable&host=192.0.2.1",
+		prefix + "127.0.0.1:5432/versionlab_fixture_db?sslmode=disable&options=-csearch_path%3Delsewhere",
 	} {
 		if _, ok := s3RecoveryFixtureDatabase(target); ok {
 			t.Error("accepted a non-disposable database target")
@@ -63,15 +63,15 @@ func TestS3RecoveryFixtureDatabaseRefusesAmbiguousTargets(t *testing.T) {
 }
 
 func TestS3PackagesPostgresArchivingAndRecovery(t *testing.T) {
-	source := os.Getenv("SOURCELAB_TEST_S3_PG_SOURCE")
-	full := os.Getenv("SOURCELAB_TEST_S3_PG_FULL")
-	standalone := os.Getenv("SOURCELAB_TEST_S3_PG_STANDALONE")
+	source := os.Getenv("VERSIONLAB_TEST_S3_PG_SOURCE")
+	full := os.Getenv("VERSIONLAB_TEST_S3_PG_FULL")
+	standalone := os.Getenv("VERSIONLAB_TEST_S3_PG_STANDALONE")
 	if source == "" && full == "" && standalone == "" {
 		t.Skip("requires three disposable PostgreSQL databases and the local TLS S3 fixture")
 	}
 	// Opt-in PostgreSQL configuration without its S3 endpoint is an error,
 	// not a passing drill that silently skipped the only test.
-	if os.Getenv("SOURCELAB_TEST_S3_ENDPOINT") == "" {
+	if os.Getenv("VERSIONLAB_TEST_S3_ENDPOINT") == "" {
 		t.Fatal("configure a disposable TLS S3 endpoint for the PostgreSQL drill")
 	}
 	for _, bin := range []string{"pg_dump", "psql"} {
@@ -83,7 +83,7 @@ func TestS3PackagesPostgresArchivingAndRecovery(t *testing.T) {
 	for _, raw := range []string{source, full, standalone} {
 		u, ok := s3RecoveryFixtureDatabase(raw)
 		if !ok || names[u.Path] {
-			t.Fatal("use three distinctly named sourcelab_fixture_* PostgreSQL databases with the disposable role on explicit loopback ports")
+			t.Fatal("use three distinctly named versionlab_fixture_* PostgreSQL databases with the disposable role on explicit loopback ports")
 		}
 		names[u.Path] = true
 	}
@@ -109,8 +109,8 @@ func assertExternalRecoveryDatabaseEmpty(t *testing.T, dsn string) {
 }
 
 func s3PackageArchiveAndRecovery(t *testing.T, sourceDB, fullDB, sqlDB string) {
-	sourceCfg := testfixture.S3(t, "sourcelab-primary")
-	destCfg := testfixture.S3(t, "sourcelab-destination")
+	sourceCfg := testfixture.S3(t, "versionlab-primary")
+	destCfg := testfixture.S3(t, "versionlab-destination")
 	ctx := t.Context()
 	cfg, spool, fs, legacyBytes, _ := createPackageBackupFixtureForDatabase(t, sourceDB)
 	cfg.PackageS3 = sourceCfg

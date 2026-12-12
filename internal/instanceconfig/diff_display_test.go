@@ -8,7 +8,7 @@ import (
 )
 
 func TestDiffDisplayLimitsValidationAndEnvironmentPrecedence(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "sourcelab.toml")
+	path := filepath.Join(t.TempDir(), "versionlab.toml")
 	env := map[string]string{}
 	options := Options{Getenv: func(key string) (string, bool) {
 		value, ok := env[key]
@@ -35,7 +35,7 @@ func TestDiffDisplayLimitsValidationAndEnvironmentPrecedence(t *testing.T) {
 	if got := m.DiffDisplayLimits(); got != (DiffDisplayLimits{PatchBytes: 256, Files: 10, Lines: 50}) {
 		t.Fatalf("live diff limits = %+v", got)
 	}
-	env["SOURCELAB_DIFF_MAX_LINES"] = "8"
+	env["VERSIONLAB_DIFF_MAX_LINES"] = "8"
 	m = open(t, path, options)
 	if got := m.DiffDisplayLimits(); got != (DiffDisplayLimits{PatchBytes: 256, Files: 10, Lines: 8}) || m.Configured(DiffMaxLinesKey) != int64(50) {
 		t.Fatalf("environment overrides must not rewrite saved configuration: %+v", got)

@@ -12,7 +12,7 @@ import (
 //go:embed lore.version
 var loreVersion string
 
-// LoreVersion reports the official Lore version SourceLab is built against.
+// LoreVersion reports the official Lore version VersionLab is built against.
 func LoreVersion() string {
 	return strings.TrimSpace(loreVersion)
 }

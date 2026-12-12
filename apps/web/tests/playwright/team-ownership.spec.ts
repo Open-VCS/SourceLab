@@ -12,7 +12,7 @@ for (const { width, theme } of [{ width: 390, theme: 'dark' }, { width: 1440, th
     if (!baseURL) throw Error('Preview URL is required');
     await page.setViewportSize({ width, height: 850 });
     await page.emulateMedia({ colorScheme: theme });
-    await context.addCookies([{ name: 'sourcelab_csrf', value: 'ownership-test-csrf', url: baseURL }]);
+    await context.addCookies([{ name: 'versionlab_csrf', value: 'ownership-test-csrf', url: baseURL }]);
     const path = `**/api/v1/teams/${org}`;
     let currentUser = owner;
     let requests = 0;
@@ -26,7 +26,7 @@ for (const { width, theme } of [{ width: 390, theme: 'dark' }, { width: 1440, th
       user: { id: currentUser, username: currentUser === owner ? 'fern' : 'river', email: 'fixture@example.test' },
     } }));
     await page.route('**/api/v1/instance', (route) => route.fulfill({ json: {
-      name: 'SourceLab', default_repository_visibility: 'private', allow_public_registration: true,
+      name: 'VersionLab', default_repository_visibility: 'private', allow_public_registration: true,
     } }));
     await page.route('**/api/v1/user/work/directory?*', (route) => route.fulfill({ json: { items: [], next_offset: null } }));
     await page.route(path, (route) => route.fulfill({ json: { id: org, name: 'Open Lab', slug: 'open-lab', created_at } }));

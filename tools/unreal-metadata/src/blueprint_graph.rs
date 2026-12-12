@@ -438,7 +438,7 @@ mod tests {
     use super::{BTreeSet, Value};
 
     fn fixture(path: &str) -> Option<Vec<u8>> {
-        let root = std::env::var_os("SOURCELAB_TEST_UNREAL_FIXTURES")?;
+        let root = std::env::var_os("VERSIONLAB_TEST_UNREAL_FIXTURES")?;
         Some(
             std::fs::read(std::path::PathBuf::from(root).join(path))
                 .expect("verified Unreal fixture"),

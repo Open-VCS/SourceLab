@@ -11,8 +11,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/Open-VCS/SourceLab/internal/packageblob"
-	"github.com/Open-VCS/SourceLab/internal/store"
+	"github.com/Open-VCS/VersionLab/internal/packageblob"
+	"github.com/Open-VCS/VersionLab/internal/store"
 )
 
 const packageIncrementalVersion = 2
@@ -42,7 +42,7 @@ func validIncrementalAbsolutePath(value string) bool {
 }
 
 func (m incrementalSnapshot) validatePackageSnapshot() error {
-	if m.FormatVersion != packageIncrementalVersion || m.Scope != ScopeFull || m.SourceLabVersion == "" || m.LoreVersion == "" ||
+	if m.FormatVersion != packageIncrementalVersion || m.Scope != ScopeFull || m.VersionLabVersion == "" || m.LoreVersion == "" ||
 		m.DatabaseBytes <= 0 || !sha256Pattern.MatchString(m.DatabaseSHA256) ||
 		!validIncrementalAbsolutePath(m.StageRoot) || !strings.HasSuffix(m.StageRoot, ".restic-stage") ||
 		!validIncrementalAbsolutePath(m.PackageObjectsRoot) || filepath.Base(m.PackageObjectsRoot) != "objects" ||
@@ -129,7 +129,7 @@ func startIncrementalPackages(ctx context.Context, opts CreateOptions, scope Sco
 }
 
 func incrementalPackageList(stage string, paths []string, m incrementalSnapshot) (string, error) {
-	f, err := os.CreateTemp(filepath.Dir(stage), ".sourcelab-restic-packages-*")
+	f, err := os.CreateTemp(filepath.Dir(stage), ".versionlab-restic-packages-*")
 	if err != nil {
 		return "", err
 	}

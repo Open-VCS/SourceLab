@@ -9,13 +9,13 @@ import (
 
 func TestSMTPSettingsUseLiveDeploymentSecretsWithoutExposingThem(t *testing.T) {
 	root := t.TempDir()
-	path := filepath.Join(root, "sourcelab.toml")
+	path := filepath.Join(root, "versionlab.toml")
 	certificate := filepath.Join(root, "relay-ca.pem")
 	secret := filepath.Join(root, "relay-secret")
 	if err := os.WriteFile(secret, []byte("private-fixture-passphrase\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	env := map[string]string{"SOURCELAB_SMTP_ADDRESS": "relay.example.test:465", "SOURCELAB_SMTP_PASSWORD_FILE": secret}
+	env := map[string]string{"VERSIONLAB_SMTP_ADDRESS": "relay.example.test:465", "VERSIONLAB_SMTP_PASSWORD_FILE": secret}
 	options := Options{
 		Seed:   map[string]any{"smtp.tls": "implicit", "smtp.from": "forge@example.test", "smtp.username": "private-fixture-user", "smtp.ca_file": certificate},
 		Getenv: func(key string) (string, bool) { v, ok := env[key]; return v, ok },
@@ -49,7 +49,7 @@ func TestSMTPSettingsUseLiveDeploymentSecretsWithoutExposingThem(t *testing.T) {
 		t.Fatal("SMTP secret was not reloaded")
 	}
 	// An unsafe live change must not replace the last working settings.
-	env["SOURCELAB_SMTP_TLS"] = "insecure"
+	env["VERSIONLAB_SMTP_TLS"] = "insecure"
 	if _, err := manager.Reload(); err == nil {
 		t.Fatal("invalid TLS setting accepted")
 	}
@@ -66,7 +66,7 @@ func TestSMTPRejectsInvalidTransportAndIncompleteConfiguration(t *testing.T) {
 		{"smtp.address": "relay.example.test:465", "smtp.from": "forge@example.test\nBcc: redirected@example.test"},
 		{"smtp.tls": "plaintext"},
 	} {
-		_, err := Open(filepath.Join(t.TempDir(), "sourcelab.toml"), Options{Seed: seed})
+		_, err := Open(filepath.Join(t.TempDir(), "versionlab.toml"), Options{Seed: seed})
 		if err == nil {
 			t.Fatalf("incomplete/insecure SMTP config accepted: %v", seed)
 		}

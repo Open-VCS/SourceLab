@@ -1,9 +1,9 @@
 # Native Linux release rehearsal
 
-Use this rehearsal to build a SourceLab checkout from staged dependencies, without
+Use this rehearsal to build a VersionLab checkout from staged dependencies, without
 requiring an OCI image build, registry push, or GitHub during the **build**. The
-result is a native Linux amd64/arm64 tarball containing the SourceLab server,
-`sourcelabctl`, the production SvelteKit frontend with its compiled Unreal WASM,
+result is a native Linux amd64/arm64 tarball containing the VersionLab server,
+`versionlabctl`, the production SvelteKit frontend with its compiled Unreal WASM,
 the two unchanged official Lore executables, and a SHA-256 file manifest.
 The script builds for the host architecture. It does not publish a release, build
 an OCI image, start a service, migrate an instance, or attest the source revision.
@@ -49,7 +49,7 @@ From the checkout with the staged caches available, run:
 ```sh
 mkdir -p /path/to/release-output
 scripts/build-linux-bundle.sh /path/to/lore-archives \
-  /path/to/release-output/sourcelab-linux-amd64.tar.gz
+  /path/to/release-output/versionlab-linux-amd64.tar.gz
 ```
 
 The script uses Go, npm and Cargo offline modes and does not require a Git
@@ -64,34 +64,34 @@ outer digest and verify the content manifest in a disposable extraction:
 
 ```sh
 mkdir unpacked
-tar -xzf /path/to/release-output/sourcelab-linux-amd64.tar.gz -C unpacked
-cd unpacked/sourcelab-linux-amd64
+tar -xzf /path/to/release-output/versionlab-linux-amd64.tar.gz -C unpacked
+cd unpacked/versionlab-linux-amd64
 sha256sum -c SHA256SUMS
 bin/lore --version
 bin/loreserver --version
 ```
 
 To check the assembled application in a disposable directory, configure
-`SOURCELAB_CONFIG_FILE`, `SOURCELAB_WEB_DIR`, `SOURCELAB_LORE_BIN` and
-`SOURCELAB_LORE_SERVER_BINARY` to absolute paths and run `bin/sourcelab` on
+`VERSIONLAB_CONFIG_FILE`, `VERSIONLAB_WEB_DIR`, `VERSIONLAB_LORE_BIN` and
+`VERSIONLAB_LORE_SERVER_BINARY` to absolute paths and run `bin/versionlab` on
 loopback. Use a fresh database and Lore store, not deployment data. To test
 native TLS authentication, pushes and read-only denial against these exact
 packaged Lore binaries, run the existing integration from the source checkout:
 
 ```sh
-SOURCELAB_TEST_LORE=/absolute/path/to/unpacked/sourcelab-linux-amd64/bin/lore \
-SOURCELAB_TEST_LORESERVER=/absolute/path/to/unpacked/sourcelab-linux-amd64/bin/loreserver \
-  go test ./cmd/sourcelab -run '^TestOfficialLoreTLSDiscoveryPATClonePushAndScope$' -count=1 -v
+VERSIONLAB_TEST_LORE=/absolute/path/to/unpacked/versionlab-linux-amd64/bin/lore \
+VERSIONLAB_TEST_LORESERVER=/absolute/path/to/unpacked/versionlab-linux-amd64/bin/loreserver \
+  go test ./cmd/versionlab -run '^TestOfficialLoreTLSDiscoveryPATClonePushAndScope$' -count=1 -v
 ```
 
-## Run it in SourceLab Runner
+## Run it in VersionLab Runner
 
 Preload the build image and bake in only the staged, non-secret inputs and
 toolchains. Do not mount a Docker socket or registry credentials in the build.
 In the image's build command, set the cache environment and copy any cache
 that needs writes into the job's private, writable work directory. Put `TMPDIR`
 there too: the runner's `/tmp` is small and non-executable. Use
-`SOURCELAB_ARTIFACT_DIR` for the final archive, not for intermediate build files.
+`VERSIONLAB_ARTIFACT_DIR` for the final archive, not for intermediate build files.
 
 On a dedicated, operator-trusted runner, a version 2 pinned repository pipeline
 can call the script as a stage after lint/test. Commit the following shape only
@@ -105,7 +105,7 @@ jobs:
   - name: native-bundle
     stage: package
     steps:
-      - [sh, -ec, 'scripts/build-linux-bundle.sh /inputs/lore-archives "$SOURCELAB_ARTIFACT_DIR/sourcelab-linux.tar.gz"']
+      - [sh, -ec, 'scripts/build-linux-bundle.sh /inputs/lore-archives "$VERSIONLAB_ARTIFACT_DIR/versionlab-linux.tar.gz"']
 ```
 
 Configure memory, work tmpfs, timeout and local artifact retention for this build

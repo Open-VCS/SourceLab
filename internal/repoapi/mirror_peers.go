@@ -14,9 +14,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Open-VCS/SourceLab/internal/mirrorbridge"
-	"github.com/Open-VCS/SourceLab/internal/mirrorconfig"
-	"github.com/Open-VCS/SourceLab/internal/mirrorjob"
+	"github.com/Open-VCS/VersionLab/internal/brandmigration"
+	"github.com/Open-VCS/VersionLab/internal/mirrorbridge"
+	"github.com/Open-VCS/VersionLab/internal/mirrorconfig"
+	"github.com/Open-VCS/VersionLab/internal/mirrorjob"
 	"github.com/google/uuid"
 )
 
@@ -27,7 +28,7 @@ func deriveMirrorKey(key []byte) []byte {
 		return nil
 	}
 	hash := sha256.New()
-	hash.Write([]byte("sourcelab/repository-mirror-secret/v1\x00"))
+	hash.Write([]byte(brandmigration.MirrorEncryptionContext))
 	hash.Write(key)
 	return hash.Sum(nil)
 }

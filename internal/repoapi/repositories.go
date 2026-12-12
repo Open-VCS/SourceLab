@@ -14,10 +14,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Open-VCS/SourceLab/internal/instance"
-	"github.com/Open-VCS/SourceLab/internal/repositoryacl"
-	"github.com/Open-VCS/SourceLab/internal/teamcreation"
-	"github.com/Open-VCS/SourceLab/internal/teamprofile"
+	"github.com/Open-VCS/VersionLab/internal/instance"
+	"github.com/Open-VCS/VersionLab/internal/repositoryacl"
+	"github.com/Open-VCS/VersionLab/internal/teamcreation"
+	"github.com/Open-VCS/VersionLab/internal/teamprofile"
 	"github.com/google/uuid"
 )
 
@@ -652,7 +652,7 @@ type deleteRepositoryRequest struct {
 	Confirm string `json:"confirm"`
 }
 
-// deleteRepositoryEverywhere removes native storage first, then the SourceLab
+// deleteRepositoryEverywhere removes native storage first, then the VersionLab
 // row and its dependent metadata. The row is marked deleting first so a crash
 // after the remote call can be retried without losing the operation.
 func (s *Server) deleteRepositoryEverywhere(ctx context.Context, repo *repository) error {
@@ -691,7 +691,7 @@ func (s *Server) deleteRepositoryEverywhere(ctx context.Context, repo *repositor
 	}
 	if workspace, err := s.workspacePath(repo.StorageID); err == nil {
 		if removeErr := os.RemoveAll(workspace); removeErr != nil {
-			log.Printf("sourcelab: repository_cleanup repository=%s error=%v", repo.ID, removeErr)
+			log.Printf("versionlab: repository_cleanup repository=%s error=%v", repo.ID, removeErr)
 		}
 	}
 	return nil
@@ -706,7 +706,7 @@ func (s *Server) restoreProvisioningState(ctx context.Context, repo *repository,
 
 // deleteRemoteRepository deletes the repository from the native Lore server
 // using the repository owner's credential. Lore is the authority for its own
-// storage; SourceLab never removes native files directly.
+// storage; VersionLab never removes native files directly.
 func (s *Server) deleteRemoteRepository(ctx context.Context, repo *repository, tolerateMissing bool) error {
 	token, err := s.accessToken(ctx, repo.OwnerID)
 	if err != nil {

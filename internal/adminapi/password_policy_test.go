@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Open-VCS/SourceLab/internal/authapi"
-	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
+	"github.com/Open-VCS/VersionLab/internal/authapi"
+	"github.com/Open-VCS/VersionLab/internal/instanceconfig"
 )
 
 func TestLivePasswordMinimumAcrossLocalCredentialWrites(t *testing.T) {
@@ -25,8 +25,8 @@ func TestLivePasswordMinimumAcrossLocalCredentialWrites(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	manager, err := instanceconfig.Open(filepath.Join(t.TempDir(), "sourcelab.toml"), instanceconfig.Options{
-		Getenv: func(name string) (string, bool) { return testOrigin, name == "SOURCELAB_PUBLIC_URL" },
+	manager, err := instanceconfig.Open(filepath.Join(t.TempDir(), "versionlab.toml"), instanceconfig.Options{
+		Getenv: func(name string) (string, bool) { return testOrigin, name == "VERSIONLAB_PUBLIC_URL" },
 	})
 	if err != nil {
 		t.Fatal(err)

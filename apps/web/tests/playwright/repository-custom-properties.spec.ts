@@ -25,7 +25,7 @@ test('repository settings edit persisted typed properties and handle stale chang
     user: { id: ownerId, username: 'river', email: 'river@example.test' },
   } }));
   await page.route('**/api/v1/instance', (route) => route.fulfill({ json: {
-    name: 'SourceLab', allow_public_registration: true, default_repository_visibility: 'private',
+    name: 'VersionLab', allow_public_registration: true, default_repository_visibility: 'private',
   } }));
   await page.route(`**/api/v1/repos/by-path${repoPath}`, (route) => route.fulfill({ json: repository }));
   await page.route(`${api}/permissions`, (route) => route.fulfill({ json: {

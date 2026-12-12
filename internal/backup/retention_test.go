@@ -19,15 +19,15 @@ func TestRetentionNeverFollowsArchiveReplacements(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte("archive"), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		entry, err := recordScheduledFull(dir, name, "sourcelab", scope)
+		entry, err := recordScheduledFull(dir, name, "versionlab", scope)
 		if err != nil {
 			t.Fatal(err)
 		}
 		return entry
 	}
-	older := add(dir, "sourcelab-full-20260101T010000Z.tar.gz", ScopeFull)
-	newer := add(dir, "sourcelab-full-20260102T010000Z.tar.gz", ScopeFull)
-	database := add(dir, "sourcelab-database-20260101T010000Z.tar.gz", ScopeDatabase)
+	older := add(dir, "versionlab-full-20260101T010000Z.tar.gz", ScopeFull)
+	newer := add(dir, "versionlab-full-20260102T010000Z.tar.gz", ScopeFull)
+	database := add(dir, "versionlab-database-20260101T010000Z.tar.gz", ScopeDatabase)
 	elsewhere := add(other, older.Name, ScopeFull)
 	original := filepath.Join(dir, older.Name)
 	if err := os.Remove(original); err != nil {

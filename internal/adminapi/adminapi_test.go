@@ -15,17 +15,17 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Open-VCS/SourceLab/internal/authapi"
-	"github.com/Open-VCS/SourceLab/internal/instance"
-	"github.com/Open-VCS/SourceLab/internal/store"
-	"github.com/Open-VCS/SourceLab/internal/websession"
+	"github.com/Open-VCS/VersionLab/internal/authapi"
+	"github.com/Open-VCS/VersionLab/internal/instance"
+	"github.com/Open-VCS/VersionLab/internal/store"
+	"github.com/Open-VCS/VersionLab/internal/websession"
 )
 
 const testOrigin = "http://localhost:8080"
 
 const (
-	sessionCookie = "sourcelab_session"
-	csrfCookie    = "sourcelab_csrf"
+	sessionCookie = "versionlab_session"
+	csrfCookie    = "versionlab_csrf"
 )
 
 type testEnv struct {
@@ -45,7 +45,7 @@ type testClient struct {
 
 func newTestEnv(t *testing.T) *testEnv {
 	t.Helper()
-	t.Setenv("SOURCELAB_PUBLIC_URL", testOrigin)
+	t.Setenv("VERSIONLAB_PUBLIC_URL", testOrigin)
 	ctx := context.Background()
 	db, err := store.Open(ctx, "sqlite://"+filepath.Join(t.TempDir(), "admin.db")+"?mode=rwc")
 	if err != nil {
@@ -263,7 +263,7 @@ func TestSettingsControlRegistrationAndDoNotBreakSignIn(t *testing.T) {
 	env.register("bob", "bob@example.com", "password-bob")
 
 	rec := env.request(http.MethodPatch, "/api/v1/admin/settings", alice, map[string]any{
-		"instance_name":                 "Acme SourceLab",
+		"instance_name":                 "Acme VersionLab",
 		"allow_public_registration":     false,
 		"require_authentication":        true,
 		"default_repository_visibility": "public",
@@ -272,7 +272,7 @@ func TestSettingsControlRegistrationAndDoNotBreakSignIn(t *testing.T) {
 		t.Fatalf("patch settings = %d: %s", rec.Code, rec.Body.String())
 	}
 	settings := decodeJSONBody[settingsResponse](t, rec)
-	if settings.InstanceName != "Acme SourceLab" ||
+	if settings.InstanceName != "Acme VersionLab" ||
 		settings.AllowPublicRegistration ||
 		!settings.RequireAuthentication ||
 		settings.DefaultRepositoryVisibility != "public" {
@@ -284,7 +284,7 @@ func TestSettingsControlRegistrationAndDoNotBreakSignIn(t *testing.T) {
 	if err != nil {
 		t.Fatalf("load stored settings: %v", err)
 	}
-	if stored.InstanceName != "Acme SourceLab" || stored.AllowPublicRegistration {
+	if stored.InstanceName != "Acme VersionLab" || stored.AllowPublicRegistration {
 		t.Fatalf("stored settings = %+v", stored)
 	}
 	if got := decodeJSONBody[settingsResponse](t, env.request(http.MethodGet, "/api/v1/admin/settings", alice, nil)); got != settings {

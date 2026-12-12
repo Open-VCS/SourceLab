@@ -1,7 +1,7 @@
 {
   "id": "./",
-  "name": "SourceLab",
-  "short_name": "SourceLab",
+  "name": "VersionLab",
+  "short_name": "VersionLab",
   "description": "A self-hosted forge for Lore repositories.",
   "start_url": "./",
   "scope": "./",
@@ -10,13 +10,13 @@
   "theme_color": "#0b0d10",
   "icons": [
     {
-      "src": "branding/sourcelab-192.png",
+      "src": "branding/versionlab-192.png",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "branding/sourcelab-512.png",
+      "src": "branding/versionlab-512.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any maskable"

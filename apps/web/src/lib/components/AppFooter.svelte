@@ -5,7 +5,7 @@
 </script>
 
 <footer class="app-footer" class:workspace={authState.isAuthenticated}>
-  <span>SourceLab</span>
+  <span>VersionLab</span>
   {#if instanceInfo.webPolicyPublished}<a href={resolve('/terms')}>Terms of Service and Privacy Policy</a>{/if}
   <span>Native + self-managed by design</span>
 </footer>

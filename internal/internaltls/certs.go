@@ -18,7 +18,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Open-VCS/SourceLab/internal/persistfile"
+	"github.com/Open-VCS/VersionLab/internal/persistfile"
 )
 
 const (
@@ -44,7 +44,7 @@ func createCA(now time.Time) (*x509.Certificate, *ecdsa.PrivateKey, error) {
 	}
 	template := &x509.Certificate{
 		SerialNumber:          serial,
-		Subject:               pkix.Name{CommonName: "SourceLab Internal CA", Organization: []string{"SourceLab"}},
+		Subject:               pkix.Name{CommonName: "VersionLab Internal CA", Organization: []string{"VersionLab"}},
 		NotBefore:             now.Add(-clockSkew),
 		NotAfter:              now.Add(caValidity),
 		KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageCRLSign,
@@ -105,7 +105,7 @@ func createLeaf(caCert *x509.Certificate, caKey *ecdsa.PrivateKey, dnsNames []st
 	if err != nil {
 		return nil, nil, err
 	}
-	commonName := "sourcelab"
+	commonName := "versionlab"
 	if len(dnsNames) > 0 {
 		commonName = dnsNames[0]
 	} else if len(ips) > 0 {
@@ -113,7 +113,7 @@ func createLeaf(caCert *x509.Certificate, caKey *ecdsa.PrivateKey, dnsNames []st
 	}
 	template := &x509.Certificate{
 		SerialNumber: serial,
-		Subject:      pkix.Name{CommonName: commonName, Organization: []string{"SourceLab"}},
+		Subject:      pkix.Name{CommonName: commonName, Organization: []string{"VersionLab"}},
 		NotBefore:    now.Add(-clockSkew),
 		NotAfter:     now.Add(leafValidity),
 		KeyUsage:     x509.KeyUsageDigitalSignature,

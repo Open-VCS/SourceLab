@@ -207,7 +207,7 @@
     </form>
     {#if secret}
       <section class="reveal" aria-label="One-time status credential">
-        <p>Copy this now. SourceLab will not show it again.</p>
+        <p>Copy this now. VersionLab will not show it again.</p>
         <code>{secret}</code>
         <div class="actions">
           <button type="button" onclick={() => void copy()}>Copy credential</button>

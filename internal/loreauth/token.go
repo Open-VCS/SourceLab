@@ -9,12 +9,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Open-VCS/SourceLab/internal/authapi"
+	"github.com/Open-VCS/VersionLab/internal/authapi"
 )
 
-// PersistedToken is the SourceLab metadata row that makes a Lore token
+// PersistedToken is the VersionLab metadata row that makes a Lore token
 // revocable. A token is never authorised from claims alone: the row binds the
-// JWT subject to a SourceLab user and supplies the effective scope and
+// JWT subject to a VersionLab user and supplies the effective scope and
 // persisted expiry.
 type PersistedToken struct {
 	UserID       string
@@ -31,9 +31,9 @@ type TokenStore interface {
 	FindTokenByJTI(ctx context.Context, jti string) (PersistedToken, bool, error)
 }
 
-// Identity is an authenticated SourceLab principal as seen by Lore.
+// Identity is an authenticated VersionLab principal as seen by Lore.
 type Identity struct {
-	// UserID is the persisted SourceLab user, already proven to equal the
+	// UserID is the persisted VersionLab user, already proven to equal the
 	// JWT subject.
 	UserID string
 	// JTI is the token identifier. Rotation preserves it so revoking the
@@ -52,9 +52,9 @@ type Identity struct {
 	RepositoryID string
 }
 
-// Claims is the only asymmetric token shape SourceLab mints. It deliberately
+// Claims is the only asymmetric token shape VersionLab mints. It deliberately
 // has no resources, identity, or namespaced identity field: grants are checked
-// online against SourceLab state so revocation and permission changes take
+// online against VersionLab state so revocation and permission changes take
 // effect without waiting for a token to expire.
 type Claims struct {
 	Subject           string   `json:"sub"`
@@ -78,7 +78,7 @@ type Claims struct {
 // without echoing details.
 var errTokenRejected = errors.New("loreauth: token rejected")
 
-// TokenAuthenticator performs the strict verification SourceLab requires for
+// TokenAuthenticator performs the strict verification VersionLab requires for
 // native Lore clients:
 //
 //   - the signature is checked (authapi for legacy HS256, RSA for asymmetric);
@@ -154,7 +154,7 @@ func parseRawToken(token string) (rawToken, error) {
 	return rawToken{algorithm: header.Algorithm, keyID: header.KeyID, payload: payload}, nil
 }
 
-// forbiddenClaims returns an error when the payload carries a claim SourceLab
+// forbiddenClaims returns an error when the payload carries a claim VersionLab
 // does not trust. Presence alone is enough: a null or empty value is still an
 // unsupported identity or grant channel.
 func (t rawToken) forbiddenClaims() error {
@@ -213,7 +213,7 @@ func (t rawToken) audienceClaim() ([]string, error) {
 	return many, nil
 }
 
-// Authenticate verifies a presented token and binds it to persisted SourceLab
+// Authenticate verifies a presented token and binds it to persisted VersionLab
 // state.
 func (a *TokenAuthenticator) Authenticate(ctx context.Context, token string) (Identity, error) {
 	parsed, err := parseRawToken(token)

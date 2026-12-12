@@ -53,7 +53,7 @@
     if (busy || !selected || !touched || !capability?.actor_can_reauthenticate) return;
     if (selected !== 'username' && (selected === 'factor' ? capability.target_is_actor || !capability.target_has_web_factor : !available)) return;
     const action = selected === 'username' ? { username } : selected === 'email' ? { email } : selected === 'password' ? { new_password: newPassword } : { disable_totp: true as const };
-    const status = selected === 'username' ? 'Username changed.' : selected === 'email' ? 'Login email changed.' : selected === 'password' ? 'Password replaced.' : 'SourceLab authenticator disabled.';
+    const status = selected === 'username' ? 'Username changed.' : selected === 'email' ? 'Login email changed.' : selected === 'password' ? 'Password replaced.' : 'VersionLab authenticator disabled.';
     busy = true;
     error = '';
     try {
@@ -75,7 +75,7 @@
 <dialog use:dismissOnBackdrop class="settings-dialog settings-controls overlay-glass" bind:this={dialog} onclose={close} oncancel={(event) => { if (busy) event.preventDefault(); }} aria-labelledby="security-title">
   <form onsubmit={submit}>
     <h2 id="security-title">Account security</h2>
-    <p>Manage SourceLab sign-in for <strong>@{account.username}</strong>.</p>
+    <p>Manage VersionLab sign-in for <strong>@{account.username}</strong>.</p>
     {#if loading}
       <p role="status">Checking available actions…</p>
     {:else if capability}
@@ -91,7 +91,7 @@
               <option value="email">Change login email</option>
               <option value="password">Replace password</option>
             {/if}
-            {#if !capability.target_is_actor && capability.target_has_web_factor}<option value="factor">Disable SourceLab authenticator</option>{/if}
+            {#if !capability.target_is_actor && capability.target_has_web_factor}<option value="factor">Disable VersionLab authenticator</option>{/if}
           </select>
           {#if selected === 'username'}
             <label for="account-security-username">New username</label>
@@ -105,9 +105,9 @@
             <label for="account-security-password">Replacement password</label>
             <input id="account-security-password" type="password" bind:value={newPassword} minlength={instanceInfo.minimumPasswordLength} maxlength="1024" autocomplete="new-password" required disabled={busy} />
             <p>Use at least {instanceInfo.minimumPasswordLength} characters.</p>
-            <p>This becomes the account’s login password, not a one-time password. Share it privately. SourceLab does not send it or force a change on next sign-in.</p>
+            <p>This becomes the account’s login password, not a one-time password. Share it privately. VersionLab does not send it or force a change on next sign-in.</p>
           {:else if selected === 'factor'}
-            <p>This removes the user’s SourceLab authenticator and recovery codes. It does not change MFA at an external identity provider.</p>
+            <p>This removes the user’s VersionLab authenticator and recovery codes. It does not change MFA at an external identity provider.</p>
           {/if}
           {#if selected}
             {#if selected !== 'username'}<p>The target’s browser sessions and managed Lore access tokens are revoked.</p>{/if}

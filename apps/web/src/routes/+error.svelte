@@ -7,13 +7,13 @@
 </script>
 
 <svelte:head>
-  <title>{heading} · SourceLab</title>
+  <title>{heading} · VersionLab</title>
 </svelte:head>
 
 <section class="route-error" aria-labelledby="route-error-heading">
   <p class="code">{page.status}</p>
   <h1 id="route-error-heading">{heading}</h1>
-  <p>{notFound ? 'This page may have moved or no longer exists.' : 'SourceLab could not load this page.'}</p>
+  <p>{notFound ? 'This page may have moved or no longer exists.' : 'VersionLab could not load this page.'}</p>
   <a href={resolve('/')}>Go to home</a>
 </section>
 

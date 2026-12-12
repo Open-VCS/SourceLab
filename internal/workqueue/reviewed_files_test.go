@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Open-VCS/SourceLab/internal/workqueue"
+	"github.com/Open-VCS/VersionLab/internal/workqueue"
 )
 
 func TestReviewedFileProgressIsPrivateAndPinned(t *testing.T) {

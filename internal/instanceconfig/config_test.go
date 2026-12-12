@@ -15,7 +15,7 @@ import (
 
 func configSchema() []Setting {
 	return []Setting{
-		{Key: "instance.name", Label: "Name", Description: "Display name.", Default: "SourceLab", Env: []string{"SOURCE_NAME", "OLD_NAME"}, Editable: true},
+		{Key: "instance.name", Label: "Name", Description: "Display name.", Default: "VersionLab", Env: []string{"SOURCE_NAME", "OLD_NAME"}, Editable: true},
 		{Key: "server.port", Label: "Port", Description: "Listen port.", Constraints: "1–65535", Default: int64(8080), ContainerDefault: int64(9090), Env: []string{"SOURCE_PORT"}, Editable: true, Restart: true, Validate: func(v any) error {
 			n := v.(int64)
 			if n < 1 || n > 65535 {
@@ -59,11 +59,11 @@ func open(t *testing.T, path string, o Options) *Manager {
 func jsonValue(s string) json.RawMessage { return json.RawMessage(s) }
 
 func TestExampleAndFirstStartCoverTheProductionSchema(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "sourcelab.toml")
+	path := filepath.Join(t.TempDir(), "versionlab.toml")
 	for _, container := range []bool{false, true} {
 		t.Run(fmt.Sprint(container), func(t *testing.T) {
 			path := path + fmt.Sprint(container)
-			o := Options{Getenv: func(k string) (string, bool) { return "1", container && k == "SOURCELAB_CONTAINER_DEFAULTS" }}
+			o := Options{Getenv: func(k string) (string, bool) { return "1", container && k == "VERSIONLAB_CONTAINER_DEFAULTS" }}
 			m := open(t, path, o)
 			data := read(t, path)
 			expected, err := ExampleWithOptions(o)
@@ -439,16 +439,16 @@ func TestReadOnlyOpenAndConfigPath(t *testing.T) {
 	if _, err := m.Update(m.Snapshot().Revision, map[string]json.RawMessage{"instance.name": jsonValue(`"blocked"`)}); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("read-only edit: %v", err)
 	}
-	t.Setenv("SOURCELAB_CONFIG_FILE", "")
-	t.Setenv("SOURCELAB_CONFIG", "")
+	t.Setenv("VERSIONLAB_CONFIG_FILE", "")
+	t.Setenv("VERSIONLAB_CONFIG", "")
 	if PathFromEnv() != DefaultConfigPath {
 		t.Fatal("unexpected default path")
 	}
-	t.Setenv("SOURCELAB_CONFIG", "legacy")
+	t.Setenv("VERSIONLAB_CONFIG", "legacy")
 	if PathFromEnv() != "legacy" {
 		t.Fatal("alias not supported")
 	}
-	t.Setenv("SOURCELAB_CONFIG_FILE", path)
+	t.Setenv("VERSIONLAB_CONFIG_FILE", path)
 	if PathFromEnv() != path {
 		t.Fatal("canonical path does not win")
 	}

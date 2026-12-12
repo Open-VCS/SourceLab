@@ -36,9 +36,9 @@ const exampleSettings: ConfigurationSetting[] = [
     section: 'instance',
     label: 'Instance name',
     type: 'string',
-    description: 'The public name shown in this SourceLab instance’s header.',
+    description: 'The public name shown in this VersionLab instance’s header.',
     value: 'Northstar Forge',
-    default: 'SourceLab',
+    default: 'VersionLab',
     constraints: '1–120 characters',
   },
   {
@@ -47,7 +47,7 @@ const exampleSettings: ConfigurationSetting[] = [
     section: 'authentication',
     label: 'Public registration',
     type: 'boolean',
-    description: 'Allow visitors to create SourceLab accounts.',
+    description: 'Allow visitors to create VersionLab accounts.',
     value: false,
     default: true,
   },
@@ -58,14 +58,14 @@ const exampleSettings: ConfigurationSetting[] = [
     label: 'HTTP listen address',
     type: 'string',
     description:
-      "IP address or hostname and TCP port for SourceLab's web and API server.",
+      "IP address or hostname and TCP port for VersionLab's web and API server.",
     constraints:
       'Host and port; use [address]:port for IPv6. Port 0 selects an available port.',
     value: '0.0.0.0:8080',
     default: '0.0.0.0:8080',
     source: 'environment',
-    environment: 'SOURCELAB_GO_ADDR',
-    read_only_reason: 'SOURCELAB_GO_ADDR overrides the TOML value. Remove the override and recreate the container or restart the service to edit it here.',
+    environment: 'VERSIONLAB_GO_ADDR',
+    read_only_reason: 'VERSIONLAB_GO_ADDR overrides the TOML value. Remove the override and recreate the container or restart the service to edit it here.',
     restart_required: true,
     editable: false,
   },
@@ -90,9 +90,9 @@ const exampleSettings: ConfigurationSetting[] = [
     description:
       'Directory containing the compiled web application. Empty runs the API without static frontend assets.',
     type: 'string',
-    value: '/opt/sourcelab/web',
-    read_only_reason: 'SourceLab loads its web assets from this directory at startup. A wrong path can take the web interface offline. Edit it in the server’s TOML file.',
-    default: '/opt/sourcelab/web',
+    value: '/opt/versionlab/web',
+    read_only_reason: 'VersionLab loads its web assets from this directory at startup. A wrong path can take the web interface offline. Edit it in the server’s TOML file.',
+    default: '/opt/versionlab/web',
     editable: false,
     restart_required: true,
   },
@@ -102,8 +102,8 @@ const exampleSettings: ConfigurationSetting[] = [
     section: 'database',
     label: 'Database URL',
     type: 'string',
-    description: 'SourceLab database connection string.',
-    read_only_reason: 'This is a credential or secret-file setting. SourceLab keeps its value out of the browser; manage it on the server.',
+    description: 'VersionLab database connection string.',
+    read_only_reason: 'This is a credential or secret-file setting. VersionLab keeps its value out of the browser; manage it on the server.',
     editable: false,
     sensitive: true,
     restart_required: true,
@@ -185,7 +185,7 @@ async function mockSignedInInstance(page: Page, admin = true, lockVisibility = f
             ...setting,
             value: 'public',
             source: 'environment',
-            environment: 'SOURCELAB_DEFAULT_REPOSITORY_VISIBILITY',
+            environment: 'VERSIONLAB_DEFAULT_REPOSITORY_VISIBILITY',
             editable: false,
           }
         : setting,
@@ -320,7 +320,7 @@ for (const colorScheme of ['dark', 'light'] as const) {
         expect(cursors).toEqual([null, '2']);
         expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
       });
-      test('production surface displays SourceLab server controls without overflow', async ({
+      test('production surface displays VersionLab server controls without overflow', async ({
         page,
       }) => {
         await mockSignedInInstance(page);
@@ -357,7 +357,7 @@ for (const colorScheme of ['dark', 'light'] as const) {
           2,
         );
         await expect(
-          page.getByText('SOURCELAB_GO_ADDR overrides the TOML value.', { exact: false }),
+          page.getByText('VERSIONLAB_GO_ADDR overrides the TOML value.', { exact: false }),
         ).toBeVisible();
         await expect(
           page.getByText('A wrong path can take the web interface offline.', { exact: false }),
@@ -378,7 +378,7 @@ for (const colorScheme of ['dark', 'light'] as const) {
           document.documentElement.clientWidth,
         ]);
         expect(dimensions[0]).toBe(dimensions[1]);
-        const captureDir = process.env.SOURCELAB_CONFIGURATION_CAPTURE;
+        const captureDir = process.env.VERSIONLAB_CONFIGURATION_CAPTURE;
         if (captureDir) {
           if (width === 360)
             await page
@@ -402,7 +402,7 @@ test('production surface submits live and restart changes, safely handles confli
   const instance = await mockSignedInInstance(page);
   if (!baseURL) throw new Error('Preview server URL is required');
   await context.addCookies([
-    { name: 'sourcelab_csrf', value: 'example-csrf', url: baseURL },
+    { name: 'versionlab_csrf', value: 'example-csrf', url: baseURL },
   ]);
   await page.goto('/admin/settings');
   const restartBanner = page.getByRole('heading', {
@@ -479,7 +479,7 @@ test('production surface saves a restart-only setting on mobile and clears the b
   await page.setViewportSize({ width: 360, height: 844 });
   const instance = await mockSignedInInstance(page);
   await context.addCookies([
-    { name: 'sourcelab_csrf', value: 'example-csrf', url: baseURL },
+    { name: 'versionlab_csrf', value: 'example-csrf', url: baseURL },
   ]);
   await page.goto('/admin/settings');
   const banner = page.getByRole('heading', {
@@ -565,7 +565,7 @@ test('production surface explains locked security settings without revealing sec
   await expect(page.getByText('A wrong list can block sign-in and saves.', { exact: false })).toBeVisible();
   await expect(page.getByRole('textbox', { name: 'Allowed web origins' })).toHaveCount(0);
   await openSection(page, 'Backups and recovery', 'Database');
-  await expect(page.getByText('SourceLab keeps its value out of the browser', { exact: false })).toBeVisible();
+  await expect(page.getByText('VersionLab keeps its value out of the browser', { exact: false })).toBeVisible();
   await expect(page.getByText('Hidden', { exact: true })).toBeVisible();
   await expect(page.getByRole('textbox', { name: 'Database URL' })).toHaveCount(0);
 });
@@ -578,7 +578,7 @@ test('default repository visibility uses a dropdown, saves, and survives reloadi
   if (!baseURL) throw new Error('Preview server URL is required');
   const instance = await mockSignedInInstance(page);
   await context.addCookies([
-    { name: 'sourcelab_csrf', value: 'example-csrf', url: baseURL },
+    { name: 'versionlab_csrf', value: 'example-csrf', url: baseURL },
   ]);
   await page.setViewportSize({ width: 360, height: 844 });
   await page.goto('/admin/settings');
@@ -601,7 +601,7 @@ test('environment-controlled repository visibility has no editable dropdown', as
   await page.goto('/admin/settings');
   await openSection(page, 'Repository policies', 'Repositories');
   await expect(page.getByRole('combobox', { name: 'Default repository visibility' })).toHaveCount(0);
-  await expect(page.getByText('SOURCELAB_DEFAULT_REPOSITORY_VISIBILITY', { exact: true })).toBeVisible();
+  await expect(page.getByText('VERSIONLAB_DEFAULT_REPOSITORY_VISIBILITY', { exact: true })).toBeVisible();
   await expect(page.getByText('Read-only', { exact: true })).toBeVisible();
   expect(instance.patches).toHaveLength(0);
 });
@@ -613,7 +613,7 @@ test('the instance Mirroring section saves and clears a live catalogue selection
 }) => {
   const fixture = await mockSignedInInstance(page);
   await context.addCookies([
-    { name: 'sourcelab_csrf', value: 'example-csrf', url: baseURL },
+    { name: 'versionlab_csrf', value: 'example-csrf', url: baseURL },
   ]);
   await page.setViewportSize({ width: 390, height: 850 });
   await page.goto('/admin/settings');
@@ -642,7 +642,7 @@ test('the instance Mirroring section saves and clears a live catalogue selection
 test('production surface: only a successful preview settings save refreshes the preview catalog', async ({ page, context, baseURL }) => {
   const instance = await mockSignedInInstance(page);
   if (!baseURL) throw new Error('Preview server URL is required');
-  await context.addCookies([{ name: 'sourcelab_csrf', value: 'example-csrf', url: baseURL }]);
+  await context.addCookies([{ name: 'versionlab_csrf', value: 'example-csrf', url: baseURL }]);
   let requests = 0;
   await page.route('**/api/v1/preview-plugins', (route) => {
     requests++;

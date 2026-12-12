@@ -9,7 +9,7 @@ third-party scripts, or give packages access to repositories.
    enter their name and public key under **Trust a publisher**.
 2. Paste the publisher's JSON envelope under **Import a signed package**, or
    use **Import a signed package from HTTPS**, select a trusted publisher and
-   enter the direct URL to the JSON envelope. SourceLab checks the selected
+   enter the direct URL to the JSON envelope. VersionLab checks the selected
    key, signature, and manifest before registering it. A package cannot
    trust itself, install itself, or enable itself.
 3. Find the verified package in **Packages**, choose **Install**, then
@@ -31,7 +31,7 @@ third-party scripts, or give packages access to repositories.
 
 Version 1 supports one specific capability: a custom suffix can add a
 **Preview** tab to an authorized text file. The normal **Source** view remains
-the default for those files. The preview uses SourceLab's existing Markdown
+the default for those files. The preview uses VersionLab's existing Markdown
 renderer. Repository ref, permissions, raw/download files, and rendering
 safety restrictions are unchanged. It cannot read binary files, render
 truncated files, load package code or assets, add CSS, or claim a built-in suffix.
@@ -77,7 +77,7 @@ distribute the signed package separately:
 set -eu
 temp="$(mktemp)"
 trap 'rm -f "$temp"' EXIT
-{ printf 'SourceLab preview-plugin v1\000'; cat manifest.json; } >"$temp"
+{ printf 'VersionLab preview-plugin v1\000'; cat manifest.json; } >"$temp"
 key="$(openssl pkey -in preview-publisher.pem -pubout -outform DER | tail -c 32 | od -An -v -tx1 | tr -d ' \n')"
 signature="$(openssl pkeyutl -sign -rawin -inkey preview-publisher.pem -in "$temp" | od -An -v -tx1 | tr -d ' \n')"
 jq -n --arg public_key "$key" --arg signature "$signature" \
@@ -95,14 +95,14 @@ To distribute a package by URL, serve the exact `preview-package.json` on
 static public HTTPS hosting and share a versioned, direct file URL. It must
 return HTTP 200 on port 443 without credentials, a query, a redirect or
 compression. Use a new immutable version URL when the signed manifest changes.
-Administrators can still paste the envelope if they do not want SourceLab to
+Administrators can still paste the envelope if they do not want VersionLab to
 contact the publisher.
 
-SourceLab fetches only on the explicit admin action, with a 12 KiB envelope
+VersionLab fetches only on the explicit admin action, with a 12 KiB envelope
 limit, a short time limit, TLS hostname verification and a public IP check
-at connection time. It does not send SourceLab cookies or credentials, use
+at connection time. It does not send VersionLab cookies or credentials, use
 ambient proxies, or contact private networks. The destination sees the
-instance's outbound request. SourceLab does not store the URL or fetch it
+instance's outbound request. VersionLab does not store the URL or fetch it
 again. This is not a public plugin directory, remote updater, or package
 runtime.
 

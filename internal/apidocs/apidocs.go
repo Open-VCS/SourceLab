@@ -1,4 +1,4 @@
-// Package apidocs serves SourceLab's OpenAPI description and a small,
+// Package apidocs serves VersionLab's OpenAPI description and a small,
 // self-contained Swagger-style browser for it.
 //
 // It deliberately has no runtime dependency on a CDN or any other network

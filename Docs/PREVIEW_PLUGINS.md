@@ -18,8 +18,8 @@ unreal = false
 [Unreal Engine Asset Inspector](UNREAL_METADATA_PREVIEW.md) is another independent
 preview and is also off by default.
 
-The usual environment override rules apply to `SOURCELAB_PREVIEW_RASTER`,
-`SOURCELAB_PREVIEW_MEDIA`, `SOURCELAB_PREVIEW_GLB` and `SOURCELAB_PREVIEW_UNREAL`. Turn on only the previews
+The usual environment override rules apply to `VERSIONLAB_PREVIEW_RASTER`,
+`VERSIONLAB_PREVIEW_MEDIA`, `VERSIONLAB_PREVIEW_GLB` and `VERSIONLAB_PREVIEW_UNREAL`. Turn on only the previews
 your users need. These are compiled-in features, not third-party code loading;
 turning off a preview does not shrink the container image.
 
@@ -78,10 +78,10 @@ The preview checks the reader's repository access. SVG previews are limited to
 links are not rendered inline. File downloads are unchanged.
 
 Raster preview also allows simple static Shields.io badges. The exact public
-SourceLab Dev workflow badge uses the corresponding Shields.io status image
+VersionLab Dev workflow badge uses the corresponding Shields.io status image
 because GitHub's image response does not enable cross-origin credential-free
 loading. Its link still points to GitHub. These browser requests go only to
 the allowlisted Shields.io routes and omit credentials and the referrer. The
-browser still sends its origin for CORS. SourceLab does not proxy external
+browser still sends its origin for CORS. VersionLab does not proxy external
 images. Other external images display their alt text, as do all images when
 Raster preview is disabled.

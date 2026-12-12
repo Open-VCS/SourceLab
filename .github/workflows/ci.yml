@@ -32,7 +32,7 @@ jobs:
       - name: Check pinned Lore release handling
         run: scripts/test-lore-version.sh
 
-      - name: Check SourceLab image channel policy
+      - name: Check VersionLab image channel policy
         run: bash scripts/test-image-build-identity.sh
 
       - name: Check formatting
@@ -76,8 +76,8 @@ jobs:
           rustup toolchain install 1.91.1 --profile minimal --target wasm32-unknown-unknown
           ../../scripts/build-unreal-metadata-wasm.sh
           ../../scripts/fetch-unreal-metadata-fixtures.sh "$RUNNER_TEMP/unreal-metadata-fixtures"
-          export SOURCELAB_TEST_UNREAL_FIXTURES="$RUNNER_TEMP/unreal-metadata-fixtures"
-          echo "SOURCELAB_TEST_UNREAL_FIXTURES=$SOURCELAB_TEST_UNREAL_FIXTURES" >> "$GITHUB_ENV"
+          export VERSIONLAB_TEST_UNREAL_FIXTURES="$RUNNER_TEMP/unreal-metadata-fixtures"
+          echo "VERSIONLAB_TEST_UNREAL_FIXTURES=$VERSIONLAB_TEST_UNREAL_FIXTURES" >> "$GITHUB_ENV"
           cargo +1.91.1 test --locked --manifest-path ../../tools/unreal-metadata/Cargo.toml --lib
 
       - name: Type check
@@ -103,40 +103,40 @@ jobs:
           go-version-file: go.mod
           cache: true
 
-      - name: Real SourceLab passkey browser tests
+      - name: Real VersionLab passkey browser tests
         working-directory: .
         run: |
-          export SOURCELAB_TEST_PASSKEYS_WEB="$PWD/apps/web/build"
-          export SOURCELAB_TEST_PASSKEYS_BROWSER="$PWD/apps/web/scripts/native-passkeys-browser.mjs"
-          go test -count=1 -v -run '^TestPasskeysBrowser$' ./cmd/sourcelab
+          export VERSIONLAB_TEST_PASSKEYS_WEB="$PWD/apps/web/build"
+          export VERSIONLAB_TEST_PASSKEYS_BROWSER="$PWD/apps/web/scripts/native-passkeys-browser.mjs"
+          go test -count=1 -v -run '^TestPasskeysBrowser$' ./cmd/versionlab
 
-      - name: Real SourceLab terms and privacy browser tests
+      - name: Real VersionLab terms and privacy browser tests
         working-directory: .
         run: |
-          export SOURCELAB_TEST_POLICY_WEB="$PWD/apps/web/build"
-          export SOURCELAB_TEST_POLICY_BROWSER="$PWD/apps/web/scripts/native-web-policy-browser.mjs"
-          go test -count=1 -v -run '^TestWebPolicyBrowser$' ./cmd/sourcelab
+          export VERSIONLAB_TEST_POLICY_WEB="$PWD/apps/web/build"
+          export VERSIONLAB_TEST_POLICY_BROWSER="$PWD/apps/web/scripts/native-web-policy-browser.mjs"
+          go test -count=1 -v -run '^TestWebPolicyBrowser$' ./cmd/versionlab
 
-      - name: Real SourceLab Markdown embeds browser tests
+      - name: Real VersionLab Markdown embeds browser tests
         working-directory: .
         run: |
-          export SOURCELAB_TEST_MARKDOWN_EMBEDS_WEB="$PWD/apps/web/build"
-          export SOURCELAB_TEST_MARKDOWN_EMBEDS_BROWSER="$PWD/apps/web/scripts/native-markdown-embeds-browser.mjs"
-          go test -count=1 -v -run '^TestMarkdownEmbedsBrowser$' ./cmd/sourcelab
+          export VERSIONLAB_TEST_MARKDOWN_EMBEDS_WEB="$PWD/apps/web/build"
+          export VERSIONLAB_TEST_MARKDOWN_EMBEDS_BROWSER="$PWD/apps/web/scripts/native-markdown-embeds-browser.mjs"
+          go test -count=1 -v -run '^TestMarkdownEmbedsBrowser$' ./cmd/versionlab
 
-      - name: Real SourceLab registration browser tests
+      - name: Real VersionLab registration browser tests
         working-directory: .
         run: |
-          export SOURCELAB_TEST_REGISTRATION_INVITES_WEB="$PWD/apps/web/build"
-          export SOURCELAB_TEST_REGISTRATION_INVITES_BROWSER="$PWD/apps/web/scripts/native-registration-invites-browser.mjs"
-          go test -count=1 -v -run '^TestRegistrationInvitesBrowser$' ./cmd/sourcelab
+          export VERSIONLAB_TEST_REGISTRATION_INVITES_WEB="$PWD/apps/web/build"
+          export VERSIONLAB_TEST_REGISTRATION_INVITES_BROWSER="$PWD/apps/web/scripts/native-registration-invites-browser.mjs"
+          go test -count=1 -v -run '^TestRegistrationInvitesBrowser$' ./cmd/versionlab
 
-      - name: Real SourceLab issue pagination browser tests
+      - name: Real VersionLab issue pagination browser tests
         working-directory: .
         run: |
-          export SOURCELAB_TEST_ISSUE_PAGINATION_WEB="$PWD/apps/web/build"
-          export SOURCELAB_TEST_ISSUE_PAGINATION_BROWSER="$PWD/apps/web/scripts/native-repository-issue-pagination-browser.mjs"
-          go test -count=1 -v -run '^TestRepositoryIssuePaginationBrowser$' ./cmd/sourcelab
+          export VERSIONLAB_TEST_ISSUE_PAGINATION_WEB="$PWD/apps/web/build"
+          export VERSIONLAB_TEST_ISSUE_PAGINATION_BROWSER="$PWD/apps/web/scripts/native-repository-issue-pagination-browser.mjs"
+          go test -count=1 -v -run '^TestRepositoryIssuePaginationBrowser$' ./cmd/versionlab
 
   lore-integration:
     name: Official Lore integration
@@ -168,7 +168,7 @@ jobs:
           echo "$bin" >> "$GITHUB_PATH"
 
       # Older Lore Desktop builds ship this client protocol. This binary is
-      # test-only: SourceLab still ships its pinned official v0.15.0 tools.
+      # test-only: VersionLab still ships its pinned official v0.15.0 tools.
       - name: Download the official Lore 0.14 compatibility client
         env:
           LORE_014_CLI_SHA256: c2fe93b416a99fd7375ff9e94426c380bf3239fd4f9af9c9673000002fad52c3
@@ -183,20 +183,20 @@ jobs:
       # Verifies the CLI version and runs the Lore CLI integration tests.
       - name: Lore CLI integration tests
         env:
-          SOURCELAB_TEST_LORESERVER: ${{ runner.temp }}/lore-bin/loreserver
+          VERSIONLAB_TEST_LORESERVER: ${{ runner.temp }}/lore-bin/loreserver
         run: scripts/test-go-lore.sh
 
       - name: Lore server and permission integration tests
         env:
-          SOURCELAB_TEST_LORE: ${{ runner.temp }}/lore-bin/lore
-          SOURCELAB_TEST_LORE_014: ${{ runner.temp }}/lore-014/lore
-          SOURCELAB_TEST_LORESERVER: ${{ runner.temp }}/lore-bin/loreserver
-        run: go test -count=1 ./cmd/sourcelab ./internal/loreserver ./internal/loreauth ./internal/repoapi
+          VERSIONLAB_TEST_LORE: ${{ runner.temp }}/lore-bin/lore
+          VERSIONLAB_TEST_LORE_014: ${{ runner.temp }}/lore-014/lore
+          VERSIONLAB_TEST_LORESERVER: ${{ runner.temp }}/lore-bin/loreserver
+        run: go test -count=1 ./cmd/versionlab ./internal/loreserver ./internal/loreauth ./internal/repoapi
 
       - name: Repository mirror transfers and job integration
         env:
-          SOURCELAB_TEST_LORE: ${{ runner.temp }}/lore-bin/lore
-          SOURCELAB_TEST_LORESERVER: ${{ runner.temp }}/lore-bin/loreserver
+          VERSIONLAB_TEST_LORE: ${{ runner.temp }}/lore-bin/lore
+          VERSIONLAB_TEST_LORESERVER: ${{ runner.temp }}/lore-bin/loreserver
         run: |
           go test -count=1 ./internal/mirrorbridge ./internal/mirrorpolicy ./internal/mirrorjob ./internal/mirrorconfig
           scripts/test-native-lore-snapshot-mirror.sh
@@ -214,7 +214,7 @@ jobs:
             image: postgres:18
             version: '18'
             port: '5432'
-            healthcheck: pg_isready -h 127.0.0.1 -U sourcelab_test -d sourcelab_ci
+            healthcheck: pg_isready -h 127.0.0.1 -U versionlab_test -d versionlab_ci
           - engine: mysql
             image: mysql:8.4
             version: '8.4'
@@ -230,16 +230,16 @@ jobs:
         # An empty image disables the service for the file-backed SQLite cell.
         image: ${{ matrix.image }}
         env:
-          POSTGRES_DB: sourcelab_ci
-          POSTGRES_USER: sourcelab_test
-          POSTGRES_PASSWORD: sourcelab_test
-          MYSQL_DATABASE: sourcelab_ci
-          MYSQL_USER: sourcelab_test
-          MYSQL_PASSWORD: sourcelab_test
+          POSTGRES_DB: versionlab_ci
+          POSTGRES_USER: versionlab_test
+          POSTGRES_PASSWORD: versionlab_test
+          MYSQL_DATABASE: versionlab_ci
+          MYSQL_USER: versionlab_test
+          MYSQL_PASSWORD: versionlab_test
           MYSQL_ROOT_PASSWORD: unused-local-root-password
-          MARIADB_DATABASE: sourcelab_ci
-          MARIADB_USER: sourcelab_test
-          MARIADB_PASSWORD: sourcelab_test
+          MARIADB_DATABASE: versionlab_ci
+          MARIADB_USER: versionlab_test
+          MARIADB_PASSWORD: versionlab_test
           MARIADB_ROOT_PASSWORD: unused-local-root-password
         ports:
           - ${{ matrix.port || '5432' }}/tcp
@@ -260,17 +260,17 @@ jobs:
           DATABASE_PORT: ${{ job.services.database.ports[matrix.port || '5432'] }}
         run: |
           case "$DATABASE_ENGINE" in
-            postgres) export SOURCELAB_TEST_TEAM_SCHEMA_DATABASE_URLS="postgres://sourcelab_test:sourcelab_test@127.0.0.1:$DATABASE_PORT/sourcelab_ci?sslmode=disable" ;;
-            mysql|mariadb) export SOURCELAB_TEST_TEAM_SCHEMA_DATABASE_URLS="mysql://sourcelab_test:sourcelab_test@127.0.0.1:$DATABASE_PORT/sourcelab_ci" ;;
+            postgres) export VERSIONLAB_TEST_TEAM_SCHEMA_DATABASE_URLS="postgres://versionlab_test:versionlab_test@127.0.0.1:$DATABASE_PORT/versionlab_ci?sslmode=disable" ;;
+            mysql|mariadb) export VERSIONLAB_TEST_TEAM_SCHEMA_DATABASE_URLS="mysql://versionlab_test:versionlab_test@127.0.0.1:$DATABASE_PORT/versionlab_ci" ;;
           esac
           go test -count=1 -v -run '^TestTeamSchemaMigration' ./internal/store
 
       - name: Migrate and verify application persistence and permissions
         env:
-          SOURCELAB_TEST_DATABASE_ENGINE: ${{ matrix.engine }}
-          SOURCELAB_TEST_DATABASE_VERSION_PREFIX: ${{ matrix.version }}
-          SOURCELAB_TEST_DATABASE_PORT: ${{ job.services.database.ports[matrix.port || '5432'] }}
-        run: go test -count=1 -v -run '^TestDatabaseMatrix$' ./cmd/sourcelab
+          VERSIONLAB_TEST_DATABASE_ENGINE: ${{ matrix.engine }}
+          VERSIONLAB_TEST_DATABASE_VERSION_PREFIX: ${{ matrix.version }}
+          VERSIONLAB_TEST_DATABASE_PORT: ${{ job.services.database.ports[matrix.port || '5432'] }}
+        run: go test -count=1 -v -run '^TestDatabaseMatrix$' ./cmd/versionlab
 
   docker:
     name: Build and publish multi-arch image
@@ -290,7 +290,7 @@ jobs:
 
       - uses: docker/setup-buildx-action@v4
 
-      - name: Resolve SourceLab build identity
+      - name: Resolve VersionLab build identity
         id: build-identity
         env:
           SOURCE_REF: ${{ github.ref }}
@@ -300,7 +300,7 @@ jobs:
         id: meta
         uses: docker/metadata-action@v6
         with:
-          images: ghcr.io/${{ github.repository }}
+          images: ghcr.io/${{ github.repository_owner }}/versionlab
           flavor: latest=false
           labels: |
             org.opencontainers.image.version=${{ steps.build-identity.outputs.version }}
@@ -329,8 +329,8 @@ jobs:
           platforms: linux/amd64,linux/arm64
           push: true
           build-args: |
-            SOURCELAB_BUILD_VERSION=${{ steps.build-identity.outputs.version }}
-            SOURCELAB_BUILD_REVISION=${{ steps.build-identity.outputs.revision }}
+            VERSIONLAB_BUILD_VERSION=${{ steps.build-identity.outputs.version }}
+            VERSIONLAB_BUILD_REVISION=${{ steps.build-identity.outputs.revision }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha

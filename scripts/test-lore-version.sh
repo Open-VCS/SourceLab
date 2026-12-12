@@ -39,7 +39,7 @@ while IFS= read -r malformed; do
     reject "$tmp/scripts/lore-release-archives.sh" install arm64 "$tmp/archives" "$tmp/out"
     reject "$tmp/scripts/test-go-lore.sh" "$tmp/bin/lore"
     reject "$tmp/scripts/test-lore-e2e.sh" "$tmp/bin/lore" "$tmp/bin/loreserver"
-    SOURCELAB_TEST_LORE="$tmp/bin/lore" SOURCELAB_TEST_LORESERVER="$tmp/bin/loreserver" \
+    VERSIONLAB_TEST_LORE="$tmp/bin/lore" VERSIONLAB_TEST_LORESERVER="$tmp/bin/loreserver" \
         reject "$tmp/scripts/test-native-lore-snapshot-mirror.sh"
 done
 printf '1.2.\n3\n' > "$tmp/config/lore.version"

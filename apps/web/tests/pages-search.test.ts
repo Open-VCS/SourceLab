@@ -20,7 +20,7 @@ const repository = {
 
 const fetchSearchMock = vi.fn();
 const goto = vi.fn();
-const pageState = { url: new URL('https://sourcelab.example/search') };
+const pageState = { url: new URL('https://versionlab.example/search') };
 
 afterEach(() => {
   cleanup();
@@ -31,7 +31,7 @@ afterEach(() => {
 });
 
 const loadPage = async (search = '?q=api') => {
-  pageState.url = new URL(`https://sourcelab.example/search${search}`);
+  pageState.url = new URL(`https://versionlab.example/search${search}`);
   vi.doMock('$app/navigation', () => ({ goto }));
   vi.doMock('$app/state', () => ({
     page: pageState,

@@ -4,8 +4,8 @@ for (const [device, width, colorScheme] of [
   ['desktop', 1280, 'light'], ['mobile', 390, 'dark'],
 ] as const) {
   test(`real server: global Create access group shortcut on ${device}`, async ({ browser, baseURL }, info) => {
-    test.skip(info.project.name !== 'api', 'Requires a disposable SourceLab server with compiled frontend and stock Lore.');
-    if (!baseURL) throw new Error('SourceLab URL is required');
+    test.skip(info.project.name !== 'api', 'Requires a disposable VersionLab server with compiled frontend and stock Lore.');
+    if (!baseURL) throw new Error('VersionLab URL is required');
     const origin = baseURL;
     const tag = `${Date.now().toString(36)}-${device}`;
     const owner = await browser.newContext({ baseURL, viewport: { width, height: 850 }, colorScheme });
@@ -17,7 +17,7 @@ for (const [device, width, colorScheme] of [
         data: { username, email: `${username}@example.test`, password: 'disposable-global-create-test-passphrase' },
       });
       expect(result.status()).toBe(201);
-      const csrf = (await context.cookies()).find(({ name }) => name === 'sourcelab_csrf')?.value;
+      const csrf = (await context.cookies()).find(({ name }) => name === 'versionlab_csrf')?.value;
       if (!csrf) throw new Error('Expected CSRF cookie');
       return { Origin: origin, 'X-CSRF-Token': csrf };
     }

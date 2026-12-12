@@ -2,7 +2,7 @@
 
 Open a pull request’s **Changes** tab and select an old-side or new-side line.
 For a range, choose an ending line from the same diff hunk. **Save pending
-comment** keeps it private and saves it to SourceLab. **Post inline comment**
+comment** keeps it private and saves it to VersionLab. **Post inline comment**
 still publishes a single comment immediately.
 
 Saved comments appear in **Pending inline comments**. They survive a reload and
@@ -19,6 +19,6 @@ tab is not silently published; reload pending comments and check the batch.
 
 Publishing inline comments is not an approval or request for changes. Use the
 review actions on **Conversation** separately. Saved drafts are visible only
-to their author in SourceLab. Instance operators with database or backup
+to their author in VersionLab. Instance operators with database or backup
 access can still read this data. Each reviewer can store up to 50 pending
 comments per pull request, with up to 16 KiB of text per comment.

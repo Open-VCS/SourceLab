@@ -6,21 +6,21 @@ Accepted
 
 ## Context
 
-SourceLab needs an operational model for development and deployment. It is one product with one web surface, one set of application permissions, and one repository authority. Lore ships as an official executable that SourceLab must not modify.
+VersionLab needs an operational model for development and deployment. It is one product with one web surface, one set of application permissions, and one repository authority. Lore ships as an official executable that VersionLab must not modify.
 
 ## Decision
 
-SourceLab ships as one deployable application:
+VersionLab ships as one deployable application:
 
-- one Go process built from `./cmd/sourcelab`;
+- one Go process built from `./cmd/versionlab`;
 - compiled SvelteKit assets served by that process;
 - application APIs, authentication, permissions, and persistence in the same process;
 - the official, unmodified `loreserver` supervised as a child process;
 - the official `lore` CLI used only for operations without a suitable RPC.
 
-There must not be separate `sourcelab-web`, `sourcelab-server`, or `lore-server` production services.
+There must not be separate `versionlab-web`, `versionlab-server`, or `lore-server` production services.
 
-SourceLab starts its authentication and key endpoints before launching Lore. Lore's gRPC and QUIC listeners are published by the supervised child on their own ports. Unexpected child termination makes the deployment unavailable rather than allowing an unauthenticated fallback.
+VersionLab starts its authentication and key endpoints before launching Lore. Lore's gRPC and QUIC listeners are published by the supervised child on their own ports. Unexpected child termination makes the deployment unavailable rather than allowing an unauthenticated fallback.
 
 ## Consequences
 
@@ -29,8 +29,8 @@ SourceLab starts its authentication and key endpoints before launching Lore. Lor
 - One application to install and upgrade.
 - One health and readiness surface.
 - One log and lifecycle owner.
-- No SourceLab fork or linked Lore library to maintain.
-- SourceLab stays on the official Lore release and its supported APIs.
+- No VersionLab fork or linked Lore library to maintain.
+- VersionLab stays on the official Lore release and its supported APIs.
 - Simpler self-hosting.
 
 ### Negative

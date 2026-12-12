@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Open-VCS/SourceLab/internal/authapi"
-	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
-	"github.com/Open-VCS/SourceLab/internal/testfixture"
+	"github.com/Open-VCS/VersionLab/internal/authapi"
+	"github.com/Open-VCS/VersionLab/internal/instanceconfig"
+	"github.com/Open-VCS/VersionLab/internal/testfixture"
 )
 
 func TestAdminSMTPTestRequiresConsentAndThrottlesAcrossServers(t *testing.T) {
@@ -65,7 +65,7 @@ func TestAdminSMTPTestRequiresConsentAndThrottlesAcrossServers(t *testing.T) {
 	check(http.StatusNoContent, http.MethodPost, admin, body)
 	select {
 	case got := <-relay.Messages:
-		if got.To != "RCPT TO:<"+admin.Email+">" || !strings.Contains(got.Data, "Subject: SourceLab SMTP test") {
+		if got.To != "RCPT TO:<"+admin.Email+">" || !strings.Contains(got.Data, "Subject: VersionLab SMTP test") {
 			t.Fatalf("unexpected message: %+v", got)
 		}
 	case <-time.After(time.Second):

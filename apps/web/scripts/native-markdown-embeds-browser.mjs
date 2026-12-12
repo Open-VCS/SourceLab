@@ -2,14 +2,14 @@ import assert from 'node:assert/strict';
 import { chromium, expect } from '@playwright/test';
 
 const [origin, variant] = process.argv.slice(2);
-const realNetwork = process.env.SOURCELAB_TEST_EMBED_PROVIDER_NETWORK === '1' && variant === 'desktop';
+const realNetwork = process.env.VERSIONLAB_TEST_EMBED_PROVIDER_NETWORK === '1' && variant === 'desktop';
 const mainRoute = '/api/v1/markdown-embeds';
 const video = 'jNQXAC9IVRw';
 const design = 'nrPSsILSYjesyc5UHjYYa4';
 const youtube = 'https://www.youtube-nocookie.com';
 const figma = 'https://embed.figma.com';
 const browser = await chromium.launch({
-  ...(process.env.SOURCELAB_TEST_CHROMIUM ? { executablePath: process.env.SOURCELAB_TEST_CHROMIUM } : {}),
+  ...(process.env.VERSIONLAB_TEST_CHROMIUM ? { executablePath: process.env.VERSIONLAB_TEST_CHROMIUM } : {}),
   ...(realNetwork && process.env.https_proxy ? { proxy: { server: process.env.https_proxy, bypass: 'localhost,127.0.0.1' } } : {}),
 });
 try {
@@ -54,7 +54,7 @@ try {
     email: 'embed-test@example.test', username: 'embed-test', password: 'disposable-embed-test-passphrase',
   } });
   assert.equal(created.status(), 201, await created.text());
-  const csrf = (await context.cookies()).find((cookie) => cookie.name === 'sourcelab_csrf')?.value;
+  const csrf = (await context.cookies()).find((cookie) => cookie.name === 'versionlab_csrf')?.value;
   assert.ok(csrf);
   const profile = await context.request.put('/api/v1/user/profile', {
     headers: { Origin: origin, 'X-CSRF-Token': csrf },
@@ -134,7 +134,7 @@ try {
   if (realNetwork) {
     const figmaReferrer = await providerRequests.find((req) => req.url().startsWith(figma))?.headerValue('referer');
     assert.equal(figmaReferrer, null);
-  } else assert.equal(redirects.get(`${figma}/design/${design}?embed-host=sourcelab`), 'no-referrer');
+  } else assert.equal(redirects.get(`${figma}/design/${design}?embed-host=versionlab`), 'no-referrer');
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   await page.getByRole('button', { name: 'Close Figma preview' }).click();
   await expect(frame).toHaveCount(0);
@@ -148,7 +148,7 @@ try {
   await expect(page.getByRole('button', { name: 'Load YouTube video' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Load Figma preview' })).toHaveCount(1);
   assert.equal(unsafeRequests, 0, 'Raw Markdown attempted an unsafe browser request');
-  console.log(`Verified SourceLab Markdown embed toggles, consent, referrer isolation and layout at ${variant}${realNetwork ? ' using both live providers' : ' using isolated provider fixtures'}.`);
+  console.log(`Verified VersionLab Markdown embed toggles, consent, referrer isolation and layout at ${variant}${realNetwork ? ' using both live providers' : ' using isolated provider fixtures'}.`);
 } finally {
   await browser.close();
 }

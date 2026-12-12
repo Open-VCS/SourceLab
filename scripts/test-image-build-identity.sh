@@ -30,4 +30,4 @@ for ref in refs/tags/v01.1.0 refs/tags/v1.02.3 refs/tags/v1.2.03 \
     exit 1
   fi
 done
-printf 'SourceLab image channel assertions passed.\n'
+printf 'VersionLab image channel assertions passed.\n'

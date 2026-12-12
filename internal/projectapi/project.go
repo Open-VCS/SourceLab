@@ -5,9 +5,9 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/Open-VCS/SourceLab/internal/accountnamespace"
-	"github.com/Open-VCS/SourceLab/internal/repositoryacl"
-	"github.com/Open-VCS/SourceLab/internal/teamcreation"
+	"github.com/Open-VCS/VersionLab/internal/accountnamespace"
+	"github.com/Open-VCS/VersionLab/internal/repositoryacl"
+	"github.com/Open-VCS/VersionLab/internal/teamcreation"
 )
 
 func (s *server) listProjects(w http.ResponseWriter, r *http.Request) {

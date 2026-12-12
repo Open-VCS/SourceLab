@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Open-VCS/SourceLab/internal/mergejob"
-	"github.com/Open-VCS/SourceLab/internal/processlease"
+	"github.com/Open-VCS/VersionLab/internal/mergejob"
+	"github.com/Open-VCS/VersionLab/internal/processlease"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"

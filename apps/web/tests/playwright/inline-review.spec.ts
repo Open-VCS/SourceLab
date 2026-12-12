@@ -21,9 +21,9 @@ for (const [width, colorScheme] of [[390, 'dark'], [1440, 'light']] as const) {
     if (!baseURL) throw Error('Preview URL is required');
     await page.setViewportSize({ width, height: 900 });
     await page.emulateMedia({ colorScheme });
-    await context.addCookies([{ name: 'sourcelab_csrf', value: 'fixture-csrf', url: baseURL }]);
+    await context.addCookies([{ name: 'versionlab_csrf', value: 'fixture-csrf', url: baseURL }]);
     await page.route('**/api/v1/auth/me', (route) => route.fulfill({ json: { user: { id: actor, username: 'fern', email: 'fern@example.test' } } }));
-    await page.route('**/api/v1/instance', (route) => route.fulfill({ json: { name: 'SourceLab', default_repository_visibility: 'private', allow_public_registration: true } }));
+    await page.route('**/api/v1/instance', (route) => route.fulfill({ json: { name: 'VersionLab', default_repository_visibility: 'private', allow_public_registration: true } }));
     await page.route('**/api/v1/user/work/items?*', (route) => route.fulfill({ json: { items: [], counts: {}, next_offset: null } }));
     await page.route('**/api/v1/user/work/todos?*', (route) => route.fulfill({ json: { items: [], total: 0, next_offset: null } }));
     await page.route('**/api/v1/user/work/recent', (route) => route.fulfill({ status: 204 }));

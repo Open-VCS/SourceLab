@@ -38,7 +38,7 @@ for (const [width, colorScheme] of [
     await page.route('**/api/v1/instance', (route) =>
       route.fulfill({
         json: {
-          name: 'SourceLab',
+          name: 'VersionLab',
           allow_public_registration: true,
           default_repository_visibility: 'private',
         },

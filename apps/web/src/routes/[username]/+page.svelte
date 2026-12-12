@@ -192,7 +192,7 @@
   }
 </script>
 
-<svelte:head><title>{profile?.name ?? 'Team'} · SourceLab</title></svelte:head>
+<svelte:head><title>{profile?.name ?? 'Team'} · VersionLab</title></svelte:head>
 
 {#snippet readme()}
   {#if profile?.readme_repository}
@@ -224,7 +224,7 @@
   {:else if missing}
     <h1>Team not found</h1>
     <p>This team may not exist or may not be visible to you.</p>
-    <a href="/explore">Explore SourceLab</a>
+    <a href="/explore">Explore VersionLab</a>
   {:else if profile}
     {#if profile.member_team_id}
       <nav class="viewer" aria-label="Team view">

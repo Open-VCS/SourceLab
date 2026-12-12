@@ -1,17 +1,17 @@
 # Native Lore mirror outage drill
 
-Run this opt-in rehearsal from a SourceLab checkout with the Go version in
+Run this opt-in rehearsal from a VersionLab checkout with the Go version in
 `go.mod` and the official, unchanged Lore tools pinned in `config/lore.version`:
 
 ```sh
-SOURCELAB_TEST_LORE=/absolute/path/to/lore \
-SOURCELAB_TEST_LORESERVER=/absolute/path/to/loreserver \
-SOURCELAB_TEST_MIRROR_OUTAGE=1 \
-go test -timeout=4m -count=1 -v ./cmd/sourcelab \
+VERSIONLAB_TEST_LORE=/absolute/path/to/lore \
+VERSIONLAB_TEST_LORESERVER=/absolute/path/to/loreserver \
+VERSIONLAB_TEST_MIRROR_OUTAGE=1 \
+go test -timeout=4m -count=1 -v ./cmd/versionlab \
   -run '^TestAuthenticatedLoreSnapshotMirrorBoundary$'
 ```
 
-The fixture runs two supervised local Lore/SourceLab instances with separate
+The fixture runs two supervised local Lore/VersionLab instances with separate
 TLS, credentials, databases and volumes. The instances and operator-managed
 peer are generated on loopback; there is no real repository, service URL,
 credential or volume argument. Allow about two minutes: the retry genuinely

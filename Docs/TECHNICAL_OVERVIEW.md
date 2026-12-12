@@ -1,8 +1,8 @@
-# SourceLab Technical Overview
+# VersionLab Technical Overview
 
 ## Purpose
 
-SourceLab is the web hosting and collaboration platform for Lore repositories.
+VersionLab is the web hosting and collaboration platform for Lore repositories.
 
 It provides user accounts, teams, projects, repository browsing, permissions, issues, comments, administration, and operational tooling around Lore.
 
@@ -17,7 +17,7 @@ It provides user accounts, teams, projects, repository browsing, permissions, is
 - SQLite, PostgreSQL, MySQL, and MariaDB-compatible databases
 - structured logging through the standard library `log` package
 
-There is no linked Lore library and no Lore fork. SourceLab supervises the official, unmodified `loreserver` executable as a child process and talks to it through official gRPC and CLI interfaces.
+There is no linked Lore library and no Lore fork. VersionLab supervises the official, unmodified `loreserver` executable as a child process and talks to it through official gRPC and CLI interfaces.
 
 ### Frontend
 
@@ -37,10 +37,10 @@ There is no linked Lore library and no Lore fork. SourceLab supervises the offic
 
 ## Single application design
 
-SourceLab ships as one deployable application: one Go process that serves the web UI, owns application metadata, supervises `loreserver`, and publishes Lore's native endpoints.
+VersionLab ships as one deployable application: one Go process that serves the web UI, owns application metadata, supervises `loreserver`, and publishes Lore's native endpoints.
 
 ```text
-SourceLab process
+VersionLab process
 ├── HTTP server and static asset server
 ├── REST API (/api/v1)
 ├── authentication, sessions, tokens, and permissions
@@ -62,15 +62,15 @@ The frontend is compiled and packaged with the Go application. During native dev
 
 ## Process lifecycle
 
-`cmd/sourcelab` owns lifecycle and operator commands:
+`cmd/versionlab` owns lifecycle and operator commands:
 
 ```text
-sourcelab serve        Start the HTTP server and supervise loreserver (default)
-sourcelab migrate      Apply GORM schema creation without starting Lore
-sourcelab healthcheck  Probe a running server's /health endpoint
+versionlab serve        Start the HTTP server and supervise loreserver (default)
+versionlab migrate      Apply GORM schema creation without starting Lore
+versionlab healthcheck  Probe a running server's /health endpoint
 ```
 
-`serve` starts SourceLab's authentication and key endpoints before launching Lore. Readiness requires both the database and the supervised daemon. Unexpected daemon termination makes the deployment unavailable rather than allowing an unauthenticated fallback. Shutdown stops the child while the auth endpoints are still available, with a bounded grace period.
+`serve` starts VersionLab's authentication and key endpoints before launching Lore. Readiness requires both the database and the supervised daemon. Unexpected daemon termination makes the deployment unavailable rather than allowing an unauthenticated fallback. Shutdown stops the child while the auth endpoints are still available, with a bounded grace period.
 
 ## Persistence architecture
 
@@ -78,13 +78,13 @@ GORM is the schema and migration mechanism, reached through a bounded `internal/
 
 The database layer owns:
 
-- backend detection from `SOURCELAB_DATABASE_URL`;
+- backend detection from `VERSIONLAB_DATABASE_URL`;
 - connection creation and dialect-specific configuration;
 - GORM model definitions used for `AutoMigrate`;
 - portable schema creation for a fresh installation;
 - schema diagnostics used by readiness and operator tooling.
 
-GORM models are persistence models. They must not become SourceLab's public API or core domain model.
+GORM models are persistence models. They must not become VersionLab's public API or core domain model.
 
 Use explicit mapping between:
 
@@ -110,15 +110,15 @@ SQLite is the default for:
 - local tests;
 - lightweight single-node self-hosting.
 
-Configure SQLite with foreign keys, WAL journal mode, a sensible busy timeout, bounded connection counts, and one active SourceLab application instance writing to the database file.
+Configure SQLite with foreign keys, WAL journal mode, a sensible busy timeout, bounded connection counts, and one active VersionLab application instance writing to the database file.
 
-SQLite must not be used for multiple SourceLab replicas or on an unsafe network filesystem.
+SQLite must not be used for multiple VersionLab replicas or on an unsafe network filesystem.
 
 ### PostgreSQL
 
 PostgreSQL is the recommended default for:
 
-- SourceLab Cloud;
+- VersionLab Cloud;
 - larger teams;
 - high write concurrency;
 - managed database operations and backups;
@@ -129,18 +129,18 @@ PostgreSQL is the recommended default for:
 
 MySQL is supported for teams that already operate the MySQL ecosystem.
 
-MariaDB is supported through the same MySQL driver family, but a SourceLab release must not claim a specific MariaDB version unless its migration and integration suites pass against that version.
+MariaDB is supported through the same MySQL driver family, but a VersionLab release must not claim a specific MariaDB version unless its migration and integration suites pass against that version.
 
 Initial MySQL-family support should remain single-instance unless job claiming, locking, and concurrency behaviour have dedicated multi-replica tests.
 
 ## Backend selection
 
-Select the backend using `SOURCELAB_DATABASE_URL`:
+Select the backend using `VERSIONLAB_DATABASE_URL`:
 
 ```text
-sqlite://./.data/sourcelab.db?mode=rwc
-[REDACTED:connection_string]localhost:5432/sourcelab?sslmode=disable
-[REDACTED:connection_string]localhost:3306/sourcelab
+sqlite://./.data/versionlab.db?mode=rwc
+[REDACTED:connection_string]localhost:5432/versionlab?sslmode=disable
+[REDACTED:connection_string]localhost:3306/versionlab
 ```
 
 The database URL scheme selects the backend. Domain services and route handlers must not branch on it.
@@ -172,7 +172,7 @@ Where dialect-specific handling is genuinely required, branch inside the databas
 
 ## Lore boundary
 
-SourceLab calls the official Lore surfaces for:
+VersionLab calls the official Lore surfaces for:
 
 - repository creation;
 - repository validation and opening;
@@ -184,16 +184,16 @@ SourceLab calls the official Lore surfaces for:
 - integrity checks;
 - supported remote operations.
 
-Lore identifiers remain opaque to SourceLab unless Lore explicitly defines their structure.
+Lore identifiers remain opaque to VersionLab unless Lore explicitly defines their structure.
 
-SourceLab does not parse repository files or duplicate Lore algorithms.
+VersionLab does not parse repository files or duplicate Lore algorithms.
 
-Repository creation is recorded only after native provisioning succeeds, so a failed create leaves no SourceLab repository row or browsable page. Stock Lore calls back into SourceLab synchronously during repository creation, so a database transaction must not be held across that RPC. A crash between the native create and the database insert can leave an unreferenced native repository; reconcile it by immutable Lore ID. Deletion retains a `deleting` row until cleanup completes so it can be retried.
+Repository creation is recorded only after native provisioning succeeds, so a failed create leaves no VersionLab repository row or browsable page. Stock Lore calls back into VersionLab synchronously during repository creation, so a database transaction must not be held across that RPC. A crash between the native create and the database insert can leave an unreferenced native repository; reconcile it by immutable Lore ID. Deletion retains a `deleting` row until cleanup completes so it can be retried.
 
 ## Application modules
 
 ```text
-cmd/sourcelab          Process lifecycle, operator commands, HTTP wiring
+cmd/versionlab          Process lifecycle, operator commands, HTTP wiring
 internal/authapi       Registration, sessions, login, Lore token management
 internal/projectapi    Teams, memberships, projects, roles
 internal/repoapi       Repository metadata, browsing, collaborators, commits
@@ -230,7 +230,7 @@ The configured SQL backend stores application metadata.
 
 Lore owns repository contents under the Lore data root.
 
-SourceLab stores an internal repository identifier and resolves it to a protected physical location. User-facing names are never physical paths.
+VersionLab stores an internal repository identifier and resolves it to a protected physical location. User-facing names are never physical paths.
 
 ## Authentication and permissions
 
@@ -244,11 +244,11 @@ Initial roles:
 
 All access checks happen in backend policy services. Frontend controls only reflect permissions; they do not enforce them.
 
-SourceLab issues Lore tokens and publishes the signing keys Lore verifies. Use SourceLab's database as the authority for grants. Upstream Lore v0.15.0 skips the permission callback when the token carries a `resources` claim, so SourceLab-issued native tokens must omit that claim.
+VersionLab issues Lore tokens and publishes the signing keys Lore verifies. Use VersionLab's database as the authority for grants. Upstream Lore v0.15.0 skips the permission callback when the token carries a `resources` claim, so VersionLab-issued native tokens must omit that claim.
 
 ## Background work
 
-Slow or recoverable work may run inside the SourceLab process against the configured database. The initial work queue must work correctly on SQLite, PostgreSQL, and MySQL using transactions and guarded state transitions. Backend-specific optimisations may be added only behind the database layer.
+Slow or recoverable work may run inside the VersionLab process against the configured database. The initial work queue must work correctly on SQLite, PostgreSQL, and MySQL using transactions and guarded state transitions. Backend-specific optimisations may be added only behind the database layer.
 
 PostgreSQL remains the required backend for the first supported multi-replica deployment unless equivalent job-claiming and locking behaviour is proven on another backend.
 
@@ -257,7 +257,7 @@ PostgreSQL remains the required backend for the first supported multi-replica de
 The production build produces:
 
 1. compiled frontend assets under `apps/web/build`;
-2. one `sourcelab` Go binary built from `./cmd/sourcelab`;
+2. one `versionlab` Go binary built from `./cmd/versionlab`;
 3. one runtime image containing the frontend, the binary, and the official `loreserver` and `lore` binaries when Docker is used.
 
 The production build does not produce separate web, API, and Lore service images.

@@ -13,8 +13,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Open-VCS/SourceLab/internal/packageblob"
-	"github.com/Open-VCS/SourceLab/internal/store"
+	"github.com/Open-VCS/VersionLab/internal/packageblob"
+	"github.com/Open-VCS/VersionLab/internal/store"
 	"github.com/google/uuid"
 )
 
@@ -105,7 +105,7 @@ func TestResticFilesystemPackageSnapshotPairedRestore(t *testing.T) {
 	s := Schedule{
 		StateFile: filepath.Join(fixture, "source-backup-status.json"),
 		Policy:    Policy{Enabled: true, Mode: ModeIncremental, Scope: ScopeFull, ResticPasswordFile: password},
-		CreateOptions: CreateOptions{DatabaseURL: databaseURL, PackageRoot: packages, SourceLabVersion: "test", LoreVersion: "0.15.0",
+		CreateOptions: CreateOptions{DatabaseURL: databaseURL, PackageRoot: packages, VersionLabVersion: "test", LoreVersion: "0.15.0",
 			Roots: []Root{{RootKindRepositories, repositories}, {RootKindLoreData, lore}},
 		},
 	}

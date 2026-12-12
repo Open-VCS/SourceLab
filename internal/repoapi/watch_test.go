@@ -4,7 +4,7 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/Open-VCS/SourceLab/internal/workfeed"
+	"github.com/Open-VCS/VersionLab/internal/workfeed"
 )
 
 func TestRepositoryWatchAuthenticatesAndMaintainsAggregate(t *testing.T) {

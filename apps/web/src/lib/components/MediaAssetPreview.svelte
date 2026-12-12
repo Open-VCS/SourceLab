@@ -52,11 +52,11 @@ function failPlayback() {
     <button type="button" onclick={() => { failed = false; }}>Retry playback</button>
   {:else if showPlayer}
     {#if isAudio}
-      <!-- biome-ignore lint/a11y/useMediaCaption: SourceLab plays repository assets as committed; no caption source is provided. -->
+      <!-- biome-ignore lint/a11y/useMediaCaption: VersionLab plays repository assets as committed; no caption source is provided. -->
       <audio use:releasePlayer src={mediaUrl} controls preload="metadata" aria-label={side ? `${side} audio` : 'Audio preview'} onloadedmetadata={(event) => readMetadata(event.currentTarget)} ondurationchange={(event) => readMetadata(event.currentTarget)} onplay={onPlay} onerror={failPlayback}></audio>
     {:else}
-      <!-- svelte-ignore a11y_media_has_caption (Repository media plays as committed; SourceLab cannot invent captions.) -->
-      <!-- biome-ignore lint/a11y/useMediaCaption: SourceLab plays repository assets as committed; no caption source is provided. -->
+      <!-- svelte-ignore a11y_media_has_caption (Repository media plays as committed; VersionLab cannot invent captions.) -->
+      <!-- biome-ignore lint/a11y/useMediaCaption: VersionLab plays repository assets as committed; no caption source is provided. -->
       <video use:releasePlayer src={mediaUrl} controls playsinline preload="metadata" aria-label={side ? `${side} video` : 'Video preview'} onloadedmetadata={(event) => readMetadata(event.currentTarget)} ondurationchange={(event) => readMetadata(event.currentTarget)} onplay={onPlay} onerror={failPlayback}></video>
     {/if}
   {:else}

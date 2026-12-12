@@ -32,7 +32,7 @@
   }
 </script>
 
-<svelte:head><title>Report repository · SourceLab</title></svelte:head>
+<svelte:head><title>Report repository · VersionLab</title></svelte:head>
 
 {#key repositoryHref}
   <ModerationReportForm targetType="repository" targetHref={repositoryHref}

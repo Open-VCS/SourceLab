@@ -1,4 +1,4 @@
-// Package backup implements SourceLab's operator-facing backup and restore
+// Package backup implements VersionLab's operator-facing backup and restore
 // format.
 //
 // An archive is a gzip-compressed tar stream. It contains a logical or
@@ -57,7 +57,7 @@ const (
 )
 
 // Database backends recorded in the manifest. MariaDB is reported as mysql
-// because SourceLab reaches both through the MySQL driver and logical dump
+// because VersionLab reaches both through the MySQL driver and logical dump
 // format.
 const (
 	BackendSQLite   = "sqlite"
@@ -72,18 +72,18 @@ const (
 	EntrySymlink = "symlink"
 )
 
-// Manifest is the machine-readable description of a SourceLab backup.
+// Manifest is the machine-readable description of a VersionLab backup.
 type Manifest struct {
-	FormatVersion    int              `json:"format_version"`
-	Scope            Scope            `json:"scope,omitempty"`
-	CreatedAt        time.Time        `json:"created_at"`
-	SourceLabVersion string           `json:"sourcelab_version"`
-	LoreVersion      string           `json:"lore_version"`
-	Database         DatabaseManifest `json:"database"`
-	Roots            []RootManifest   `json:"roots"`
-	Entries          []EntryManifest  `json:"entries"`
-	PackageObjects   []PackageObject  `json:"package_objects,omitempty"`
-	Notes            []string         `json:"notes,omitempty"`
+	FormatVersion     int              `json:"format_version"`
+	Scope             Scope            `json:"scope,omitempty"`
+	CreatedAt         time.Time        `json:"created_at"`
+	VersionLabVersion string           `json:"versionlab_version"`
+	LoreVersion       string           `json:"lore_version"`
+	Database          DatabaseManifest `json:"database"`
+	Roots             []RootManifest   `json:"roots"`
+	Entries           []EntryManifest  `json:"entries"`
+	PackageObjects    []PackageObject  `json:"package_objects,omitempty"`
+	Notes             []string         `json:"notes,omitempty"`
 }
 
 // DatabaseManifest records how the database was captured. Path is always an
@@ -134,8 +134,8 @@ func (m *Manifest) Validate() error {
 	if m.CreatedAt.IsZero() {
 		return errors.New("backup: manifest created_at is missing")
 	}
-	if strings.TrimSpace(m.SourceLabVersion) == "" {
-		return errors.New("backup: manifest sourcelab_version is missing")
+	if strings.TrimSpace(m.VersionLabVersion) == "" {
+		return errors.New("backup: manifest versionlab_version is missing")
 	}
 	if strings.TrimSpace(m.LoreVersion) == "" {
 		return errors.New("backup: manifest lore_version is missing")
@@ -348,7 +348,7 @@ func marshalManifest(m *Manifest) ([]byte, error) {
 
 func unmarshalManifest(data []byte) (*Manifest, error) {
 	var manifest Manifest
-	if err := json.Unmarshal(data, &manifest); err != nil {
+	if err := readArchivedVersion(data, &manifest, &manifest.VersionLabVersion); err != nil {
 		return nil, fmt.Errorf("backup: decode manifest: %w", err)
 	}
 	return &manifest, nil

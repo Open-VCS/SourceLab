@@ -27,7 +27,7 @@ export function listRegistrationInvites(before: string | null = null): Promise<R
   const path = before ? `${endpoint}?${new URLSearchParams({ before })}` : endpoint;
   return readWithDeadline(
     async (signal) => listSchema.parse(await requestJson(path, { signal, cache: 'no-store', errorLabel: 'Registration invitations API' })),
-    'SourceLab did not respond to the invitation list request.',
+    'VersionLab did not respond to the invitation list request.',
   );
 }
 export async function createRegistrationInvite(email: string): Promise<CreatedRegistrationInvite> {

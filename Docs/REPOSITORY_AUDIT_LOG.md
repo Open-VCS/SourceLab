@@ -6,7 +6,7 @@ audit log at `/<owner>/<repository>/audit-log`. The API is
 `offset`. It returns up to 25 events, newest first, with a deterministic
 tie-break for timestamps that match. Responses are private and not cached.
 
-SourceLab records the following completed database-backed administration
+VersionLab records the following completed database-backed administration
 actions when performed through the repository API:
 
 - Repository settings updates, archive/unarchive, and ownership transfer.
@@ -29,4 +29,4 @@ There is no application route to edit or delete an individual audit entry;
 this is not an external tamper-proof compliance log. Repository events remain
 in the SQL database and are included in its backups.
 
-SourceLab release publication and edits are also recorded when the write commits. Release notes and payloads are not included.
+VersionLab release publication and edits are also recorded when the write commits. Release notes and payloads are not included.

@@ -59,6 +59,6 @@ export async function fetchRevisionStatuses(id: string, revision: string, signal
     `/api/v1/repos/${encodeURIComponent(id)}/revision-statuses?revision=${encodeURIComponent(revision)}`,
     { cache: 'no-store', signal },
   ));
-  if (result.revision !== revision.toLowerCase()) throw Error('SourceLab returned statuses for a different revision.');
+  if (result.revision !== revision.toLowerCase()) throw Error('VersionLab returned statuses for a different revision.');
   return result;
 }

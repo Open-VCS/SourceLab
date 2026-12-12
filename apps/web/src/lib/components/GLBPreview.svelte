@@ -95,7 +95,7 @@ function deliver() {
 onMount(() => {
   function listen(event: MessageEvent) {
     if (!open || event.origin !== 'null' || event.source !== frame?.contentWindow ||
-      event.data !== 'sourcelab-glb-frame-ready') return;
+      event.data !== 'versionlab-glb-frame-ready') return;
     frameReady = true;
     deliver();
   }

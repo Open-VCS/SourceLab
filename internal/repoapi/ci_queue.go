@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Open-VCS/SourceLab/internal/cijob"
-	"github.com/Open-VCS/SourceLab/internal/revisionstatus"
+	"github.com/Open-VCS/VersionLab/internal/cijob"
+	"github.com/Open-VCS/VersionLab/internal/revisionstatus"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -251,7 +251,7 @@ func ciReport(db *gorm.DB, row cijob.Runner, j cijob.Job, state string, now int6
 	if used >= maxStatusContexts {
 		return &apiError{409, "too many check contexts for this revision"}
 	}
-	report := revisionstatus.Report{RepositoryID: row.RepositoryID, Revision: j.Revision, Context: row.Context, State: state, Description: "SourceLab Runner: " + state, CredentialID: row.ID, UpdatedAt: now}
+	report := revisionstatus.Report{RepositoryID: row.RepositoryID, Revision: j.Revision, Context: row.Context, State: state, Description: "VersionLab Runner: " + state, CredentialID: row.ID, UpdatedAt: now}
 	return db.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "repository_id"}, {Name: "revision"}, {Name: "status_context"}},
 		DoUpdates: clause.AssignmentColumns([]string{"state", "description", "target_url", "credential_id", "updated_at"})}).Create(&report).Error
 }

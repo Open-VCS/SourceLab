@@ -13,7 +13,7 @@ import (
 )
 
 const versionKey = "config_version"
-const versionComment = "# Configuration format version; managed by SourceLab."
+const versionComment = "# Configuration format version; managed by VersionLab."
 
 var bareKey = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 
@@ -344,7 +344,7 @@ func renderSetting(s Setting, value any, qualified bool, newline string) (string
 
 func (m *Manager) fullDocument(seed map[string]any, version int64) ([]byte, error) {
 	var b strings.Builder
-	fmt.Fprintf(&b, "# SourceLab instance configuration. Environment overrides do not change this file.\n%s\n%s = %d\n\n", versionComment, versionKey, version)
+	fmt.Fprintf(&b, "# VersionLab instance configuration. Environment overrides do not change this file.\n%s\n%s = %d\n\n", versionComment, versionKey, version)
 	grouped, sections := group(m.schema)
 	for _, section := range sections {
 		fmt.Fprintf(&b, "[%s]\n", section)

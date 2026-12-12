@@ -243,7 +243,7 @@
             <h3>Add an existing account</h3>
             <div class="fields">
               <label>Username
-                <input bind:value={username} placeholder="Exact SourceLab username" required maxlength="255" disabled={busy} />
+                <input bind:value={username} placeholder="Exact VersionLab username" required maxlength="255" disabled={busy} />
               </label>
               <label>New member role
                 <select bind:value={role} disabled={busy}>

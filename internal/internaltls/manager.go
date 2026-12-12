@@ -1,4 +1,4 @@
-// Package internaltls owns SourceLab's generated TLS server identity.
+// Package internaltls owns VersionLab's generated TLS server identity.
 //
 // Material lives in a caller-provided directory:
 //
@@ -13,7 +13,7 @@
 // callback re-issues the leaf when it approaches expiry or stops covering the
 // configured hosts. Listeners do not need restarting.
 //
-// CA rollover contract: SourceLab never silently replaces an existing CA. When
+// CA rollover contract: VersionLab never silently replaces an existing CA. When
 // ca.crt approaches expiry it is re-issued with the SAME key pair and Subject,
 // so leaves signed before or after renewal keep verifying against copies of the
 // old CA certificate (trust-anchor matching uses Subject and public key, not the
@@ -40,7 +40,7 @@ import (
 
 // Prepare ensures a persistent CA and leaf certificate exist under dir, then
 // returns a server tls.Config and the CA certificate in PEM form. The caller is
-// expected to treat dir as SourceLab-owned; it should be a dedicated directory
+// expected to treat dir as VersionLab-owned; it should be a dedicated directory
 // that survives restarts.
 //
 // hosts are bare hostnames or IP addresses that clients use to reach the

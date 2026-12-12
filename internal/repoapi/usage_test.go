@@ -15,8 +15,8 @@ import (
 	"github.com/google/uuid"
 	"testing"
 
-	"github.com/Open-VCS/SourceLab/internal/lore"
-	"github.com/Open-VCS/SourceLab/internal/store"
+	"github.com/Open-VCS/VersionLab/internal/lore"
+	"github.com/Open-VCS/VersionLab/internal/store"
 )
 
 func newUsageTestDB(t *testing.T) *sql.DB {
@@ -317,7 +317,7 @@ func TestOfficialRemoteRepositoryUsageFollowsNativePush(t *testing.T) {
 		t.Fatalf("empty remote has no pinned revision: %d %s", rec.Code, rec.Body)
 	}
 	// An empty native checkout has no branch tip yet. Seed the server's
-	// own workspace before cloning it, as SourceLab does for the first commit.
+	// own workspace before cloning it, as VersionLab does for the first commit.
 	var storageID string
 	if err := db.QueryRow("SELECT storage_id FROM repositories WHERE id = ?", repo.ID).Scan(&storageID); err != nil {
 		t.Fatal(err)

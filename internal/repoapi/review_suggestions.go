@@ -10,7 +10,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/Open-VCS/SourceLab/internal/repositoryacl"
+	"github.com/Open-VCS/VersionLab/internal/repositoryacl"
 )
 
 type suggestionThread struct {
@@ -189,7 +189,7 @@ func (s *Server) createReviewSuggestion(w http.ResponseWriter, r *http.Request) 
 }
 
 func (s *Server) suggestionScratch() string {
-	return filepath.Join(s.root, ".sourcelab-suggestions")
+	return filepath.Join(s.root, ".versionlab-suggestions")
 }
 
 func (s *Server) applyReviewSuggestion(w http.ResponseWriter, r *http.Request) {

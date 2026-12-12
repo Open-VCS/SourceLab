@@ -117,14 +117,14 @@ func Plan(req Request) (Decision, error) {
 	return copyDecision(action, target), nil
 }
 
-// Resolution is trusted evidence obtained from SourceLab's pull request
+// Resolution is trusted evidence obtained from VersionLab's pull request
 // records, not user input. MergedRevision is empty for an unmerged review.
 type Resolution struct {
 	MergedRevision       string
 	ReviewedPeerRevision string
 }
 
-// AfterReview allows the resolved SourceLab snapshot to travel to the peer.
+// AfterReview allows the resolved VersionLab snapshot to travel to the peer.
 // A merge alone is insufficient: neither tip may have moved past the review.
 func AfterReview(review Resolution, local, peer Tip) Decision {
 	switch {

@@ -19,7 +19,7 @@ printf -v flags '%s\x1f%s\x1f%s\x1f%s' '-C' 'link-arg=--max-memory=33554432' \
 CARGO_ENCODED_RUSTFLAGS="$flags" cargo +"$toolchain" build \
     --manifest-path "$root/tools/unreal-metadata/Cargo.toml" --locked --release \
     --target-dir "$target_dir" --target wasm32-unknown-unknown
-output="$target_dir/wasm32-unknown-unknown/release/sourcelab_unreal_metadata.wasm"
+output="$target_dir/wasm32-unknown-unknown/release/versionlab_unreal_metadata.wasm"
 size="$(wc -c <"$output")"
 if [ "$size" -le 0 ] || [ "$size" -gt 524288 ]; then
     printf 'Unreal metadata WASM module exceeds its 512 KiB admission budget.\n' >&2

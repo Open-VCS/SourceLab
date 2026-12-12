@@ -20,7 +20,7 @@ for (const [width, theme] of [[390, 'dark'], [1440, 'light']] as const) {
     let imported = false;
     let admin = true;
     let browserEgress = 0;
-    await context.addCookies([{ name: 'sourcelab_csrf', value: 'catalog-fixture-csrf', url: baseURL }]);
+    await context.addCookies([{ name: 'versionlab_csrf', value: 'catalog-fixture-csrf', url: baseURL }]);
     await page.route(publicURL, (route) => {
       browserEgress++;
       return route.abort();
@@ -29,7 +29,7 @@ for (const [width, theme] of [[390, 'dark'], [1440, 'light']] as const) {
       id: '11111111-1111-4111-8111-111111111111', username: 'operator', email: 'operator@example.test', is_admin: admin,
     } } }));
     await page.route('**/api/v1/instance', (route) => route.fulfill({ json: {
-      name: 'SourceLab', allow_public_registration: false, default_repository_visibility: 'private',
+      name: 'VersionLab', allow_public_registration: false, default_repository_visibility: 'private',
     } }));
     await page.route('**/api/v1/preview-plugins', (route) => route.fulfill({ json: { png: false, wav: false, webm: false, glb: false, markdown_extensions: [] } }));
     await page.route(catalog, (route) => route.fulfill({ json: { publishers: [publisher, revoked], bundles: imported ? [bundle] : [] } }));

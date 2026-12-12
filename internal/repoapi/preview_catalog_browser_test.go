@@ -15,24 +15,24 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Open-VCS/SourceLab/internal/adminapi"
-	"github.com/Open-VCS/SourceLab/internal/authapi"
-	"github.com/Open-VCS/SourceLab/internal/lore"
-	"github.com/Open-VCS/SourceLab/internal/plugincatalog"
-	"github.com/Open-VCS/SourceLab/internal/previewplugins"
-	"github.com/Open-VCS/SourceLab/internal/store"
-	"github.com/Open-VCS/SourceLab/internal/websession"
+	"github.com/Open-VCS/VersionLab/internal/adminapi"
+	"github.com/Open-VCS/VersionLab/internal/authapi"
+	"github.com/Open-VCS/VersionLab/internal/lore"
+	"github.com/Open-VCS/VersionLab/internal/plugincatalog"
+	"github.com/Open-VCS/VersionLab/internal/previewplugins"
+	"github.com/Open-VCS/VersionLab/internal/store"
+	"github.com/Open-VCS/VersionLab/internal/websession"
 	"github.com/google/uuid"
 )
 
 func TestOfficialInstalledPreviewPackageBrowser(t *testing.T) {
-	script := os.Getenv("SOURCELAB_TEST_PLUGIN_BROWSER")
+	script := os.Getenv("VERSIONLAB_TEST_PLUGIN_BROWSER")
 	if script == "" {
-		t.Skip("set SOURCELAB_TEST_PLUGIN_BROWSER to the SourceLab preview catalog browser fixture")
+		t.Skip("set VERSIONLAB_TEST_PLUGIN_BROWSER to the VersionLab preview catalog browser fixture")
 	}
-	webRoot := os.Getenv("SOURCELAB_TEST_PLUGIN_WEB_ROOT")
+	webRoot := os.Getenv("VERSIONLAB_TEST_PLUGIN_WEB_ROOT")
 	if _, err := os.Stat(filepath.Join(webRoot, "index.html")); err != nil {
-		t.Fatal("build SourceLab web first and set SOURCELAB_TEST_PLUGIN_WEB_ROOT")
+		t.Fatal("build VersionLab web first and set VERSIONLAB_TEST_PLUGIN_WEB_ROOT")
 	}
 	f := newNativeMergeTrial(t)
 	db, err := store.Open(t.Context(), "sqlite:"+filepath.Join(t.TempDir(), "catalog.db"))
@@ -99,7 +99,7 @@ func TestOfficialInstalledPreviewPackageBrowser(t *testing.T) {
 	}
 	envelope, err := json.Marshal(plugincatalog.Envelope{
 		PublicKey: key, Manifest: base64.StdEncoding.EncodeToString(manifest),
-		Signature: hex.EncodeToString(ed25519.Sign(priv, append([]byte("SourceLab preview-plugin v1\x00"), manifest...))),
+		Signature: hex.EncodeToString(ed25519.Sign(priv, append([]byte("VersionLab preview-plugin v1\x00"), manifest...))),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -107,7 +107,7 @@ func TestOfficialInstalledPreviewPackageBrowser(t *testing.T) {
 	mux := http.NewServeMux()
 	server := httptest.NewUnstartedServer(mux)
 	defer server.Close()
-	t.Setenv("SOURCELAB_PUBLIC_URL", "http://"+server.Listener.Addr().String())
+	t.Setenv("VERSIONLAB_PUBLIC_URL", "http://"+server.Listener.Addr().String())
 	chooser := testPreviewManager(t, previewplugins.Raster)
 	userID := func(r *http.Request) (string, error) { return authapi.UserID(r, db) }
 	authapi.Register(mux, db)

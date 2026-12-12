@@ -27,7 +27,7 @@ func resourceReader() func() counters {
 				return result
 			}
 		}
-		result := counters{scope: "sourcelab_process"}
+		result := counters{scope: "versionlab_process"}
 		var usage unix.Rusage
 		if unix.Getrusage(unix.RUSAGE_SELF, &usage) == nil {
 			cpu := time.Duration(usage.Utime.Nano() + usage.Stime.Nano())

@@ -9,10 +9,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Open-VCS/SourceLab/internal/authapi"
-	"github.com/Open-VCS/SourceLab/internal/instance"
-	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
-	"github.com/Open-VCS/SourceLab/internal/store"
+	"github.com/Open-VCS/VersionLab/internal/authapi"
+	"github.com/Open-VCS/VersionLab/internal/instance"
+	"github.com/Open-VCS/VersionLab/internal/instanceconfig"
+	"github.com/Open-VCS/VersionLab/internal/store"
 )
 
 func TestRegistrationInvitationIsPrivateEmailBoundAndSingleUse(t *testing.T) {
@@ -22,7 +22,7 @@ func TestRegistrationInvitationIsPrivateEmailBoundAndSingleUse(t *testing.T) {
 	if !admin.IsAdmin || member.IsAdmin {
 		t.Fatal("bootstrap changed")
 	}
-	manager, err := instanceconfig.Open(filepath.Join(t.TempDir(), "sourcelab.toml"), instanceconfig.Options{Getenv: func(string) (string, bool) { return "", false }})
+	manager, err := instanceconfig.Open(filepath.Join(t.TempDir(), "versionlab.toml"), instanceconfig.Options{Getenv: func(string) (string, bool) { return "", false }})
 	if err != nil {
 		t.Fatal(err)
 	}
