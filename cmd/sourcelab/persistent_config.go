@@ -68,6 +68,7 @@ func managedLoreConfig(manager *instanceconfig.Manager) loreserver.Config {
 	return loreserver.Config{
 		Binary:          str("lore.server_binary"),
 		DataRoot:        str("lore.data_root"),
+		AWSStore:        instanceconfig.LoreAWSStore(manager.Values()),
 		Environment:     str("lore.environment"),
 		BindHost:        str("lore.bind_host"),
 		PublicPort:      uint16(number("lore.port")),
