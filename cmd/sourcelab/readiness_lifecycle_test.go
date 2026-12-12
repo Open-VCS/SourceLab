@@ -3,10 +3,12 @@ package main
 import (
 	"context"
 	"errors"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Open-VCS/SourceLab/internal/lore"
 	"github.com/Open-VCS/SourceLab/internal/loreserver"
@@ -70,5 +72,38 @@ func TestReadyRequiresServiceLifecycle(t *testing.T) {
 				t.Errorf("liveness = %d; want 200", liveness.Code)
 			}
 		})
+	}
+}
+
+func TestHTTPShutdownAllowsHeaderTimeout(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	server := &http.Server{Handler: http.NotFoundHandler(), ReadHeaderTimeout: 5 * time.Second}
+	defer server.Close()
+
+	accepted := make(chan struct{}, 1)
+	server.ConnState = func(_ net.Conn, state http.ConnState) {
+		if state == http.StateNew {
+			accepted <- struct{}{}
+		}
+	}
+	go server.Serve(listener)
+	conn, err := net.DialTimeout("tcp", listener.Addr().String(), time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	// No request has arrived. Wait until the server is tracking the
+	// connection before starting graceful shutdown.
+	select {
+	case <-accepted:
+	case <-time.After(time.Second):
+		t.Fatal("server did not accept connection")
+	}
+	if err := shutdownHTTP(server); err != nil {
+		t.Fatalf("graceful shutdown with a pending header: %v", err)
 	}
 }
