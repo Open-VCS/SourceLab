@@ -2,7 +2,9 @@ import { expect, test } from '@playwright/test';
 
 const id = '10000000-0000-4000-8000-000000000051';
 const user = { id: '10000000-0000-4000-8000-000000000053', username: 'river', email: 'river@example.test' };
-const revision = 'a'.repeat(64);
+const initialRevision = 'a'.repeat(64);
+const newerRevision = 'b'.repeat(64);
+const savedRevision = 'c'.repeat(64);
 const remote = 'lores://forge.example.test/river/studio.wiki';
 
 for (const width of [1440, 390]) {
@@ -24,6 +26,8 @@ for (const width of [1440, 390]) {
     } }));
     await page.route(`**/api/v1/repos/${id}/open-counts`, (route) => route.fulfill({ json: { open_issues: 0, open_pull_requests: 0 } }));
     let markdown = '';
+    let revision = initialRevision;
+    let edits = 0;
     let enabled = true;
     await page.route(`**/api/v1/repos/${id}/wiki`, (route) => {
       if (route.request().method() === 'POST') {
@@ -32,13 +36,23 @@ for (const width of [1440, 390]) {
         markdown = '# Studio handbook';
         return route.fulfill({ status: 201, json: { path: 'Home.md', revision, lore_url: remote } });
       }
+      if (route.request().method() === 'PUT') {
+        expect(route.request().headers()['x-csrf-token']).toBe('wiki-test');
+        const draft = route.request().postDataJSON();
+        edits += 1;
+        expect(draft).toEqual({ markdown: '# Draft from browser', expected_revision: edits === 1 ? initialRevision : newerRevision });
+        if (draft.expected_revision !== revision) return route.fulfill({status:409,json:{error:'The wiki changed; refresh it before applying your draft.'}});
+        markdown = draft.markdown;
+        revision = savedRevision;
+        return route.fulfill({ json: { revision } });
+      }
       if (route.request().method() === 'PATCH') {
         expect(route.request().headers()['x-csrf-token']).toBe('wiki-test');
         enabled = route.request().postDataJSON().enabled;
         return route.fulfill({ status: 204 });
       }
       return route.fulfill({ json: {
-        state: markdown ? enabled ? 'active' : 'disabled' : 'not_created', can_create: !markdown, can_manage: !!markdown,
+        state: markdown ? enabled ? 'active' : 'disabled' : 'not_created', can_create: !markdown, can_manage: !!markdown, can_edit: !!markdown && enabled,
         markdown: enabled ? markdown : '', revision: enabled && markdown ? revision : '', lore_url: enabled && markdown ? remote : '',
       } });
     });
@@ -56,10 +70,26 @@ for (const width of [1440, 390]) {
     markdown = '# Updated in Lore';
     await page.getByRole('button', { name: 'Refresh wiki', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Updated in Lore', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Edit Home', exact: true }).click();
+    const draft = page.getByLabel('Home page Markdown', { exact: true });
+    await draft.fill('# Draft from browser');
+    revision = newerRevision;
+    markdown = '# More changes from Lore';
+    await page.getByRole('button', { name: 'Save changes', exact: true }).click();
+    await expect(page.getByRole('alert')).toHaveText('The wiki changed; refresh it before applying your draft.');
+    await expect(draft).toHaveValue('# Draft from browser');
+    await page.getByRole('button', { name: 'Refresh wiki', exact: true }).click();
+    await expect(draft).toHaveValue('# Draft from browser');
+    await expect(page.getByRole('button', { name: 'Save changes', exact: true })).toBeDisabled();
+    await page.getByText('Review the latest Home page', { exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'More changes from Lore', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Keep draft against this revision', exact: true }).click();
+    await page.getByRole('button', { name: 'Save changes', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Draft from browser', exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Disable wiki', exact: true }).click();
-    await expect(page.getByRole('heading', { name: 'Updated in Lore', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: 'Draft from browser', exact: true })).toHaveCount(0);
     await page.getByRole('button', { name: 'Enable wiki', exact: true }).click();
-    await expect(page.getByRole('heading', { name: 'Updated in Lore', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Draft from browser', exact: true })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
   });
 }
