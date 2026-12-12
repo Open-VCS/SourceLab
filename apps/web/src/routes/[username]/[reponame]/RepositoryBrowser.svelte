@@ -1,6 +1,6 @@
 <script lang="ts">
 import { dismissOnBackdrop } from '$lib/components/dismiss-on-backdrop';
-import { onMount, type Snippet, tick } from 'svelte';
+import { onMount, type Snippet, tick, untrack } from 'svelte';
 import type { AssetMetadata, FileResponse, TreeEntry } from '$lib/api/lore';
 import { fetchLastChanges, type LastChange } from '$lib/api/last-changes';
 import { formatRelativeTime } from '$lib/dashboard/format';
@@ -30,6 +30,8 @@ type Props = {
   readonly repositoryHref?: string;
   readonly commitCount?: number;
   readonly revision?: string;
+  readonly liveRevision?: string;
+  readonly directoryRefresh?: number;
   readonly branch?: string | null;
   readonly locationHref?: string;
   readonly reference?: Snippet;
@@ -40,7 +42,7 @@ type Props = {
   readonly onFileSelection?: (selected: boolean) => void;
 };
 
-let { repoId, repoSlug = 'Repository', repositoryHref, commitCount, commitsHref, latestCommit, onFileSelection, onVerifiedRevision, revision, branch, locationHref, reference, actions }: Props = $props();
+let { repoId, repoSlug = 'Repository', repositoryHref, commitCount, commitsHref, latestCommit, onFileSelection, onVerifiedRevision, revision, liveRevision, directoryRefresh, branch, locationHref, reference, actions }: Props = $props();
 let currentPath = $state('');
 let lastChangeSource = $state<{ path: string; revision: string } | null>(null);
 let lastChanges = $state.raw<ReadonlyMap<string, LastChange>>(new Map());
@@ -90,7 +92,7 @@ $effect(() => {
   };
 });
 
-function lastChangeHref(commitRevision: string): string {
+function historyRevisionHref(commitRevision: string): string {
   const [path, query] = commitsHref.split('?', 2);
   const params = new URLSearchParams(query);
   params.set('revision', commitRevision);
@@ -161,22 +163,26 @@ const setLocation = (path: string, file?: string, pin?: string): void => {
   window.history.pushState({}, '', query === '?' ? window.location.pathname : query);
 };
 
-const loadTree = async (path: string): Promise<void> => {
+const loadTree = async (path: string, background = false): Promise<void> => {
   const request = ++requestNumber;
-  clearLastChanges();
-  currentPath = path;
-  selectedFile = null;
-  assetMetadata = null;
-  onFileSelection?.(false);
-  error = null;
-  status = 'loading';
+  if (!background) {
+    clearLastChanges();
+    currentPath = path;
+    selectedFile = null;
+    assetMetadata = null;
+    onFileSelection?.(false);
+    error = null;
+    status = 'loading';
+  }
   try {
-    const ref = revision ?? new URLSearchParams(window.location.search).get('revision') ?? undefined;
+    const ref = revision ?? new URLSearchParams(window.location.search).get('revision') ?? liveRevision;
     const response = ref
       ? await fetchTree(repoId, path || undefined, ref)
       : await fetchTree(repoId, path || undefined);
     if (request !== requestNumber) return;
+    clearLastChanges();
     entries = response.entries;
+    error = null;
     onVerifiedRevision?.(response.verified_revision ?? null);
     if (response.verified_revision && response.entries.length > 0) {
       lastChangeSource = { path, revision: response.verified_revision };
@@ -184,6 +190,7 @@ const loadTree = async (path: string): Promise<void> => {
     status = 'ready';
   } catch {
     if (request !== requestNumber) return;
+    if (background && status === 'ready') return;
     error = 'Failed to load repository content';
     status = 'error';
   }
@@ -204,7 +211,7 @@ const loadFile = async (path: string, treePin?: string, contentsOnly = false): P
   status = 'loading';
   try {
     const params = new URLSearchParams(window.location.search);
-    const ref = contentsOnly ? treePin : revision ?? params.get('revision') ?? treePin;
+    const ref = contentsOnly ? treePin : revision ?? params.get('revision') ?? treePin ?? liveRevision;
     const hash = window.location.hash;
     const hasLineIntent = params.has('line') || params.has('end') || /^#L/i.test(hash);
     const fullPin = ref && /^[a-f0-9]{64}$/i.test(ref) ? ref.toLowerCase() : undefined;
@@ -308,12 +315,24 @@ const customMarkdown = $derived(!selectedFile?.truncated && previewPlugins.rende
 const isMarkdown = $derived(builtInMarkdown || customMarkdown);
 const showSource = $derived(fileView === 'source' || (fileView === 'default' && !builtInMarkdown));
 
+let previousLocation: string | undefined;
 $effect(() => {
-  if (locationHref) {
-    // External in-app navigation (e.g. README «Open file») changes SvelteKit's
-    // URL directly; the browser history listener also covers back/forward.
-    restoreLocation();
-  }
+  const href = locationHref;
+  const tip = liveRevision;
+  // A failed background read can be retried on the next successful tip check.
+  void directoryRefresh;
+  if (!href) return;
+  untrack(() => {
+    if (href !== previousLocation) {
+      // External in-app navigation changes SvelteKit's URL directly; the
+      // browser history listener also handles directory back/forward.
+      previousLocation = href;
+      restoreLocation();
+    } else if (tip) {
+      const params = new URLSearchParams(window.location.search);
+      if (!params.has('revision') && !params.has('file')) void loadTree(params.get('path') ?? '', true);
+    }
+  });
 });
 
 function showFinder(): void {
@@ -339,7 +358,7 @@ $effect(() => {
   finderLoading = true;
   finderError = false;
   const timer = window.setTimeout(() => {
-    void findRepositoryFiles(repoId, needle, revision).then((result) => {
+    void findRepositoryFiles(repoId, needle, revision ?? liveRevision).then((result) => {
       if (!current) return;
       finderResults = result.items;
       finderTruncated = result.truncated;
@@ -407,7 +426,7 @@ onMount(() => {
       {/if}
     </div>
     <div class="commit-actions">
-      <a class="latest-commit__hash" href={`${commitsHref}?revision=${encodeURIComponent(latestCommit.revision)}`}>{latestCommit.revision.slice(0, 8)}</a>
+      <a class="latest-commit__hash" href={historyRevisionHref(latestCommit.revision)}>{latestCommit.revision.slice(0, 8)}</a>
       <button class="browse-button copy-revision" type="button" aria-label="Copy revision" title="Copy revision" onclick={copyRevision}><Icon name={copyStatus === 'Revision copied' ? 'check' : 'copy'} /></button>
       <a class="browse-button history-link" href={commitsHref}>History</a>
       <span class="sr-only" role="status">{copyStatus}</span>
@@ -570,7 +589,7 @@ onMount(() => {
             </td>
             <td class="last-change-summary">
               {#if change}
-                <a href={lastChangeHref(change.revision)} title={`${change.summary} (${change.revision.slice(0, 8)})`}>{change.summary}</a>
+                <a href={historyRevisionHref(change.revision)} title={`${change.summary} (${change.revision.slice(0, 8)})`}>{change.summary}</a>
               {/if}
             </td>
             <td class="last-change-date">
