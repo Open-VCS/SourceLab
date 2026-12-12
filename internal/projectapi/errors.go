@@ -3,6 +3,8 @@ package projectapi
 import (
 	"encoding/json"
 	"net/http"
+
+	"github.com/Open-VCS/SourceLab/internal/httpjson"
 )
 
 // apiError carries the HTTP status and error message used by the Rust
@@ -42,17 +44,20 @@ func errInternal(message string) *apiError {
 	return &apiError{status: http.StatusInternalServerError, message: "internal error: " + message}
 }
 
+// writeJSON writes body as the API's JSON envelope. A nil body is written as an
+// intentional empty-body response (status and content type only), matching the
+// Rust baseline's empty 204 replies; httpjson.WriteJSON would encode "null".
 func writeJSON(w http.ResponseWriter, status int, body any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
 	if body == nil {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
 		return
 	}
-	_ = json.NewEncoder(w).Encode(body)
+	httpjson.WriteJSON(w, status, body)
 }
 
 func writeError(w http.ResponseWriter, err *apiError) {
-	writeJSON(w, err.status, map[string]string{"error": err.message})
+	httpjson.WriteError(w, err.status, err.message)
 }
 
 func writeInternal(w http.ResponseWriter, err error) {
