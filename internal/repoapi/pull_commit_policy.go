@@ -57,22 +57,40 @@ func (s *Server) verifyPullCommitPolicy(ctx context.Context, workspace, token st
 	return verifiedPullCommitCount{verified: true, count: number}, nil
 }
 
-func (s *Server) verifyNewPullCommits(ctx context.Context, repo *repository, user, base, head string) (verifiedPullCommitCount, error) {
-	if s.configuration.PullMaxCommits() == 0 {
-		return verifiedPullCommitCount{}, nil
-	}
-	workspace, err := s.repositoryWorkspace(ctx, repo)
-	if err != nil {
-		return verifiedPullCommitCount{}, pullCommitPolicyError(pullcommits.ErrUnverified)
-	}
-	token := ""
-	if s.remote != "" {
-		token, err = s.accessToken(ctx, user)
+func (s *Server) verifyNewPullCommits(ctx context.Context, repo *repository, user string, source, target *pullBranch) (verifiedPullCommitCount, error) {
+	enabled := s.configuration.PullMaxCommits() > 0
+	var workspace, token string
+	if enabled {
+		var err error
+		workspace, err = s.repositoryWorkspace(ctx, repo)
 		if err != nil {
 			return verifiedPullCommitCount{}, pullCommitPolicyError(pullcommits.ErrUnverified)
 		}
+		if s.remote != "" {
+			ctxWithBudget, cancel := context.WithTimeout(ctx, pullCommitVerifyTimeout)
+			defer cancel()
+			ctx = ctxWithBudget
+			token, err = s.accessToken(ctx, user)
+			if err != nil {
+				return verifiedPullCommitCount{}, pullCommitPolicyError(pullcommits.ErrUnverified)
+			}
+			// Use branch-specific remote observations for admission instead of
+			// depending on a list response that may predate a recent push.
+			sourceTip, sourceErr := s.actualMergeBranch(ctx, workspace, token, source.ID)
+			targetTip, targetErr := s.actualMergeBranch(ctx, workspace, token, target.ID)
+			if sourceErr != nil || targetErr != nil {
+				return verifiedPullCommitCount{}, &apiError{http.StatusConflict, "Could not verify both native branch tips. Retry before opening this pull request."}
+			}
+			source.Latest, target.Latest = sourceTip, targetTip
+		}
 	}
-	return s.verifyPullCommitPolicy(ctx, workspace, token, repo, base, head)
+	if strings.EqualFold(source.Latest, target.Latest) {
+		return verifiedPullCommitCount{}, &apiError{http.StatusUnprocessableEntity, "pick two available Lore branches with different revisions"}
+	}
+	if !enabled {
+		return verifiedPullCommitCount{}, nil
+	}
+	return s.verifyPullCommitPolicy(ctx, workspace, token, repo, target.Latest, source.Latest)
 }
 
 func (count verifiedPullCommitCount) permit(limit int64) error {

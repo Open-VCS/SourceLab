@@ -70,6 +70,16 @@ func TestOfficialPullCommitPolicyCountsSecondParentsAndExcludesSharedCommits(t *
 	f.run(work, "branch", "create", "side", "--scope", "default")
 	f.commit(work, "target.txt", "Target-only commit")
 	target := f.get(work, "main", false)
+	authoritativeTip := func(branch pullBranch) string {
+		t.Helper()
+		events := parseLoreEvents(f.run(work, "--remote", "branch", "info", branch.ID))
+		row, ok := branchFromInfo(events, branch.ID)
+		if !ok {
+			t.Fatalf("could not confirm remote tip of %s", branch.Name)
+		}
+		return row.Revision
+	}
+	target.Latest = authoritativeTip(target)
 
 	f.run(work, "branch", "switch", "side")
 	f.commit(work, "side.txt", "Second-parent commit")
@@ -83,6 +93,7 @@ func TestOfficialPullCommitPolicyCountsSecondParentsAndExcludesSharedCommits(t *
 	}
 	mergeSide()
 	feature := f.get(work, "feature", false)
+	feature.Latest = authoritativeTip(feature)
 	path := "/api/v1/repos/" + id + "/pulls"
 	create := func(title string, status int) string {
 		t.Helper()
@@ -91,7 +102,12 @@ func TestOfficialPullCommitPolicyCountsSecondParentsAndExcludesSharedCommits(t *
 			t.Fatalf("create %q: %d %s", title, res.Code, res.Body)
 		}
 		if status == http.StatusCreated {
-			return decode[map[string]string](t, res)["id"]
+			id := decode[map[string]string](t, res)["id"]
+			var base string
+			if err := db.QueryRow("SELECT base_revision FROM pull_requests WHERE id=?", id).Scan(&base); err != nil || base != target.Latest {
+				t.Fatalf("pull request admitted target %q, want %q: %v", base, target.Latest, err)
+			}
+			return id
 		}
 		return ""
 	}
@@ -168,6 +184,7 @@ func TestOfficialPullCommitPolicyCountsSecondParentsAndExcludesSharedCommits(t *
 	pull := create("at the independently verified count", http.StatusCreated)
 	f.commit(work, "followup.txt", "Fourth source-only commit")
 	updated := f.get(work, "feature", false)
+	updated.Latest = authoritativeTip(updated)
 	advanced := difference(updated.Latest, target.Latest, false)
 	if advanced <= initial {
 		t.Fatalf("expected more commits after the native push: before=%d after=%d", initial, advanced)
@@ -184,7 +201,7 @@ func TestOfficialPullCommitPolicyCountsSecondParentsAndExcludesSharedCommits(t *
 	refresh(feature.Latest, http.StatusOK)
 	f.run(work, "branch", "switch", "main")
 	mergeSide()
-	target = f.get(work, "main", false)
+	target.Latest = authoritativeTip(target)
 	shared := difference(updated.Latest, target.Latest, false)
 	if shared >= advanced {
 		t.Fatalf("new target should contain shared second-parent commits: before=%d after=%d", advanced, shared)

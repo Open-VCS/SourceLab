@@ -178,10 +178,10 @@ func (s *Server) createPull(w http.ResponseWriter, r *http.Request) {
 	}
 	var commitCount verifiedPullCommitCount
 	var preflightErr error
-	if source.ID == "" || target.ID == "" || strings.EqualFold(source.Latest, target.Latest) {
+	if source.ID == "" || target.ID == "" {
 		preflightErr = &apiError{http.StatusUnprocessableEntity, "pick two available Lore branches with different revisions"}
 	} else {
-		commitCount, preflightErr = s.verifyNewPullCommits(r.Context(), repo, id, target.Latest, source.Latest)
+		commitCount, preflightErr = s.verifyNewPullCommits(r.Context(), repo, id, &source, &target)
 	}
 	if preflightErr != nil && request.RequestID == "" {
 		api := normalizeError(preflightErr)
