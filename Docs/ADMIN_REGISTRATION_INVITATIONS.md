@@ -15,10 +15,15 @@ can still provision accounts in the Users area.
 In **Users → Registration invitations**, enter the recipient’s sign-in email
 and create a code. Share the code privately and point the recipient to
 the instance’s registration page. SourceLab shows the code once; it never
-sends it automatically or puts it in a URL. A code expires after 24 hours,
-can be revoked, and works only once with that sign-in email, ignoring case
-as normal sign-in does. Possession of the code permits registration; it
-does not verify mailbox ownership.
+sends it automatically or puts it in a URL. A code can be revoked and
+works only once with that sign-in email, ignoring case as normal sign-in does.
+The default lifetime is 24 hours. Use **Registration invitation lifetime**
+under **Administration → Server settings → Authentication** to set 1–720
+hours. The TOML key is `authentication.registration_invitation_lifetime_hours`
+and the environment override is `SOURCELAB_REGISTRATION_INVITATION_LIFETIME_HOURS`.
+Changes apply live to new codes only. Existing codes retain their exact
+expiry. The invitation page shows the deadline for each code. Possession of
+the code permits registration; it does not verify mailbox ownership.
 
 Lists show management metadata, never the code or digest. A failed account
 creation does not consume a code. Disabling invitations blocks issuance and
