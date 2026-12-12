@@ -33,11 +33,11 @@ lint:
 
 # Format Go sources.
 fmt:
-    gofmt -w cmd internal
+    gofmt -w cmd config internal
 
 # Fail when Go sources are not gofmt-clean.
 fmt-check:
-    @files="$(gofmt -l cmd internal)"; if [ -n "$files" ]; then printf 'unformatted Go files:\n%s\n' "$files"; exit 1; fi
+    @files="$(gofmt -l cmd config internal)"; if [ -n "$files" ]; then printf 'unformatted Go files:\n%s\n' "$files"; exit 1; fi
 
 # Build the image remotely and (re)start it with Docker Compose.
 deploy:

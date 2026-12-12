@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { mutationHeaders } from './csrf';
 import type { RepositoryBranch } from './lore';
 import { requestJson } from './request';
+import { repositoryEndpoint, withQuery } from './repository-endpoint';
 
 const branchActionsSchema = z.object({
   counts: z.object({ behind: z.int().nonnegative(), ahead: z.int().nonnegative() }).nullable(),
@@ -10,21 +11,29 @@ const branchActionsSchema = z.object({
 export type BranchActions = z.infer<typeof branchActionsSchema>;
 
 const route = (repositoryId: string, branchId: string) =>
-  `/api/v1/repos/${encodeURIComponent(repositoryId)}/branches/${encodeURIComponent(branchId)}`;
+  repositoryEndpoint(repositoryId, `branches/${encodeURIComponent(branchId)}`);
 
-export async function fetchBranchActions(
-  repositoryId: string,
-  branch: RepositoryBranch,
-  base: RepositoryBranch | undefined,
-  signal: AbortSignal,
-): Promise<BranchActions> {
+type FetchBranchActionsOptions = {
+  repositoryId: string;
+  branch: RepositoryBranch;
+  base?: RepositoryBranch;
+  signal: AbortSignal;
+};
+type SetNativeBranchProtectionOptions = {
+  repositoryId: string;
+  branch: RepositoryBranch;
+  current: boolean;
+  protectedState: boolean;
+};
+
+export async function fetchBranchActions({ repositoryId, branch, base, signal }: FetchBranchActionsOptions): Promise<BranchActions> {
   const params = new URLSearchParams({ revision: branch.revision });
   if (base && base.id !== branch.id) {
     params.set('base', base.revision);
     params.set('base_branch', base.id);
   }
   return branchActionsSchema.parse(await requestJson(
-    `${route(repositoryId, branch.id)}/actions?${params}`, { cache: 'no-store', signal },
+    withQuery(`${route(repositoryId, branch.id)}/actions`, params), { cache: 'no-store', signal },
   ));
 }
 
@@ -41,12 +50,7 @@ export function branchZipHref(repositoryId: string, branch: Pick<RepositoryBranc
   return `${route(repositoryId, branch.id)}/snapshot?${new URLSearchParams({ revision: branch.revision })}`;
 }
 
-export async function setNativeBranchProtection(
-  repositoryId: string,
-  branch: RepositoryBranch,
-  current: boolean,
-  protectedState: boolean,
-): Promise<boolean> {
+export async function setNativeBranchProtection({ repositoryId, branch, current, protectedState }: SetNativeBranchProtectionOptions): Promise<boolean> {
   const result = z.object({ protected: z.boolean() }).parse(await requestJson(
     `${route(repositoryId, branch.id)}/protection`, {
       method: 'PUT',

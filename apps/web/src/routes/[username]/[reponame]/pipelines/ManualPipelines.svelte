@@ -69,7 +69,7 @@
     branchError = '';
     void fetchBranchCatalog(id).then((result) => {
       if (!current) return;
-      branches = result.branches.filter((item) => isPipelinePin(item.id, item.revision));
+      branches = result.branches.filter((item) => isPipelinePin({ branch: item.id, pin: item.revision }));
       selection = branches.find((item) => item.id === selection)?.id ??
         branches.find((item) => item.id === result.default_id)?.id ?? branches[0]?.id ?? '';
     }).catch((cause: unknown) => {
@@ -117,7 +117,7 @@
     runError = '';
     notice = '';
     try {
-      const result = await queueManualPipeline(repoId, ready.branchId, ready.revision, current.signal, parseRunnerTags(tagsText), executor || undefined);
+      const result = await queueManualPipeline({ repositoryId: repoId, branchId: ready.branchId, pin: ready.revision, signal: current.signal, tags: parseRunnerTags(tagsText), executor: executor || undefined });
       if (current.signal.aborted) return;
       historyVersion++;
       historyLoading = false;
@@ -135,7 +135,7 @@
     cancelError = '';
     cancelNotice = '';
     try {
-      const result = await cancelManualPipeline(repoId, item.id, current.signal);
+      const result = await cancelManualPipeline({ repositoryId: repoId, runId: item.id, signal: current.signal });
       if (current.signal.aborted) return;
       historyVersion++;
       historyLoading = false;

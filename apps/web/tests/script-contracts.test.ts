@@ -1,6 +1,19 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { countPureLoc, sourceSizeReport } from '../scripts/check-source-size.mjs';
-import { assertPassingScores, collectAuditScores, parseLighthouseScores } from '../scripts/lighthouse-median.mjs';
+import { isCliEntry } from '../scripts/cli-entry.mjs';
+import { assertPassingScores, collectAuditScores, parseLighthouseScores, resolveAuditScript } from '../scripts/lighthouse-median.mjs';
+
+describe('CLI entry detection', () => {
+  it('matches URL-safe entry points even when the path contains spaces or fragments', () => {
+    const path = '/tmp/my scripts/#1/check-source-size.mjs';
+    expect(isCliEntry('file:///tmp/my%20scripts/%231/check-source-size.mjs', path)).toBe(true);
+    expect(isCliEntry('file:///tmp/other.mjs', path)).toBe(false);
+    expect(isCliEntry('file:///tmp/other.mjs', undefined)).toBe(false);
+  });
+});
 
 describe('source-size parser', () => {
   it('counts authored lines but ignores blanks and comments', () => {
@@ -8,9 +21,27 @@ describe('source-size parser', () => {
     expect(countPureLoc(Array.from({ length: 251 }, () => 'value;').join('\n'))).toBe(251);
   });
 
+  it('reads a file path that is not URL-safe', () => {
+    const directory = mkdtempSync(join(tmpdir(), 'source size #'));
+    try {
+      const file = join(directory, 'sample #1.ts');
+      writeFileSync(file, 'const ready = true;\n\n// note\nready;\n');
+      expect(sourceSizeReport([file])).toEqual([{ file, lines: 2 }]);
+    } finally {
+      rmSync(directory, { force: true, recursive: true });
+    }
+  });
+
   it('reports a readable file and fails when a requested file cannot be read', () => {
     expect(sourceSizeReport([])).toEqual([]);
     expect(() => sourceSizeReport(['apps/web/missing.ts'])).toThrow(/Unable to read/);
+  });
+});
+
+describe('lighthouse audit runner', () => {
+  it('requires a configured audit script instead of a machine-specific path', () => {
+    expect(resolveAuditScript('/opt/audit.py')).toBe('/opt/audit.py');
+    expect(() => resolveAuditScript('')).toThrow(/LIGHTHOUSE_AUDIT_SCRIPT/);
   });
 });
 

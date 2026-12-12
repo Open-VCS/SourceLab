@@ -10,6 +10,7 @@ import (
 
 	"github.com/Open-VCS/SourceLab/internal/accountnamespace"
 	"github.com/Open-VCS/SourceLab/internal/repositoryacl"
+	"github.com/Open-VCS/SourceLab/internal/timeutil"
 )
 
 // SQLTokenStore implements TokenStore against the existing lore_tokens table.
@@ -348,10 +349,8 @@ func parseTimeString(value string) (time.Time, error) {
 		"2006-01-02 15:04:05.999999999",
 		"2006-01-02 15:04:05",
 	}
-	for _, layout := range layouts {
-		if parsed, err := time.Parse(layout, value); err == nil {
-			return parsed.UTC(), nil
-		}
+	if parsed, ok := timeutil.ParseFirst(value, layouts); ok {
+		return parsed.UTC(), nil
 	}
 	return time.Time{}, fmt.Errorf("unsupported timestamp %q", value)
 }
