@@ -47,7 +47,7 @@ docker compose up -d
 
 Open **[http://localhost:8080](http://localhost:8080)**. The supplied Compose file uses the published Linux x86-64/ARM64 image and stores persistent data in `./data`. SourceLab generates `/data/sourcelab.toml` in the container on first startup. If you use rootless Docker, Podman, a custom runtime identity, or existing data, follow the [persistent storage guidance](Docs/DEPLOYMENT.md#non-root-containers-and-persistent-storage) instead.
 
-To stay on a specific release instead of following Dev, [pin the Compose image](Docs/DEPLOYMENT.md#pin-a-published-image).
+The default image follows stable releases; opt in to `:dev` for rolling development builds or [pin the Compose image](Docs/DEPLOYMENT.md#pin-a-published-image) to an exact version or digest.
 
 **Before exposing the instance to other machines**, follow the [deployment guide](Docs/DEPLOYMENT.md) to set the public HTTPS and native Lore URLs, configure trust, and publish the native endpoint. Native Lore uses TCP and UDP on port `41337` by default; an HTTP reverse proxy is not a replacement for native QUIC. See [Lore sign-in](Docs/LORE_INTEGRATION.md) for stock CLI and Desktop authentication.
 

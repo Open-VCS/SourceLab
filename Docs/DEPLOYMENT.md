@@ -540,8 +540,17 @@ The final image should not include frontend development dependencies, the Go too
 ### Pin a published image
 
 The supplied Compose file uses `ghcr.io/open-vcs/sourcelab:latest` by default.
-That tag follows the default development branch, not the newest named release.
-Checking out a release on Git does not select its container image.
+It moves only on successful publication of a final release. Until the
+first stable release is published, it retains its existing image, which may
+still be a development build. To follow `Dev`, opt in explicitly in the
+Compose project's `.env` file:
+
+```dotenv
+SOURCELAB_IMAGE=ghcr.io/open-vcs/sourcelab:dev
+```
+
+Checking out a release on Git does not select its container image. See the
+[build identity guide](SOURCELAB_BUILD_VERSION.md) for the full channel policy.
 
 To stay on one published release, set `SOURCELAB_IMAGE` in the Compose
 project's `.env` file. Use the full reference of a tag that has been published,
