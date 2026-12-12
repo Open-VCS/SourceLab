@@ -65,7 +65,6 @@ Want CI? Install [SourceLab Runner](https://github.com/Open-VCS/sourcelab-runner
 | Connect native Lore clients | [Lore integration and authentication](Docs/LORE_INTEGRATION.md) · [Architecture](Docs/ARCHITECTURE.md) |
 | Run CI jobs | [Runner installation](https://github.com/Open-VCS/sourcelab-runner/blob/Dev/INSTALL.md) · [Kubernetes setup](https://github.com/Open-VCS/sourcelab-runner/blob/Dev/KUBERNETES-EXECUTOR-SETUP.md) |
 | Set up mirrors or backups | [Mirror configuration](Docs/REPOSITORY_MIRROR_CONFIGURATION.md) · [Backup and restore](Docs/BACKUP_RESTORE.md) |
-| See what's planned | [Second-generation roadmap](Docs/ROADMAP.md) |
 
 Native Lore guarantees depend on the version pinned in [`config/lore.version`](config/lore.version). With Lore 0.15.0, access revocation applies to new sessions and calls; SourceLab cannot disconnect a QUIC session that is already open.
 
