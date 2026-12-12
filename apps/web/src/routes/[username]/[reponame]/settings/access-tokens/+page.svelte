@@ -12,6 +12,7 @@
   import { authState, initialiseAuth } from '$lib/auth.svelte';
   import { useRepositoryWorkspace } from '$lib/repositories/workspace.svelte';
   import MetadataTokenSettings from './MetadataTokenSettings.svelte';
+  import RegistryCredentialSettings from './RegistryCredentialSettings.svelte';
 
   initialiseAuth();
   const workspace = useRepositoryWorkspace();
@@ -217,6 +218,7 @@
     </section>
     {#key `${context}/${repoId}`}
       <MetadataTokenSettings {repoId} />
+      {#if listing.registry_available}<RegistryCredentialSettings {repoId} />{/if}
     {/key}
   {/if}
 </div>

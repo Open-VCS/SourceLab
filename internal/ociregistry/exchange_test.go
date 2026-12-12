@@ -22,6 +22,7 @@ import (
 	"github.com/Open-VCS/SourceLab/internal/ociregistry"
 	"github.com/Open-VCS/SourceLab/internal/store"
 	"github.com/golang-jwt/jwt/v5"
+	"gorm.io/gorm"
 )
 
 const (
@@ -51,7 +52,7 @@ func signingIdentity(t *testing.T) (*ecdsa.PrivateKey, []byte) {
 	return key, der
 }
 
-func registryExchange(t *testing.T, key *ecdsa.PrivateKey, cert []byte) (http.Handler, func(string, ...any)) {
+func registryIdentityFixture(t *testing.T) (*gorm.DB, func(string, ...any)) {
 	t.Helper()
 	db, err := store.Open(t.Context(), "sqlite://"+filepath.Join(t.TempDir(), "registry-grants.db")+"?mode=rwc")
 	if err != nil {
@@ -80,6 +81,12 @@ func registryExchange(t *testing.T, key *ecdsa.PrivateKey, cert []byte) (http.Ha
 	if err != nil {
 		t.Fatal(err)
 	}
+	return orm, exec
+}
+
+func registryExchange(t *testing.T, key *ecdsa.PrivateKey, cert []byte) (http.Handler, func(string, ...any)) {
+	t.Helper()
+	orm, exec := registryIdentityFixture(t)
 	issuer, err := ociregistry.NewIssuer(orm, registryOrigin, cert, key)
 	if err != nil {
 		t.Fatal(err)
@@ -117,7 +124,12 @@ func requestToken(t *testing.T, handler http.Handler, user, secret string, scope
 
 func exchangedToken(t *testing.T, handler http.Handler, user string, scopes ...string) string {
 	t.Helper()
-	result := requestToken(t, handler, user, "fixture-password", scopes...)
+	return exchangedWithSecret(t, handler, user, "fixture-password", scopes...)
+}
+
+func exchangedWithSecret(t *testing.T, handler http.Handler, user, secret string, scopes ...string) string {
+	t.Helper()
+	result := requestToken(t, handler, user, secret, scopes...)
 	var data struct {
 		Token        string
 		ExpiresIn    int    `json:"expires_in"`
