@@ -36,6 +36,8 @@ type ScheduleStatus struct {
 	LastSuccessAt *time.Time `json:"last_success_at"`
 	Archive       string     `json:"archive"`
 	NextRunAt     *time.Time `json:"next_run_at"`
+
+	ArchivePresence ArchivePresence `json:"archive_presence,omitempty"`
 }
 
 // scheduleJournal is private state, not an admin response. Keeping it next to
@@ -143,6 +145,7 @@ func (s Schedule) Status(now time.Time) (ScheduleStatus, error) {
 		return result, errors.New("could not read scheduled backup status")
 	}
 	result.LastAttemptAt, result.LastSuccessAt, result.Archive = j.LastAttemptAt, j.LastSuccessAt, j.Archive
+	result.ArchivePresence = s.verifiedArchivePresence(j)
 	if j.Result != "" {
 		result.Result = j.Result
 	}
