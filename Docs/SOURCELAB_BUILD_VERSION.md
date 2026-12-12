@@ -7,26 +7,60 @@ and `org.opencontainers.image.revision` match the running server.
 
 ## Published image channels
 
-- `:latest` follows successful builds from the `stable` branch. Promote tested
-  changes into `stable` when they are ready for that channel.
+- `:latest` follows published GitHub Releases from `stable`. A merge into
+  `stable` prepares a candidate and a draft but does not update it.
 - `:dev` follows successful builds from the `main` branch. Other branches do
   not update either channel.
 - Final and prerelease Git tags publish their exact version with and without
-  the leading `v`. They do not move either branch alias. All published
-  builds also get a `sha-<short revision>` tag; use the registry digest for an
-  immutable pin.
+  the leading `v`. A tag push alone does not move either branch alias.
+  Dev and standalone tag builds also get a `sha-<short revision>` tag;
+  use the registry digest for an immutable pin.
 
 A tagged build reports its exact version without the leading `v`. Each CI run
-on `main` gets a distinct Dev version such as `0.1.0-dev.710`. The suffix is
-the workflow run number, not the retry attempt. Retrying the same run keeps
-its version; a new push or manual run gets a new number. Numbers may skip
-because other CI runs also consume them. Successful Dev builds receive a
-matching Docker tag alongside the Dev alias and SHA tag. Untagged builds from
-`stable` still report `0.1.0-stable` plus their exact source revision. Branch
-builds do not create Git tags or GitHub releases. The published image index
-supports Linux AMD64 and ARM64.
+on `main` gets a Dev version such as `0.1.0-dev.710`. Retrying the same CI
+run keeps its number, while a new push or manual run gets a new one. Numbers
+can skip because other CI runs also consume them. Stable candidates use
+`config/stable.version`. The published image index supports Linux AMD64 and
+ARM64.
 
 Local container builds can pass `SOURCELAB_BUILD_VERSION` and
 `SOURCELAB_BUILD_REVISION` as Docker build arguments. Without build metadata,
 the default version is `0.1.0-dev` and the revision is `unknown`. Neither
 value can be changed with a runtime configuration override.
+
+## Prepare a Stable release
+
+In GitHub Actions, select **Promote commit to Stable** and use workflow branch
+`main`. Enter the full SHA of a main commit that passed CI and the exact next
+Stable version, such as `0.2.0`. The workflow opens a PR into `stable`; it
+does not merge it. The PR must pass its checks, including validation that the
+version is higher than the current Stable version. The proposed merge retains
+Stable hotfixes and stops if the candidate conflicts with them. Use **Create
+a merge commit** on this PR to keep the selected commit and prior Stable
+commits in the release history.
+
+The repository or organization must allow Actions to create pull requests for
+the built-in workflow token. If GitHub shows **Approve workflows to run** on
+the created PR, a maintainer must approve the checks before merging.
+
+For a patch that should not include unreleased features, open a PR from a
+branch cut from `stable` instead. Include the next patch version in
+`config/stable.version`. Forward the hotfix to `main` as appropriate; Dev
+build identity does not use that file.
+
+## Publish a Stable release
+
+A successful push to `stable` builds an AMD64/ARM64 candidate and records
+its full commit and image digest in a GitHub Release draft. The candidate
+is available by explicit candidate tag or digest. Neither the draft nor
+the candidate build moves `:latest` or publishes the final Docker tags.
+A retry reuses the same candidate and draft.
+
+Review the draft, retaining its candidate digest, then choose **Publish
+release** in GitHub. The publish workflow verifies the tag against the Stable
+commit and copies the tested manifest index to the two version tags (for
+example `:0.2.0` and `:v0.2.0`) and then `:latest`. No image is rebuilt.
+The workflow refuses to replace a version tag with different content or to
+move `:latest` back to an older version. If qualification or promotion fails,
+the previous `:latest` stays in place; inspect the failed workflow and
+retry that run. Dev publishing and prerelease tags do not move `:latest`.

@@ -17,7 +17,6 @@ check refs/heads/Dev 0.1.0-dev false false
 check refs/heads/dev 0.1.0-dev false false
 check refs/heads/main 0.1.0-dev.710 false true 710
 check refs/heads/main 0.1.0-dev.711 false true 711
-check refs/heads/stable 0.1.0-stable true false
 GITHUB_RUN_ATTEMPT=2 check refs/heads/main 0.1.0-dev.710 false true 710
 check refs/tags/v0.1.0-alpha.1 0.1.0-alpha.1 false false 714
 check refs/tags/v0.1.0-rc.10 0.1.0-rc.10 false false
