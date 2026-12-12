@@ -16,7 +16,8 @@ func TestOfficialSharedRunnerRealKubernetes(t *testing.T) {
 	}
 	env := func(key string) string {
 		t.Helper()
-		value := os.Getenv("VERSIONLAB_PROOF_" + key)
+		// The pinned Runner proof script writes these compatibility variables.
+		value := os.Getenv("SOURCELAB_PROOF_" + key)
 		if value == "" {
 			t.Fatalf("disposable Kubernetes fixture did not provide %s", key)
 		}

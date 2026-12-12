@@ -32,7 +32,9 @@ Do not start old and new containers concurrently against the same data.
   verified backup files are not removed based solely on their filename.
 - Existing Runner deployments can keep using their current release and
   credentials. The separate [runner repository](https://github.com/Open-VCS/sourcelab-runner)
-  is not moved by this server upgrade.
+  is not moved by this server upgrade. Keep its `sourcelab_url` TOML key
+  and its `.sourcelab-ci.yml` pipeline filename until the Runner is upgraded
+  separately. The server rename does not change that executable’s contracts.
 - If you ingest metrics, update dashboard and alert selectors to the
   `versionlab_` prefix. For webhooks, transition to the `X-VersionLab-*`
   headers; matching old headers are also sent during the transition.

@@ -258,7 +258,7 @@ exit "$result"
 	mirrorWrite(t, config, []byte(fmt.Sprintf(`
 listen = %q
 state_directory = %q
-versionlab_url = %q
+sourcelab_url = %q
 lore_url = %q
 lore_auth_url = %q
 lore_binary = %q

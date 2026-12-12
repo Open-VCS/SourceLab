@@ -12,6 +12,53 @@ import (
 	"time"
 )
 
+// ArchivePresence is a read-only metadata check, not archive verification.
+type ArchivePresence string
+
+const (
+	archiveMatchesRecord ArchivePresence = "matches_record"
+	archiveMissing       ArchivePresence = "missing"
+	archiveChanged       ArchivePresence = "changed"
+	archiveUnavailable   ArchivePresence = "unavailable"
+	archiveNotChecked    ArchivePresence = "not_checked"
+)
+
+func (s Schedule) verifiedArchivePresence(j scheduleJournal) ArchivePresence {
+	if j.LastSuccessAt == nil || j.Archive == "" || s.Policy.Mode == ModeIncremental {
+		return ""
+	}
+	// Do not probe locations from previous configurations, or use a journal
+	// entry as a pathname without matching the current destination and name.
+	destination := filepath.Join(s.Policy.StorageRoot, s.Policy.Destination)
+	for _, archive := range j.FullArchives {
+		if archive.Name != j.Archive || archive.Destination != destination ||
+			archive.Scope != s.Policy.Scope || !archive.validName() {
+			continue
+		}
+		dest, err := s.destination()
+		if err != nil {
+			return archiveUnavailable
+		}
+		root, err := os.OpenRoot(dest)
+		if err != nil {
+			return archiveUnavailable
+		}
+		defer root.Close()
+		info, err := root.Lstat(archive.Name)
+		switch {
+		case errors.Is(err, fs.ErrNotExist):
+			return archiveMissing
+		case err != nil:
+			return archiveUnavailable
+		case !archive.matches(info):
+			return archiveChanged
+		default:
+			return archiveMatchesRecord
+		}
+	}
+	return archiveNotChecked
+}
+
 type scheduledFullArchive struct {
 	Destination string
 	Name        string

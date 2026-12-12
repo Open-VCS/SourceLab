@@ -34,7 +34,7 @@ func TestOfficialLoreProjectRunnerPool(t *testing.T) {
 	d := startMirrorInstance(t, bin, daemon)
 	repo := d.create(t, "ci-pool")
 	foreign := d.create(t, "ci-pool-unrelated")
-	d.seed(t, repo, ".versionlab-ci.yml", []byte("version: 1\nsteps:\n  - [printf, source-pinned-message]\n"))
+	d.seed(t, repo, ".sourcelab-ci.yml", []byte("version: 1\nsteps:\n  - [printf, source-pinned-message]\n"))
 	pin := d.seed(t, repo, "input.txt", []byte("original pin"))
 	foreignPin := d.seed(t, foreign, "foreign.txt", []byte("not eligible"))
 	remote := d.loreURL + "/" + repo.Native
@@ -63,7 +63,7 @@ func TestOfficialLoreProjectRunnerPool(t *testing.T) {
 		t.Fatalf("manual pipeline did not queue verified immutable input")
 	}
 	// A new native push must not replace the manually requested exact source.
-	d.seed(t, repo, ".versionlab-ci.yml", []byte("version: 1\nsteps:\n  - [printf, advanced-unexpected-message]\n"))
+	d.seed(t, repo, ".sourcelab-ci.yml", []byte("version: 1\nsteps:\n  - [printf, advanced-unexpected-message]\n"))
 	second := d.seed(t, repo, "input.txt", []byte("new branch tip"))
 	if second == pin {
 		t.Fatal("branch did not advance")
@@ -286,7 +286,7 @@ case "$1" in
     esac; done
     test "$plan" = 1 && test "$pinned" = 1 && test -n "$p" &&
       test "$(cat "$p/input.txt")" = 'original pin' &&
-      grep -Fq 'source-pinned-message' "$p/.versionlab-ci.yml" &&
+      grep -Fq 'source-pinned-message' "$p/.sourcelab-ci.yml" &&
       test ! -e "$p/.lore";;
   rm) ;;
   *) exit 1;;
@@ -299,7 +299,7 @@ esac
 trigger="server_pool_jobs"
 repository_pipeline=true
 state_directory=%q
-versionlab_url=%q
+sourcelab_url=%q
 lore_url=%q
 lore_auth_url=%q
 lore_binary=%q

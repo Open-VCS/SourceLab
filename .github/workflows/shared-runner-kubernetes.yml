@@ -43,14 +43,14 @@ jobs:
           (
             cd "$dir"
             CGO_ENABLED=0 go build -mod=readonly -trimpath -o "$RUNNER_TEMP/shared-kubernetes-runner" ./cmd/sourcelab-runner
-            CGO_ENABLED=0 GOARCH=amd64 go build -mod=readonly -trimpath -o "$RUNNER_TEMP/versionlab-job-gate" ./cmd/versionlab-job-gate
+            CGO_ENABLED=0 GOARCH=amd64 go build -mod=readonly -trimpath -o "$RUNNER_TEMP/versionlab-job-gate" ./cmd/sourcelab-job-gate
           )
           scripts/lore-release-archives.sh download amd64 "$RUNNER_TEMP/shared-lore/archives"
           scripts/lore-release-archives.sh install amd64 "$RUNNER_TEMP/shared-lore/archives" "$RUNNER_TEMP/shared-lore/bin"
           go test -c -o "$RUNNER_TEMP/test-versionlab" ./cmd/versionlab
       - name: Run an actual pinned VersionLab pipeline in a disposable gVisor cluster
         env:
-          VERSIONLAB_TEST_ACTUAL_KUBE_GATE: "1"
+          SOURCELAB_TEST_ACTUAL_KUBE_GATE: "1"
         run: |
           set -euo pipefail
           dir="$RUNNER_TEMP/kubernetes-runner"
@@ -63,8 +63,8 @@ jobs:
           export VERSIONLAB_TEST_KUBERNETES_SHARED_RUNNER="$RUNNER_TEMP/shared-kubernetes-runner"
           export VERSIONLAB_TEST_LORE="$RUNNER_TEMP/shared-lore/bin/lore"
           export VERSIONLAB_TEST_LORESERVER="$RUNNER_TEMP/shared-lore/bin/loreserver"
-          export VERSIONLAB_PROOF_GATE_BINARY="$RUNNER_TEMP/versionlab-job-gate"
-          export VERSIONLAB_PROOF_GATE_SHA256="$(sha256sum "$VERSIONLAB_PROOF_GATE_BINARY" | cut -d' ' -f1)"
+          export SOURCELAB_PROOF_GATE_BINARY="$RUNNER_TEMP/versionlab-job-gate"
+          export SOURCELAB_PROOF_GATE_SHA256="$(sha256sum "$SOURCELAB_PROOF_GATE_BINARY" | cut -d' ' -f1)"
           cd "$dir"
           bash scripts/kubernetes-isolation-proof.sh bash -c '
             cd "$GITHUB_WORKSPACE"

@@ -133,6 +133,38 @@ type serviceState struct {
 	shuttingDown atomic.Bool
 }
 
+// loreReadiness requires the completed startup state in addition to a live
+// probe. The supervisor also uses its probe while starting, and an in-flight
+// probe can otherwise succeed after the service has begun shutting down.
+func (s *serviceState) loreReadiness(ctx context.Context) (string, error) {
+	if _, err := s.readyLoreStatus(); err != nil {
+		return "", err
+	}
+	probeErr := s.process.Ready(ctx)
+	status, err := s.readyLoreStatus()
+	if err != nil {
+		return "", err
+	}
+	if probeErr != nil {
+		return "", probeErr
+	}
+	return fmt.Sprintf("version=%s grpc=%s", status.Version, s.process.GRPCAddress()), nil
+}
+
+func (s *serviceState) readyLoreStatus() (loreserver.Status, error) {
+	if s.shuttingDown.Load() {
+		return loreserver.Status{}, errors.New("shutting down")
+	}
+	if s.process == nil {
+		return loreserver.Status{}, errors.New("not configured")
+	}
+	status := s.process.Status()
+	if !status.Ready {
+		return status, fmt.Errorf("loreserver: not ready (state %s)", status.State)
+	}
+	return status, nil
+}
+
 func routes(cli lore.CLI, db *sql.DB, webDir string) *http.ServeMux {
 	return routesWithState(cli, db, webDir, nil)
 }
@@ -229,25 +261,12 @@ func routesWithState(_ lore.CLI, db *sql.DB, webDir string, state *serviceState,
 			status, code = "unhealthy", http.StatusServiceUnavailable
 		}
 		if state != nil {
-			loreComponent := map[string]string{"name": "lore", "status": "ready"}
-			switch {
-			case state.shuttingDown.Load():
+			message, err := state.loreReadiness(ctx)
+			loreComponent := map[string]string{"name": "lore", "status": "ready", "message": message}
+			if err != nil {
 				loreComponent["status"] = "not_ready"
-				loreComponent["message"] = "shutting down"
+				loreComponent["message"] = err.Error()
 				status, code = "unhealthy", http.StatusServiceUnavailable
-			case state.process == nil:
-				loreComponent["status"] = "not_ready"
-				loreComponent["message"] = "not configured"
-				status, code = "unhealthy", http.StatusServiceUnavailable
-			default:
-				if err := state.process.Ready(ctx); err != nil {
-					loreComponent["status"] = "not_ready"
-					loreComponent["message"] = err.Error()
-					status, code = "unhealthy", http.StatusServiceUnavailable
-				} else {
-					processStatus := state.process.Status()
-					loreComponent["message"] = fmt.Sprintf("version=%s grpc=%s", processStatus.Version, state.process.GRPCAddress())
-				}
 			}
 			if state.metrics != nil {
 				state.metrics.ObserveDatabase(databaseReady)

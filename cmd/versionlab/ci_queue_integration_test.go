@@ -400,7 +400,7 @@ esac
 	mirrorWrite(t, cfg, []byte(fmt.Sprintf(`
 trigger = "server_jobs"
 state_directory = %q
-versionlab_url = %q
+sourcelab_url = %q
 lore_url = %q
 lore_auth_url = %q
 lore_binary = %q

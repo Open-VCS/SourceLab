@@ -87,7 +87,8 @@ optional output does not alter the build result or remove local output.
 ### Example: check VersionLab itself
 
 For a trial against a disposable VersionLab mirror, add this
-`.versionlab-ci.yml` at the root of that Lore repository:
+pipeline file at the root of that Lore repository, using the filename
+[required by the installed Runner](REBRAND_UPGRADE.md):
 
 ```yaml
 version: 1

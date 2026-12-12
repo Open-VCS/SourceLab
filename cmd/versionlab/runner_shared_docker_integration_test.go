@@ -66,13 +66,13 @@ func runOfficialSharedExecutor(t *testing.T, runnerBin, executor, arch, executor
 	d.seed(t, repo, "proof-input.txt", []byte("pinned tracked bytes\n"))
 	pipeline := `version: 1
 steps:
-  - [/bin/sh, -ec, 'test "$(cat proof-input.txt)" = "pinned tracked bytes"; test -s .versionlab-ci.yml; test ! -e .lore; test ! -e /var/run/secrets/kubernetes.io/serviceaccount/token; test -z "${LORE_TOKEN:-}"; printf "verified shared job\n"']
+  - [/bin/sh, -ec, 'test "$(cat proof-input.txt)" = "pinned tracked bytes"; test -s .sourcelab-ci.yml; test ! -e .lore; test ! -e /var/run/secrets/kubernetes.io/serviceaccount/token; test -z "${LORE_TOKEN:-}"; printf "verified shared job\n"']
 `
 	if cancelRunning {
 		pipeline = strings.Replace(pipeline, `printf "verified shared job\n"`,
 			`printf "cancellation smoke running\n"; sleep 60; printf "cancellation smoke finished\n"`, 1)
 	}
-	pin := d.seed(t, repo, ".versionlab-ci.yml", []byte(pipeline))
+	pin := d.seed(t, repo, ".sourcelab-ci.yml", []byte(pipeline))
 	remote := d.loreURL + "/" + repo.Native
 	nativeRoots, err := os.ReadFile(d.ca)
 	if err != nil {
@@ -114,12 +114,13 @@ steps:
 	ca, credentials, cfg := filepath.Join(dir, "ca.pem"), filepath.Join(dir, "runner-token"), filepath.Join(dir, "runner.toml")
 	mirrorWrite(t, ca, append(nativeRoots, proxyCA...))
 	mirrorWrite(t, credentials, []byte(token))
+	// The separately distributed Runner keeps its existing TOML keys.
 	mirrorWrite(t, cfg, []byte(fmt.Sprintf(`
 trigger = "server_shared_jobs"
 repository_pipeline = true
 state_directory = %q
 checkout_credential_directory = %q
-versionlab_url = %q
+sourcelab_url = %q
 lore_auth_url = %q
 lore_url = %q
 lore_binary = %q
