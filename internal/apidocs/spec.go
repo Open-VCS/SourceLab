@@ -4477,7 +4477,7 @@ const openAPISpecJSON = `{
       "get": {
         "tags": ["admin"],
         "summary": "Read daily instance usage samples",
-        "description": "Uncached administrator-only observations of recorded users, repositories, and teams. Counts are not reconstructed for days with no sample.",
+        "description": "Uncached administrator-only observations of recorded users, repositories, and scoped access groups. Counts are not reconstructed for days with no sample.",
         "operationId": "getAdminUsageTrends",
         "responses": {
           "200": {

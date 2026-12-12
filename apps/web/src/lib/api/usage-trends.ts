@@ -7,7 +7,7 @@ const sampleSchema = z.object({
   sampled_at: z.iso.datetime(),
   users: count,
   repositories: count,
-  teams: count,
+  access_groups: count,
 });
 const trendSchema = z.object({
   samples: z.array(sampleSchema).max(365),
