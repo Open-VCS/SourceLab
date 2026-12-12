@@ -106,35 +106,12 @@ func (h threadHandler) createReviewDraft(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusForbidden, "this pull request does not accept pending inline comments")
 		return
 	}
-	var in struct {
-		Anchor ReviewAnchor `json:"anchor"`
-		Base   string       `json:"base_revision"`
-		Head   string       `json:"head_revision"`
-		Body   string       `json:"body"`
-	}
-	if !decodeReview(w, r, &in) {
-		return
-	}
-	body, valid := reviewBody(in.Body)
-	if !valid {
-		writeError(w, http.StatusUnprocessableEntity, "enter a review comment of up to 16 KiB")
-		return
-	}
-	if in.Base == "" || in.Head == "" || in.Base != access.base || in.Head != access.head {
-		writeError(w, http.StatusConflict, "the pull request revisions changed; reopen the diff")
-		return
-	}
-	valid, err := h.verify(r.Context(), user, access.repo, in.Base, in.Head, in.Anchor)
-	if err != nil {
-		writeError(w, http.StatusConflict, "could not verify the pinned Lore diff; reopen the diff and retry")
-		return
-	}
-	if !valid {
-		writeError(w, http.StatusUnprocessableEntity, "select a visible line or range on one side of the diff")
+	in, ok := h.readPinnedReviewComment(w, r, user, access)
+	if !ok {
 		return
 	}
 	pull := r.PathValue("id")
-	d := reviewDraft{reviewDraftRef: reviewDraftRef{ID: uuid.NewString(), Version: uuid.NewString()}, Body: body, Base: in.Base, Head: in.Head, Anchor: in.Anchor}
+	d := reviewDraft{reviewDraftRef: reviewDraftRef{ID: uuid.NewString(), Version: uuid.NewString()}, Body: in.Body, Base: in.Base, Head: in.Head, Anchor: in.Anchor}
 	tx, err := beginPinnedReview(r.Context(), h.db, pull)
 	if err != nil {
 		internalError(w, err)
