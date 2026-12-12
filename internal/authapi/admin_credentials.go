@@ -12,6 +12,7 @@ import (
 
 	"github.com/Open-VCS/SourceLab/internal/accountnamespace"
 	"github.com/Open-VCS/SourceLab/internal/clientip"
+	"github.com/Open-VCS/SourceLab/internal/ociregistry"
 	"github.com/Open-VCS/SourceLab/internal/store"
 	"github.com/google/uuid"
 )
@@ -296,7 +297,11 @@ func (s *server) changeAdminCredentials(w http.ResponseWriter, r *http.Request) 
 		if err := tx.deleteSessionsForUser(ctx, target.id); err != nil {
 			return err
 		}
-		now := time.Now().UTC().Format(time.RFC3339Nano)
+		instant := time.Now().UTC()
+		now := instant.Format(time.RFC3339Nano)
+		if err := ociregistry.RevokeAccountCredentials(ctx, tx.orm, target.id, instant); err != nil {
+			return err
+		}
 		for _, query := range []string{
 			"UPDATE lore_tokens SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL",
 			"UPDATE repository_lore_tokens SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL",
