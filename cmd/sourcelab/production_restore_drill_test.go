@@ -213,10 +213,22 @@ func TestOfflineSourceLabUpgradeRestoreDrill(t *testing.T) {
 	outsider := newSessionClient(t, source.webURL)
 	outsider.http.Timeout = 30 * time.Second
 	outsider.register(t, "drilloutsider", "drilloutsider@example.test", "disposable-different-password")
-	var org, project struct{ ID string }
-	drillJSON(t, owner, http.MethodPost, "/api/v1/teams", map[string]string{"name": "Recovery drill", "slug": "recovery-drill"}, &org, http.StatusCreated)
-	orgPath := "/api/v1/teams/" + org.ID
-	drillJSON(t, owner, http.MethodPost, orgPath+"/projects", map[string]string{"name": "Saved project", "slug": "saved-project"}, &project, http.StatusCreated)
+	var team, project struct{ ID string }
+	const currentTeamAPI = "/api/v1/teams"
+	baselineTeamAPI := currentTeamAPI
+	teamInput := map[string]string{"name": "Recovery drill", "slug": "recovery-drill"}
+	status, data := owner.request(t, http.MethodPost, baselineTeamAPI, teamInput)
+	if status == http.StatusMethodNotAllowed {
+		// The default historical build predates the public Teams rename.
+		// Use its API only to seed the baseline; verify the restored data
+		// through the current API below.
+		baselineTeamAPI = "/api/v1/organisations"
+		status, data = owner.request(t, http.MethodPost, baselineTeamAPI, teamInput)
+	}
+	if status != http.StatusCreated || json.Unmarshal(data, &team) != nil || team.ID == "" {
+		t.Fatalf("disposable POST %s returned %d or invalid team JSON", baselineTeamAPI, status)
+	}
+	drillJSON(t, owner, http.MethodPost, baselineTeamAPI+"/"+team.ID+"/projects", map[string]string{"name": "Saved project", "slug": "saved-project"}, &project, http.StatusCreated)
 	var repo mirrorRepo
 	drillJSON(t, owner, http.MethodPost, "/api/v1/projects/"+project.ID+"/repos", map[string]string{"slug": "saved-repository", "visibility": "private"}, &repo, http.StatusCreated)
 	repoPath := "/api/v1/repos/" + repo.ID
@@ -239,7 +251,7 @@ func TestOfflineSourceLabUpgradeRestoreDrill(t *testing.T) {
 	}
 	token := owner.createManagedToken(t, "disposable pre-upgrade Lore reader")
 	session, csrf := owner.cookie("sourcelab_session"), owner.cookie("sourcelab_csrf")
-	status, _ := outsider.request(t, http.MethodGet, repoPath, nil)
+	status, _ = outsider.request(t, http.MethodGet, repoPath, nil)
 	if status != http.StatusNotFound {
 		t.Fatalf("baseline private repository is visible to nonmember, status=%d", status)
 	}
@@ -287,7 +299,7 @@ func TestOfflineSourceLabUpgradeRestoreDrill(t *testing.T) {
 		t.Fatal("restored private repository metadata changed")
 	}
 	var restoredProject struct{ ID, Name string }
-	drillJSON(t, owner, http.MethodGet, orgPath+"/projects/"+project.ID, nil, &restoredProject, http.StatusOK)
+	drillJSON(t, owner, http.MethodGet, currentTeamAPI+"/"+team.ID+"/projects/"+project.ID, nil, &restoredProject, http.StatusOK)
 	if restoredProject.ID != project.ID || restoredProject.Name != "Saved project" {
 		t.Fatal("restored project metadata or membership changed")
 	}
