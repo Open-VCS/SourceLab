@@ -79,6 +79,7 @@ for (const viewport of [{ width: 390, height: 830, mode: 'dark' }, { width: 1440
     await page.keyboard.press('Enter');
     await expect(name).toHaveValue('Audio');
     await rename.evaluate((button) => {
+      if (!(button instanceof HTMLButtonElement)) throw new Error('Expected a rename button');
       document.querySelector<HTMLDialogElement>('dialog:modal')?.requestClose();
       button.click();
     });
@@ -100,9 +101,9 @@ for (const viewport of [{ width: 390, height: 830, mode: 'dark' }, { width: 1440
     await editor.getByLabel('New access group owner').selectOption(newOwner);
     await editor.getByRole('button', { name: 'Confirm ownership change' }).click();
     await expect(editor).toBeHidden();
-    await expect(page.getByText('active-teammate')).toBeVisible();
+    await expect(page.getByRole('article').getByText('active-teammate', { exact: true })).toBeVisible();
     await page.reload();
-    await expect(page.getByText('active-teammate')).toBeVisible();
+    await expect(page.getByRole('article').getByText('active-teammate', { exact: true })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport.width);
     administrator = false;
     const before = listing;
