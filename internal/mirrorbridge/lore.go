@@ -551,7 +551,12 @@ func loreCandidate(ctx context.Context, binary, dir, parent string, source Snaps
 			return result, err
 		}
 	}
-	events, err := loreCLI(ctx, binary, dir, env, true, "stage", "--scan", ".")
+	// This private checkout was checked against the full parent and now
+	// contains only validated snapshot files and preserved directories.
+	// An ignore rule controls discovery of local work, not which files are
+	// mirrored from an already tracked source revision. Force only the
+	// offline stage; remote publication remains unforced and verified.
+	events, err := loreCLI(ctx, binary, dir, env, true, "stage", "--force", ".")
 	if err != nil {
 		return result, err
 	}
