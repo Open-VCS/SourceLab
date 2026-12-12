@@ -20,7 +20,13 @@ const contributions = z.object({
 
 export type ContributionPage = z.infer<typeof contributions>;
 
-export async function fetchProfileContributions(username: string, owner: boolean, month: string, signal: AbortSignal): Promise<ContributionPage> {
+export async function fetchProfileContributions(inputs: {
+  username: string;
+  owner: boolean;
+  month: string;
+  signal: AbortSignal;
+}): Promise<ContributionPage> {
+  const { username, owner, month, signal } = inputs;
   const url = owner ? '/api/v1/user/profile/contributions' : `/api/v1/users/${encodeURIComponent(username)}/contributions`;
   return contributions.parse(await requestJson(month ? `${url}?${new URLSearchParams({ month })}` : url, {
     signal, cache: 'no-store', errorLabel: 'Profile activity',

@@ -4,6 +4,9 @@ import { requestJson } from './request';
 
 const count = z.int().nonnegative();
 
+/** Server-side page size for the optional file-type breakdown. */
+export const fileTypePageSize = 20;
+
 const fileTypes = z.object({
   measurement_id: z.uuid(),
   page: z.int().positive(),
@@ -13,10 +16,10 @@ const fileTypes = z.object({
     extension: z.string(),
     bytes: count,
     files: z.int().positive(),
-  })).max(20),
+  })).max(fileTypePageSize),
 }).refine(({ page, pages, total, groups }) =>
-  pages === Math.max(1, Math.ceil(total / 20)) && page <= pages &&
-  groups.length === Math.min(20, total - (page - 1) * 20) &&
+  pages === Math.max(1, Math.ceil(total / fileTypePageSize)) && page <= pages &&
+  groups.length === Math.min(fileTypePageSize, total - (page - 1) * fileTypePageSize) &&
   new Set(groups.map(({ extension }) => extension)).size === groups.length,
 );
 

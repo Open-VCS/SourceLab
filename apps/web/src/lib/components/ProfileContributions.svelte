@@ -38,7 +38,7 @@
     loading = true;
     error = '';
     timeline = undefined;
-    void fetchProfileContributions(username, owner, selected, controller.signal).then(async (result) => {
+    void fetchProfileContributions({ username, owner, month: selected, signal: controller.signal }).then(async (result) => {
       if (controller.signal.aborted) return;
       const firstLoad = !calendar;
       calendar = result;

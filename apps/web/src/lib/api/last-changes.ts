@@ -17,7 +17,15 @@ const lastChangesSchema = z.object({
 
 export type LastChange = z.infer<typeof entrySchema>;
 
-export async function fetchLastChanges(repoId: string, revision: string, path: string, signal: AbortSignal, cursor?: string, offset = 0) {
+export async function fetchLastChanges(inputs: {
+  repoId: string;
+  revision: string;
+  path: string;
+  signal: AbortSignal;
+  cursor?: string;
+  offset?: number;
+}) {
+  const { repoId, revision, path, signal, cursor, offset = 0 } = inputs;
   const query = new URLSearchParams({ revision });
   if (path) query.set('path', path);
   if (cursor) {

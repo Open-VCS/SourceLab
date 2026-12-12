@@ -65,6 +65,17 @@ type passkeySummary struct {
 	LastUsedAt int64  `json:"last_used_at"`
 }
 
+// passkeySummaryRow mirrors the web_passkeys projection used by the list
+// endpoint. It is a persistence type and never crosses the HTTP boundary
+// directly.
+type passkeySummaryRow struct {
+	ID         string `gorm:"column:id"`
+	Name       string `gorm:"column:name"`
+	RPID       string `gorm:"column:rp_id"`
+	EnrolledAt int64  `gorm:"column:enrolled_at"`
+	LastUsedAt int64  `gorm:"column:last_used_at"`
+}
+
 var errPasskeyProof = newError(http.StatusUnauthorized, "Could not verify this passkey. Start again or use your password.")
 var errPasskeyInactive = newError(http.StatusServiceUnavailable, "Passkeys are not available on this instance.")
 
@@ -291,11 +302,21 @@ func (s *server) passkeyList(w http.ResponseWriter, r *http.Request) {
 		writeTOTPError(w, e)
 		return
 	}
-	items := make([]passkeySummary, 0)
-	e = private.orm.Table("web_passkeys").Select("id,name,rp_id,enrolled_at,last_used_at").Where("user_id=?", sess.userID).Order("enrolled_at DESC,id").Scan(&items).Error
+	rows := make([]passkeySummaryRow, 0)
+	e = private.orm.Table("web_passkeys").Select("id,name,rp_id,enrolled_at,last_used_at").Where("user_id=?", sess.userID).Order("enrolled_at DESC,id").Scan(&rows).Error
 	if e != nil {
 		writeTOTPError(w, e)
 		return
+	}
+	items := make([]passkeySummary, 0, len(rows))
+	for _, row := range rows {
+		items = append(items, passkeySummary{
+			ID:         row.ID,
+			Name:       row.Name,
+			RPID:       row.RPID,
+			EnrolledAt: row.EnrolledAt,
+			LastUsedAt: row.LastUsedAt,
+		})
 	}
 	writeJSON(w, http.StatusOK, struct {
 		Items []passkeySummary `json:"items"`

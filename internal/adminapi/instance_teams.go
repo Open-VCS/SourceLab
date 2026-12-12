@@ -35,6 +35,47 @@ type adminTeamMember struct {
 	Username     string `json:"username"`
 }
 
+// adminTeamRow mirrors the instance team index projection. It is a persistence
+// type and never crosses the HTTP boundary directly.
+type adminTeamRow struct {
+	ID                string  `gorm:"column:id"`
+	Name              string  `gorm:"column:name"`
+	Revision          string  `gorm:"column:revision"`
+	TeamID            string  `gorm:"column:team_id"`
+	TeamNamespace     string  `gorm:"column:team_namespace"`
+	TeamSlug          string  `gorm:"column:team_slug"`
+	OwnerMembershipID *string `gorm:"column:owner_membership_id"`
+	OwnerUsername     *string `gorm:"column:owner_username"`
+	OwnerActive       bool    `gorm:"column:owner_active"`
+	MemberCount       int     `gorm:"column:member_count"`
+	ActiveMemberCount int     `gorm:"column:active_member_count"`
+	RepositoryCount   int     `gorm:"column:repository_count"`
+}
+
+func adminTeamFromRow(row adminTeamRow) adminTeam {
+	return adminTeam{
+		ID:                row.ID,
+		Name:              row.Name,
+		Revision:          row.Revision,
+		TeamID:            row.TeamID,
+		TeamNamespace:     row.TeamNamespace,
+		TeamSlug:          row.TeamSlug,
+		OwnerMembershipID: row.OwnerMembershipID,
+		OwnerUsername:     row.OwnerUsername,
+		OwnerActive:       row.OwnerActive,
+		MemberCount:       row.MemberCount,
+		ActiveMemberCount: row.ActiveMemberCount,
+		RepositoryCount:   row.RepositoryCount,
+	}
+}
+
+// adminTeamMemberRow mirrors the active owner projection. It is a persistence
+// type and never crosses the HTTP boundary directly.
+type adminTeamMemberRow struct {
+	MembershipID string `gorm:"column:membership_id"`
+	Username     string `gorm:"column:username"`
+}
+
 const adminTeamPage = 25
 const adminTeamsPath = "/api/v1/admin/access-groups"
 
@@ -76,7 +117,7 @@ func (s *server) listInstanceTeams(w http.ResponseWriter, r *http.Request) {
 		value := "%" + strings.NewReplacer("!", "!!", "%", "!%", "_", "!_").Replace(strings.ToLower(search)) + "%"
 		query = query.Where("(LOWER(t.name) LIKE ? ESCAPE '!' OR LOWER(o.name) LIKE ? ESCAPE '!' OR LOWER(o.slug) LIKE ? ESCAPE '!' OR LOWER(u.username) LIKE ? ESCAPE '!')", value, value, value, value)
 	}
-	rows := []adminTeam{}
+	rows := []adminTeamRow{}
 	if err := query.Scan(&rows).Error; err != nil {
 		writeInternal(w, err)
 		return
@@ -86,7 +127,11 @@ func (s *server) listInstanceTeams(w http.ResponseWriter, r *http.Request) {
 		rows = rows[:adminTeamPage]
 		next = &rows[adminTeamPage-1].ID
 	}
-	writeJSON(w, 200, map[string]any{"items": rows, "next_after": next})
+	items := make([]adminTeam, 0, len(rows))
+	for _, row := range rows {
+		items = append(items, adminTeamFromRow(row))
+	}
+	writeJSON(w, 200, map[string]any{"items": items, "next_after": next})
 }
 
 func activeTeamOwners(db *gorm.DB, id, org string) *gorm.DB {
@@ -116,10 +161,14 @@ func (s *server) instanceTeamOwnerOptions(w http.ResponseWriter, r *http.Request
 		writeInternal(w, err)
 		return
 	}
-	members := []adminTeamMember{}
-	if err = activeTeamOwners(db, id, team.TeamID).Order("u.username,m.id").Limit(500).Scan(&members).Error; err != nil {
+	rows := []adminTeamMemberRow{}
+	if err = activeTeamOwners(db, id, team.TeamID).Order("u.username,m.id").Limit(500).Scan(&rows).Error; err != nil {
 		writeInternal(w, err)
 		return
+	}
+	members := make([]adminTeamMember, 0, len(rows))
+	for _, row := range rows {
+		members = append(members, adminTeamMember{MembershipID: row.MembershipID, Username: row.Username})
 	}
 	writeJSON(w, 200, map[string]any{"items": members, "revision": team.Revision})
 }
@@ -162,7 +211,7 @@ func (s *server) updateInstanceTeam(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	db := s.orm.WithContext(r.Context()).Session(&gorm.Session{Logger: logger.Discard})
-	var out adminTeam
+	var out adminTeamRow
 	err := db.Transaction(func(tx *gorm.DB) error {
 		var team store.AccessGroup
 		if err := tx.Where("id=?", id).Take(&team).Error; err != nil {
@@ -214,7 +263,7 @@ func (s *server) updateInstanceTeam(w http.ResponseWriter, r *http.Request) {
 			if tx.Dialector.Name() != "sqlite" {
 				candidates = candidates.Clauses(clause.Locking{Strength: "UPDATE"})
 			}
-			var candidate adminTeamMember
+			var candidate adminTeamMemberRow
 			if err := candidates.Take(&candidate).Error; err != nil {
 				if errors.Is(err, gorm.ErrRecordNotFound) {
 					return errAdminTeamOwner
@@ -257,6 +306,6 @@ func (s *server) updateInstanceTeam(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		writeInternal(w, errors.New("instance team transaction failed"))
 	default:
-		writeJSON(w, 200, out)
+		writeJSON(w, 200, adminTeamFromRow(out))
 	}
 }

@@ -25,6 +25,20 @@ type repositoryReportSummary struct {
 	ProfileUsername *string `json:"profile_username,omitempty"`
 }
 
+// repositoryReportRow mirrors the repository_reports projection. It is a
+// persistence type and never crosses the HTTP boundary directly.
+type repositoryReportRow struct {
+	ID              string  `gorm:"column:id"`
+	RepositoryID    string  `gorm:"column:repository_id"`
+	RepositoryPath  string  `gorm:"column:repository_path"`
+	Category        string  `gorm:"column:category"`
+	Reason          string  `gorm:"column:reason"`
+	Status          string  `gorm:"column:status"`
+	CreatedAt       string  `gorm:"column:created_at"`
+	ResolvedAt      *string `gorm:"column:resolved_at"`
+	ProfileUsername *string `gorm:"column:profile_username"`
+}
+
 func (s *server) listRepositoryReports(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "private, no-store")
 	if _, ok := s.requireAdmin(w, r); !ok {
@@ -68,17 +82,31 @@ func (s *server) listRepositoryReports(w http.ResponseWriter, r *http.Request) {
 		}
 		query = query.Where("(created_at > ? OR (created_at = ? AND id > ?))", anchor.CreatedAt, anchor.CreatedAt, cursor)
 	}
-	items := make([]repositoryReportSummary, 0, reportPageSize+1)
+	rows := make([]repositoryReportRow, 0, reportPageSize+1)
 	err := query.Select("id, repository_id, repository_path, category, reason, status, created_at, resolved_at, profile_username").
-		Order("created_at ASC, id ASC").Limit(reportPageSize + 1).Scan(&items).Error
+		Order("created_at ASC, id ASC").Limit(reportPageSize + 1).Scan(&rows).Error
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "could not load reports")
 		return
 	}
 	var next *string
-	if len(items) > reportPageSize {
-		items = items[:reportPageSize]
-		next = &items[len(items)-1].ID
+	if len(rows) > reportPageSize {
+		rows = rows[:reportPageSize]
+		next = &rows[len(rows)-1].ID
+	}
+	items := make([]repositoryReportSummary, 0, len(rows))
+	for _, row := range rows {
+		items = append(items, repositoryReportSummary{
+			ID:              row.ID,
+			RepositoryID:    row.RepositoryID,
+			RepositoryPath:  row.RepositoryPath,
+			Category:        row.Category,
+			Reason:          row.Reason,
+			Status:          row.Status,
+			CreatedAt:       row.CreatedAt,
+			ResolvedAt:      row.ResolvedAt,
+			ProfileUsername: row.ProfileUsername,
+		})
 	}
 	writeJSON(w, http.StatusOK, struct {
 		Items     []repositoryReportSummary `json:"items"`
