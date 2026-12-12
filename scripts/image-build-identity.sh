@@ -16,19 +16,17 @@ if [[ $ref == refs/tags/* ]]; then
     exit 1
   fi
   version=${ref#refs/tags/v}
-elif [[ $ref == refs/heads/main || $ref == refs/heads/stable ]]; then
+elif [[ $ref == refs/heads/main ]]; then
   run_number=${2:-}
   if [[ ! $run_number =~ ^[1-9][0-9]*$ ]]; then
     printf 'A positive workflow run number is required for %s.\n' "$ref" >&2
     exit 1
   fi
-  if [[ $ref == refs/heads/main ]]; then
-    dev=true
-    version="$version.$run_number"
-  else
-    stable=true
-    version="0.1.0-stable.$run_number"
-  fi
+  dev=true
+  version="$version.$run_number"
+elif [[ $ref == refs/heads/stable ]]; then
+  stable=true
+  version=0.1.0-stable
 fi
 
 revision=$(git rev-parse HEAD)
