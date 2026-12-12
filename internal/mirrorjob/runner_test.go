@@ -18,14 +18,18 @@ import (
 )
 
 type endpoint struct {
-	tip    *mirrorbridge.Snapshot
-	writes int
-	move   func(*endpoint)
-	err    error
+	tip        *mirrorbridge.Snapshot
+	writes     int
+	move       func(*endpoint)
+	err        error
+	publishErr error
 }
 
 func (e *endpoint) Read(context.Context) (*mirrorbridge.Snapshot, error) { return e.tip, e.err }
 func (e *endpoint) Publish(_ context.Context, expected string, src mirrorbridge.Snapshot) (string, error) {
+	if e.publishErr != nil {
+		return "", e.publishErr
+	}
 	if e.move != nil {
 		e.move(e)
 	}
@@ -307,15 +311,19 @@ func TestMirrorReportsAnExplicitNetworkPolicyBlock(t *testing.T) {
 func TestMirrorFailureReportsSafeStage(t *testing.T) {
 	now := time.Unix(1000, 0)
 	for _, tc := range []struct {
-		name                string
-		open, local, remote error
-		want                string
+		name                         string
+		open, local, remote, publish error
+		want                         string
 	}{
 		{name: "setup", open: errors.New("do not expose workspace"), want: "mirror_setup_failed"},
 		{name: "local", local: errors.New("do not expose local error"), want: "local_read_failed"},
 		{name: "remote", remote: errors.New("do not expose remote error"), want: "remote_read_failed"},
 		{name: "Git DNS", remote: mirrorbridge.ErrGitDNS, want: "git_dns_failed"},
 		{name: "LFS", remote: mirrorbridge.ErrLFSOrigin, want: "lfs_origin_required"},
+		{name: "prepare failed", publish: errors.Join(ErrLocalCandidateFailed, errors.New("private fixture path")), want: "local_publish_candidate_failed"},
+		{name: "push unconfirmed", publish: ErrLocalPushUnconfirmed, want: "local_publish_push_unconfirmed"},
+		{name: "verify failed", publish: ErrLocalPublishUnverified, want: "local_publish_unverified"},
+		{name: "target moved", publish: ErrLocalTargetMoved, want: "tips_changed_during_sync"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			db := openDB(t, filepath.Join(t.TempDir(), "test.db"))
@@ -323,7 +331,7 @@ func TestMirrorFailureReportsSafeStage(t *testing.T) {
 			r := Runner{
 				DB: db, clock: func() time.Time { return now },
 				Open: func(context.Context, Job) (Session, func(), error) {
-					return Session{Local: &endpoint{tip: snap("local", "before"), err: tc.local}, Peer: &endpoint{err: tc.remote}}, nil, tc.open
+					return Session{Local: &endpoint{tip: snap("local", "before"), err: tc.local, publishErr: tc.publish}, Peer: &endpoint{tip: snap("peer", "after"), err: tc.remote}}, nil, tc.open
 				},
 				ReportFailure: func(jobID, status string) {
 					if jobID != job.ID || status != tc.want {

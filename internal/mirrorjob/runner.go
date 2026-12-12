@@ -14,11 +14,15 @@ import (
 )
 
 var (
-	ErrReviewCommitPolicy  = errors.New("mirror resolution pull request blocked by instance commit policy")
-	ErrLocalTipUnavailable = errors.New("SourceLab mirror branch tip unavailable")
-	ErrLocalCheckoutFailed = errors.New("SourceLab mirror checkout could not be opened")
-	ErrLocalManifestFailed = errors.New("SourceLab mirror could not verify pinned tree metadata")
-	ErrLocalSnapshotFailed = errors.New("SourceLab mirror could not read pinned snapshot")
+	ErrReviewCommitPolicy     = errors.New("mirror resolution pull request blocked by instance commit policy")
+	ErrLocalTipUnavailable    = errors.New("SourceLab mirror branch tip unavailable")
+	ErrLocalCheckoutFailed    = errors.New("SourceLab mirror checkout could not be opened")
+	ErrLocalManifestFailed    = errors.New("SourceLab mirror could not verify pinned tree metadata")
+	ErrLocalSnapshotFailed    = errors.New("SourceLab mirror could not read pinned snapshot")
+	ErrLocalCandidateFailed   = errors.New("SourceLab mirror could not prepare a verified candidate")
+	ErrLocalPushUnconfirmed   = errors.New("SourceLab mirror push did not confirm success")
+	ErrLocalPublishUnverified = errors.New("SourceLab mirror could not verify the candidate on the branch")
+	ErrLocalTargetMoved       = errors.New("SourceLab mirror target changed before push")
 )
 
 // Endpoint binds one configured branch to scoped credentials. A nil snapshot
@@ -195,6 +199,14 @@ func (r Runner) ProcessDue(ctx context.Context) (bool, error) {
 		}
 	case errors.Is(runErr, ErrLocalSnapshotFailed):
 		state.status = "local_snapshot_failed"
+	case errors.Is(runErr, ErrLocalCandidateFailed):
+		state.status = "local_publish_candidate_failed"
+	case errors.Is(runErr, ErrLocalPushUnconfirmed):
+		state.status = "local_publish_push_unconfirmed"
+	case errors.Is(runErr, ErrLocalPublishUnverified):
+		state.status = "local_publish_unverified"
+	case errors.Is(runErr, ErrLocalTargetMoved):
+		state.status = "tips_changed_during_sync"
 	}
 	if cleanup != nil {
 		cleanup()
