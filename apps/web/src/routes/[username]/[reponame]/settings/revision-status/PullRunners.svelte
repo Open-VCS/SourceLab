@@ -46,7 +46,7 @@
     const version = epoch;
     mutating = true; token = ''; error = ''; registered = undefined;
     try {
-      const {token: secret, ...info} = await registerRunner(repoId, branch, context, days, pullRequests);
+      const {token: secret, ...info} = await registerRunner({ repositoryId: repoId, branch, context, days, pullRequests });
       if (version !== epoch) return;
       rows = [...rows, info]; registered = info; token = secret; context = ''; pullRequests = false;
     } catch (e) {
@@ -60,7 +60,7 @@
     const version = epoch;
     mutating = true; error = '';
     try {
-      await revokeRunner(repoId, id);
+      await revokeRunner({ repositoryId: repoId, runnerId: id });
       if (epoch !== version) return;
       rows = rows.filter(row => row.id !== id);
       if (jobsID === id) jobsID = '';

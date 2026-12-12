@@ -4,15 +4,24 @@ import { repositoryResponseSchema, type RepositoryResponse } from './repos';
 
 import type { RepositoryInitialization } from './repository-initialization';
 
-export const createRepository = async (
-  projectId: string,
-  slug: string,
-  visibility: 'public' | 'private',
-  description?: string,
-  initial?: RepositoryInitialization,
-  governingAccessGroupID?: string,
-): Promise<RepositoryResponse> => {
-  const payload = await requestJson(`/api/v1/projects/${projectId}/repos`, {
+type CreateRepositoryOptions = {
+  projectId: string;
+  slug: string;
+  visibility: 'public' | 'private';
+  description?: string;
+  initial?: RepositoryInitialization;
+  governingAccessGroupID?: string;
+};
+
+export const createRepository = async ({
+  projectId,
+  slug,
+  visibility,
+  description,
+  initial,
+  governingAccessGroupID,
+}: CreateRepositoryOptions): Promise<RepositoryResponse> => {
+  const payload = await requestJson(`/api/v1/projects/${encodeURIComponent(projectId)}/repos`, {
     method: 'POST',
     body: JSON.stringify({
       slug,

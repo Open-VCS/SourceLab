@@ -1,9 +1,9 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import { extname } from 'node:path';
+import { extname, resolve } from 'node:path';
+import { isCliEntry } from './cli-entry.mjs';
 
-const root = new URL('..', import.meta.url);
-const repositoryRoot = new URL('../../', root);
+const repositoryRoot = resolve(import.meta.dirname, '../../..');
 
 /** @param {string} source */
 export function countPureLoc(source) {
@@ -24,7 +24,7 @@ export function sourceSizeReport(files = changedFrontendFiles()) {
   return files.map((file) => {
     let source;
     try {
-      source = readFileSync(new URL(file.slice('apps/web/'.length), root), 'utf8');
+      source = readFileSync(resolve(repositoryRoot, file), 'utf8');
     } catch (error) {
       throw new Error(`Unable to read ${file}: ${error instanceof Error ? error.message : String(error)}`);
     }
@@ -32,7 +32,7 @@ export function sourceSizeReport(files = changedFrontendFiles()) {
   });
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (isCliEntry(import.meta.url, process.argv[1])) {
   try {
     const report = sourceSizeReport();
     for (const item of report) console.log(`${item.lines}\t${item.file}`);

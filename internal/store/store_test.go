@@ -262,7 +262,7 @@ func TestMigrateFreshAndIdempotent(t *testing.T) {
 	if err := Migrate(ctx, db); err != nil {
 		t.Fatalf("first Migrate: %v", err)
 	}
-	for _, table := range applicationTables {
+	for _, table := range applicationTables() {
 		if !tableExistsForTest(t, db, table) {
 			t.Errorf("expected table %s to exist", table)
 		}
@@ -534,7 +534,7 @@ func TestLiveEngineMatrix(t *testing.T) {
 				t.Fatalf("first Migrate: %v", err)
 			}
 
-			for _, table := range applicationTables {
+			for _, table := range applicationTables() {
 				exists, err := tableExistsDB(ctx, db, dialect, table)
 				if err != nil {
 					t.Fatalf("tableExistsDB(%s): %v", table, err)
@@ -612,7 +612,7 @@ func TestSchemaModelsAutoMigrate(t *testing.T) {
 	}
 
 	dialect, _ := DialectOf(mustSQLDB(t, db))
-	for _, table := range applicationTables {
+	for _, table := range applicationTables() {
 		exists, err := tableExistsDB(ctx, mustSQLDB(t, db), dialect, table)
 		if err != nil {
 			t.Fatalf("tableExistsDB(%s): %v", table, err)

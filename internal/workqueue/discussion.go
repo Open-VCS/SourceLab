@@ -6,15 +6,16 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"github.com/Open-VCS/SourceLab/internal/paginate"
-	"github.com/Open-VCS/SourceLab/internal/repositoryacl"
-	"github.com/google/uuid"
 	"io"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/Open-VCS/SourceLab/internal/paginate"
+	"github.com/Open-VCS/SourceLab/internal/repositoryacl"
+	"github.com/google/uuid"
 )
 
 // A fixed-width RFC 3339 timestamp retains chronological order in text

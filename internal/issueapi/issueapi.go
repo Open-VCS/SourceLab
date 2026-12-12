@@ -757,10 +757,8 @@ func formatTimestamp(value any) (string, error) {
 }
 
 func parseTimestamp(value string) (string, error) {
-	for _, layout := range timestampLayouts {
-		if parsed, err := time.Parse(layout, value); err == nil {
-			return timeutil.FormatTimestamp(parsed), nil
-		}
+	if parsed, ok := timeutil.ParseFirst(value, timestampLayouts); ok {
+		return timeutil.FormatTimestamp(parsed), nil
 	}
 	return "", fmt.Errorf("invalid timestamp %q", value)
 }

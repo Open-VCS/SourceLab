@@ -1,7 +1,19 @@
 import { execFileSync } from 'node:child_process';
+import { isCliEntry } from './cli-entry.mjs';
 
 export const categories = ['performance', 'accessibility', 'best-practices', 'seo'];
-const audit = '/home/jordon/.cache/opencode/packages/oh-my-openagent@latest/node_modules/oh-my-openagent/dist/skills/frontend/scripts/perfection/lighthouse-audit.py';
+
+/**
+ * Resolve the audit runner without assuming a machine-specific install path.
+ * Set `LIGHTHOUSE_AUDIT_SCRIPT` to the runner script to use.
+ * @param {string | undefined} [auditScript]
+ */
+export function resolveAuditScript(auditScript = process.env.LIGHTHOUSE_AUDIT_SCRIPT) {
+  if (typeof auditScript !== 'string' || auditScript.length === 0) {
+    throw new Error('LIGHTHOUSE_AUDIT_SCRIPT must point to the lighthouse audit runner script');
+  }
+  return auditScript;
+}
 
 /** @param {Record<string, number | undefined> | undefined} scores */
 function validScores(scores) {
@@ -40,8 +52,9 @@ export function median(values) {
   return sorted[Math.floor(sorted.length / 2)];
 }
 
-/** @param {string} url @param {'mobile'|'desktop'} preset */
-export function runAudit(url, preset) {
+/** @param {string} url @param {'mobile'|'desktop'} preset @param {string} [auditScript] */
+export function runAudit(url, preset, auditScript) {
+  const audit = resolveAuditScript(auditScript);
   const flag = preset === 'mobile' ? '--mobile-only' : '--desktop-only';
   const output = execFileSync('uv', ['run', audit, url, '--threshold', '100', flag], {
     env: { ...process.env, NO_COLOR: '1' },
@@ -68,10 +81,11 @@ export function assertPassingScores(scores, threshold = 100) {
   return scores;
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (isCliEntry(import.meta.url, process.argv[1])) {
   const [routesArg = '/', runsArg = '3'] = process.argv.slice(2);
   const runs = Number(runsArg);
   if (!Number.isInteger(runs) || runs < 1) throw new Error('Runs must be a positive integer');
+  resolveAuditScript();
   for (const route of routesArg.split(',')) {
     for (const preset of /** @type {const} */ (['mobile', 'desktop'])) {
       const scores = collectAuditScores(route, preset, runs);

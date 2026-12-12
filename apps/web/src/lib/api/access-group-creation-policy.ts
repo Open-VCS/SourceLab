@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { mutationHeaders } from './csrf';
 import { requestJson } from './request';
+import { withQuery } from './repository-endpoint';
 
 const schema = z.object({
   access_group_id: z.union([z.uuid(), z.literal('')]),
@@ -11,15 +12,22 @@ const schema = z.object({
   allowed_membership_ids: z.array(z.uuid()),
 });
 export type AccessGroupCreationPolicy = z.infer<typeof schema>;
-const endpoint = (teamId: string, project: string) => `/api/v1/teams/${encodeURIComponent(teamId)}/projects/${encodeURIComponent(project)}/repository-creation-policy`;
 
-export async function fetchAccessGroupCreationPolicy(teamId: string, project: string, team?: string, signal?: AbortSignal) {
-  const path = endpoint(teamId, project) + (team ? `?access_group_id=${encodeURIComponent(team)}` : '');
-  return schema.parse(await requestJson(path, { signal, cache: 'no-store' }));
+type PolicyLocation = { teamId: string; project: string };
+type FetchPolicyOptions = PolicyLocation & { team?: string; signal?: AbortSignal };
+type SavePolicyOptions = PolicyLocation & { team: string; revision: string; members: string[] };
+
+const endpoint = ({ teamId, project }: PolicyLocation) =>
+  `/api/v1/teams/${encodeURIComponent(teamId)}/projects/${encodeURIComponent(project)}/repository-creation-policy`;
+
+export async function fetchAccessGroupCreationPolicy({ teamId, project, team, signal }: FetchPolicyOptions) {
+  const params = new URLSearchParams();
+  if (team) params.set('access_group_id', team);
+  return schema.parse(await requestJson(withQuery(endpoint({ teamId, project }), params), { signal, cache: 'no-store' }));
 }
 
-export async function saveAccessGroupCreationPolicy(teamId: string, project: string, team: string, revision: string, members: string[]) {
-  await requestJson(endpoint(teamId, project), {
+export async function saveAccessGroupCreationPolicy({ teamId, project, team, revision, members }: SavePolicyOptions) {
+  await requestJson(endpoint({ teamId, project }), {
     method: 'PUT', headers: mutationHeaders(), body: JSON.stringify({ access_group_id: team, revision, allowed_membership_ids: members }),
   });
 }

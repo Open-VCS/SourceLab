@@ -68,7 +68,7 @@
     loading = true;
     error = null;
     try {
-      const created = await createRepository(projectId, slug, profileVisibility ?? visibility, description, { initializeReadme, license }, selectedProject?.governing_access_group_id);
+      const created = await createRepository({ projectId, slug, visibility: profileVisibility ?? visibility, description, initial: { initializeReadme, license }, governingAccessGroupID: selectedProject?.governing_access_group_id });
       await goto(`/${created.owner}/${created.slug}`);
     } catch (reason: unknown) {
       error = reason instanceof Error ? reason.message : 'Failed to create repository';

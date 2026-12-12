@@ -15,7 +15,7 @@
     loading = true;
     error = '';
     try {
-      const rows = await listRunnerJobs(repo, runner, signal);
+      const rows = await listRunnerJobs({ repositoryId: repo, runnerId: runner, signal });
       if (version === current) jobs = rows;
     } catch (e) {
       if (version === current) error = e instanceof Error ? e.message : 'Could not load runner jobs.';
@@ -45,7 +45,7 @@
     busy = true;
     error = '';
     try {
-      await changeRunnerJob(repo, runner, job.id, job.finished_at ? 'retry' : 'cancel');
+      await changeRunnerJob({ repositoryId: repo, runnerId: runner, jobId: job.id, action: job.finished_at ? 'retry' : 'cancel' });
       if (version !== current) return;
       confirming = '';
       await refresh(repo, runner);
@@ -70,8 +70,8 @@
             {#if job.pull_request_id} · Pull request pin{/if}
             {#if job.attempts > 0} · {job.attempts} {job.attempts === 1 ? 'assignment' : 'assignments'}{/if}
           </span>
-          {#if job.log_available}<a href={runnerJobOutputUrl(repoId, runnerId, job.id, 'log')} target="_blank" rel="noopener noreferrer">View build log</a>{/if}
-          {#if job.artifact_available}<a href={runnerJobOutputUrl(repoId, runnerId, job.id, 'artifact')} download>Download artifacts</a>{/if}
+          {#if job.log_available}<a href={runnerJobOutputUrl({ repositoryId: repoId, runnerId, jobId: job.id, kind: 'log' })} target="_blank" rel="noopener noreferrer">View build log</a>{/if}
+          {#if job.artifact_available}<a href={runnerJobOutputUrl({ repositoryId: repoId, runnerId, jobId: job.id, kind: 'artifact' })} download>Download artifacts</a>{/if}
           {#if confirming === job.id}
             <span>{job.finished_at ? 'Retry here resets the revision check to pending.' : 'Cancel will stop accepting results from the current assignment.'}</span>
             <button type="button" disabled={busy || loading} onclick={() => void mutate(job)}>Confirm {job.finished_at ? 'retry' : 'cancel'}</button>
