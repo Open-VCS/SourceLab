@@ -1,6 +1,6 @@
 import { previewPluginIds } from './preview-plugins';
 import { z } from 'zod';
-import { requestJson } from './request';
+import { requestJson, requestOptionalJson } from './request';
 import { mutationHeaders } from './csrf';
 
 // Tree entry schema
@@ -196,12 +196,9 @@ export const fetchHistory = async (
  * Fetch README content from a repository.
  */
 export async function fetchOptionalReadme(repoId: string, signal?: AbortSignal): Promise<ReadmeResponse | undefined> {
-  const response = await fetch(`/api/v1/repos/${encodeURIComponent(repoId)}/readme`, {
-    credentials: 'same-origin', cache: 'no-store', signal,
-  });
-  if (response.status === 404) return undefined;
-  if (!response.ok) throw new Error('Could not load the team README.');
-  return readmeResponseSchema.parse(await response.json());
+  const path = `/api/v1/repos/${encodeURIComponent(repoId)}/readme`;
+  const payload = await requestOptionalJson(path, 'Could not load the team README.', signal);
+  return payload === undefined ? undefined : readmeResponseSchema.parse(payload);
 }
 
 export const fetchReadme = async (repoId: string, revision?: string): Promise<ReadmeResponse> => {
