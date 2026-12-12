@@ -179,6 +179,21 @@ func TestOfficialLoreProjectRunnerPool(t *testing.T) {
 		}
 	}
 	expire(run.ID)
+	// Both web lists must expose the same state before a worker reclaims it,
+	// including when Administration filters for queued jobs.
+	var listed []cijob.PoolRun
+	reply := admin(http.MethodGet, "/ci-pipelines", nil, 200)
+	if json.Unmarshal(reply, &listed) != nil || len(listed) != 1 || listed[0].ID != run.ID ||
+		listed[0].State != "queued" || listed[0].RunnerID != "" || listed[0].Revision != pin ||
+		listed[0].Branch != branch || listed[0].RepositoryID != repo.ID {
+		t.Fatal("repository pipeline list lost the queued state or pinned run details")
+	}
+	var queue struct{ Jobs []cijob.PoolRun }
+	code, reply := d.owner.request(t, http.MethodGet, "/api/v1/admin/background-jobs?queue=ci&state=queued", nil)
+	if code != 200 || json.Unmarshal(reply, &queue) != nil || len(queue.Jobs) != 1 ||
+		queue.Jobs[0].ID != run.ID || queue.Jobs[0].State != listed[0].State || queue.Jobs[0].RunnerID != listed[0].RunnerID {
+		t.Fatalf("instance and repository queues disagree (HTTP %d)", code)
+	}
 	expect(winner, repoapi.CIPoolWorkerPath, update("finish", a, "success"), 409)
 	b = expect(next, repoapi.CIPoolWorkerPath, claim, 200)
 	if json.Unmarshal(b, &replacement) != nil || replacement["id"] != run.ID || replacement["lease"] == a["lease"] || replacement["revision"] != pin {
