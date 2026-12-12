@@ -1,5 +1,6 @@
 <script lang="ts">
   import MarkdownView from '$lib/components/MarkdownView.svelte';
+  import { IconUploadValidationError, readIconUpload } from '$lib/icon-upload';
   import BackupStatusPanel from './BackupStatusPanel.svelte';
   import SMTPTestPanel from './SMTPTestPanel.svelte';
   import ConfigurationHistoryPanel from './ConfigurationHistoryPanel.svelte';
@@ -49,26 +50,17 @@
     if (!file) return;
     const sequence = ++iconSequence;
     iconError = '';
-    if (file.size < 1 || file.size > 64 * 1024) {
-      iconPending = false;
-      iconError = 'Choose a PNG or JPEG no larger than 64 KiB.';
-      return;
-    }
     iconPending = true;
     try {
-      const bytes = new Uint8Array(await file.arrayBuffer());
+      const data = await readIconUpload(file);
       if (sequence !== iconSequence) return;
-      const png = [137, 80, 78, 71, 13, 10, 26, 10].every((byte, index) => byte === bytes[index]);
-      const jpeg = bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255;
-      if (!png && !jpeg) {
-        iconError = 'Choose a PNG or JPEG image. SVG and other formats are not supported.';
-        return;
-      }
-      const encoded = btoa(Array.from(bytes, (byte) => String.fromCharCode(byte)).join(''));
-      drafts[iconKey] = `data:image/${png ? 'png' : 'jpeg'};base64,${encoded}`;
+      drafts[iconKey] = data;
       iconSelection = file.name;
-    } catch {
-      if (sequence === iconSequence) iconError = 'Could not read this icon. Try choosing the file again.';
+    } catch (cause) {
+      if (sequence !== iconSequence) return;
+      iconError = cause instanceof IconUploadValidationError
+        ? cause.message
+        : 'Could not read this icon. Try choosing the file again.';
     } finally {
       if (sequence === iconSequence) iconPending = false;
     }

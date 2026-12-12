@@ -1,7 +1,7 @@
 <script lang="ts">
   import { resetRepositoryIcon, saveRepositoryIcon } from '$lib/api/repository-icon';
   import RepositoryAvatar from '$lib/components/RepositoryAvatar.svelte';
-  import { readRepositoryIcon } from '$lib/repositories/icon-upload';
+  import { readIconUpload } from '$lib/icon-upload';
   import SettingsSection from './SettingsSection.svelte';
   import type { RepositorySettingsSession } from './settings-session.svelte';
 
@@ -23,7 +23,7 @@
     feedback = '';
     busy = true;
     try {
-      data = await readRepositoryIcon(file);
+      data = await readIconUpload(file);
       filename = file.name;
     } catch (cause) {
       error = cause instanceof Error ? cause.message : 'Could not read the file.';
