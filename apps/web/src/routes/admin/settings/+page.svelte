@@ -382,12 +382,12 @@
                           onchange={(event) => { drafts[setting.key] = event.currentTarget.checked; }} disabled={busy} />
                         <span>{drafts[setting.key] ? 'Enabled' : 'Disabled'}</span>
                       </div>
-                    {:else if setting.key === 'authentication.web_policy_markdown'}
+                    {:else if setting.key === 'authentication.web_policy_markdown' || setting.key === 'authentication.registration_welcome_markdown'}
                       <textarea id={inputId} rows="10" maxlength="16384" aria-describedby={helpIds}
                         value={String(drafts[setting.key] ?? '')} oninput={(event) => { drafts[setting.key] = event.currentTarget.value; }} disabled={busy}></textarea>
                       {#if drafts[setting.key]}
                         <details>
-                          <summary>Preview policy Markdown</summary>
+                          <summary>{setting.key === 'authentication.web_policy_markdown' ? 'Preview policy Markdown' : 'Preview welcome message'}</summary>
                           <MarkdownView source={String(drafts[setting.key])} compact />
                         </details>
                       {/if}

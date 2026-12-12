@@ -118,6 +118,13 @@ jobs:
           export SOURCELAB_TEST_MARKDOWN_EMBEDS_BROWSER="$PWD/apps/web/scripts/native-markdown-embeds-browser.mjs"
           go test -count=1 -v -run '^TestMarkdownEmbedsBrowser$' ./cmd/sourcelab
 
+      - name: Real SourceLab registration browser tests
+        working-directory: .
+        run: |
+          export SOURCELAB_TEST_REGISTRATION_INVITES_WEB="$PWD/apps/web/build"
+          export SOURCELAB_TEST_REGISTRATION_INVITES_BROWSER="$PWD/apps/web/scripts/native-registration-invites-browser.mjs"
+          go test -count=1 -v -run '^TestRegistrationInvitesBrowser$' ./cmd/sourcelab
+
   lore-integration:
     name: Official Lore integration
     runs-on: ubuntu-24.04
