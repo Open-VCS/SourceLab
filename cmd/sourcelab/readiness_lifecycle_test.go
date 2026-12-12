@@ -1,0 +1,74 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/Open-VCS/SourceLab/internal/lore"
+	"github.com/Open-VCS/SourceLab/internal/loreserver"
+	"github.com/Open-VCS/SourceLab/internal/store"
+)
+
+type controlledReadiness struct {
+	lifecycle loreserver.State
+	probe     func() error
+}
+
+func (p *controlledReadiness) Status() loreserver.Status {
+	state := p.lifecycle
+	return loreserver.Status{State: state, Ready: state == loreserver.StateReady, Version: "test"}
+}
+
+func (p *controlledReadiness) GRPCAddress() string         { return "127.0.0.1:41337" }
+func (p *controlledReadiness) Ready(context.Context) error { return p.probe() }
+
+func TestReadyRequiresServiceLifecycle(t *testing.T) {
+	db, err := store.Open(context.Background(), "sqlite::memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	for _, tc := range []struct {
+		name           string
+		before, during loreserver.State
+		shutdown       bool
+		probeErr       error
+		wantCode       int
+		wantMessage    string
+	}{
+		{name: "startup not complete", before: loreserver.StateStarting, wantCode: 503, wantMessage: "starting"},
+		{name: "ready with successful probe", before: loreserver.StateReady, wantCode: 200, wantMessage: "version=test"},
+		{name: "shutdown starts during probe", before: loreserver.StateReady, shutdown: true, wantCode: 503, wantMessage: "shutting down"},
+		{name: "Lore exits during probe", before: loreserver.StateReady, during: loreserver.StateFailed, wantCode: 503, wantMessage: "failed"},
+		{name: "child probe failure", before: loreserver.StateReady, probeErr: errors.New("test probe error"), wantCode: 503, wantMessage: "test probe error"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			process := &controlledReadiness{lifecycle: tc.before}
+			state := &serviceState{process: process}
+			process.probe = func() error {
+				if tc.shutdown {
+					state.shuttingDown.Store(true)
+				}
+				if tc.during != "" {
+					process.lifecycle = tc.during
+				}
+				return tc.probeErr
+			}
+			handler := routesWithState(lore.CLI{}, db, "", state)
+			response := httptest.NewRecorder()
+			handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/ready", nil))
+			if response.Code != tc.wantCode || !strings.Contains(response.Body.String(), tc.wantMessage) {
+				t.Errorf("ready = %d %s; want %d containing %q", response.Code, response.Body, tc.wantCode, tc.wantMessage)
+			}
+			liveness := httptest.NewRecorder()
+			handler.ServeHTTP(liveness, httptest.NewRequest(http.MethodGet, "/health", nil))
+			if liveness.Code != http.StatusOK {
+				t.Errorf("liveness = %d; want 200", liveness.Code)
+			}
+		})
+	}
+}
