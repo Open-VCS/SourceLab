@@ -38,6 +38,31 @@ func TestOfficialLoreDeviceApprovalPolicyKeepsEstablishedSignIns(t *testing.T) {
 	home := filepath.Join(site.root, "existing-device-home")
 	e2eInteractiveLogin(t, cli, site.root, home, ca, site.webURL, site.loreURL, "auto", admin, true)
 
+	type lifetimeRecord struct {
+		ID        string
+		Name      string
+		CreatedAt time.Time `json:"created_at"`
+		ExpiresAt time.Time `json:"expires_at"`
+	}
+	readCredentials := func() []lifetimeRecord {
+		t.Helper()
+		var records []lifetimeRecord
+		drillJSON(t, admin, "GET", "/api/v1/auth/lore-tokens", nil, &records, 200)
+		return records
+	}
+	before := readCredentials()
+	if len(before) != 1 {
+		t.Fatalf("expected one existing credential, got %d", len(before))
+	}
+	checkLifetime := func(v lifetimeRecord, want time.Duration) {
+		t.Helper()
+		actual := v.ExpiresAt.Sub(v.CreatedAt)
+		if actual > want || actual < want-3*time.Second {
+			t.Fatalf("%s credential lifetime %s, want %s", v.Name, actual, want)
+		}
+	}
+	checkLifetime(before[0], 24*time.Hour)
+
 	const config = "/api/v1/admin/configuration"
 	set := func(allowed bool) {
 		t.Helper()
@@ -101,5 +126,50 @@ func TestOfficialLoreDeviceApprovalPolicyKeepsEstablishedSignIns(t *testing.T) {
 		t.Fatal("previously approved stock Lore client lost its access")
 	}
 	set(true)
-	e2eInteractiveLogin(t, cli, site.root, filepath.Join(site.root, "reenabled-home"), ca, site.webURL, site.loreURL, "auto", admin, true)
+	var snapshot instanceconfig.Snapshot
+	drillJSON(t, admin, "GET", config, nil, &snapshot, 200)
+	drillJSON(t, admin, "PATCH", config, map[string]any{
+		"revision": snapshot.Revision,
+		"changes":  map[string]any{instanceconfig.LoreDeviceCredentialLifetimeKey: 3},
+	}, nil, 200)
+	var newCode struct {
+		User      string `json:"user_code"`
+		Device    string `json:"device_code"`
+		ExpiresIn int    `json:"expires_in"`
+	}
+	rfc(loreauth.DeviceAuthorizationPath, client, 200, &newCode)
+	if newCode.ExpiresIn != int(loreauth.DeviceAuthorizationLifetime.Seconds()) {
+		t.Fatalf("approval window changed to %ds", newCode.ExpiresIn)
+	}
+	drillJSON(t, admin, "POST", "/api/v1/auth/device/approve", map[string]string{"user_code": newCode.User}, nil, 200)
+	var issued struct {
+		ExpiresIn int `json:"expires_in"`
+	}
+	rfc(loreauth.DeviceTokenPath, url.Values{"client_id": {"sourcelab"}, "grant_type": {loreauth.DeviceGrantType}, "device_code": {newCode.Device}}, 200, &issued)
+	if issued.ExpiresIn != 3*3600 {
+		t.Fatalf("OAuth token advertised %d seconds, want 10800", issued.ExpiresIn)
+	}
+	for _, mode := range []string{"auto", "oidc"} {
+		home := filepath.Join(site.root, "reenabled-"+mode)
+		e2eInteractiveLogin(t, cli, site.root, home, ca, site.webURL, site.loreURL, mode, admin, true)
+		clone := e2eLoreCommand(cli, site.root, home, ca, "clone", remote, filepath.Join(site.root, "policy-clone-"+mode))
+		// Stock Lore stores native and OIDC credentials under distinct keys.
+		clone.Env = append(clone.Env, "LORE_AUTH_MODE="+mode)
+		if out, err := clone.CombinedOutput(); err != nil {
+			t.Fatalf("stock %s clone failed: %v\n%s", mode, err, out)
+		}
+	}
+	after := readCredentials()
+	if len(after) != 4 {
+		t.Fatalf("expected four credentials, got %d", len(after))
+	}
+	for _, record := range after {
+		if record.ID == before[0].ID {
+			if !record.ExpiresAt.Equal(before[0].ExpiresAt) {
+				t.Fatal("existing credential was reissued")
+			}
+		} else {
+			checkLifetime(record, 3*time.Hour)
+		}
+	}
 }

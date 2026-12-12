@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
 	"github.com/google/uuid"
 )
 
@@ -46,7 +47,7 @@ const (
 	// DeviceDefaultInterval is the minimum polling interval in seconds.
 	DeviceDefaultInterval = 5
 	// DeviceTokenLifetime is the lifetime of a token minted by the device flow.
-	DeviceTokenLifetime = 24 * time.Hour
+	DeviceTokenLifetime = time.Duration(instanceconfig.DefaultLoreDeviceCredentialHours) * time.Hour
 )
 
 // Device authorization states persisted in lore_device_codes.
@@ -290,7 +291,7 @@ func (s *Service) ServeDeviceToken(w http.ResponseWriter, r *http.Request) {
 	writeOAuthJSON(w, http.StatusOK, deviceTokenResponse{
 		AccessToken: token.value,
 		TokenType:   "Bearer",
-		ExpiresIn:   int(DeviceTokenLifetime.Seconds()),
+		ExpiresIn:   int(token.expiresAt.Unix() - now.Unix()),
 		Scope:       token.scopes,
 	})
 }
@@ -359,7 +360,11 @@ func (s *Service) redeemDeviceCode(ctx context.Context, record DeviceAuthorizati
 	if !consumed {
 		return redeemedDeviceToken{}, ErrDeviceCodeDecided
 	}
-	expiresAt := now.Add(DeviceTokenLifetime)
+	lifetime := DeviceTokenLifetime
+	if s.deviceCredentialLifetime != nil {
+		lifetime = s.deviceCredentialLifetime()
+	}
+	expiresAt := now.Add(lifetime).Truncate(time.Second)
 	username := s.displayName(ctx, "", record.UserID)
 	if !s.allowsDeviceApproval() {
 		return redeemedDeviceToken{}, ErrDeviceApprovalDisabled
