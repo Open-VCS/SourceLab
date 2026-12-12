@@ -1,6 +1,8 @@
 <script lang="ts">
 import { page } from '$app/state';
+import { untrack } from 'svelte';
 import {
+  fetchBranchCatalog,
   fetchHistory,
   fetchReadme,
   fetchRepositoryBranches,
@@ -36,7 +38,7 @@ const workspace = useRepositoryWorkspace();
 const username = $derived(page.params.username);
 const reponame = $derived(page.params.reponame);
 const revision = $derived(page.url.searchParams.get('revision') ?? undefined);
-const selectedBranch = $derived(page.url.searchParams.get('branch'));
+const selectedBranch = $derived(page.url.searchParams.get('branch') || null);
 const showingPulls = $derived(page.url.searchParams.get('view') === 'pulls');
 let loading = $state(true);
 let error = $state<string | null>(null);
@@ -51,10 +53,21 @@ let canEditAbout = $state(false);
 let canWrite = $state(false);
 let fileSelected = $state(false);
 let languageSource = $state<{ key: string; revision: string | null } | null>(null);
-const codeViewKey = $derived(`${repository?.id ?? ''}:${revision ?? ''}`);
-let contentWarning = $state<string | null>(null);
 let branches = $state<Awaited<ReturnType<typeof fetchRepositoryBranches>>['branches']>([]);
 let branchStatus = $state<'loading' | 'ready' | 'error'>('loading');
+const codeViewKey = $derived(JSON.stringify([repository?.id, selectedBranch, revision, showingPulls]));
+let defaultTip = $state<{ repositoryId: string; revision: string }>();
+const selectedTip = $derived(branches.find((branch) => branch.id === selectedBranch));
+const liveRevision = $derived(revision ? undefined : selectedBranch
+  ? selectedTip?.revision
+  : defaultTip?.repositoryId === repository?.id ? defaultTip?.revision : undefined);
+const contentRevision = $derived(revision ?? liveRevision);
+const branchUnavailable = $derived(!revision && selectedBranch !== null && !selectedTip && branchStatus !== 'loading');
+const branchLoading = $derived(!revision && selectedBranch !== null && !selectedTip && branchStatus === 'loading');
+let lastContentScope: string | undefined;
+const tipIntervalMs = 15_000;
+let directoryRefresh = $state(0);
+let contentWarning = $state<string | null>(null);
 let star = $state<Awaited<ReturnType<typeof fetchRepositoryStar>> | null>(null);
 let starPending = $state(false);
 let starError = $state(false);
@@ -62,12 +75,13 @@ let branchMenuOpen = $state(false);
 let branchMenu = $state<HTMLDetailsElement>();
 
 const repositoryHref = $derived(`/${encodeURIComponent(repository?.owner ?? username ?? '')}/${encodeURIComponent(repository?.slug ?? reponame ?? '')}`);
-const commitsHref = $derived(`${repositoryHref}/commits${revision ? `?${new URLSearchParams({ revision })}` : ''}`);
+const historyPin = $derived(revision ?? (selectedBranch ? liveRevision : undefined));
+const commitsHref = $derived(`${repositoryHref}/commits${historyPin ? `?${new URLSearchParams({ revision: historyPin })}` : ''}`);
 
 const isArchived = $derived(repository?.archived === true);
 const formatCount = new Intl.NumberFormat();
 const branchLabel = $derived(
-  branches.find((branch) => revision && branch.revision === revision && (!selectedBranch || branch.id === selectedBranch))?.name
+  (!revision ? selectedTip?.name : undefined) ?? branches.find((branch) => revision && branch.revision === revision && (!selectedBranch || branch.id === selectedBranch))?.name
     ?? (revision ? revision.slice(0, 8) : branches.find((branch) => branch.current || branch.revision === latestCommit?.revision)?.name ?? 'Current revision'),
 );
 
@@ -80,6 +94,7 @@ $effect(() => {
   lookupTimedOut = false;
   repository = null;
   branches = [];
+  defaultTip = undefined;
   branchStatus = 'loading';
   star = null;
   starError = false;
@@ -123,22 +138,27 @@ $effect(() => {
 });
 
 $effect(() => {
-  if (repository?.provisioning_state !== 'active' || showingPulls) {
+  if (repository?.provisioning_state !== 'active' || showingPulls || branchUnavailable || branchLoading) {
     languageSource = null;
     return;
   }
   const repoId = repository.id;
-  const ref = revision;
+  const ref = contentRevision;
+  const scope = codeViewKey;
   let current = true;
-  contentWarning = null;
-  latestCommit = null;
-  historyTotal = null;
-  recentContributors = [];
-  readme = null;
-  license = undefined;
-  fileSelected = false;
+  if (scope !== lastContentScope) {
+    lastContentScope = scope;
+    contentWarning = null;
+    latestCommit = null;
+    historyTotal = null;
+    recentContributors = [];
+    readme = null;
+    license = undefined;
+    fileSelected = false;
+  }
   void fetchTree(repoId, undefined, ref).then((tree) => {
     if (!current) return;
+    license = undefined;
     const order = ['license', 'licence', 'copying', 'unlicense'];
     for (const name of order) {
       const result = tree.entries.find((entry) => entry.kind === 'file'
@@ -149,7 +169,7 @@ $effect(() => {
         break;
       }
     }
-  }).catch(() => { /* Do not infer an unverified license. */ });
+  }).catch(() => { if (current) license = undefined; });
   const historyRequest = ref ? fetchHistory(repoId, 20, ref) : fetchHistory(repoId, 20);
   const readmeRequest = ref ? fetchReadme(repoId, ref) : fetchReadme(repoId);
   void Promise.allSettled([historyRequest, readmeRequest]).then(([historyResult, readmeResult]) => {
@@ -165,10 +185,62 @@ $effect(() => {
       warnings.push('Repository history could not be loaded.');
     }
     if (readmeResult.status === 'fulfilled') readme = readmeResult.value;
-    else if (!isExpectedReadmeAbsence(readmeResult.reason)) warnings.push('README could not be loaded.');
+    else if (isExpectedReadmeAbsence(readmeResult.reason)) readme = null;
+    else warnings.push('README could not be loaded.');
     contentWarning = warnings.length > 0 ? warnings.join(' ') : null;
   });
   return () => { current = false; };
+});
+
+// Compare only native tips while a live directory is in view. Keep the
+// expensive content reads idle when the tip is unchanged.
+$effect(() => {
+  if (repository?.provisioning_state !== 'active' || showingPulls || revision) return;
+  const repoId = repository.id;
+  const branchId = selectedBranch;
+  const lifecycle = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let running = false;
+  function schedule() {
+    if (!document.hidden && !lifecycle.signal.aborted) timer = setTimeout(refresh, tipIntervalMs);
+  }
+  async function refresh() {
+    clearTimeout(timer);
+    if (running || document.hidden || lifecycle.signal.aborted) return;
+    const location = new URLSearchParams(window.location.search);
+    if (location.has('revision') || location.has('file')) { schedule(); return; }
+    running = true;
+    try {
+      const signal = AbortSignal.any([lifecycle.signal, AbortSignal.timeout(10_000)]);
+      const catalog = await fetchBranchCatalog(repoId, '', signal);
+      if (lifecycle.signal.aborted) return;
+      const actual = new URLSearchParams(window.location.search);
+      if (actual.has('revision') || actual.has('file') || actual.get('branch') !== branchId) return;
+      const tip = catalog.branches.find((branch) => branch.id === (branchId ?? catalog.default_id));
+      const visibleTip = untrack(() => languageSource?.key === codeViewKey ? languageSource.revision : null);
+      const oldTip = untrack(() => liveRevision);
+      branches = catalog.branches;
+      branchStatus = 'ready';
+      if (!tip) return;
+      if (!branchId && tip.revision !== (oldTip ?? visibleTip ?? untrack(() => latestCommit?.revision))) {
+        defaultTip = { repositoryId: repoId, revision: tip.revision };
+      }
+      if (oldTip === tip.revision && visibleTip !== tip.revision) directoryRefresh++;
+
+    } catch { /* A failed check must not replace successfully loaded content. */ }
+    finally { running = false; schedule(); }
+  }
+  function wake() {
+    if (document.hidden) clearTimeout(timer);
+    else void refresh();
+  }
+  document.addEventListener('visibilitychange', wake);
+  schedule();
+  return () => {
+    lifecycle.abort();
+    clearTimeout(timer);
+    document.removeEventListener('visibilitychange', wake);
+  };
 });
 
 const isExpectedReadmeAbsence = (cause: unknown): boolean =>
@@ -185,8 +257,8 @@ function dismissBranchMenuByKey(event: KeyboardEvent): void {
   branchMenu?.querySelector('summary')?.focus();
 }
 
-function branchHref(branch: { id: string; revision: string }): string {
-  return `${repositoryHref}?${new URLSearchParams({ branch: branch.id, revision: branch.revision })}`;
+function branchHref(branch: { id: string }): string {
+  return `${repositoryHref}?${new URLSearchParams({ branch: branch.id })}`;
 }
 
 function fileHref(path: string, pinnedRevision = revision): string {
@@ -282,7 +354,12 @@ async function toggleStar(): Promise<void> {
               <section class="repo-availability"><h2>Pull requests</h2><p>Pull requests are disabled for this repository.</p></section>
             {/if}
           {:else if repository.provisioning_state === 'active'}
-            {#key codeViewKey}
+            {#if branchLoading}
+              <p class="repo-notice" role="status">Loading branch…</p>
+            {:else if branchUnavailable}
+              <p class="repo-notice" role="alert">This branch is unavailable. <a href={repositoryHref}>Browse the current branch</a>.</p>
+            {:else}
+              {#key codeViewKey}
               <RepositoryBrowser
                 repoId={repository.id}
                 repoSlug={repository.slug}
@@ -290,6 +367,8 @@ async function toggleStar(): Promise<void> {
                 commitsHref={commitsHref}
                 {latestCommit}
                 {revision}
+                {liveRevision}
+                {directoryRefresh}
                 branch={selectedBranch}
                 locationHref={`${page.url.pathname}${page.url.search}`}
                 onFileSelection={(selected) => fileSelected = selected}
@@ -300,7 +379,7 @@ async function toggleStar(): Promise<void> {
                     <details class="branch-picker" bind:this={branchMenu} bind:open={branchMenuOpen}>
                       <summary class="revision-control"><Icon name="branch" /> {branchLabel} <Icon name="chevron-down" /></summary>
                       <div class="branch-menu overlay-glass">
-                        <a href={repositoryHref} aria-current={!revision ? 'true' : undefined} onclick={() => { branchMenuOpen = false; }}>Current revision</a>
+                        <a href={repositoryHref} aria-current={!revision && !selectedBranch ? 'true' : undefined} onclick={() => { branchMenuOpen = false; }}>Current revision</a>
                         {#each branches as branch (branch.id)}
                           <a href={branchHref(branch)} aria-current={selectedBranch === branch.id ? 'true' : undefined} onclick={() => { branchMenuOpen = false; }}>
                             <strong>{branch.name}</strong><small>{branch.category || branch.revision.slice(0, 8)}</small>
@@ -317,9 +396,10 @@ async function toggleStar(): Promise<void> {
                   <CodeDropdown loreRemoteUrl={repository?.lore_remote_url ?? null} />
                 {/snippet}
               </RepositoryBrowser>
-            {/key}
+              {/key}
+            {/if}
 
-            {#if readme && !fileSelected}
+            {#if readme && !fileSelected && !branchUnavailable}
               <section class="readme" aria-labelledby="readme-heading">
                 <header>
                   <h2 id="readme-heading"><Icon name="file-text" /> {readme.path.split('/').at(-1) ?? readme.path}</h2>
