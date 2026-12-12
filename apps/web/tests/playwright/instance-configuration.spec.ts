@@ -110,6 +110,43 @@ const exampleSettings: ConfigurationSetting[] = [
   },
   {
     ...base,
+    key: 'lore_storage.backend',
+    section: 'lore_storage',
+    label: 'Lore repository storage backend',
+    type: 'string',
+    description: 'Storage for native Lore repositories.',
+    value: 'aws',
+    default: 'local',
+    choices: ['local', 'aws'],
+    read_only_reason: 'Changing backends does not migrate repositories. Edit it in the server’s TOML file.',
+    editable: false,
+    restart_required: true,
+  },
+  {
+    ...base,
+    key: 'packages.storage_root',
+    section: 'packages',
+    label: 'Package storage directory',
+    type: 'string',
+    description: 'Storage for repository packages.',
+    value: '/data/packages',
+    editable: false,
+    restart_required: true,
+  },
+  {
+    ...base,
+    key: 'registry.signing_key_file',
+    section: 'registry',
+    label: 'OCI token signing key file',
+    type: 'string',
+    description: 'Restricted registry signing key.',
+    read_only_reason: 'SourceLab keeps its value out of the browser.',
+    sensitive: true,
+    editable: false,
+    restart_required: true,
+  },
+  {
+    ...base,
     key: 'lore.port',
     section: 'lore',
     label: 'Lore native port',
@@ -569,6 +606,27 @@ test('production surface explains locked security settings without revealing sec
   await expect(page.getByText('Hidden', { exact: true })).toBeVisible();
   await expect(page.getByRole('textbox', { name: 'Database URL' })).toHaveCount(0);
 });
+
+for (const [width, colorScheme] of [[390, 'dark'], [1440, 'light']] as const) {
+  test(`storage settings distinguish Lore, packages and the registry at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.emulateMedia({ colorScheme });
+    await mockSignedInInstance(page);
+    await page.goto('/admin/settings?section=packages');
+    await openSection(page, 'Storage backends', 'Packages');
+    await expect(page.getByText('Package storage directory')).toBeVisible();
+    await openSection(page, 'Storage backends', 'Lore repository storage');
+    await expect(page.getByText('Changing backends does not migrate repositories.', { exact: false })).toBeVisible();
+    await expect(page.getByText('S3 and DynamoDB', { exact: true })).toBeVisible();
+    await expect(page.getByText('Default: Local filesystem', { exact: true })).toBeVisible();
+    await expect(page.getByRole('combobox', { name: 'Lore repository storage backend' })).toHaveCount(0);
+    await openSection(page, 'Storage backends', 'Container registry');
+    await expect(page.getByText('Its storage is configured in the registry', { exact: false })).toBeVisible();
+    await expect(page.getByText('OCI token signing key file')).toBeVisible();
+    await expect(page.getByRole('textbox', { name: 'OCI token signing key file' })).toHaveCount(0);
+    await expect(page.getByText('Hidden', { exact: true })).toBeVisible();
+  });
+}
 
 test('default repository visibility uses a dropdown, saves, and survives reloading server settings', async ({
   page,
