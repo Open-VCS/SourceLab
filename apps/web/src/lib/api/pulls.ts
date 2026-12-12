@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { requestJson } from './request';
 
 export const pullRequestResponseSchema = z.object({
   id: z.uuid(),
@@ -19,51 +20,7 @@ export type PullRequestResponse = z.infer<typeof pullRequestResponseSchema>;
 export type UserPullsResponse = z.infer<typeof userPullsResponseSchema>;
 export type PullRequest = PullRequestResponse;
 
-const apiErrorSchema = z.object({
-  error: z.string().min(1),
-});
-
-interface RequestOptions extends RequestInit {
-  allowNonOk?: boolean;
-  rawResponse?: boolean;
-}
-
-const requestJson = async (
-  path: string,
-  options: RequestOptions = {},
-): Promise<unknown> => {
-  const { allowNonOk = false, rawResponse = false, ...init } = options;
-  const response = await fetch(path, {
-    credentials: 'same-origin',
-    ...init,
-    headers: {
-      'Content-Type': 'application/json',
-      ...init.headers,
-    },
-  });
-
-  if (rawResponse) {
-    return response;
-  }
-
-  if (!response.ok && !allowNonOk) {
-    const body = await response.json().catch(() => null);
-    const parsed = apiErrorSchema.safeParse(body);
-    throw new Error(
-      parsed.success
-        ? parsed.data.error
-        : `Pull request API returned ${response.status}`,
-    );
-  }
-
-  if (response.status === 204) {
-    return undefined;
-  }
-
-  return response.json();
-};
-
 export const fetchUserPulls = async (): Promise<UserPullsResponse> => {
-  const payload = await requestJson('/api/v1/user/pulls');
+  const payload = await requestJson('/api/v1/user/pulls', { errorLabel: 'Pull request API' });
   return userPullsResponseSchema.parse(payload);
 };
