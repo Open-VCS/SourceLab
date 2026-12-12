@@ -55,10 +55,45 @@ func TestOfficialWikiHomePublishesExactNativeContent(t *testing.T) {
 	read(visitor, http.StatusNotFound, "", "")
 	const updated = "# Updated from stock Lore\n"
 	mirrorWrite(t, filepath.Join(clone, "Home.md"), []byte(updated))
-	mirrorCLI(t, binary, clone, home, d.ca, "stage", "Home.md")
+	mirrorWrite(t, filepath.Join(clone, "attachment.bin"), []byte("native attachment\x00\xff"))
+	mirrorCLI(t, binary, clone, home, d.ca, "stage", "Home.md", "attachment.bin")
 	mirrorCLI(t, binary, clone, home, d.ca, "commit", "Edit native wiki page")
 	mirrorCLI(t, binary, clone, home, d.ca, "push")
 	read(d.owner, http.StatusOK, updated, "")
+	if status, _ := d.owner.request(t, http.MethodPut, path, map[string]string{"expected_revision": created.Revision, "markdown": "# Stale browser draft"}); status != http.StatusConflict {
+		t.Fatalf("the old browser draft should not overwrite a native edit: HTTP %d", status)
+	}
+	nativeTip := mirrorField(t, mirrorCLI(t, binary, clone, home, d.ca, "--remote", "branch", "info", "main"), "branchInfo", "latestRemote")
+	const edited = "# Edited on the web\n"
+	written, body := d.owner.request(t, http.MethodPut, path, map[string]string{"expected_revision": nativeTip, "markdown": edited})
+	var saved struct{ Revision string }
+	if written != http.StatusOK || json.Unmarshal(body, &saved) != nil || len(saved.Revision) != 64 || saved.Revision == nativeTip {
+		t.Fatalf("save a pinned wiki page: HTTP %d %s", written, body)
+	}
+	read(d.owner, http.StatusOK, edited, saved.Revision)
+	retained := filepath.Join(t.TempDir(), "wiki-after-edit")
+	mirrorCLI(t, binary, t.TempDir(), home, d.ca, "clone", created.LoreURL, retained)
+	if data, err := os.ReadFile(filepath.Join(retained, "attachment.bin")); err != nil || string(data) != "native attachment\x00\xff" {
+		t.Fatal("web edit removed or changed the attachment outside its sparse view")
+	}
+	if data, err := os.ReadFile(filepath.Join(retained, "Home.md")); err != nil || string(data) != edited {
+		t.Fatal("native clone does not have the exact edited Markdown")
+	}
+	if code, body := d.owner.request(t, http.MethodPut, path, map[string]string{"expected_revision": saved.Revision, "markdown": edited}); code != http.StatusOK || !strings.Contains(string(body), saved.Revision) {
+		t.Fatalf("no-op edit made a new revision: HTTP %d %s", code, body)
+	}
+	reader := newSessionClient(t, d.webURL)
+	readerID := reader.register(t, "wiki-reader", "wiki-reader@example.test", "disposable-strong-password")
+	collaborators := "/api/v1/repos/" + parent.ID + "/collaborators"
+	if code, body := d.owner.request(t, http.MethodPost, collaborators, map[string]string{"user_id": readerID, "role": "read"}); code != http.StatusCreated {
+		t.Fatalf("grant read-only wiki fixture access: %d %s", code, body)
+	}
+	if code, body := reader.request(t, http.MethodGet, path, nil); code != http.StatusOK || !strings.Contains(string(body), `"can_edit":false`) {
+		t.Fatalf("reader edit capability: %d %s", code, body)
+	}
+	if code, body := reader.request(t, http.MethodPut, path, map[string]string{"expected_revision": saved.Revision, "markdown": "# Forbidden"}); code != http.StatusForbidden {
+		t.Fatalf("reader edited the wiki: %d %s", code, body)
+	}
 	change := func(enabled bool) {
 		t.Helper()
 		if got, _ := d.owner.request(t, http.MethodPatch, path, map[string]bool{"enabled": enabled}); got != http.StatusNoContent {
@@ -66,15 +101,18 @@ func TestOfficialWikiHomePublishesExactNativeContent(t *testing.T) {
 		}
 	}
 	change(false)
+	if code, body := d.owner.request(t, http.MethodPut, path, map[string]string{"expected_revision": saved.Revision, "markdown": "# Disabled edit"}); code != http.StatusNotFound {
+		t.Fatalf("disabled wiki accepted an edit: %d %s", code, body)
+	}
 	if code, body := d.owner.request(t, http.MethodGet, path, nil); code != http.StatusOK ||
-		!strings.Contains(string(body), `"state":"disabled"`) || strings.Contains(string(body), "Updated from stock Lore") {
+		!strings.Contains(string(body), `"state":"disabled"`) || strings.Contains(string(body), "Edited on the web") {
 		t.Fatalf("disabled wiki exposed content: %d %s", code, body)
 	}
 	if output, err := e2eLoreRunErr(binary, t.TempDir(), home, d.ca, "clone", created.LoreURL, filepath.Join(t.TempDir(), "disabled")); err == nil || !loreAuthorizationDenied(output) && !strings.Contains(strings.ToLower(output), "not found") {
 		t.Fatal("disabled wiki allowed a native clone")
 	}
 	change(true)
-	read(d.owner, http.StatusOK, updated, "")
+	read(d.owner, http.StatusOK, edited, saved.Revision)
 
 	if got, _ := d.owner.request(t, http.MethodPost, path, map[string]string{"markdown": "# Must not overwrite"}); got != http.StatusConflict {
 		t.Fatalf("reinitializing an existing wiki must be rejected: %d", got)

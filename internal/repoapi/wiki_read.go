@@ -14,6 +14,7 @@ import (
 type wikiHome struct {
 	State     string `json:"state"`
 	CanCreate bool   `json:"can_create"`
+	CanEdit   bool   `json:"can_edit"`
 	CanManage bool   `json:"can_manage"`
 	Markdown  string `json:"markdown"`
 	Revision  string `json:"revision"`
@@ -72,27 +73,22 @@ func (s *Server) getWikiHome(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, http.StatusServiceUnavailable, "wiki workspace is unavailable")
 		return
 	}
-	if localID, ok := s.workspaceLoreID(ctx, workspace); !ok || localID != binding.LoreID {
-		fail(w, r, http.StatusServiceUnavailable, "wiki workspace does not match its native identity")
-		return
-	}
 	token, err := s.accessToken(ctx, reader)
 	if err != nil {
 		fail(w, r, http.StatusServiceUnavailable, "native wiki credential is unavailable")
 		return
 	}
-	info, err := s.mergeLore(ctx, workspace, token, false, "repository", "info", "--remote")
-	if err != nil {
-		fail(w, r, http.StatusServiceUnavailable, "could not read the native wiki")
-		return
-	}
-	tip, err := s.actualMergeBranch(ctx, workspace, token, readDefaultBranch(info))
+	_, tip, err := s.wikiPosition(ctx, binding, workspace, token)
 	if err != nil {
 		fail(w, r, http.StatusServiceUnavailable, "could not verify the native wiki revision")
 		return
 	}
-	const page = "Home.md"
-	temp, err := s.fetchFileTemp(ctx, workspace, reader, page, tip)
+	if err := s.checkWikiHomeFile(ctx, workspace, token, binding.LoreID, tip); err != nil {
+		problem := normalizeError(err)
+		fail(w, r, problem.status, problem.message)
+		return
+	}
+	temp, err := s.fetchFileTemp(ctx, workspace, reader, wikiHomeFile, tip)
 	if err != nil {
 		fail(w, r, http.StatusNotFound, "wiki home page not found at this revision")
 		return
@@ -120,7 +116,8 @@ func (s *Server) getWikiHome(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, http.StatusUnsupportedMediaType, "wiki home page is not UTF-8 Markdown")
 		return
 	}
-	if _, err := s.repositoryForView(ctx, parent.ID, actor); err != nil {
+	liveParent, err := s.repositoryForView(ctx, parent.ID, actor)
+	if err != nil {
 		problem := normalizeError(err)
 		fail(w, r, problem.status, problem.message)
 		return
@@ -131,7 +128,11 @@ func (s *Server) getWikiHome(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, http.StatusNotFound, "wiki is no longer active")
 		return
 	}
-	writeJSON(w, http.StatusOK, wikiHome{State: repositorywiki.StateActive, CanManage: admin, Markdown: string(data), Revision: tip, LoreURL: s.wikiCloneURL(binding.RemoteName)})
+	canEdit := false
+	if actor != "" && !liveParent.Archived {
+		canEdit, _ = s.hasRepositoryPermission(ctx, liveParent, actor, permPushRepository)
+	}
+	writeJSON(w, http.StatusOK, wikiHome{State: repositorywiki.StateActive, CanManage: admin, CanEdit: canEdit, Markdown: string(data), Revision: tip, LoreURL: s.wikiCloneURL(binding.RemoteName)})
 }
 
 func (s *Server) wikiCloneURL(nativeName string) string {

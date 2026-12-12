@@ -5,6 +5,7 @@ import { requestJson } from './request';
 const wikiSchema = z.object({
   state: z.enum(['not_created', 'preparing', 'active', 'disabled']),
   can_create: z.boolean(),
+  can_edit: z.boolean().default(false),
   can_manage: z.boolean(),
   markdown: z.string(),
   revision: z.string(),
@@ -26,6 +27,14 @@ export async function getWikiHome(id: string, signal?: AbortSignal) {
 export async function createWikiHome(id: string, markdown: string) {
   return createdSchema.parse(await requestJson(path(id), {
     method: 'POST', headers: mutationHeaders(), body: JSON.stringify({ markdown }),
+  }));
+}
+
+export async function updateWikiHome(id: string, markdown: string, expectedRevision: string) {
+  return createdSchema.pick({ revision: true }).parse(await requestJson(path(id), {
+    method: 'PUT',
+    headers: mutationHeaders(),
+    body: JSON.stringify({ markdown, expected_revision: expectedRevision }),
   }));
 }
 
