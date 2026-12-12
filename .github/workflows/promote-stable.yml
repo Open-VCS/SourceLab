@@ -31,7 +31,7 @@ jobs:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0
-      - name: Verify candidate and open a Stable PR
+      - name: Prepare the candidate and open a PR when allowed
         env:
           GH_TOKEN: ${{ github.token }}
           CANDIDATE: ${{ inputs.commit || github.sha }}
@@ -63,5 +63,4 @@ jobs:
             exit 1
           fi
           git push origin "HEAD:refs/heads/$branch"
-          body=$(printf 'Promotes tested main commit `%s` into Stable as `%s`.\n\nReview the diff and run the PR checks before merging. This workflow does not merge or publish.' "$CANDIDATE" "$VERSION")
-          gh pr create --repo "$GITHUB_REPOSITORY" --base stable --head "$branch" --title "Release SourceLab $VERSION" --body "$body"
+          bash scripts/open-stable-promotion-pr.sh "$GITHUB_REPOSITORY" "$branch" "$CANDIDATE" "$VERSION"
