@@ -301,7 +301,7 @@ func (s *Server) createRepository(w http.ResponseWriter, r *http.Request) {
 	repo := repository{
 		ID: uuid.NewString(), ProjectID: projectID, StorageID: uuid.NewString(), OwnerID: callerID, Slug: slug,
 		Description: strings.TrimSpace(body.Description), Visibility: body.Visibility,
-		IssuesEnabled: true, PullsEnabled: true, LoreRemoteName: owner + "/" + slug, CreatedAt: nowTimestamp(),
+		IssuesEnabled: s.configuration.DefaultRepositoryIssuesEnabled(), PullsEnabled: true, LoreRemoteName: owner + "/" + slug, CreatedAt: nowTimestamp(),
 	}
 	if special {
 		repo.LoreRemoteName = teamprofile.RemoteName(orgID, slug)
