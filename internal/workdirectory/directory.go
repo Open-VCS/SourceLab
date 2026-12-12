@@ -9,11 +9,15 @@ import (
 	"strings"
 
 	"github.com/Open-VCS/SourceLab/internal/httpjson"
+	"github.com/Open-VCS/SourceLab/internal/paginate"
 	"github.com/Open-VCS/SourceLab/internal/teamprofile"
 	"gorm.io/gorm"
 )
 
-const pageSize = 25
+const (
+	pageSize  = 25
+	maxOffset = 10000
+)
 
 type entry struct {
 	ID           string  `json:"id"`
@@ -54,7 +58,7 @@ func Register(mux *http.ServeMux, db *gorm.DB, userID func(*http.Request) (strin
 		offset := 0
 		if raw := r.URL.Query().Get("offset"); raw != "" {
 			offset, err = strconv.Atoi(raw)
-			if err != nil || offset < 0 || offset > 10000 {
+			if err != nil || offset < 0 || offset > maxOffset {
 				httpjson.WriteError(w, http.StatusBadRequest, "Invalid offset.")
 				return
 			}
@@ -93,14 +97,7 @@ func Register(mux *http.ServeMux, db *gorm.DB, userID func(*http.Request) (strin
 			httpjson.WriteError(w, http.StatusInternalServerError, "Unable to load the directory.")
 			return
 		}
-		var next *int
-		if len(items) > pageSize {
-			items = items[:pageSize]
-			if offset+pageSize <= 10000 {
-				value := offset + pageSize
-				next = &value
-			}
-		}
+		items, next := paginate.Trim(items, offset, pageSize, maxOffset)
 		if items == nil {
 			items = []entry{}
 		}

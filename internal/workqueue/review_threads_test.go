@@ -76,3 +76,42 @@ func TestInlineReviewThreadLifecycle(t *testing.T) {
 	call("PATCH", "owner", detail, `{"resolved":true}`, http.StatusForbidden)
 	call("POST", "owner", replies, `{"body":"Archived"}`, http.StatusForbidden)
 }
+
+func TestReviewPaginationDoesNotAdvertiseAnInvalidOffset(t *testing.T) {
+	db, mux := newFixture(t)
+	repository(t, db, "repo", "project", "owner", "private", "active", true, true)
+	pull(t, db, "pr", "repo", "open", "owner")
+	workqueue.RegisterReviewThreads(mux, db, func(r *http.Request) (string, error) { return r.Header.Get("X-Test-User"), nil }, nil, nil)
+
+	// These SQLite fixtures deliberately include an extra row past the last
+	// supported page, in both the conversation and a single review thread.
+	const entries = 10000 + pageSize + 1
+	const numberedRows = `WITH RECURSIVE numbered(n) AS (
+		SELECT 1 UNION ALL SELECT n+1 FROM numbered WHERE n < ?
+	)`
+	execute(t, db, numberedRows+`
+		INSERT INTO pull_review_threads
+			(id, pull_id, author_id, body, base, head, file_path, side, start_line, end_line, occurred_at)
+		SELECT printf('thread-%05d', n), 'pr', 'owner', 'comment', '', '', 'a.txt', 'head', 1, 1, ?
+		FROM numbered`, entries, createdAt)
+	execute(t, db, numberedRows+`
+		INSERT INTO pull_review_replies (id, thread_id, author_id, body, occurred_at)
+		SELECT printf('reply-%05d', n), 'thread-00001', 'owner', 'reply', ? FROM numbered`, entries, createdAt)
+
+	const threads = "pulls/pr/review-threads"
+	for _, path := range []string{threads, threads + "/thread-00001/replies"} {
+		t.Run(path, func(t *testing.T) {
+			prior := listResult(t, request(mux, "owner", path+"?offset=9975"))
+			if len(prior.Items) != pageSize || prior.NextOffset == nil || *prior.NextOffset != 10000 {
+				t.Fatalf("previous page returned %d items and next offset %v", len(prior.Items), prior.NextOffset)
+			}
+			final := listResult(t, request(mux, "owner", path+"?offset=10000"))
+			if len(final.Items) != pageSize {
+				t.Fatalf("last page returned %d items, want %d", len(final.Items), pageSize)
+			}
+			if final.NextOffset != nil {
+				t.Fatalf("last page advertised rejected offset %d", *final.NextOffset)
+			}
+		})
+	}
+}
