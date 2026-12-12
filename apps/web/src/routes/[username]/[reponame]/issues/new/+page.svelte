@@ -1,4 +1,5 @@
 <script lang="ts">
+import IssuePageStatus from '../IssuePageStatus.svelte';
 import { page } from '$app/state';
 
 import type { Repository } from '$lib/api/repos';
@@ -66,13 +67,9 @@ const load = async (): Promise<void> => {
 </svelte:head>
 
 {#if authState.status === 'loading' || loading}
-  <div class="issue-status" role="status">Loading…</div>
+  <IssuePageStatus loadingText="Loading…" />
 {:else if error}
-  <div class="issue-status issue-status--error" role="alert">
-    <h1>Repository unavailable</h1>
-    <p>{error}</p>
-    <a href={issuesHref}>Back to issues</a>
-  </div>
+  <IssuePageStatus {error} heading="Repository unavailable" backHref={issuesHref} backLabel="Back to issues" />
 {:else if repository}
   <div>
     <header class="issue-header">
@@ -115,10 +112,6 @@ const load = async (): Promise<void> => {
 {/if}
 
 <style>
-  .issue-status { display: grid; min-height: 50vh; place-items: center; color: var(--color-ink-3); font: var(--type-body) var(--font-ui); }
-  .issue-status--error { gap: var(--space-3); text-align: center; }
-  .issue-status--error h1 { margin: 0; color: var(--color-ink-1); font: 650 var(--type-title) var(--font-ui); }
-  .issue-status--error a { color: var(--color-signal-1); }
   .issue-header { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); margin-top: var(--space-4); padding-bottom: var(--space-4); border-bottom: 1px solid var(--color-line-1); }
   .issue-header h1 { display: flex; align-items: center; gap: var(--space-2); margin: 0; color: var(--color-ink-1); font: 650 var(--type-title) var(--font-ui); }
   .issue-notice { margin-top: var(--space-6); padding: var(--space-6); border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); background: var(--color-surface-2); }
