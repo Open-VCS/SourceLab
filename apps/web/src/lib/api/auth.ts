@@ -1,7 +1,8 @@
 import { z } from 'zod';
 
-import { readCsrfToken } from './csrf';
+import { mutationHeaders } from './csrf';
 import { readWithDeadline } from './read-deadline';
+import { apiErrorSchema, requestJson, type RequestOptions } from './request';
 
 // ---------------------------------------------------------------------------
 // Response schemas – validated at the API boundary, never trusted raw
@@ -34,10 +35,7 @@ export class AuthRequestError extends Error {
   constructor(message: string, public readonly code?: string) { super(message); }
 }
 
-export const authErrorSchema = z.object({
-  code: z.string().optional(),
-  error: z.string().min(1),
-});
+export const authErrorSchema = apiErrorSchema;
 
 export type AuthError = z.infer<typeof authErrorSchema>;
 
@@ -84,11 +82,8 @@ export const parseLoreTokenMetadata = (payload: unknown): LoreTokenMetadata =>
 export const parseLoreTokenList = (payload: unknown): LoreTokenMetadata[] =>
   z.array(loreTokenMetadataSchema).parse(payload);
 
-// ---------------------------------------------------------------------------
-// CSRF cookie reader
-// ---------------------------------------------------------------------------
-
 export { readCsrfToken } from './csrf';
+
 /**
  * Auth backend paths live at `/api/v1/auth/*`.
  *
@@ -96,50 +91,12 @@ export { readCsrfToken } from './csrf';
  * In prod the backend serves everything from the same origin.
  * No client-side prefix is needed — the paths are absolute.
  */
-
-interface RequestOptions extends RequestInit {
-  /** When true, parse JSON regardless of status; let caller decide. */
-  allowNonOk?: boolean;
-  /** When true, return the raw Response instead of parsing JSON. */
-  rawResponse?: boolean;
-}
-
-const requestJson = async (
-  path: string,
-  options: RequestOptions = {},
-): Promise<unknown> => {
-  const { allowNonOk = false, rawResponse = false, ...init } = options;
-  const response = await fetch(path, {
-    credentials: 'same-origin',
-    ...init,
-    headers: {
-      'Content-Type': 'application/json',
-      ...init.headers,
-    },
+const requestAuthJson = (path: string, options: RequestOptions = {}): Promise<unknown> =>
+  requestJson(path, {
+    errorLabel: 'Auth API',
+    createError: (message, code) => new AuthRequestError(message, code),
+    ...options,
   });
-
-  if (rawResponse) {
-    return response;
-  }
-
-  if (!response.ok && !allowNonOk) {
-    const body = await response.json().catch(() => null);
-    const parsed = authErrorSchema.safeParse(body);
-    throw new AuthRequestError(
-      parsed.success
-        ? parsed.data.error
-        : `Auth API returned ${response.status}`,
-      parsed.success ? parsed.data.code : undefined,
-    );
-  }
-
-  // 204 No Content has no body to parse
-  if (response.status === 204) {
-    return undefined;
-  }
-
-  return response.json();
-};
 
 // ---------------------------------------------------------------------------
 // Public API functions
@@ -152,7 +109,7 @@ export const register = async (
   password: string,
   inviteCode?: string,
 ): Promise<AuthResponse> => {
-  const payload = await requestJson('/api/v1/auth/register', {
+  const payload = await requestAuthJson('/api/v1/auth/register', {
     method: 'POST',
     body: JSON.stringify({ username, email, password, ...(inviteCode ? { invite_code: inviteCode } : {}) }),
   });
@@ -165,7 +122,7 @@ export const login = async (
   password: string,
   proof?: string,
 ): Promise<AuthResponse> => {
-  const payload = await requestJson('/api/v1/auth/login', {
+  const payload = await requestAuthJson('/api/v1/auth/login', {
     method: 'POST',
     body: JSON.stringify({ email, password, ...(proof ? { mfa_code: proof } : {}) }),
   });
@@ -177,30 +134,27 @@ const factorSetup = z.object({ secret: z.string().regex(/^[A-Z2-7]{32}$/), uri: 
 const recovery = z.object({ recovery_codes: z.array(z.string().regex(/^[a-f0-9]{8}(?:-[a-f0-9]{8}){3}$/)).length(10) });
 export type FactorStatus = z.infer<typeof factorStatus>;
 export type FactorSetup = z.infer<typeof factorSetup>;
-export const loadTOTP = async () => factorStatus.parse(await requestJson('/api/v1/auth/totp'));
-const factorAction = (action: 'setup' | 'confirm' | 'disable', password: string, code?: string) => {
-  const csrf = readCsrfToken();
-  return requestJson(`/api/v1/auth/totp/${action}`, { method: 'POST',
-    body: JSON.stringify({ password, code }), headers: csrf ? { 'X-CSRF-Token': csrf } : {} });
-};
+export const loadTOTP = async () => factorStatus.parse(await requestAuthJson('/api/v1/auth/totp'));
+const factorAction = (action: 'setup' | 'confirm' | 'disable', password: string, code?: string) =>
+  requestAuthJson(`/api/v1/auth/totp/${action}`, { method: 'POST',
+    body: JSON.stringify({ password, code }), headers: mutationHeaders() });
 export const beginTOTP = async (password: string) => factorSetup.parse(await factorAction('setup', password));
 export const confirmTOTP = async (password: string, code: string) => recovery.parse(await factorAction('confirm', password, code)).recovery_codes;
 export const disableTOTP = async (password: string, code: string) => { await factorAction('disable', password, code); };
 
 /** POST /api/v1/auth/logout – sends CSRF header read from cookie */
 export const logout = async (): Promise<void> => {
-  const csrfToken = readCsrfToken();
-  await requestJson('/api/v1/auth/logout', {
+  await requestAuthJson('/api/v1/auth/logout', {
     method: 'POST',
     body: '{}',
-    headers: csrfToken ? { 'X-CSRF-Token': csrfToken } : {},
+    headers: mutationHeaders(),
   });
 };
 
 /** GET /api/v1/auth/me – returns { user: UserProfile } when session is valid */
 export const fetchCurrentUser = async (): Promise<UserProfile> => {
   const payload = await readWithDeadline(
-    (signal) => requestJson('/api/v1/auth/me', { allowNonOk: true, signal }),
+    (signal) => requestAuthJson('/api/v1/auth/me', { allowNonOk: true, signal }),
     'SourceLab did not respond to the session check.',
   );
   // Backend returns { user: { id, username, email, created_at } }
@@ -212,33 +166,30 @@ export const createLoreToken = async (
   scopes: string,
   expiresInDays: 30 | 90 | 365,
 ): Promise<ManagedLoreToken> => {
-  const csrfToken = readCsrfToken();
-  const payload = await requestJson('/api/v1/auth/lore-tokens', {
+  const payload = await requestAuthJson('/api/v1/auth/lore-tokens', {
     method: 'POST',
     body: JSON.stringify({ name, scopes, expires_in_days: expiresInDays }),
-    headers: csrfToken ? { 'X-CSRF-Token': csrfToken } : {},
+    headers: mutationHeaders(),
   });
   return managedLoreTokenSchema.parse(payload);
 };
 
 export const mintLoreToken = async (): Promise<LoreToken> => {
-  const csrfToken = readCsrfToken();
-  const payload = await requestJson('/api/v1/auth/lore-token', {
-    method: 'POST', body: '{}', headers: csrfToken ? { 'X-CSRF-Token': csrfToken } : {},
+  const payload = await requestAuthJson('/api/v1/auth/lore-token', {
+    method: 'POST', body: '{}', headers: mutationHeaders(),
   });
   return parseLoreToken(payload);
 };
 
 export const listLoreTokens = async (): Promise<LoreTokenMetadata[]> => {
-  const payload = await requestJson('/api/v1/auth/lore-tokens');
+  const payload = await requestAuthJson('/api/v1/auth/lore-tokens');
   return parseLoreTokenList(payload);
 };
 
 export const revokeLoreToken = async (id: string): Promise<void> => {
-  const csrfToken = readCsrfToken();
-  await requestJson(`/api/v1/auth/lore-tokens/${encodeURIComponent(id)}`, {
+  await requestAuthJson(`/api/v1/auth/lore-tokens/${encodeURIComponent(id)}`, {
     method: 'DELETE',
-    headers: csrfToken ? { 'X-CSRF-Token': csrfToken } : {},
+    headers: mutationHeaders(),
   });
 };
 
@@ -249,17 +200,16 @@ export type AccountCredentialChange = { current_password: string; code?: string 
 
 export async function fetchAccountCredentialStatus(): Promise<AccountCredentialStatus> {
   const payload = await readWithDeadline(
-    (signal) => requestJson('/api/v1/auth/credentials', { signal }),
+    (signal) => requestAuthJson('/api/v1/auth/credentials', { signal }),
     'SourceLab did not respond to the account security check.',
   );
   return credentialStatusSchema.parse(payload);
 }
 
 export async function updateAccountCredentials(input: AccountCredentialChange): Promise<UserProfile> {
-  const csrf = readCsrfToken();
-  return parseAuthResponse(await requestJson('/api/v1/auth/credentials', {
+  return parseAuthResponse(await requestAuthJson('/api/v1/auth/credentials', {
     method: 'PATCH',
-    headers: csrf ? { 'X-CSRF-Token': csrf } : {},
+    headers: mutationHeaders(),
     body: JSON.stringify(input),
   })).user;
 }

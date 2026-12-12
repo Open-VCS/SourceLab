@@ -23,11 +23,20 @@ import (
 
 const teamsRoute = "/api/v1/teams/{team_id}/access-groups"
 
+// teamRepo is a persistence projection used by team queries. It must not be
+// serialized directly; teamRepositoryView carries the wire representation.
 type teamRepo struct {
-	ID         string `json:"id" gorm:"column:id"`
-	Slug       string `json:"slug" gorm:"column:slug"`
-	Project    string `json:"project" gorm:"column:project"`
-	Generation int64  `json:"generation" gorm:"column:generation"`
+	ID         string `gorm:"column:id"`
+	Slug       string `gorm:"column:slug"`
+	Project    string `gorm:"column:project"`
+	Generation int64  `gorm:"column:generation"`
+}
+
+type teamRepositoryView struct {
+	ID         string `json:"id"`
+	Slug       string `json:"slug"`
+	Project    string `json:"project"`
+	Generation int64  `json:"generation"`
 }
 
 type teamRepoSelection struct {
@@ -35,16 +44,31 @@ type teamRepoSelection struct {
 	Generation int64  `json:"generation"`
 }
 
+// teamResponse is the HTTP representation of an access group. It is
+// deliberately separate from store.AccessGroup so that persistence changes
+// cannot alter the wire contract.
 type teamResponse struct {
-	store.AccessGroup
-	MembershipIDs           []string `json:"membership_ids" gorm:"-"`
-	RepositoryIDs           []string `json:"repository_ids" gorm:"-"`
-	GovernedRepositoryCount *int64   `json:"governed_repository_count,omitempty" gorm:"-"`
+	ID                      string   `json:"id"`
+	Name                    string   `json:"name"`
+	OwnerMembershipID       *string  `json:"owner_membership_id"`
+	CreatorUserID           *string  `json:"creator_user_id"`
+	Revision                string   `json:"revision"`
+	MembershipIDs           []string `json:"membership_ids"`
+	RepositoryIDs           []string `json:"repository_ids"`
+	GovernedRepositoryCount *int64   `json:"governed_repository_count,omitempty"`
+}
+
+func teamResponseFrom(group store.AccessGroup) teamResponse {
+	return teamResponse{
+		ID: group.ID, Name: group.Name, OwnerMembershipID: group.OwnerMembershipID,
+		CreatorUserID: group.CreatorUserID, Revision: group.Revision,
+		MembershipIDs: []string{}, RepositoryIDs: []string{},
+	}
 }
 
 type teamIndex struct {
-	Teams        []teamResponse `json:"access_groups"`
-	Repositories []teamRepo     `json:"repositories"`
+	Teams        []teamResponse       `json:"access_groups"`
+	Repositories []teamRepositoryView `json:"repositories"`
 }
 
 type teamInput struct {
@@ -110,7 +134,7 @@ func (a teamAPI) list(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	out := teamIndex{Teams: []teamResponse{}, Repositories: []teamRepo{}}
+	out := teamIndex{Teams: []teamResponse{}, Repositories: []teamRepositoryView{}}
 	err := a.db.WithContext(r.Context()).Transaction(func(tx *gorm.DB) error {
 		index := tx.Model(&store.AccessGroup{}).Where("team_id=?", org)
 		ownedOnly := r.URL.Query().Get("ownership") == "owned"
@@ -120,13 +144,23 @@ func (a teamAPI) list(w http.ResponseWriter, r *http.Request) {
 			if err := teamOwner(tx, actor, org); err != nil {
 				return err
 			}
+			var repoRows []teamRepo
 			if err := teamRepositories(tx, org).Select("r.id, r.slug, p.slug AS project, r.access_group_grant_generation AS generation").
-				Order("p.slug, r.slug, r.id").Find(&out.Repositories).Error; err != nil {
+				Order("p.slug, r.slug, r.id").Find(&repoRows).Error; err != nil {
 				return err
 			}
+			out.Repositories = make([]teamRepositoryView, len(repoRows))
+			for i, repo := range repoRows {
+				out.Repositories[i] = teamRepositoryView(repo)
+			}
 		}
-		if err := index.Order("name_key, id").Find(&out.Teams).Error; err != nil {
+		var groups []store.AccessGroup
+		if err := index.Order("name_key, id").Find(&groups).Error; err != nil {
 			return err
+		}
+		out.Teams = make([]teamResponse, len(groups))
+		for i, group := range groups {
+			out.Teams[i] = teamResponseFrom(group)
 		}
 		if ownedOnly {
 			// The owner-only view doesn't disclose other teamNamespace teams,
@@ -276,9 +310,8 @@ func (a teamAPI) save(w http.ResponseWriter, r *http.Request) {
 		teamError(w, errInvalidOperation("a current team revision is required when editing"))
 		return
 	}
-	out := teamResponse{AccessGroup: store.AccessGroup{
-		ID: id, TeamID: org, Name: input.Name, NameKey: strings.ToLower(input.Name), Revision: newUUID(),
-	}, MembershipIDs: []string{}, RepositoryIDs: []string{}}
+	group := store.AccessGroup{ID: id, TeamID: org, Name: input.Name, NameKey: strings.ToLower(input.Name), Revision: newUUID()}
+	out := teamResponseFrom(group)
 	err := a.mutate(r.Context(), actor, org, func(tx *gorm.DB) error {
 		var current store.AccessGroup
 		if create {
@@ -297,6 +330,7 @@ func (a teamAPI) save(w http.ResponseWriter, r *http.Request) {
 				return err
 			}
 			out.OwnerMembershipID, out.CreatorUserID = &member.ID, &actor
+			group.OwnerMembershipID, group.CreatorUserID = out.OwnerMembershipID, out.CreatorUserID
 			if !slices.Contains(input.MembershipIDs, member.ID) {
 				input.MembershipIDs = append(input.MembershipIDs, member.ID)
 			}
@@ -337,12 +371,12 @@ func (a teamAPI) save(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if create {
-			if err := tx.Create(&out.AccessGroup).Error; err != nil {
+			if err := tx.Create(&group).Error; err != nil {
 				return err
 			}
 		} else {
 			result := tx.Model(&store.AccessGroup{}).Where("id=? AND team_id=? AND revision=?", id, org, input.Revision).
-				Updates(map[string]any{"name": out.Name, "name_key": out.NameKey, "revision": out.Revision, "owner_membership_id": out.OwnerMembershipID})
+				Updates(map[string]any{"name": out.Name, "name_key": strings.ToLower(out.Name), "revision": out.Revision, "owner_membership_id": out.OwnerMembershipID})
 			if result.Error != nil {
 				return result.Error
 			}
@@ -448,33 +482,34 @@ func (a teamAPI) renameOwned(w http.ResponseWriter, r *http.Request) {
 		teamError(w, errInvalidOperation("a current team revision is required when editing"))
 		return
 	}
-	var out teamResponse
+	var group store.AccessGroup
 	id := r.PathValue("access_group_id")
 	err := a.db.WithContext(r.Context()).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Exec("UPDATE teams SET id=id WHERE id=?", org).Error; err != nil {
 			return err
 		}
-		err := ownedTeams(tx, org, actor).Where("id=?", id).Take(&out.AccessGroup).Error
+		err := ownedTeams(tx, org, actor).Where("id=?", id).Take(&group).Error
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return errPermissionDenied("only this team's owner can rename it")
 		}
 		if err != nil {
 			return err
 		}
-		if out.Revision != input.Revision {
+		if group.Revision != input.Revision {
 			return errConflict("team changed or was removed; reload before saving")
 		}
-		if err := validateChangedTeamName(input.Name, out.Name); err != nil {
+		if err := validateChangedTeamName(input.Name, group.Name); err != nil {
 			return err
 		}
-		out.Name, out.NameKey, out.Revision = input.Name, strings.ToLower(input.Name), newUUID()
+		group.Name, group.NameKey, group.Revision = input.Name, strings.ToLower(input.Name), newUUID()
 		return tx.Model(&store.AccessGroup{}).Where("id=?", id).
-			Updates(map[string]any{"name": out.Name, "name_key": out.NameKey, "revision": out.Revision}).Error
+			Updates(map[string]any{"name": group.Name, "name_key": group.NameKey, "revision": group.Revision}).Error
 	})
 	if err != nil {
 		teamError(w, err)
 		return
 	}
+	out := teamResponseFrom(group)
 	out.MembershipIDs, out.RepositoryIDs = []string{}, []string{}
 	writeJSON(w, http.StatusOK, out)
 }

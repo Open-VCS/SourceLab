@@ -2,11 +2,15 @@ package apidocs
 
 import (
 	"encoding/json"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -46,16 +50,74 @@ func TestSpecDocumentIsValid(t *testing.T) {
 	}
 }
 
-// routePattern matches literal mux registrations such as
-// mux.HandleFunc("GET /api/v1/auth/me", ...).
-var routePattern = regexp.MustCompile(`HandleFunc\("([A-Z]+) (/[^"]*)"`)
+// routePattern validates a resolved "METHOD /path" registration candidate.
+var routePattern = regexp.MustCompile(`^(GET|HEAD|POST|PUT|PATCH|DELETE|OPTIONS|CONNECT|TRACE) (/\S*)$`)
 
-// documentedPatterns scans the API packages and the command wiring for literal
-// route registrations and returns method+path pairs.
+// stringExpr resolves a compile-time string expression made of literals,
+// constant identifiers, and package-qualified constants. It returns false for
+// anything that is not provably constant, so the coverage check never guesses.
+func stringExpr(expr ast.Expr, resolve func(string) (string, bool)) (string, bool) {
+	switch e := expr.(type) {
+	case *ast.BasicLit:
+		if e.Kind != token.STRING {
+			return "", false
+		}
+		s, err := strconv.Unquote(e.Value)
+		return s, err == nil
+	case *ast.ParenExpr:
+		return stringExpr(e.X, resolve)
+	case *ast.BinaryExpr:
+		if e.Op != token.ADD {
+			return "", false
+		}
+		left, ok := stringExpr(e.X, resolve)
+		if !ok {
+			return "", false
+		}
+		right, ok := stringExpr(e.Y, resolve)
+		if !ok {
+			return "", false
+		}
+		return left + right, true
+	case *ast.Ident:
+		return resolve(e.Name)
+	case *ast.SelectorExpr:
+		pkg, ok := e.X.(*ast.Ident)
+		if !ok {
+			return "", false
+		}
+		return resolve(pkg.Name + "." + e.Sel.Name)
+	}
+	return "", false
+}
+
+// addDocumentedPattern records a resolved registration when it is part of the
+// public HTTP contract. The static web handler and non-API mounts are ignored.
+func addDocumentedPattern(patterns map[string]string, value string) {
+	match := routePattern.FindStringSubmatch(value)
+	if match == nil {
+		return
+	}
+	method, path := match[1], match[2]
+	if path == "/" {
+		return
+	}
+	if !strings.HasPrefix(path, "/api/") && path != "/health" && path != "/ready" && !strings.HasPrefix(path, "/api-docs") {
+		return
+	}
+	patterns[method+" "+path] = path
+}
+
+// documentedPatterns parses route registrations from the API packages and the
+// command wiring. Package and function-level string constants are resolved so
+// concatenated registrations count; unresolved (dynamic) expressions are
+// skipped rather than guessed at.
 func documentedPatterns(t *testing.T) map[string]string {
 	t.Helper()
 	dirs := []string{
+		".",
 		"../authapi",
+		"../deviceapi",
 		"../projectapi",
 		"../issueapi",
 		"../repoapi",
@@ -67,33 +129,173 @@ func documentedPatterns(t *testing.T) map[string]string {
 		"../workqueue",
 		"../../cmd/sourcelab",
 	}
-	patterns := make(map[string]string)
+
+	type packageSource struct {
+		name  string
+		files []*ast.File
+	}
+	fset := token.NewFileSet()
+	packages := make(map[string]*packageSource)
 	for _, dir := range dirs {
 		entries, err := os.ReadDir(dir)
 		if err != nil {
 			t.Fatalf("read %s: %v", dir, err)
 		}
+		source := &packageSource{}
 		for _, entry := range entries {
 			name := entry.Name()
 			if entry.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
 				continue
 			}
-			data, err := os.ReadFile(filepath.Join(dir, name))
+			full := filepath.Join(dir, name)
+			file, err := parser.ParseFile(fset, full, nil, 0)
 			if err != nil {
-				t.Fatalf("read %s: %v", name, err)
+				t.Fatalf("parse %s: %v", full, err)
 			}
-			for _, match := range routePattern.FindAllStringSubmatch(string(data), -1) {
-				method, path := match[1], match[2]
-				// The static web handler is a catch-all, not an API route.
-				if path == "/" {
+			if source.name == "" {
+				source.name = file.Name.Name
+			}
+			source.files = append(source.files, file)
+		}
+		if source.name != "" {
+			packages[source.name] = source
+		}
+	}
+
+	// Resolve package-level constants to a fixed point. Qualified names use the
+	// same package-name index, which is enough because route constants are
+	// unique per package in this repository.
+	consts := make(map[string]map[string]string)
+	resolveQualified := func(name string) (string, bool) {
+		pkg, symbol, ok := strings.Cut(name, ".")
+		if !ok {
+			return "", false
+		}
+		value, ok := consts[pkg][symbol]
+		return value, ok
+	}
+	for changed := true; changed; {
+		changed = false
+		for pkgName, source := range packages {
+			pkgConsts := consts[pkgName]
+			if pkgConsts == nil {
+				pkgConsts = make(map[string]string)
+				consts[pkgName] = pkgConsts
+			}
+			for _, file := range source.files {
+				for _, decl := range file.Decls {
+					gen, ok := decl.(*ast.GenDecl)
+					if !ok || (gen.Tok != token.CONST && gen.Tok != token.VAR) {
+						continue
+					}
+					for _, spec := range gen.Specs {
+						values, ok := spec.(*ast.ValueSpec)
+						if !ok {
+							continue
+						}
+						for i, ident := range values.Names {
+							if i >= len(values.Values) {
+								continue
+							}
+							resolve := func(name string) (string, bool) {
+								if value, ok := pkgConsts[name]; ok {
+									return value, true
+								}
+								return resolveQualified(name)
+							}
+							if value, ok := stringExpr(values.Values[i], resolve); ok {
+								if _, exists := pkgConsts[ident.Name]; !exists {
+									pkgConsts[ident.Name] = value
+									changed = true
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+
+	patterns := make(map[string]string)
+	for pkgName, source := range packages {
+		pkgConsts := consts[pkgName]
+		for _, file := range source.files {
+			for _, decl := range file.Decls {
+				fn, ok := decl.(*ast.FuncDecl)
+				if !ok || fn.Body == nil {
 					continue
 				}
-				// Only API, health, and documentation routes are part of the
-				// public HTTP contract.
-				if !strings.HasPrefix(path, "/api/") && path != "/health" && path != "/ready" && !strings.HasPrefix(path, "/api-docs") {
-					continue
+				// Function-local constants and variables shadow the package index.
+				local := make(map[string]string)
+				resolve := func(name string) (string, bool) {
+					if value, ok := local[name]; ok {
+						return value, true
+					}
+					if value, ok := pkgConsts[name]; ok {
+						return value, true
+					}
+					return resolveQualified(name)
 				}
-				patterns[method+" "+path] = path
+				for changed := true; changed; {
+					changed = false
+					ast.Inspect(fn.Body, func(node ast.Node) bool {
+						switch statement := node.(type) {
+						case *ast.DeclStmt:
+							gen, ok := statement.Decl.(*ast.GenDecl)
+							if !ok || (gen.Tok != token.CONST && gen.Tok != token.VAR) {
+								return true
+							}
+							for _, spec := range gen.Specs {
+								values, ok := spec.(*ast.ValueSpec)
+								if !ok {
+									continue
+								}
+								for i, ident := range values.Names {
+									if i >= len(values.Values) {
+										continue
+									}
+									if value, ok := stringExpr(values.Values[i], resolve); ok {
+										if _, exists := local[ident.Name]; !exists {
+											local[ident.Name] = value
+											changed = true
+										}
+									}
+								}
+							}
+						case *ast.AssignStmt:
+							if statement.Tok != token.DEFINE && statement.Tok != token.ASSIGN {
+								return true
+							}
+							for i, lhs := range statement.Lhs {
+								ident, ok := lhs.(*ast.Ident)
+								if !ok || i >= len(statement.Rhs) {
+									continue
+								}
+								if value, ok := stringExpr(statement.Rhs[i], resolve); ok {
+									if _, exists := local[ident.Name]; !exists {
+										local[ident.Name] = value
+										changed = true
+									}
+								}
+							}
+						}
+						return true
+					})
+				}
+				ast.Inspect(fn.Body, func(node ast.Node) bool {
+					call, ok := node.(*ast.CallExpr)
+					if !ok {
+						return true
+					}
+					selector, ok := call.Fun.(*ast.SelectorExpr)
+					if !ok || (selector.Sel.Name != "HandleFunc" && selector.Sel.Name != "Handle") || len(call.Args) == 0 {
+						return true
+					}
+					if value, ok := stringExpr(call.Args[0], resolve); ok {
+						addDocumentedPattern(patterns, value)
+					}
+					return true
+				})
 			}
 		}
 	}
@@ -107,11 +309,6 @@ func TestEveryRegisteredRouteIsDocumented(t *testing.T) {
 	doc := parseSpec(t)
 
 	patterns := documentedPatterns(t)
-	// Routes in this package are registered with concatenated constants, so the
-	// source scan cannot see them; assert them explicitly.
-	patterns["GET "+SpecPath] = SpecPath
-	patterns["GET /api-docs/ui"] = "/api-docs/ui"
-	patterns["GET "+UIPath] = UIPath
 
 	for key, path := range patterns {
 		method, _, _ := strings.Cut(key, " ")

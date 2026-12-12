@@ -16,7 +16,6 @@ import (
 	"crypto/rsa"
 	"crypto/x509"
 	"database/sql"
-	"encoding/json"
 	"encoding/pem"
 	"errors"
 	"fmt"
@@ -40,6 +39,7 @@ import (
 	"github.com/Open-VCS/SourceLab/internal/authapi"
 	"github.com/Open-VCS/SourceLab/internal/codesearch"
 	"github.com/Open-VCS/SourceLab/internal/deviceapi"
+	"github.com/Open-VCS/SourceLab/internal/httpjson"
 	"github.com/Open-VCS/SourceLab/internal/instance"
 	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
 	"github.com/Open-VCS/SourceLab/internal/instanceusage"
@@ -132,6 +132,38 @@ type serviceState struct {
 	shuttingDown atomic.Bool
 }
 
+// loreReadiness requires the completed startup state in addition to a live
+// probe. The supervisor also uses its probe while starting, and an in-flight
+// probe can otherwise succeed after the service has begun shutting down.
+func (s *serviceState) loreReadiness(ctx context.Context) (string, error) {
+	if _, err := s.readyLoreStatus(); err != nil {
+		return "", err
+	}
+	probeErr := s.process.Ready(ctx)
+	status, err := s.readyLoreStatus()
+	if err != nil {
+		return "", err
+	}
+	if probeErr != nil {
+		return "", probeErr
+	}
+	return fmt.Sprintf("version=%s grpc=%s", status.Version, s.process.GRPCAddress()), nil
+}
+
+func (s *serviceState) readyLoreStatus() (loreserver.Status, error) {
+	if s.shuttingDown.Load() {
+		return loreserver.Status{}, errors.New("shutting down")
+	}
+	if s.process == nil {
+		return loreserver.Status{}, errors.New("not configured")
+	}
+	status := s.process.Status()
+	if !status.Ready {
+		return status, fmt.Errorf("loreserver: not ready (state %s)", status.State)
+	}
+	return status, nil
+}
+
 func routes(cli lore.CLI, db *sql.DB, webDir string) *http.ServeMux {
 	return routesWithState(cli, db, webDir, nil)
 }
@@ -139,7 +171,7 @@ func routes(cli lore.CLI, db *sql.DB, webDir string) *http.ServeMux {
 func routesWithState(_ lore.CLI, db *sql.DB, webDir string, state *serviceState, managers ...*instanceconfig.Manager) *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) {
-		writeJSON(w, http.StatusOK, map[string]string{"status": "healthy", "version": version, "revision": revision})
+		httpjson.WriteJSON(w, http.StatusOK, map[string]string{"status": "healthy", "version": version, "revision": revision})
 	})
 	web := os.DirFS(".")
 	if webDir != "" {
@@ -228,25 +260,12 @@ func routesWithState(_ lore.CLI, db *sql.DB, webDir string, state *serviceState,
 			status, code = "unhealthy", http.StatusServiceUnavailable
 		}
 		if state != nil {
-			loreComponent := map[string]string{"name": "lore", "status": "ready"}
-			switch {
-			case state.shuttingDown.Load():
+			message, err := state.loreReadiness(ctx)
+			loreComponent := map[string]string{"name": "lore", "status": "ready", "message": message}
+			if err != nil {
 				loreComponent["status"] = "not_ready"
-				loreComponent["message"] = "shutting down"
+				loreComponent["message"] = err.Error()
 				status, code = "unhealthy", http.StatusServiceUnavailable
-			case state.process == nil:
-				loreComponent["status"] = "not_ready"
-				loreComponent["message"] = "not configured"
-				status, code = "unhealthy", http.StatusServiceUnavailable
-			default:
-				if err := state.process.Ready(ctx); err != nil {
-					loreComponent["status"] = "not_ready"
-					loreComponent["message"] = err.Error()
-					status, code = "unhealthy", http.StatusServiceUnavailable
-				} else {
-					processStatus := state.process.Status()
-					loreComponent["message"] = fmt.Sprintf("version=%s grpc=%s", processStatus.Version, state.process.GRPCAddress())
-				}
 			}
 			if state.metrics != nil {
 				state.metrics.ObserveDatabase(databaseReady)
@@ -254,7 +273,7 @@ func routesWithState(_ lore.CLI, db *sql.DB, webDir string, state *serviceState,
 			}
 			components = append(components, loreComponent)
 		}
-		writeJSON(w, code, map[string]any{
+		httpjson.WriteJSON(w, code, map[string]any{
 			"status":     status,
 			"version":    version,
 			"revision":   revision,
@@ -281,12 +300,6 @@ func uiRedirectTarget(r *http.Request, managers ...*instanceconfig.Manager) stri
 		return ""
 	}
 	return strings.TrimRight(publicURL, "/") + r.URL.RequestURI()
-}
-
-func writeJSON(w http.ResponseWriter, status int, body any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(body)
 }
 
 func main() {
@@ -849,9 +862,15 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 }
 
 func shutdownHTTP(server *http.Server) error {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	// A connection waiting for its first header can remain active until
+	// ReadHeaderTimeout. Leave time for net/http to observe it closing.
+	budget := max(5*time.Second, server.ReadHeaderTimeout+2*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), budget)
 	defer cancel()
-	return server.Shutdown(ctx)
+	if err := server.Shutdown(ctx); err != nil {
+		return fmt.Errorf("drain HTTP connections: %w", err)
+	}
+	return nil
 }
 
 func mountLoreAuth(mux *http.ServeMux, service *loreauth.Service) {
@@ -1105,7 +1124,7 @@ func authenticationGate(db *sql.DB, managers ...*instanceconfig.Manager) func(ht
 				// Fail closed: a policy that cannot be read must not silently
 				// expose anonymous browsing.
 				if isAPIPath(r.URL.Path) {
-					writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "instance settings unavailable"})
+					httpjson.WriteError(w, http.StatusServiceUnavailable, "instance settings unavailable")
 					return
 				}
 				http.Error(w, "instance settings unavailable", http.StatusServiceUnavailable)
@@ -1123,7 +1142,7 @@ func authenticationGate(db *sql.DB, managers ...*instanceconfig.Manager) func(ht
 				return
 			}
 			if isAPIPath(r.URL.Path) {
-				writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "authentication required"})
+				httpjson.WriteError(w, http.StatusUnauthorized, "authentication required")
 				return
 			}
 			// Browser navigation: send the visitor to the static sign-in shell.
@@ -1201,7 +1220,7 @@ func diagnostics(db *sql.DB, cli lore.CLI) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if err := db.PingContext(r.Context()); err != nil {
 			// The baseline maps database health failures to an internal error.
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "database unavailable"})
+			httpjson.WriteError(w, http.StatusInternalServerError, "database unavailable")
 			return
 		}
 
@@ -1213,7 +1232,7 @@ func diagnostics(db *sql.DB, cli lore.CLI) http.HandlerFunc {
 			message = "Lore CLI available (" + message + ")"
 		}
 
-		writeJSON(w, http.StatusOK, map[string]any{
+		httpjson.WriteJSON(w, http.StatusOK, map[string]any{
 			"version": version,
 			"database": map[string]any{
 				"backend":         databaseBackend(db),

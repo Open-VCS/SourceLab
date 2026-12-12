@@ -20,17 +20,15 @@ export async function webOIDCStatus(signal?: AbortSignal): Promise<WebOIDCStatus
 }
 
 async function change(mode: 'start' | 'complete' | 'unlink', request: Record<string, string>): Promise<unknown> {
-  const response = await fetch(`${path}/${mode}`, {
-    method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', ...mutationHeaders() }, body: JSON.stringify(request), cache: 'no-store',
+  return requestJson(`${path}/${mode}`, {
+    method: 'POST',
+    headers: mutationHeaders(),
+    body: JSON.stringify(request),
+    cache: 'no-store',
+    fallbackMessage: 'External authentication could not be completed.',
+    createError: (message, code) =>
+      new ExternalAuthError(message, code === 'mfa_required' || code === 'mfa_invalid'),
   });
-  if (response.status === 204) return undefined;
-  const result: unknown = await response.json().catch(() => null);
-  if (!response.ok) {
-    const error = z.object({ error: z.string(), code: z.string().optional() }).safeParse(result);
-    throw new ExternalAuthError(error.success ? error.data.error : 'External authentication could not be completed.',
-      error.success && (error.data.code === 'mfa_required' || error.data.code === 'mfa_invalid'));
-  }
-  return result;
 }
 
 export async function startWebOIDC(action: 'sign_in' | 'link', password = '', factor = ''): Promise<string> {

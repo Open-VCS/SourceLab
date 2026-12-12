@@ -13,6 +13,7 @@
   } from '$lib/api/teams';
   import { authState, initialiseAuth } from '$lib/auth.svelte';
   import DashboardSubpage from '$lib/dashboard/DashboardSubpage.svelte';
+  import { formatDateTime } from '$lib/format-date';
 
   initialiseAuth();
 
@@ -159,7 +160,7 @@
           <li>
             <strong>{invite.team_name}</strong>
             <p>{details(invite)}</p>
-            <p>Invited by {invite.inviter}. Expires {new Date(invite.expires_at * 1000).toLocaleString()}.</p>
+            <p>Invited by {invite.inviter}. Expires {formatDateTime(invite.expires_at * 1000)}.</p>
             <div class="actions">
               {#if !invite.access_group_id || invite.access_group_name}
                 <button type="button" class="primary" disabled={busy} onclick={() => void answer(invite, 'accept')}>Accept</button>
@@ -207,7 +208,7 @@
             <li>
               <strong>{invite.recipient}</strong>
               <p>{details(invite)}</p>
-              <p>Expires {new Date(invite.expires_at * 1000).toLocaleString()}.</p>
+              <p>Expires {formatDateTime(invite.expires_at * 1000)}.</p>
               <button type="button" disabled={busy} onclick={() => void revoke(invite)}>Revoke invitation</button>
             </li>
           {/each}

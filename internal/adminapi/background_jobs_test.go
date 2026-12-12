@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Open-VCS/SourceLab/internal/cijob"
 	"github.com/Open-VCS/SourceLab/internal/mergejob"
@@ -172,5 +173,82 @@ func TestBackgroundJobsPageByTimeAndID(t *testing.T) {
 		if got := e.request(http.MethodGet, path+"ci&after="+after, admin, nil); got.Code != http.StatusBadRequest {
 			t.Fatalf("invalid cursor: %d %s", got.Code, got.Body)
 		}
+	}
+}
+
+func TestBackgroundPipelineFiltersRespectLeaseExpiry(t *testing.T) {
+	e := newTestEnv(t)
+	admin := e.register("administrator", "admin@example.test", "password-long-enough")
+	orm, err := store.OpenGORMFromDB(e.db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().Unix()
+	rows := []cijob.PoolRun{
+		{ID: "expired", RunnerID: "former-runner", State: "running", LeaseUntil: now - 3600, Created: 1},
+		{ID: "active", RunnerID: "current-runner", State: "running", LeaseUntil: now + 3600, Created: 2},
+		{ID: "completed", RunnerID: "finished-runner", State: "success", Finished: now, LeaseUntil: now - 1, Created: 3},
+	}
+	if err := orm.Create(&rows).Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []struct{ filter, id, runner string }{
+		{"state=queued", "expired", ""},
+		{"state=running", "active", "current-runner"},
+		{"state=success", "completed", "finished-runner"},
+		{"q=current-runner", "active", "current-runner"},
+		{"q=former-runner", "", ""},
+	} {
+		got := e.request(http.MethodGet, "/api/v1/admin/background-jobs?queue=ci&"+want.filter, admin, nil)
+		var q backgroundQueue
+		if got.Code != http.StatusOK || json.Unmarshal(got.Body.Bytes(), &q) != nil {
+			t.Fatalf("%s: unexpected queue response: %d %s", want.filter, got.Code, got.Body)
+		}
+		if want.id == "" && len(q.Jobs) == 0 {
+			continue
+		}
+		if len(q.Jobs) != 1 || q.Jobs[0].ID != want.id || q.Jobs[0].RunnerID != want.runner {
+			t.Errorf("%s: unexpected queue response: %d %s", want.filter, got.Code, got.Body)
+		}
+	}
+	var stored cijob.PoolRun
+	if err := orm.First(&stored, "id = ?", "expired").Error; err != nil ||
+		stored.State != "running" || stored.RunnerID != "former-runner" {
+		t.Fatalf("inspection must not mutate the attempt: %+v, %v", stored, err)
+	}
+}
+
+func TestExpiredRevisionCheckUsesCurrentBackgroundStatus(t *testing.T) {
+	e := newTestEnv(t)
+	admin := e.register("administrator", "admin@example.test", "password-long-enough")
+	orm, err := store.OpenGORMFromDB(e.db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := orm.Create(&cijob.Runner{ID: "runner", RepositoryID: "repository"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	rows := []cijob.Job{
+		{ID: "expired", RunnerID: "runner", Revision: "a", State: "running", Created: 1, Lease: "private-lease", LeaseUntil: 1},
+		{ID: "active", RunnerID: "runner", Revision: "b", State: "running", Created: 1, LeaseUntil: time.Now().Add(time.Hour).Unix()},
+		{ID: "finished", RunnerID: "runner", Revision: "c", State: "failure", Created: 1, LeaseUntil: 1, Finished: 2},
+	}
+	if err := orm.Create(&rows).Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, example := range []struct{ state, id string }{
+		{"queued", "expired"}, {"running", "active"}, {"failure", "finished"},
+	} {
+		got := e.request(http.MethodGet, "/api/v1/admin/background-jobs?queue=revision_checks&state="+example.state, admin, nil)
+		var page backgroundQueue
+		if got.Code != http.StatusOK || json.Unmarshal(got.Body.Bytes(), &page) != nil ||
+			len(page.Jobs) != 1 || page.Jobs[0].ID != example.id || page.Jobs[0].RunnerID != "runner" ||
+			page.Jobs[0].State != example.state || strings.Contains(got.Body.String(), "private-lease") {
+			t.Fatalf("filter %s: %d %s", example.state, got.Code, got.Body)
+		}
+	}
+	var stored cijob.Job
+	if err := orm.Take(&stored, "id = ?", "expired").Error; err != nil || stored.State != "running" || stored.Lease != "private-lease" {
+		t.Fatalf("read changed the stored attempt: %+v (%v)", stored, err)
 	}
 }

@@ -537,10 +537,39 @@ The final image should not include frontend development dependencies, the Go too
 
 `docker compose -f docker-compose.yml -f docker-compose.build.yml up --build` builds and starts this image from a source checkout. The base `docker-compose.yml` alone runs the published image, so it also works without the source tree.
 
+### Deploy from a source checkout
+
+`just deploy` runs `scripts/deploy.mjs` against the host and directory in `.env`:
+
+```dotenv
+SOURCELAB_DEPLOY_HOST=user@example.com
+SOURCELAB_DEPLOY_PATH=/opt/sourcelab
+```
+
+The script builds the frontend locally as a preflight check, then uses `rsync`
+to copy the complete Docker build context: `.dockerignore`, `go.mod`/`go.sum`,
+`config/`, `cmd/`, `internal/`, `apps/`, `scripts/`, `tools/`, `Dockerfile`,
+both Compose files, and `.env.prod`. It then runs
+`docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build`
+on the server.
+
+Prerequisites:
+
+- local Node.js and npm with `apps/web` dependencies installed;
+- local `rsync` and `ssh`;
+- a local `.env.prod` with the production Compose environment (it is copied to
+  `.env` on the server and excluded from the image build context);
+- a remote Docker Engine with the Compose plugin, write access to
+  `SOURCELAB_DEPLOY_PATH`, and network access for base images plus Go, npm,
+  Rust, and pinned Lore release downloads.
+
+`SOURCELAB_DEPLOY_PATH` must be absolute. Run `just deploy` so the justfile
+loads `.env`; exporting both variables works too.
+
 ### Pin a published image
 
 The supplied Compose file uses `ghcr.io/open-vcs/sourcelab:latest` by default.
-It follows successful builds from the `stable` branch. Until that branch
+It follows published GitHub Releases from the `stable` branch. Until that branch
 first publishes, the alias keeps pointing to the image that was already
 there. To follow `main` through the Dev channel, opt in explicitly in the
 Compose project's `.env` file:

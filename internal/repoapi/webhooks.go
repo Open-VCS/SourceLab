@@ -82,6 +82,46 @@ func (s *Server) webhookEndpoint(ctx context.Context, repo, id string, tx *gorm.
 	return hook, err
 }
 
+// webhookEndpointView is the HTTP representation of a webhook endpoint. It is
+// deliberately separate from repositoryhook.Endpoint so that persistence
+// changes cannot alter the wire contract.
+type webhookEndpointView struct {
+	Paused  bool     `json:"paused,omitempty"`
+	ID      string   `json:"id"`
+	URL     string   `json:"url"`
+	Events  []string `json:"events"`
+	Dropped uint64   `json:"dropped"`
+}
+
+func webhookEndpointFrom(endpoint repositoryhook.Endpoint) webhookEndpointView {
+	return webhookEndpointView{
+		Paused: endpoint.Paused, ID: endpoint.ID, URL: endpoint.URL,
+		Events: endpoint.Events, Dropped: endpoint.Dropped,
+	}
+}
+
+// webhookDeliveryView is the HTTP representation of a delivery attempt.
+type webhookDeliveryView struct {
+	CanRetry        bool   `json:"can_retry"`
+	ID              string `json:"id"`
+	Event           string `json:"event"`
+	State           string `json:"state"`
+	Attempts        int    `json:"attempts"`
+	NextAttemptUnix int64  `json:"next_attempt_unix"`
+	CreatedUnix     int64  `json:"created_unix"`
+	StatusCode      int    `json:"status_code"`
+	Error           string `json:"error"`
+}
+
+func webhookDeliveryFrom(delivery repositoryhook.Delivery) webhookDeliveryView {
+	return webhookDeliveryView{
+		CanRetry: delivery.CanRetry, ID: delivery.ID, Event: delivery.Event,
+		State: delivery.State, Attempts: delivery.Attempts,
+		NextAttemptUnix: delivery.DueAt, CreatedUnix: delivery.CreatedAt,
+		StatusCode: delivery.StatusCode, Error: delivery.Error,
+	}
+}
+
 func webhookFailure(w http.ResponseWriter, r *http.Request, err error) {
 	var own *apiError
 	switch {
@@ -108,7 +148,11 @@ func (s *Server) listWebhooks(w http.ResponseWriter, r *http.Request) {
 		webhookFailure(w, r, err)
 		return
 	}
-	writeJSON(w, 200, map[string]any{"items": items, "events": s.hooks.AvailableEvents()})
+	views := make([]webhookEndpointView, len(items))
+	for i, item := range items {
+		views[i] = webhookEndpointFrom(item)
+	}
+	writeJSON(w, 200, map[string]any{"items": views, "events": s.hooks.AvailableEvents()})
 }
 
 type createWebhookInput struct {
@@ -163,7 +207,7 @@ func (s *Server) createWebhook(w http.ResponseWriter, r *http.Request) {
 		webhookFailure(w, r, err)
 		return
 	}
-	writeJSON(w, 201, hook)
+	writeJSON(w, 201, webhookEndpointFrom(hook))
 }
 
 func (s *Server) updateWebhookEvents(w http.ResponseWriter, r *http.Request) {
@@ -201,7 +245,7 @@ func (s *Server) updateWebhookEvents(w http.ResponseWriter, r *http.Request) {
 		webhookFailure(w, r, err)
 		return
 	}
-	writeJSON(w, 200, updated)
+	writeJSON(w, 200, webhookEndpointFrom(updated))
 }
 
 func (s *Server) deleteWebhook(w http.ResponseWriter, r *http.Request) {
@@ -241,7 +285,11 @@ func (s *Server) listWebhookDeliveries(w http.ResponseWriter, r *http.Request) {
 	if !repo.Archived {
 		s.hooks.MarkRetryable(r.Context(), hook, items)
 	}
-	writeJSON(w, 200, map[string]any{"items": items})
+	views := make([]webhookDeliveryView, len(items))
+	for i, item := range items {
+		views[i] = webhookDeliveryFrom(item)
+	}
+	writeJSON(w, 200, map[string]any{"items": views})
 }
 
 func (s *Server) pingWebhook(w http.ResponseWriter, r *http.Request) {

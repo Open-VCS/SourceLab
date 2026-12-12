@@ -3,7 +3,6 @@ package workqueue
 
 import (
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"log"
 	"net/http"
@@ -11,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/Open-VCS/SourceLab/internal/httpjson"
+	"github.com/Open-VCS/SourceLab/internal/paginate"
 	"github.com/Open-VCS/SourceLab/internal/repositoryacl"
 )
 
@@ -171,13 +172,8 @@ func (h handler) items(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	result := itemList{Items: items, Counts: counts}
-	if len(items) > pageSize {
-		if offset+pageSize <= maxOffset {
-			next := offset + pageSize
-			result.NextOffset = &next
-		}
-		result.Items = items[:pageSize]
-	}
+	items, result.NextOffset = paginate.Trim(items, offset, pageSize, maxOffset)
+	result.Items = items
 	writeJSON(w, http.StatusOK, result)
 }
 
@@ -351,11 +347,9 @@ func internalError(w http.ResponseWriter, err error) {
 }
 
 func writeError(w http.ResponseWriter, status int, message string) {
-	writeJSON(w, status, map[string]string{"error": message})
+	httpjson.WriteError(w, status, message)
 }
 
 func writeJSON(w http.ResponseWriter, status int, value any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(value)
+	httpjson.WriteJSON(w, status, value)
 }

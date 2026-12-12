@@ -93,7 +93,7 @@
     for (const branch of batch) {
       if (signal.aborted) return;
       try {
-        const info = await fetchBranchActions(id, branch, defaultBranch, signal);
+        const info = await fetchBranchActions({ repositoryId: id, branch, base: defaultBranch, signal });
         if (!signal.aborted) actions = { ...actions, [branch.id]: info };
       } catch { /* Leave counts and archive unavailable if Lore cannot verify them. */ }
     }

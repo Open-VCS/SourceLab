@@ -6,14 +6,16 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"github.com/Open-VCS/SourceLab/internal/repositoryacl"
-	"github.com/google/uuid"
 	"io"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/Open-VCS/SourceLab/internal/paginate"
+	"github.com/Open-VCS/SourceLab/internal/repositoryacl"
+	"github.com/google/uuid"
 )
 
 // A fixed-width RFC 3339 timestamp retains chronological order in text
@@ -118,13 +120,8 @@ func (h handler) discussion(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	result := discussionPage{Items: events, CanComment: access.canComment, CanReview: access.canReview}
-	if len(events) > pageSize {
-		if offset+pageSize <= maxOffset {
-			next := offset + pageSize
-			result.NextOffset = &next
-		}
-		result.Items = events[:pageSize]
-	}
+	events, result.NextOffset = paginate.Trim(events, offset, pageSize, maxOffset)
+	result.Items = events
 	result.Summary, err = h.discussionSummary(r.Context(), pullID)
 	if err != nil {
 		internalError(w, err)

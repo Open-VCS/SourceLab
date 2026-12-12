@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { mutationHeaders } from './csrf';
 import { requestJson } from './request';
+import { repositoryEndpoint } from './repository-endpoint';
 import { runnerExecutor, runnerTagsSchema, type RunnerExecutor } from './shared-ci';
 
 const nativeId = z.string().regex(/^[a-f0-9]{32}$/).refine((value) => /[1-9a-f]/.test(value));
@@ -29,60 +30,73 @@ const pipeline = z.object({
 export type ProjectRunner = z.infer<typeof runner>;
 export type RegisteredProjectRunner = z.infer<typeof registeredRunner>;
 export type ManualPipeline = z.infer<typeof pipeline>;
-const repoAPI = (repositoryId: string) => `/api/v1/repos/${encodeURIComponent(repositoryId)}`;
-const runners = (repositoryId: string) => `${repoAPI(repositoryId)}/ci-pool-runners`;
-const pipelines = (repositoryId: string) => `${repoAPI(repositoryId)}/ci-pipelines`;
+
+type RegisterProjectRunnerOptions = { repositoryId: string; name: string; days: number; signal?: AbortSignal };
+type RevokeProjectRunnerOptions = { repositoryId: string; runnerId: string; signal?: AbortSignal };
+type QueueManualPipelineOptions = {
+  repositoryId: string;
+  branchId: string;
+  pin: string;
+  signal?: AbortSignal;
+  tags?: readonly string[];
+  executor?: RunnerExecutor;
+};
+type CancelManualPipelineOptions = { repositoryId: string; runId: string; signal?: AbortSignal };
+
+const runners = (repositoryId: string) => repositoryEndpoint(repositoryId, 'ci-pool-runners');
+const pipelines = (repositoryId: string) => repositoryEndpoint(repositoryId, 'ci-pipelines');
 
 function assertRepository<T extends { repository_id: string }>(repositoryId: string, row: T): T {
   if (row.repository_id !== repositoryId) throw new Error('The CI response did not match this repository.');
   return row;
 }
 
-export function isPipelinePin(branch: string, pin: string): boolean {
+type PipelinePin = { branch: string; pin: string };
+export function isPipelinePin({ branch, pin }: PipelinePin): boolean {
   return nativeId.safeParse(branch).success && revision.safeParse(pin).success;
 }
 
-export async function fetchProjectRunners(id: string, signal?: AbortSignal) {
-  const result = z.array(runner).max(32).parse(await requestJson(runners(id), { cache: 'no-store', signal }));
-  return result.map((row) => assertRepository(id, row));
+export async function fetchProjectRunners(repositoryId: string, signal?: AbortSignal) {
+  const result = z.array(runner).max(32).parse(await requestJson(runners(repositoryId), { cache: 'no-store', signal }));
+  return result.map((row) => assertRepository(repositoryId, row));
 }
 
-export async function registerProjectRunner(id: string, name: string, days: number, signal?: AbortSignal) {
-  const parsed = registeredRunner.parse(await requestJson(runners(id), {
+export async function registerProjectRunner({ repositoryId, name, days, signal }: RegisterProjectRunnerOptions) {
+  const parsed = registeredRunner.parse(await requestJson(runners(repositoryId), {
     method: 'POST', cache: 'no-store', signal, headers: mutationHeaders(),
     body: JSON.stringify({ name, expires_in_days: days }),
   }));
-  return assertRepository(id, parsed);
+  return assertRepository(repositoryId, parsed);
 }
 
-export async function revokeProjectRunner(id: string, runnerId: string, signal?: AbortSignal) {
-  await requestJson(`${runners(id)}/${encodeURIComponent(runnerId)}`, {
+export async function revokeProjectRunner({ repositoryId, runnerId, signal }: RevokeProjectRunnerOptions) {
+  await requestJson(`${runners(repositoryId)}/${encodeURIComponent(runnerId)}`, {
     method: 'DELETE', cache: 'no-store', signal, headers: mutationHeaders(),
   });
 }
 
-export async function fetchManualPipelines(id: string, signal?: AbortSignal) {
-  const result = z.array(pipeline).max(30).parse(await requestJson(pipelines(id), { cache: 'no-store', signal }));
-  return result.map((row) => assertRepository(id, row));
+export async function fetchManualPipelines(repositoryId: string, signal?: AbortSignal) {
+  const result = z.array(pipeline).max(30).parse(await requestJson(pipelines(repositoryId), { cache: 'no-store', signal }));
+  return result.map((row) => assertRepository(repositoryId, row));
 }
 
-export async function queueManualPipeline(id: string, branchId: string, pin: string, signal?: AbortSignal, tags: readonly string[] = [], executor?: RunnerExecutor) {
-  if (!isPipelinePin(branchId, pin)) throw new Error('Choose an exact Lore branch and revision.');
+export async function queueManualPipeline({ repositoryId, branchId, pin, signal, tags = [], executor }: QueueManualPipelineOptions) {
+  if (!isPipelinePin({ branch: branchId, pin })) throw new Error('Choose an exact Lore branch and revision.');
   const requiredTags = runnerTagsSchema.parse(tags);
-  const parsed = pipeline.parse(await requestJson(pipelines(id), {
+  const parsed = pipeline.parse(await requestJson(pipelines(repositoryId), {
     method: 'POST', cache: 'no-store', signal, headers: mutationHeaders(),
     body: JSON.stringify({ branch_id: branchId, revision: pin, ...(requiredTags.length ? { tags: requiredTags } : {}), ...(executor ? { executor } : {}) }),
   }));
   if (parsed.branch_id !== branchId || parsed.revision !== pin || parsed.executor !== executor) throw new Error('The queued run did not match the selected revision and executor.');
-  return assertRepository(id, parsed);
+  return assertRepository(repositoryId, parsed);
 }
 
-export async function cancelManualPipeline(id: string, runId: string, signal?: AbortSignal) {
-  const result = pipeline.parse(await requestJson(`${pipelines(id)}/${encodeURIComponent(runId)}/cancel`, {
+export async function cancelManualPipeline({ repositoryId, runId, signal }: CancelManualPipelineOptions) {
+  const result = pipeline.parse(await requestJson(`${pipelines(repositoryId)}/${encodeURIComponent(runId)}/cancel`, {
     method: 'POST', cache: 'no-store', signal, headers: mutationHeaders(),
   }));
   if (result.id !== runId || result.state !== 'cancelled' || !result.finished_at) {
     throw new Error('The CI response did not confirm cancellation of this pipeline.');
   }
-  return assertRepository(id, result);
+  return assertRepository(repositoryId, result);
 }

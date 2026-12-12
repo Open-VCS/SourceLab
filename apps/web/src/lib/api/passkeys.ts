@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { AuthRequestError, authErrorSchema, authResponseSchema } from './auth';
+import { AuthRequestError, authResponseSchema } from './auth';
 import { mutationHeaders } from './csrf';
 import { requestJson } from './request';
 
@@ -30,20 +30,14 @@ export function passkeyBrowserAvailable(origin?: string): boolean {
     typeof PublicKeyCredential.prototype.toJSON === 'function';
 }
 
-async function post(path: string, body: object, signedIn = false) {
-  const response = await requestJson(`${root}${path}`, {
-    method: 'POST', headers: signedIn ? mutationHeaders() : undefined,
-    body: JSON.stringify(body), rawResponse: true,
+async function post(path: string, body: object, signedIn = false): Promise<unknown> {
+  return requestJson(`${root}${path}`, {
+    method: 'POST',
+    headers: signedIn ? mutationHeaders() : undefined,
+    body: JSON.stringify(body),
+    fallbackMessage: 'Could not complete the passkey request.',
+    createError: (message, code) => new AuthRequestError(message, code),
   });
-  if (!(response instanceof Response)) throw new Error('Invalid passkey response.');
-  if (response.status === 204) return undefined;
-  const data: unknown = await response.json().catch(() => undefined);
-  if (!response.ok) {
-    const parsed = authErrorSchema.safeParse(data);
-    throw parsed.success ? new AuthRequestError(parsed.data.error, parsed.data.code)
-      : new AuthRequestError('Could not complete the passkey request.');
-  }
-  return data;
 }
 
 export async function listPasskeys(): Promise<Passkey[]> {

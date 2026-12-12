@@ -21,6 +21,7 @@ import (
 
 	"github.com/Open-VCS/SourceLab/internal/civariable"
 	"github.com/Open-VCS/SourceLab/internal/codesearch"
+	"github.com/Open-VCS/SourceLab/internal/httpjson"
 	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
 	"github.com/Open-VCS/SourceLab/internal/lore"
 	"github.com/Open-VCS/SourceLab/internal/loreauth"
@@ -29,6 +30,7 @@ import (
 	"github.com/Open-VCS/SourceLab/internal/packageblob"
 	"github.com/Open-VCS/SourceLab/internal/repositoryhook"
 	"github.com/Open-VCS/SourceLab/internal/store"
+	"github.com/Open-VCS/SourceLab/internal/uuidutil"
 	"gorm.io/gorm"
 )
 
@@ -358,15 +360,11 @@ func fail(w http.ResponseWriter, r *http.Request, status int, message string) {
 }
 
 func writeError(w http.ResponseWriter, _ *http.Request, status int, message string) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(map[string]string{"error": message})
+	httpjson.WriteError(w, status, message)
 }
 
 func writeJSON(w http.ResponseWriter, status int, body any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(body)
+	httpjson.WriteJSON(w, status, body)
 }
 
 func decodeJSON(r *http.Request, target any) error {
@@ -375,22 +373,7 @@ func decodeJSON(r *http.Request, target any) error {
 }
 
 func isUUID(value string) bool {
-	parts := strings.Split(value, "-")
-	if len(parts) != 5 {
-		return false
-	}
-	lengths := []int{8, 4, 4, 4, 12}
-	for i, part := range parts {
-		if len(part) != lengths[i] {
-			return false
-		}
-		for _, char := range part {
-			if !strings.ContainsRune("0123456789abcdefABCDEF", char) {
-				return false
-			}
-		}
-	}
-	return true
+	return uuidutil.ValidHyphenated(value)
 }
 
 func validVisibility(value string) bool {

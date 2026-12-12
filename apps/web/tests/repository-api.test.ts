@@ -49,7 +49,7 @@ describe('repository API baseline characterization', () => {
     );
 
     // When repository creation is attempted.
-    const create = createRepository(projectId, 'baseline-repository', 'private');
+    const create = createRepository({ projectId, slug: 'baseline-repository', visibility: 'private' });
 
     // Then the observable client error retains the server message.
     await expect(create).rejects.toThrow('Repository slug already exists');

@@ -1168,12 +1168,24 @@ func checkSQLRestoreTarget(ctx context.Context, databaseURL string, overwrite bo
 		return fmt.Errorf("backup: connect to target database (create it first): %w", err)
 	}
 	defer func() { _ = db.Close() }()
-	present, _, err := store.SchemaStatus(ctx, db)
+	dialect, ok := store.DialectOf(db)
+	if !ok {
+		return errors.New("backup: target database engine is not supported")
+	}
+	present, err := store.ExistingRestoreTables(ctx, db, dialect)
 	if err != nil {
 		return fmt.Errorf("backup: inspect target database: %w", err)
 	}
-	if present > 0 && !overwrite {
-		return fmt.Errorf("backup: target database already contains %d SourceLab tables (pass --overwrite to restore into it)", present)
+	if len(present) > 0 && !overwrite {
+		shown := present
+		if len(shown) > 5 {
+			shown = shown[:5]
+		}
+		suffix := ""
+		if len(present) > len(shown) {
+			suffix = fmt.Sprintf(", and %d more", len(present)-len(shown))
+		}
+		return fmt.Errorf("backup: target database already contains %d SourceLab tables (%s%s) (pass --overwrite to restore into it)", len(present), strings.Join(shown, ", "), suffix)
 	}
 	return nil
 }

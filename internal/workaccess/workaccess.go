@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/Open-VCS/SourceLab/internal/httpjson"
+	"github.com/Open-VCS/SourceLab/internal/paginate"
 	"github.com/Open-VCS/SourceLab/internal/repositoryacl"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -78,9 +80,7 @@ func (h handler) authenticate(w http.ResponseWriter, r *http.Request) (string, b
 }
 
 func fail(w http.ResponseWriter, code int, message string) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(code)
-	_ = json.NewEncoder(w).Encode(map[string]string{"error": message})
+	httpjson.WriteError(w, code, message)
 }
 
 func validID(value string) bool {
@@ -302,13 +302,8 @@ func loadPage(w http.ResponseWriter, query *gorm.DB, fields string, offset int) 
 		fail(w, http.StatusInternalServerError, "unable to load work items")
 		return accessPage{}, false
 	}
-	response := accessPage{Items: make([]item, 0, pageSize)}
-	if len(rows) > pageSize {
-		rows = rows[:pageSize]
-		if next := offset + pageSize; next <= maxOffset {
-			response.NextOffset = &next
-		}
-	}
+	rows, next := paginate.Trim(rows, offset, pageSize, maxOffset)
+	response := accessPage{Items: make([]item, 0, len(rows)), NextOffset: next}
 	for _, record := range rows {
 		response.Items = append(response.Items, record.item())
 	}
@@ -316,8 +311,7 @@ func loadPage(w http.ResponseWriter, query *gorm.DB, fields string, offset int) 
 }
 
 func writePage(w http.ResponseWriter, response any) {
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(response)
+	httpjson.WriteJSON(w, http.StatusOK, response)
 }
 
 func (r row) item() item {

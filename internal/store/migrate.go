@@ -10,84 +10,6 @@ import (
 	"gorm.io/gorm/logger"
 )
 
-// applicationTables is the set of tables SourceLab creates on a fresh install.
-// It is kept as an explicit list for startup checks and tests so a schema
-// regression is caught without walking GORM internals.
-var applicationTables = []string{
-	"app_metadata",
-	"instance_announcements",
-	"app_schema_version",
-	"users",
-	"sessions",
-	"web_totp",
-	"web_policy_acceptances",
-	"web_passkeys",
-	"web_passkey_challenges",
-	"web_oidc_identities",
-	"web_oidc_flows",
-	"teams",
-	"memberships",
-	"access_groups",
-	"access_group_members",
-	"access_group_repositories",
-	"admin_access_group_audit",
-	"projects",
-	"repositories",
-	"repository_reports",
-	"instance_registration_invites",
-	"repository_audit_events",
-	"revision_status_credentials",
-	"repository_metadata_tokens",
-	"revision_status_reports",
-	"required_revision_checks",
-	"revision_status_service_identities",
-	"repository_icons",
-	"repository_creations",
-	"access_group_repository_creation_policies",
-	"access_group_repository_creation_members",
-	"access_group_repository_lineage",
-	"access_group_repository_creation_audit",
-	"issues",
-	"issue_boards",
-	"issue_board_cards",
-	"issue_comments",
-	"labels",
-	"instance_default_labels",
-	"milestones",
-	"issue_labels",
-	"issue_milestones",
-	"issue_assignees",
-	"pull_requests",
-	"pull_comparison_versions",
-	"pull_request_people",
-	"pull_request_discussion",
-	"pull_review_threads",
-	"pull_review_drafts",
-	"pull_review_replies",
-	"pull_review_suggestions",
-	"pull_reviewed_files",
-	"user_work_visits",
-	"user_work_stars",
-	"repository_watches",
-	"repository_notification_reads",
-	"user_work_todos",
-	"work_lore_revisions",
-	"work_lore_native_cursors",
-	"repository_collaborators",
-	"repository_releases",
-	"repository_webhooks",
-	"repository_webhook_branch_subscriptions",
-	"web_merge_jobs",
-	"instance_usage_trends",
-	"repository_webhook_deliveries",
-	"repository_packages",
-	"repository_package_blobs",
-	"repository_package_remote_writes",
-	"lore_tokens",
-	"repository_lore_tokens",
-	"lore_device_codes",
-}
-
 // Migrate creates or updates the application schema with GORM's portable
 // AutoMigrate after migrating existing Team and access-group identifiers.
 // Fresh installations are built from the current GORM models, so the same code path
@@ -125,22 +47,25 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 }
 
 // SchemaStatus reports how many application tables exist out of the total that
-// a fresh installation should have. It backs operator diagnostics.
+// a fresh installation should have. It backs operator diagnostics and is
+// intentionally scoped to the current schema; restore preflight uses the
+// database-wide inventory in RestoreTableNames.
 func SchemaStatus(ctx context.Context, db *sql.DB) (present, total int, err error) {
 	if db == nil {
 		return 0, 0, errors.New("store: nil database handle")
 	}
 	dialect, _ := DialectOf(db)
-	for _, name := range applicationTables {
+	tables := applicationTables()
+	for _, name := range tables {
 		exists, err := tableExistsDB(ctx, db, dialect, name)
 		if err != nil {
-			return present, len(applicationTables), err
+			return present, len(tables), err
 		}
 		if exists {
 			present++
 		}
 	}
-	return present, len(applicationTables), nil
+	return present, len(tables), nil
 }
 
 // tableExistsDB reports whether a table exists on the given backend. It keeps

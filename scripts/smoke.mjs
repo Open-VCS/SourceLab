@@ -8,13 +8,14 @@
  * Exits truthfully, leaves no children or temp state.
  */
 
-import { spawn } from 'node:child_process';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { once } from 'node:events';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer } from 'node:net';
+
+import { killProcessGroup, spawnProcessGroup, waitForPort } from './process-group.mjs';
 
 let serverProc = null;
 let webProc = null;
@@ -40,58 +41,22 @@ async function findFreePort() {
   });
 }
 
-function killGroup(proc) {
-  if (!proc || proc.killed) return;
-  try {
-    process.kill(-proc.pid, 'SIGTERM');
-  } catch {
-    // already dead
-  }
-}
-
 async function cleanup() {
   if (cleaning) return;
   cleaning = true;
   log('Cleaning up...');
 
-  killGroup(webProc);
-  killGroup(serverProc);
+  killProcessGroup(webProc);
+  killProcessGroup(serverProc);
 
   await sleep(300);
-  killGroup(webProc);
-  killGroup(serverProc);
+  killProcessGroup(webProc);
+  killProcessGroup(serverProc);
 
   if (tempDir) {
     await rm(tempDir, { recursive: true, force: true }).catch(() => {});
   }
   log('Cleanup complete');
-}
-
-function spawnDetached(cmd, args, env) {
-  const proc = spawn(cmd, args, {
-    detached: true,
-    stdio: ['ignore', 'pipe', 'pipe'],
-    env: { ...process.env, ...env },
-  });
-  proc.stdout?.on('data', (d) => process.stdout.write(d));
-  proc.stderr?.on('data', (d) => process.stderr.write(d));
-  return proc;
-}
-
-async function waitForPort(port, timeoutMs) {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    try {
-      const res = await fetch(`http://127.0.0.1:${port}/health`, {
-        signal: AbortSignal.timeout(1000),
-      });
-      if (res.ok) return true;
-    } catch {
-      // not ready
-    }
-    await sleep(200);
-  }
-  return false;
 }
 
 // Signal handlers
@@ -119,7 +84,7 @@ try {
 
   // Build the backend once so both migrate and serve use the same binary
   log('Building backend...');
-  const build = spawnDetached('go', ['build', '-o', binary, './cmd/sourcelab']);
+  const build = spawnProcessGroup('go', ['build', '-o', binary, './cmd/sourcelab']);
   const [buildCode] = await once(build, 'exit');
   if (buildCode !== 0) {
     error('Backend build failed');
@@ -129,7 +94,7 @@ try {
 
   // Run migrations
   log('Applying database migrations...');
-  const migrate = spawnDetached(binary, ['migrate'], {
+  const migrate = spawnProcessGroup(binary, ['migrate'], {
     SOURCELAB_DATABASE_URL: `sqlite://${dbPath}?mode=rwc`,
   });
   const [migrateCode] = await once(migrate, 'exit');
@@ -141,14 +106,14 @@ try {
 
   // Start backend
   log(`Starting server on port ${apiPort}...`);
-  serverProc = spawnDetached(binary, ['serve'], {
+  serverProc = spawnProcessGroup(binary, ['serve'], {
     SOURCELAB_API_BIND: `127.0.0.1:${apiPort}`,
     SOURCELAB_DATABASE_URL: `sqlite://${dbPath}?mode=rwc`,
   });
 
   // Wait for server readiness with child failure detection
   log('Waiting for server...');
-  const serverReady = await waitForPort(apiPort, 30_000);
+  const serverReady = await waitForPort(apiPort, { timeoutMs: 30_000 });
   if (!serverReady || serverProc.killed) {
     error('Server failed to start');
     await cleanup();
@@ -158,12 +123,12 @@ try {
 
   // Start frontend
   log(`Starting frontend on port ${webPort}...`);
-  webProc = spawnDetached('npm', [
+  webProc = spawnProcessGroup('npm', [
     '--prefix', 'apps/web', 'run', 'dev', '--', '--port', String(webPort), '--host', '127.0.0.1',
   ]);
 
   // Wait for frontend readiness
-  const webReady = await waitForPort(webPort, 15_000);
+  const webReady = await waitForPort(webPort, { timeoutMs: 15_000 });
   if (!webReady || webProc.killed) {
     error('Frontend failed to start');
     await cleanup();
