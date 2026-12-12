@@ -136,7 +136,7 @@ func (s *server) createRegistrationInvite(w http.ResponseWriter, r *http.Request
 		return
 	}
 	now := s.now()
-	row := store.RegistrationInvite{ID: uuid.NewString(), Digest: store.RegistrationInviteDigest(code), Email: email, IssuedBy: actor, CreatedUnix: now.Unix(), ExpiresUnix: now.Add(store.RegistrationInviteLifetime).Unix()}
+	row := store.RegistrationInvite{ID: uuid.NewString(), Digest: store.RegistrationInviteDigest(code), Email: email, IssuedBy: actor, CreatedUnix: now.Unix()}
 	err = s.withInviteAuthority(r, actor, func(tx *gorm.DB) error {
 		policy, err := instance.Policy(r.Context(), tx, s.opts.Configuration)
 		if err != nil {
@@ -145,6 +145,7 @@ func (s *server) createRegistrationInvite(w http.ResponseWriter, r *http.Request
 		if !policy.AllowInvitationRegistration {
 			return errInvitePolicyDisabled
 		}
+		row.ExpiresUnix = now.Add(s.opts.Configuration.RegistrationInvitationLifetime()).Unix()
 		return tx.Create(&row).Error
 	})
 	if err != nil {

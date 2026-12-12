@@ -12,8 +12,6 @@ import (
 	"time"
 )
 
-const RegistrationInviteLifetime = 24 * time.Hour
-
 var ErrRegistrationInviteInvalid = errors.New("registration invitation unavailable")
 
 type RegistrationInvite struct {
