@@ -321,6 +321,7 @@ func RegisterWithOptions(
 	if server.remote != "" && server.tokens != nil {
 		mux.HandleFunc("GET /api/v1/repos/{repo_id}/wiki", server.getWikiHome)
 		mux.HandleFunc("POST /api/v1/repos/{repo_id}/wiki", server.createWikiHome)
+		mux.HandleFunc("PUT /api/v1/repos/{repo_id}/wiki", server.updateWikiHome)
 		mux.HandleFunc("PATCH /api/v1/repos/{repo_id}/wiki", server.setWikiEnabled)
 	}
 	server.registerRevisionStatuses(mux)

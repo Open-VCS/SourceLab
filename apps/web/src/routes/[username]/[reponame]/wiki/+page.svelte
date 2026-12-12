@@ -1,6 +1,6 @@
 <script lang="ts">
   import { page } from '$app/state';
-  import { createWikiHome, getWikiHome, setWikiEnabled, type WikiHome } from '$lib/api/repository-wiki';
+  import { createWikiHome, getWikiHome, setWikiEnabled, updateWikiHome, type WikiHome } from '$lib/api/repository-wiki';
   import { authState, initialiseAuth } from '$lib/auth.svelte';
   import MarkdownComposer from '$lib/components/MarkdownComposer.svelte';
   import MarkdownView from '$lib/components/MarkdownView.svelte';
@@ -12,6 +12,8 @@
   let home = $state<WikiHome>();
   let id = $state('');
   let markdown = $state('');
+  let editingRevision = $state('');
+  const draftIsStale = $derived(Boolean(editingRevision && home?.revision !== editingRevision));
   let error = $state('');
   let notice = $state('');
   let loading = $state(true);
@@ -27,6 +29,7 @@
     home = undefined;
     id = '';
     markdown = '';
+    editingRevision = '';
     error = '';
     notice = '';
     saving = false;
@@ -82,9 +85,26 @@
     }
   }
 
-  async function create(event: SubmitEvent) {
+  function beginEdit() {
+    if (!home?.can_edit || home.state !== 'active' || saving) return;
+    markdown = home.markdown;
+    editingRevision = home.revision;
+    error = '';
+    notice = '';
+  }
+
+  function discardEdit() {
+    if (saving) return;
+    markdown = '';
+    editingRevision = '';
+    error = '';
+  }
+
+  async function save(event: SubmitEvent) {
     event.preventDefault();
-    if (saving || !id || !home?.can_create || !markdown.trim()) return;
+    const expected = editingRevision;
+    if (saving || !id || !markdown.trim() ||
+      (expected ? !home?.can_edit || draftIsStale : !home?.can_create)) return;
     if (new TextEncoder().encode(markdown).length > 256 * 1024) {
       error = 'Your wiki page must be at most 256 KiB.';
       return;
@@ -94,13 +114,15 @@
     saving = true;
     error = '';
     try {
-      await createWikiHome(repo, markdown);
+      if (expected) await updateWikiHome(repo, markdown, expected);
+      else await createWikiHome(repo, markdown);
       if (context !== who) return;
       markdown = '';
+      editingRevision = '';
       await refresh(repo);
-      if (context === who && home?.state === 'active') notice = 'Wiki home published.';
+      if (context === who && home?.state === 'active') notice = expected ? 'Wiki home updated.' : 'Wiki home published.';
     } catch (cause) {
-      if (context === who) error = cause instanceof Error ? cause.message : 'Could not publish the wiki home.';
+      if (context === who) error = cause instanceof Error ? cause.message : 'Could not save the wiki home.';
     } finally {
       if (context === who) saving = false;
     }
@@ -120,11 +142,34 @@
     <p role="status">Loading wiki…</p>
   {:else if home?.state === 'active'}
     <SettingsPanel heading="wiki-home-heading" title="Home">
-      <MarkdownView source={home.markdown} />
+      {#if editingRevision}
+        <form onsubmit={save}>
+          <MarkdownComposer bind:value={markdown} label="Home page Markdown" disabled={saving} />
+          {#if draftIsStale}
+            <p role="status">A newer revision is available. Review it before applying your draft.</p>
+            <details>
+              <summary>Review the latest Home page</summary>
+              <MarkdownView source={home.markdown} />
+              {#if home.can_edit}
+                <button type="button" disabled={saving} onclick={() => { if (home?.can_edit) editingRevision = home.revision; }}>
+                  Keep draft against this revision
+                </button>
+              {/if}
+            </details>
+          {/if}
+          <div class="wiki-actions">
+            <button type="submit" disabled={saving || draftIsStale || !home.can_edit || !markdown.trim()}>{saving ? 'Saving…' : 'Save changes'}</button>
+            <button type="button" disabled={saving} onclick={discardEdit}>Cancel editing</button>
+          </div>
+        </form>
+      {:else}
+        <MarkdownView source={home.markdown} />
+      {/if}
       <div class="wiki-actions">
         <span title={home.revision}>Revision <code>{home.revision.slice(0, 12)}</code></span>
-        <button type="button" onclick={() => refresh(id)}>Refresh wiki</button>
-        {#if home.can_manage}<button type="button" disabled={saving} onclick={() => changeWikiAccess(false)}>Disable wiki</button>{/if}
+        <button type="button" disabled={saving} onclick={() => refresh(id)}>Refresh wiki</button>
+        {#if home.can_edit && !editingRevision}<button type="button" disabled={saving} onclick={beginEdit}>Edit Home</button>{/if}
+        {#if home.can_manage && !editingRevision}<button type="button" disabled={saving} onclick={() => changeWikiAccess(false)}>Disable wiki</button>{/if}
       </div>
       {#if home.lore_url}
         <label>Native clone URL <input readonly value={home.lore_url} spellcheck={false} /></label>
@@ -135,7 +180,7 @@
       {#if home.state === 'preparing'}
         <p>A previous attempt was interrupted. Retry with the same Markdown.</p>
       {/if}
-      <form onsubmit={create}>
+      <form onsubmit={save}>
         <MarkdownComposer bind:value={markdown} label="Home page Markdown" disabled={saving} />
         <button type="submit" disabled={saving || !markdown.trim()}>{saving ? 'Publishing…' : 'Publish wiki home'}</button>
       </form>

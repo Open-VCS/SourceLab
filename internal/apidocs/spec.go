@@ -4459,7 +4459,7 @@ const openAPISpecJSON = `{
         "operationId": "getWikiHome",
         "parameters": [{"name":"repo_id","in":"path","required":true,"schema":{"type":"string","format":"uuid"}}],
         "responses": {
-          "200":{"description":"Wiki state, whether the caller may create it, and the visible pinned Home.md content when active."},
+          "200":{"description":"Wiki state, whether the caller may create or edit it, and the visible pinned Home.md content when active."},
           "404":{"description":"Repository or wiki page not visible."},
           "413":{"description":"The Home.md page exceeds the web preview limit."},
           "415":{"description":"The Home.md page is not UTF-8 Markdown."},
@@ -4484,6 +4484,25 @@ const openAPISpecJSON = `{
           "404":{"description":"Native wiki provisioning or repository is unavailable."},
           "409":{"description":"Repository state, existing wiki, or a conflicting reservation."},
           "422":{"description":"Empty or oversized Markdown."}
+        }
+      },
+      "put": {
+        "tags": ["repositories"],
+        "summary": "Edit the pinned wiki Home page without overwriting newer native changes",
+        "operationId": "updateWikiHome",
+        "parameters": [
+          {"name":"repo_id","in":"path","required":true,"schema":{"type":"string","format":"uuid"}},
+          {"$ref":"#/components/parameters/CSRFToken"}
+        ],
+        "requestBody": {"required":true,"content":{"application/json":{"schema":{"type":"object","required":["markdown","expected_revision"],"properties":{"markdown":{"type":"string","minLength":1,"maxLength":262144},"expected_revision":{"type":"string","pattern":"^[0-9a-fA-F]{64}$"}}}}}},
+        "responses": {
+          "200":{"description":"Verified Lore revision. An unchanged edit returns the current revision."},
+          "401":{"description":"Authentication required."},
+          "403":{"description":"Repository write access and CSRF proof required."},
+          "404":{"description":"Wiki or Home page not found."},
+          "409":{"description":"The wiki is archived or the current revision no longer matches."},
+          "422":{"description":"Invalid Markdown or revision."},
+          "502":{"description":"The exact native result could not be verified."}
         }
       },
       "patch": {
