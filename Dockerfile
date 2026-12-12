@@ -54,7 +54,7 @@ FROM --platform=$BUILDPLATFORM debian:bookworm-slim AS lore-archives
 ARG TARGETARCH
 WORKDIR /src
 COPY config/lore.version config/lore.version
-COPY scripts/lore-release-archives.sh scripts/lore-release-archives.sh
+COPY scripts/lore-release-archives.sh scripts/lore-version.sh ./scripts/
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates curl \
     && rm -rf /var/lib/apt/lists/*
@@ -64,7 +64,7 @@ FROM --platform=$BUILDPLATFORM debian:bookworm-slim AS lore-bin
 ARG TARGETARCH
 WORKDIR /src
 COPY config/lore.version config/lore.version
-COPY scripts/lore-release-archives.sh scripts/lore-release-archives.sh
+COPY scripts/lore-release-archives.sh scripts/lore-version.sh ./scripts/
 # The default stage writes /archives; the named context uses the same layout.
 # Both paths use the same digest checks, without any download fallback.
 RUN --network=none --mount=from=lore-archives,source=/archives,target=/archives \
