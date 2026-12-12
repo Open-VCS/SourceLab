@@ -231,6 +231,12 @@ allow_public_registration = true
 # Environment: SOURCELAB_MINIMUM_PASSWORD_LENGTH.
 minimum_password_length = 12
 
+# Public Markdown shown on the registration page when public or invitation-only registration is open. Leave empty to hide it. Do not include secrets or private instructions.
+# Default: ''. Restart required: no (live).
+# Supported: Up to 16 KiB of valid UTF-8 Markdown.
+# Environment: SOURCELAB_REGISTRATION_WELCOME_MARKDOWN.
+registration_welcome_markdown = ''
+
 # Allow administrators to issue single-use account invitations. Disable Public registration to require an invitation for every new self-service account. Existing accounts, external sign-in, and Team invitations are unaffected.
 # Default: false. Restart required: no (live).
 # Environment: SOURCELAB_ALLOW_INVITATION_REGISTRATION.

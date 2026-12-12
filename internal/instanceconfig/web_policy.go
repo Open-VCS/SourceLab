@@ -9,21 +9,21 @@ import (
 )
 
 const (
-	WebPolicyRequiredKey = "authentication.require_web_policy_acceptance"
-	WebPolicyMarkdownKey = "authentication.web_policy_markdown"
-	maxWebPolicyBytes    = 16 << 10
+	WebPolicyRequiredKey   = "authentication.require_web_policy_acceptance"
+	WebPolicyMarkdownKey   = "authentication.web_policy_markdown"
+	maxPublicMarkdownBytes = 16 << 10
 )
 
 func webPolicySettings() []Setting {
 	return []Setting{
 		{Key: WebPolicyRequiredKey, Label: "Require acceptance of terms and privacy policy", Description: "Require every browser user to explicitly accept the current document before using SourceLab. Native Lore and scoped machine credentials are unchanged.", Default: false, Editable: true, Env: []string{"SOURCELAB_REQUIRE_WEB_POLICY_ACCEPTANCE"}},
-		{Key: WebPolicyMarkdownKey, Label: "Terms of Service and Privacy Policy", Description: "Public Markdown document supplied by the operator. Saving a different document requires users to accept it again when enforcement is enabled.", Constraints: "Up to 16 KiB of valid UTF-8 Markdown. Required when enforcement is enabled.", Default: "", Editable: true, Validate: validateWebPolicyText},
+		{Key: WebPolicyMarkdownKey, Label: "Terms of Service and Privacy Policy", Description: "Public Markdown document supplied by the operator. Saving a different document requires users to accept it again when enforcement is enabled.", Constraints: "Up to 16 KiB of valid UTF-8 Markdown. Required when enforcement is enabled.", Default: "", Editable: true, Validate: validatePublicMarkdown},
 	}
 }
 
-func validateWebPolicyText(value any) error {
+func validatePublicMarkdown(value any) error {
 	document := value.(string)
-	if len(document) > maxWebPolicyBytes || !utf8.ValidString(document) || strings.ContainsRune(document, 0) {
+	if len(document) > maxPublicMarkdownBytes || !utf8.ValidString(document) || strings.ContainsRune(document, 0) {
 		return errors.New("enter valid UTF-8 Markdown up to 16 KiB")
 	}
 	return nil

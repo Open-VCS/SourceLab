@@ -43,6 +43,15 @@ try {
   await member.goto(`${origin}/admin/invitations`);
   await expect(member.getByRole('alert')).toContainText('Only instance administrators');
   assert.equal((await member.request.get(origin + invitePath)).status(), 403);
+  await admin.goto(`${origin}/admin/settings?section=authentication`);
+  const welcome = admin.getByLabel('Registration welcome message', { exact: true });
+  await welcome.fill('## Join the studio\n\n[Read the handbook](https://example.test/handbook)\n\n[Not a link](javascript:alert%281%29)\n\n<script>window.untrustedWelcome=true</script>');
+  await admin.getByText('Preview welcome message', { exact: true }).click();
+  await expect(admin.getByRole('heading', { name: 'Join the studio' })).toBeVisible();
+  await admin.getByRole('button', { name: 'Save changes', exact: true }).click();
+  await expect(admin.getByRole('button', { name: 'Save changes', exact: true })).toBeDisabled();
+  await admin.reload();
+  await expect(welcome).toHaveValue(/Join the studio/);
   await admin.goto(`${origin}/admin/users`);
   await admin.getByRole('link', { name: 'Registration invitations', exact: true }).click();
   await expect(admin.getByRole('heading', { name: 'Registration invitations' })).toBeVisible();
@@ -60,6 +69,11 @@ try {
   assert.equal(await admin.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   await invitee.goto(`${origin}/sign-in`);
   await invitee.getByRole('link', { name: 'Create one', exact: true }).click();
+  await expect(invitee.getByRole('heading', { name: 'Join the studio' })).toBeVisible();
+  await expect(invitee.getByRole('link', { name: 'Read the handbook' })).toHaveAttribute('href', 'https://example.test/handbook');
+  await expect(invitee.getByRole('link', { name: 'Not a link' })).toHaveCount(0);
+  assert.equal(await invitee.evaluate(() => window.untrustedWelcome), undefined);
+  assert.equal(await invitee.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   await expect(invitee.getByLabel('Invitation code')).toBeVisible();
   await invitee.getByLabel('Username', { exact: true }).fill('joining');
   await invitee.getByLabel('Email', { exact: true }).fill('wrong@example.test');
