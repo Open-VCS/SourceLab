@@ -35,17 +35,17 @@ SourceLab gives [Lore](https://github.com/EpicGames/lore) a web home for browsin
 
 ## Get started
 
-For a local evaluation with Docker Compose:
+For a fresh local evaluation with conventional Docker Compose (no user namespace remapping):
 
 ```sh
 git clone --branch Dev https://github.com/Open-VCS/SourceLab.git
 cd SourceLab
-# New installs on standard Linux Docker: prepare the bind mount once.
-sudo install -d -m 0750 -o 10001 -g 10001 ./data
+# Prepare a new, empty bind directory for the image's default user.
+sudo install -d -m 0750 -o 1000 -g 1000 ./data
 docker compose up -d
 ```
 
-Open **[http://localhost:8080](http://localhost:8080)**. The supplied Compose file uses the published Linux x86-64/ARM64 image and stores persistent data in `./data`. SourceLab generates `/data/sourcelab.toml` in the container on first startup. If you already have a SourceLab volume, follow the [non-root upgrade steps](Docs/DEPLOYMENT.md#non-root-container-and-existing-data) before replacing the container.
+Open **[http://localhost:8080](http://localhost:8080)**. The supplied Compose file uses the published Linux x86-64/ARM64 image and stores persistent data in `./data`. SourceLab generates `/data/sourcelab.toml` in the container on first startup. If you use rootless Docker, Podman, a custom runtime identity, or existing data, follow the [persistent storage guidance](Docs/DEPLOYMENT.md#non-root-containers-and-persistent-storage) instead.
 
 **Before exposing the instance to other machines**, follow the [deployment guide](Docs/DEPLOYMENT.md) to set the public HTTPS and native Lore URLs, configure trust, and publish the native endpoint. Native Lore uses TCP and UDP on port `41337` by default; an HTTP reverse proxy is not a replacement for native QUIC. See [Lore sign-in](Docs/LORE_INTEGRATION.md) for stock CLI and Desktop authentication.
 
