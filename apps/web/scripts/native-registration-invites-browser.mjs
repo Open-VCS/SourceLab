@@ -22,6 +22,24 @@ async function register(page, username) {
   return (await reply.json()).user;
 }
 
+
+// Both routes must use the same card, field and primary action, not merely
+// equivalent class names. Query computed styles in the production frontend.
+async function authAppearance(page, heading, action) {
+  const region = page.getByRole('region', { name: heading, exact: true });
+  await expect(region.getByRole('button', { name: action, exact: true })).toBeVisible();
+  return region.evaluate((element) => {
+    const card = getComputedStyle(element.querySelector('.auth-card'));
+    const email = getComputedStyle(element.querySelector('input[name="email"]'));
+    const submit = getComputedStyle(element.querySelector('button[type="submit"]'));
+    return {
+      card: [card.maxWidth, card.padding, card.backgroundColor, card.borderColor, card.borderRadius],
+      email: [email.minHeight, email.padding, email.color, email.backgroundColor, email.borderColor],
+      submit: [submit.minHeight, submit.padding, submit.color, submit.backgroundColor, submit.borderRadius],
+    };
+  });
+}
+
 try {
   const admin = await browser.newPage(device);
   const member = await browser.newPage(device);
@@ -68,7 +86,13 @@ try {
   assert.ok(!metadata.includes(code) && !metadata.includes('digest'));
   assert.equal(await admin.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   await invitee.goto(`${origin}/sign-in`);
+  const signInAppearance = await authAppearance(invitee, 'Sign in to SourceLab', 'Sign in');
+  assert.equal(signInAppearance.card[0], '400px');
+  assert.equal(signInAppearance.email[0], '40px');
+  assert.equal(signInAppearance.submit[3], colorScheme === 'dark' ? 'rgb(100, 216, 203)' : 'rgb(7, 94, 88)');
+  assert.ok(await invitee.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await invitee.getByRole('link', { name: 'Create one', exact: true }).click();
+  assert.deepEqual(await authAppearance(invitee, 'Create your account', 'Create account'), signInAppearance);
   await expect(invitee.getByRole('heading', { name: 'Join the studio' })).toBeVisible();
   await expect(invitee.getByRole('link', { name: 'Read the handbook' })).toHaveAttribute('href', 'https://example.test/handbook');
   await expect(invitee.getByRole('link', { name: 'Not a link' })).toHaveCount(0);
