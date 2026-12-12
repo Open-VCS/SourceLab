@@ -9,7 +9,7 @@ const repo = {
 const user = { id: '10000000-0000-4000-8000-000000000053', username: 'river', email: 'river@example.test' };
 
 for (const { width, theme } of [{ width: 390, theme: 'dark' }, { width: 1440, theme: 'light' }] as const) {
-  test(`production surface manages separate metadata tokens at ${width}px (${theme})`, async ({ page, context, baseURL }) => {
+  test(`production surface manages separate metadata and registry credentials at ${width}px (${theme})`, async ({ page, context, baseURL }) => {
     if (!baseURL) throw Error('Preview URL is required');
     await page.setViewportSize({ width, height: 850 });
     await page.emulateMedia({ colorScheme: theme });
@@ -25,7 +25,7 @@ for (const { width, theme } of [{ width: 390, theme: 'dark' }, { width: 1440, th
     await page.route(`${path}/open-counts`, (route) => route.fulfill({ json: { open_issues: 0, open_pull_requests: 0 } }));
     await page.route('**/api/v1/user/work/recent', (route) => route.fulfill({ status: 204 }));
     await page.route(`${path}/access-tokens`, (route) => route.fulfill({ json: {
-      tokens: [], can_create: true, can_create_mirror_write: false,
+      tokens: [], can_create: true, can_create_mirror_write: false, registry_available: true,
     } }));
     const now = Math.trunc(Date.now() / 1000);
     const record = { id: '10000000-0000-4000-8000-000000000054', name: 'Inventory bot', scope: 'repository:metadata:read',
@@ -49,6 +49,30 @@ for (const { width, theme } of [{ width: 390, theme: 'dark' }, { width: 1440, th
       record.revoked_at = now;
       return route.fulfill({ status: 204 });
     });
+    const registrySecret = 'slreg_public-test-fixture-not-an-issued-token';
+    const registryCredential = {
+      id: '10000000-0000-4000-8000-000000000055', name: 'Registry build', may_push: true,
+      created_at: new Date(now * 1000).toISOString(), expires_at: new Date((now + 7 * 86400) * 1000).toISOString(), revoked_at: null as string | null,
+    };
+    let registryCreated = false;
+    await page.route(`${path}/registry-credentials**`, (route) => {
+      const req = route.request();
+      if (req.method() === 'GET') {
+        return route.fulfill({ json: {
+          items: registryCreated ? [registryCredential] : [], next_offset: null,
+          origin: 'https://registry.example.test:5443', namespace: `r/${repo.id}/`, max_expiry_days: 30, can_push: true,
+        } });
+      }
+      expect(req.headers()['x-csrf-token']).toBe('metadata-test');
+      if (req.method() === 'POST') {
+        expect(req.postDataJSON()).toEqual({ name: registryCredential.name, expires_in_days: 7, may_push: true });
+        registryCreated = true;
+        return route.fulfill({ status: 201, json: { ...registryCredential, secret: registrySecret } });
+      }
+      expect(req.url()).toContain(`/registry-credentials/${registryCredential.id}`);
+      registryCredential.revoked_at = new Date(now * 1000).toISOString();
+      return route.fulfill({ status: 204 });
+    });
     await page.goto('/river/renderer/settings/access-tokens');
     await expect(page.getByRole('button', { name: 'Create read-only token' })).toBeVisible();
     expect(loads).toBe(0);
@@ -65,6 +89,18 @@ for (const { width, theme } of [{ width: 390, theme: 'dark' }, { width: 1440, th
     await drawer.getByRole('button', { name: 'Revoke metadata token', exact: true }).click();
     await drawer.getByRole('button', { name: 'Confirm revoke metadata token' }).click();
     await expect(drawer.getByRole('list', { name: 'Metadata tokens' })).toContainText('Revoked');
+    const registry = page.getByRole('region', { name: 'Container registry credentials' });
+    await expect(registry.getByText(`registry.example.test:5443/r/${repo.id}/<image>`, { exact: true })).toBeVisible();
+    await registry.getByLabel('Registry credential name').fill(registryCredential.name);
+    await registry.getByLabel('Registry access').selectOption({ label: 'Pull and push' });
+    await registry.getByRole('button', { name: 'Create registry credential' }).click();
+    await expect(registry.getByRole('textbox', { name: 'Registry secret' })).toHaveValue(registrySecret);
+    await expect(registry.getByText(`docker login registry.example.test:5443 --username ${registryCredential.id}`, { exact: true })).toBeVisible();
+    await registry.getByRole('button', { name: 'Hide registry secret' }).click();
+    await expect(registry.getByRole('textbox', { name: 'Registry secret' })).toHaveCount(0);
+    await registry.getByRole('button', { name: 'Revoke registry credential' }).click();
+    await registry.getByRole('button', { name: 'Confirm revoke' }).click();
+    await expect(registry.getByRole('list', { name: 'Registry credentials' })).toContainText('Revoked');
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
   });
 }

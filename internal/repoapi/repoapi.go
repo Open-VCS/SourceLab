@@ -27,6 +27,7 @@ import (
 	"github.com/Open-VCS/SourceLab/internal/loreauth"
 	"github.com/Open-VCS/SourceLab/internal/mirrorconfig"
 	"github.com/Open-VCS/SourceLab/internal/mirrorjob"
+	"github.com/Open-VCS/SourceLab/internal/ociregistry"
 	"github.com/Open-VCS/SourceLab/internal/packageblob"
 	"github.com/Open-VCS/SourceLab/internal/repositoryhook"
 	"github.com/Open-VCS/SourceLab/internal/store"
@@ -62,6 +63,7 @@ func (f TokenProviderFunc) LoreAccessToken(ctx context.Context, userID string) (
 
 // Options configures the repository HTTP surface.
 type Options struct {
+	RegistryIssuer           *ociregistry.Issuer
 	CodeSearch               *codesearch.Manager
 	Mirrors                  *mirrorconfig.Config
 	MirrorBinary             string
@@ -110,6 +112,7 @@ type Options struct {
 
 // Server carries the dependencies for the repository HTTP surface.
 type Server struct {
+	registryIssuer           *ociregistry.Issuer
 	codeSearch               *codesearch.Manager
 	mergeQueueWorker         bool
 	hooks                    *repositoryhook.Service
@@ -186,6 +189,7 @@ func RegisterWithOptions(
 	opts Options,
 ) *Server {
 	server := &Server{
+		registryIssuer:  opts.RegistryIssuer,
 		codeSearch:      opts.CodeSearch,
 		mirrorManifest:  opts.MirrorManifest,
 		mirrorWorkspace: opts.MirrorWorkspace,
@@ -313,6 +317,7 @@ func RegisterWithOptions(
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}/history", server.getHistory)
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}/compare", server.getCompare)
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}/commit-details", server.getCommitChanges)
+	server.registerRegistryCredentials(mux)
 	server.registerRevisionStatuses(mux)
 	server.registerCIQueue(mux)
 	if opts.SetRunnerCheckoutLookup != nil {

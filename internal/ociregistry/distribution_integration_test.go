@@ -4,11 +4,15 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/json"
 	"encoding/pem"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -28,13 +32,10 @@ func TestDistributionRepositoryScope(t *testing.T) {
 	if binary == "" {
 		t.Skip("SOURCELAB_TEST_DISTRIBUTION is not set")
 	}
-	const origin = registryOrigin
-	const realm = "https://forge.example.test/api/registry/token"
 	const issuer = ociregistry.IssuerName
 	work := t.TempDir()
 	key, der := signingIdentity(t)
-	exchange, _ := registryExchange(t, key, der)
-	now := time.Now()
+	orm, _ := registryIdentityFixture(t)
 	pemFile := filepath.Join(work, "issuer.pem")
 	if err := os.WriteFile(pemFile, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0600); err != nil {
 		t.Fatal(err)
@@ -47,6 +48,42 @@ func TestDistributionRepositoryScope(t *testing.T) {
 	if err := listener.Close(); err != nil {
 		t.Fatal(err)
 	}
+	registry := httptest.NewUnstartedServer(httputil.NewSingleHostReverseProxy(&url.URL{Scheme: "http", Host: address}))
+	certFile := filepath.Join(work, "https-root.pem")
+	var registryHost, forgeHost string
+	if os.Getenv("SOURCELAB_TEST_OCI_CLIENTS") == "1" {
+		registry.TLS = clientFixtureTLS(t, certFile)
+		registryHost, forgeHost = registryFixtureHost, forgeFixtureHost
+	}
+	registry.StartTLS()
+	t.Cleanup(registry.Close)
+	origin := fixtureOrigin(t, registry, registryHost)
+	authority, err := ociregistry.NewIssuer(orm, origin, der, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	exchange := authority.Exchange(ociregistry.VerifyCredentialFromStore(orm))
+	realmMux := http.NewServeMux()
+	realmMux.Handle("/api/v1/registry/token", exchange)
+	forge := httptest.NewUnstartedServer(realmMux)
+	if registryHost != "" {
+		forge.TLS = registry.TLS.Clone()
+	}
+	forge.StartTLS()
+	t.Cleanup(forge.Close)
+	realm := fixtureOrigin(t, forge, forgeHost) + "/api/v1/registry/token"
+	now := time.Now()
+	credential := func(repo, user string, push bool) ociregistry.IssuedCredential {
+		t.Helper()
+		issued, err := ociregistry.CreateCredential(t.Context(), orm, repo, user, ociregistry.NewCredential{
+			Name: "disposable test", Days: 1, Push: push,
+		}, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return issued
+	}
+	alice, reader, bob := credential(repositoryA, "alice", true), credential(repositoryA, "reader", false), credential(repositoryB, "bob", true)
 	config := fmt.Sprintf(`version: 0.1
 storage:
   filesystem:
@@ -68,35 +105,41 @@ http:
 		t.Fatal(err)
 	}
 
-	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Minute)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, binary, "serve", configFile)
 	log, err := os.Create(filepath.Join(work, "registry.log"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer log.Close()
-	cmd.Stdout, cmd.Stderr = log, log
-	cmd.Env = []string{"OTEL_TRACES_EXPORTER=none", "OTEL_METRICS_EXPORTER=none"}
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	defer func() {
-		cancel()
-		_ = cmd.Wait()
+	t.Cleanup(func() {
+		_ = log.Close()
 		if t.Failed() {
 			output, _ := os.ReadFile(log.Name())
 			t.Logf("fixture registry output:\n%s", output)
 		}
-	}()
+	})
+	start := func() *exec.Cmd {
+		t.Helper()
+		cmd := exec.CommandContext(ctx, binary, "serve", configFile)
+		cmd.Stdout, cmd.Stderr = log, log
+		cmd.Env = []string{"OTEL_TRACES_EXPORTER=none", "OTEL_METRICS_EXPORTER=none"}
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if cmd.ProcessState == nil {
+				_ = cmd.Process.Kill()
+				_ = cmd.Wait()
+			}
+		})
+		return cmd
+	}
+	current := start()
 
-	transport := &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-		return (&net.Dialer{}).DialContext(ctx, "tcp", address)
-	}}
-	defer transport.CloseIdleConnections()
-	client := &http.Client{Transport: transport, Timeout: time.Second}
+	client := registry.Client()
+	client.Timeout = time.Second
 	request := func(method, path, token, body, mediaType string) (int, http.Header, []byte, error) {
-		req, err := http.NewRequestWithContext(ctx, method, "http://registry.example.test"+path, strings.NewReader(body))
+		req, err := http.NewRequestWithContext(ctx, method, origin+path, strings.NewReader(body))
 		if err != nil {
 			return 0, nil, nil, err
 		}
@@ -124,22 +167,22 @@ http:
 		return headers
 	}
 
-	var challenge string
-	for {
-		_, headers, _, err := request(http.MethodGet, "/v2/", "", "", "")
-		if err == nil {
-			challenge = headers.Get("WWW-Authenticate")
-			break
-		}
-		select {
-		case <-ctx.Done():
-			t.Fatal("registry did not answer on its fixture loopback port")
-		case <-time.After(50 * time.Millisecond):
+	waitReady := func() {
+		t.Helper()
+		for {
+			_, headers, _, err := request(http.MethodGet, "/v2/", "", "", "")
+			challenge := headers.Get("WWW-Authenticate")
+			if err == nil && strings.Contains(challenge, `realm="`+realm+`"`) && strings.Contains(challenge, `service="`+origin+`"`) {
+				return
+			}
+			select {
+			case <-ctx.Done():
+				t.Fatalf("registry did not return the configured Bearer challenge: %s", challenge)
+			case <-time.After(50 * time.Millisecond):
+			}
 		}
 	}
-	if !strings.Contains(challenge, `realm="`+realm+`"`) || !strings.Contains(challenge, `service="`+origin+`"`) {
-		t.Fatalf("unexpected Bearer challenge: %s", challenge)
-	}
+	waitReady()
 
 	const a, b = imageA, imageB
 	sign := func(name, audience string, actions ...string) string {
@@ -156,9 +199,34 @@ http:
 		}
 		return signed
 	}
-	pushA := exchangedToken(t, exchange, "alice", "repository:"+a+":pull,push")
-	pullA := exchangedToken(t, exchange, "reader", "repository:"+a+":pull,push")
-	pushB := exchangedToken(t, exchange, "bob", "repository:"+b+":pull,push", "repository:"+a+":pull", "registry:catalog:*")
+	exchangeOverTLS := func(credential ociregistry.IssuedCredential, want int, scopes ...string) string {
+		t.Helper()
+		query := url.Values{"service": {origin}, "scope": scopes, "offline_token": {"true"}}
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, realm+"?"+query.Encode(), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.SetBasicAuth(credential.ID, credential.Secret)
+		res, err := forge.Client().Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		if res.StatusCode != want {
+			t.Fatalf("HTTPS token exchange status %d, want %d", res.StatusCode, want)
+		}
+		if want != http.StatusOK {
+			return ""
+		}
+		var token struct{ Token string }
+		if err := json.NewDecoder(res.Body).Decode(&token); err != nil || token.Token == "" {
+			t.Fatalf("read registry token: %v", err)
+		}
+		return token.Token
+	}
+	pushA := exchangeOverTLS(alice, http.StatusOK, "repository:"+a+":pull,push")
+	pullA := exchangeOverTLS(reader, http.StatusOK, "repository:"+a+":pull,push")
+	pushB := exchangeOverTLS(bob, http.StatusOK, "repository:"+b+":pull,push", "repository:"+a+":pull", "registry:catalog:*")
 	const blob = `{"architecture":"amd64","os":"linux","rootfs":{"type":"layers","diff_ids":[]}}`
 	digest := fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(blob)))
 	uploadPath := "/v2/" + a + "/blobs/uploads/"
@@ -186,4 +254,26 @@ http:
 	}
 	requireStatus(http.MethodGet, manifestPath+want, pullA, "", "", http.StatusOK)
 	requireStatus(http.MethodGet, manifestPath+want, pushB, "", "", http.StatusUnauthorized)
+	qualifyOCIClients(t, origin, certFile, a, alice, reader)
+	revoked, err := ociregistry.RevokeCredential(t.Context(), orm, repositoryA, alice.ID, time.Now())
+	if err != nil || !revoked {
+		t.Fatalf("revoke OCI credential: %v %v", revoked, err)
+	}
+	exchangeOverTLS(alice, http.StatusUnauthorized, "repository:"+a+":pull,push")
+
+	// Restart the unmodified process without changing its authentication
+	// configuration or object store. Both exact bytes and tenancy must survive.
+	if err := current.Process.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	_ = current.Wait()
+	start()
+	waitReady()
+	pullA = exchangeOverTLS(reader, http.StatusOK, "repository:"+a+":pull")
+	requireStatus(http.MethodGet, manifestPath+want, pullA, "", "", http.StatusOK)
+	requireStatus(http.MethodGet, manifestPath+want, pushB, "", "", http.StatusUnauthorized)
+	status, _, storedBlob, err := request(http.MethodGet, "/v2/"+a+"/blobs/"+digest, pullA, "", "")
+	if err != nil || status != http.StatusOK || string(storedBlob) != blob {
+		t.Fatalf("registry restart lost blob contents: status %d error %v", status, err)
+	}
 }
