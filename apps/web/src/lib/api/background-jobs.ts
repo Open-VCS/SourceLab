@@ -15,14 +15,16 @@ const snapshotSchema = z.object({
   })).max(25),
   sampled_at: z.iso.datetime(),
   has_more: z.boolean(),
+  next_after: z.string().min(1).max(256).nullish(),
 });
 
 export type BackgroundJobs = z.infer<typeof snapshotSchema>;
 
-export function fetchBackgroundJobs(queue: BackgroundQueue, search = '', state = ''): Promise<BackgroundJobs> {
+export function fetchBackgroundJobs(queue: BackgroundQueue, search = '', state = '', after = ''): Promise<BackgroundJobs> {
   const query = new URLSearchParams({ queue });
   if (search) query.set('q', search);
   if (state) query.set('state', state);
+  if (after) query.set('after', after);
   return readWithDeadline(
     async (signal) => snapshotSchema.parse(await requestJson(`/api/v1/admin/background-jobs?${query}`, {
       cache: 'no-store',

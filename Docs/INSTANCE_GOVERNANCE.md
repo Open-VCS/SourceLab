@@ -82,3 +82,11 @@ Under **Administration → Server settings**, set **Team invitation lifetime** t
 ### Issue tracking in new repositories
 
 Set **Enable issues in new repositories** under **Administration → Repository policies**. The default is on. It can also be set as `repositories.default_issues_enabled` in TOML or overridden via `SOURCELAB_DEFAULT_REPOSITORY_ISSUES_ENABLED`. The setting applies to new SourceLab-managed repositories immediately and never rewrites existing settings or issues. Repository administrators can override the starting value from repository settings. Pull requests and native Lore operations are unaffected.
+
+### Inspecting background jobs
+
+**Administration → CI/CD → Jobs** lists up to 25 jobs per page.
+Search or filter within a queue, then use **Next page** and **Previous page**.
+Refresh returns to the first page. The listing reflects the live queue, so
+new or rescheduled jobs can move between pages. It does not expose job
+payloads, credentials or worker leases, or retry or cancel jobs.
