@@ -68,8 +68,8 @@ func (s *server) getBackgroundJobs(w http.ResponseWriter, r *http.Request) {
 		query = query.Model(&mirrorjob.Job{}).
 			Select("id, repository_id, '' AS runner_id, CASE WHEN enabled = ? THEN 'disabled' WHEN lease_until > ? THEN 'running' ELSE status END AS state, next_due AS observed_unix", false, now.Unix())
 	case "webhooks":
-		query = query.Model(&repositoryhook.Delivery{}).
-			Select("id, source_repository_id AS repository_id, '' AS runner_id, state, created_at AS observed_unix")
+		query = s.orm.WithContext(ctx).Table("(?) AS deliveries", repositoryhook.DeliveryListing(query, now.Unix())).
+			Select("id, repository_id, '' AS runner_id, state, created_at AS observed_unix")
 	default:
 		writeError(w, http.StatusBadRequest, "select a supported background queue")
 		return
