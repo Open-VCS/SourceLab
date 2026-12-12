@@ -4,7 +4,7 @@
 
 Instance values belong in `sourcelab.toml`. The configuration schema owns
 validation, defaults, live/restart semantics and environment precedence.
-TeamNamespace and repository values belong to their respective records,
+Team and repository values belong to their respective records,
 not to a second store for instance settings. Expose local and effective
 values separately. A reset removes a local contribution; it does not
 copy the current parent value. Enforce restrictions at the operation
@@ -16,7 +16,7 @@ boundary, including workers, not only in forms.
   for merges by SourceLab (`repositories.minimum_web_merge_approvals`).
   `SOURCELAB_MINIMUM_WEB_MERGE_APPROVALS` takes priority over TOML, as for
   other instance settings.
-- **TeamNamespace → Merge policies:** an active owner can add a stricter
+- **Team → Merge policies:** an active owner can add a stricter
   minimum for repositories in that Team. Zero inherits.
 - **Repository Settings → Pull requests:** a repository administrator can
   add a stricter minimum or reset to inheritance. The page shows the
@@ -50,20 +50,35 @@ explicit acceptance before browser users continue. See
 [Instance web policy](INSTANCE_WEB_POLICY.md) for configuration, recovery,
 and the boundary between browser access and native Lore or machine credentials.
 
-## Milestone audit and remaining work
+## Administration coverage
 
-| Area | Reuse from Dev | Next deliverable and acceptance |
+This inventory distinguishes shipped controls from the next work. It is not
+a statement that every setting is inheritable or every operation is governed
+by the browser.
+
+| Area | Available now | Next independently testable work |
 | --- | --- | --- |
-| Admin workspace | User, team, repository and runner pages; operational usage and restart markers | Group real routes into a responsive dedicated workspace. Add settings search, useful error states, live health and real queue records. None of the reference pages should imply an unsupported operation. |
-| Account and access | Public registration gate, welcome Markdown, account and team invitations with separately configurable expiry, MFA/OIDC, sessions, protected admin lifecycle | Instance invitation and account policies; device credential and browser session lifetimes, revocation and remaining account controls. Prove account, web and stock Lore paths obey the corresponding policy without locking out the last admin. |
-| Teams, repositories, issues | Repository/team creation settings, project team allowlists, native ACLs, repository issue default and override, repo metadata | Effective defaults and restrictive override/reset for visibility, creation, quotas, deletion and issue settings. Prove parity for web, API and native operations where supported. Never reclassify existing public/private repositories silently. |
-| Pull requests and branches | Merge readiness, branch protection, external checks, merge queue, [source-only commit admission limits](PULL_COMMIT_POLICY.md) | Extend approval inheritance into merge strategies and required checks. Test queued policy changes and publish-time fences; distinguish native push policy. |
-| Runners, CI and storage | Instance/team/repo runners; package and artifact storage; size and snapshot settings | Scoped concurrency and retention, operator-visible usage and capacity. Count only actual measured bytes and distinguish logical from physical storage. |
-| Mirrors and integrations | Scheduled Git/Lore mirrors, webhook delivery and signed plugin catalog | Operator policy for mirror eligibility, destinations and outbound integrations; test worker revalidation and credentials without exposing them. |
-| Backups and recovery | Backup scheduling, retention and restore tooling | Measurable recovery status and restore verification. Keep destructive restores explicitly gated, and confirm backup compatibility with existing data. |
-| Maintenance and operations | Health checks, stats sampler, resource settings and worker leases | Define and enforce maintenance across covered mutation paths; preserve health and administrator recovery access. Do not represent an HTTP-only gate as native or worker maintenance. |
-| Notifications, audit and branding | In-app notifications, operation-specific audits, instance branding and Labs | SMTP delivery/verification, redacted durable history and retention, announcements and availability policies. Keep secrets out of responses and logs; audit only what the system actually records. |
+| Administration workspace | [Categorised and searchable settings](ADMIN_SETTINGS_NAVIGATION.md), [background job inspection](ADMIN_BACKGROUND_JOBS.md), [resource stats](INSTANCE_STATS.md), [daily observations](INSTANCE_USAGE_TRENDS.md), and instance-wide Users, Access groups and Repositories views | Make operational failures and data freshness clear without inventing missing series or claiming worker health from a stored job state. |
+| Accounts and access | [Registration email policy](ADMIN_REGISTRATION_EMAIL_POLICY.md), [invitations](ADMIN_REGISTRATION_INVITATIONS.md), [password rules](ADMIN_LOCAL_PASSWORD_POLICY.md), [browser sessions](WEB_SESSION_POLICY.md), [passkeys](BROWSER_PASSKEYS.md), [external OIDC](EXTERNAL_WEB_OIDC.md), and [machine identities](INSTANCE_SERVICE_ACCOUNTS.md) | Identify which account actions require verified email and prove lockout-safe recovery; document what each action does to web and native credentials. |
+| Teams, repositories and issues | [Team governance](TEAM_GOVERNED_REPOSITORIES.md), [public visibility restrictions](REPOSITORY_VISIBILITY_POLICY.md), [personal repository quotas](USER_OWNED_REPOSITORY_QUOTA.md), and the issue default described below | Add policy inheritance only where server checks can enforce it. Prove that overrides and resets preserve existing repositories and that native and background operations respect the documented boundary. |
+| Pull requests and branches | Approval floors described above, [native branch protection](NATIVE_BRANCH_PROTECTION.md), [required checks](REQUIRED_REVISION_CHECKS.md), [background merges](BACKGROUND_PULL_MERGES.md), and [source commit limits](PULL_COMMIT_POLICY.md) | Extend effective policies for required checks and merge strategies. Changes made after a merge is queued must be enforced before publication. |
+| CI/CD and storage | [Runner scopes](SOURCE_LAB_SHARED_RUNNER_DESIGN.md), [CI variables](CI_VARIABLES.md), and [package storage](repository-packages.md) | Introduce scoped concurrency or capacity limits only with matching lease or admission enforcement. Distinguish logical tracked bytes from physical storage. |
+| Mirrors, webhooks and extensions | [Managed mirror policy](MANAGED_MIRROR_POLICY.md), [system hooks](SYSTEM_HOOKS.md), and [preview plugins](PREVIEW_PLUGINS.md) | Define enforceable integration availability policies, including revalidation in scheduled workers; never put credentials in inspection results. |
+| Backups and recovery | [Scheduling, archive retention, verification and confirmed offline restore](BACKUP_RESTORE.md) | Show verified recovery status only when backed by real results. Restore remains explicit and must preserve existing archives and data. |
+| Maintenance and operations | [Metrics](PROMETHEUS.md), [operational logs](OPERATIONAL_LOGS.md) and the administration views above | Define the scope of maintenance before exposing a toggle. Preserve health and admin recovery while testing browser, worker, and stock Lore paths separately. |
+| Communications and audit | [SMTP configuration](ADMIN_SMTP.md), [announcements](INSTANCE_ANNOUNCEMENTS.md), [abuse reports](ADMIN_ABUSE_REPORTS.md), and [repository audit events](REPOSITORY_AUDIT_LOG.md) | Expand notification delivery and auditable operations with bounded, redacted retention. An audit view must identify only events actually recorded by SourceLab. |
 
+### Acceptance gates for changes
+
+- Persist instance policy through the TOML schema. Verify precedence,
+  validation, existing-install defaults, and live or restart behavior.
+- Show inherited, local and effective values distinctly. Test reset and
+  denied writes at the API or operation boundary, not only in the UI.
+- Verify relevant worker, native Lore and browser behavior before claiming
+  parity. Document what is outside the control, such as an already-admitted
+  native push. Keep the official Lore binaries unchanged.
+- Test new layouts at desktop and narrow mobile widths; use existing
+  SourceLab components and expose only supported operations.
 
 ### Expected source revision
 
