@@ -72,6 +72,7 @@ test('production surface saves backup scope, mode, time, retention and destinati
 });
 
 test('database backup status and monthly settings are separate from additional backups', async ({ page }) => {
+  let archivePresence = 'matches_record';
   const entries = [
     { key: 'backups.enabled', section: 'backups', label: 'Enable additional scheduled backups', type: 'boolean', value: false },
     { key: 'database_backups.enabled', section: 'database_backups', label: 'Enable automatic database backups', type: 'boolean', value: true },
@@ -99,13 +100,18 @@ test('database backup status and monthly settings are separate from additional b
   } }));
   await page.route('**/api/v1/admin/backups/database', (route) => route.fulfill({ json: {
     enabled: true, scope: 'database', mode: 'full', runner: 'online', result: 'verified',
-    archive: 'sourcelab-sql-database-20261208T020000Z.tar.gz',
+    archive: 'sourcelab-sql-database-20261208T020000Z.tar.gz', archive_presence: archivePresence,
   } }));
   await page.goto('/admin/settings?section=backups');
   await expect(page.getByRole('region', { name: 'Backup status', exact: true }).getByText('Disabled', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Database Backups' }).click();
   const status = page.getByRole('region', { name: 'Database backup status' });
   await expect(status.getByText('Enabled', { exact: true })).toBeVisible();
+  await expect(status.getByText('sourcelab-sql-database-20261208T020000Z.tar.gz')).toBeVisible();
+  await expect(status.getByText('File metadata matches', { exact: false })).toBeVisible();
+  archivePresence = 'missing';
+  await status.getByRole('button', { name: 'Refresh status' }).click();
+  await expect(status.getByText('Not found at the configured destination', { exact: false })).toBeVisible();
   await expect(status.getByText('sourcelab-sql-database-20261208T020000Z.tar.gz')).toBeVisible();
   await expect(page.getByLabel('Backup frequency')).toHaveValue('daily');
   await expect(page.getByLabel('Monthly backup day (UTC)')).toHaveCount(0);
