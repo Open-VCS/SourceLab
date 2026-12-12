@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [Dev]
+    branches: [main, stable]
     tags: ['v*']
   pull_request:
   workflow_dispatch:
@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 concurrency:
-  # The newest run for a ref wins. A second push to Dev cancels the older run
+  # The newest run for a ref wins. A second push to the same branch cancels the older run
   # instead of queueing behind it; pull request updates behave the same way.
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -274,7 +274,7 @@ jobs:
 
   docker:
     name: Build and publish multi-arch image
-    # Images are built for landed code only: pushes to Dev, v* tags, and manual
+    # Images are built for landed code only: pushes to main/stable, v* tags, and manual
     # dispatches. Pull requests can test individual stages but never build or publish the final image.
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
@@ -319,7 +319,7 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # Pushes to Dev and v* tags publish the image index. Pull requests never
+      # Pushes to main/stable and v* tags publish the image index. Pull requests never
       # reach this job, so every build here is published.
       - name: Build and push
         uses: docker/build-push-action@v7

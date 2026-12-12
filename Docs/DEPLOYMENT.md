@@ -540,9 +540,9 @@ The final image should not include frontend development dependencies, the Go too
 ### Pin a published image
 
 The supplied Compose file uses `ghcr.io/open-vcs/sourcelab:latest` by default.
-It moves only on successful publication of a final release. Until the
-first stable release is published, it retains its existing image, which may
-still be a development build. To follow `Dev`, opt in explicitly in the
+It follows successful builds from the `stable` branch. Until that branch
+first publishes, the alias keeps pointing to the image that was already
+there. To follow `main` through the Dev channel, opt in explicitly in the
 Compose project's `.env` file:
 
 ```dotenv
