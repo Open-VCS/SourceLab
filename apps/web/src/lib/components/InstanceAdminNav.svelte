@@ -38,6 +38,7 @@
           label: group.label,
         })),
         { route: '/admin/plugins', label: 'Preview plugins' },
+        { route: '/admin/system-hooks', label: 'System hooks' },
       ],
     },
   ] as const;
