@@ -4,8 +4,8 @@ on:
   workflow_dispatch:
     inputs:
       commit:
-        description: 'Full SHA of the tested main commit'
-        required: true
+        description: 'Full tested main SHA (blank uses current main)'
+        required: false
         type: string
       version:
         description: 'Exact Stable version (MAJOR.MINOR.PATCH)'
@@ -34,7 +34,7 @@ jobs:
       - name: Verify candidate and open a Stable PR
         env:
           GH_TOKEN: ${{ github.token }}
-          CANDIDATE: ${{ inputs.commit }}
+          CANDIDATE: ${{ inputs.commit || github.sha }}
           VERSION: ${{ inputs.version }}
         run: |
           set -euo pipefail
