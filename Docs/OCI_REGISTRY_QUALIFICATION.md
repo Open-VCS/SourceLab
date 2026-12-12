@@ -1,8 +1,9 @@
 # Container Registry upstream qualification
 
-SourceLab does not yet expose an OCI registry. The test exercises SourceLab's
+SourceLab can authorize a separately deployed OCI registry, as described in
+[OCI registry configuration](OCI_REGISTRY.md). The test exercises SourceLab's
 token exchange and live repository grant checks against an upstream
-Distribution engine. No instance settings, public routes or UI are enabled.
+Distribution engine.
 
 ## Engine and boundary
 
@@ -46,13 +47,14 @@ bash scripts/test-oci-distribution.sh
 
 The script verifies the pinned official Distribution archive and runs the
 unmodified binary on a local loopback listener with disposable filesystem
-storage. It exchanges test credentials against a migrated SQLite fixture,
-checks the Bearer realm and public upload URL, and performs an authorised
-upload and immutable manifest read by digest. It rejects absent or wrong-audience credentials,
+storage. It exchanges persisted, appropriately scoped credentials over HTTPS
+against a migrated SQLite fixture, connects to Distribution through an HTTPS
+reverse proxy, checks the public upload URL, and performs an authorised upload
+and immutable manifest read by digest. It restarts Distribution on the same
+filesystem and verifies the stored blob bytes and authorization again. It rejects absent or wrong-audience credentials,
 cross-namespace blob or manifest reads, cross-namespace mounts without
 source read permission, read-only writes and global catalog access.
 
-This does not wire the exchange to a production credential store or test
-a real reverse proxy/TLS, Docker or Podman, S3, OCI conformance, multi-arch
-pushes or restart recovery. Those are separate checks before enabling a
-user-facing registry.
+The disposable fixture does not assess your DNS, reverse proxy configuration
+or trusted TLS certificate. Docker and Podman CLI workflows, S3, OCI
+conformance, multi-arch pushes and backup restoration are separate checks.

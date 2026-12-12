@@ -4467,6 +4467,85 @@ const openAPISpecJSON = `{
         }
       }
     },
+    "/api/v1/repos/{repo_id}/registry-credentials": {
+      "get": {
+        "tags": ["repositories"],
+        "summary": "List repository OCI registry credentials",
+        "operationId": "listRegistryCredentials",
+        "parameters": [
+          {"name":"repo_id","in":"path","required":true,"schema":{"type":"string","format":"uuid"}},
+          {"name":"offset","in":"query","schema":{"type":"integer","minimum":0,"maximum":10000}}
+        ],
+        "responses": {
+          "200": {"description":"Repository registry origin, immutable image namespace, and at most 50 credential summaries. Does not return secrets or digests."},
+          "401": {"description":"Authentication required."},
+          "403": {"description":"Repository administration required."},
+          "404": {"description":"Registry disabled or repository unavailable."}
+        }
+      },
+      "post": {
+        "tags": ["repositories"],
+        "summary": "Create a repository OCI registry credential",
+        "operationId": "createRegistryCredential",
+        "parameters": [
+          {"name":"repo_id","in":"path","required":true,"schema":{"type":"string","format":"uuid"}},
+          {"$ref":"#/components/parameters/CSRFToken"}
+        ],
+        "requestBody": {"required":true,"content":{"application/json":{"schema":{
+          "type":"object","required":["name","expires_in_days"],"properties":{
+            "name":{"type":"string","minLength":1,"maxLength":100},
+            "expires_in_days":{"type":"integer","minimum":1,"maximum":30},
+            "may_push":{"type":"boolean","default":false}
+          }
+        }}}},
+        "responses": {
+          "201": {"description":"A new registry credential. Its id is the username and its secret is shown once."},
+          "400": {"description":"Malformed request."},
+          "401": {"description":"Authentication required."},
+          "403": {"description":"Repository administration and CSRF proof required."},
+          "404": {"description":"Registry disabled or repository unavailable."},
+          "409": {"description":"Repository state disallows the requested access."},
+          "422": {"description":"Invalid name or expiry."}
+        }
+      }
+    },
+    "/api/v1/repos/{repo_id}/registry-credentials/{credential_id}": {
+      "delete": {
+        "tags": ["repositories"],
+        "summary": "Revoke a repository OCI registry credential",
+        "operationId": "revokeRegistryCredential",
+        "parameters": [
+          {"name":"repo_id","in":"path","required":true,"schema":{"type":"string","format":"uuid"}},
+          {"name":"credential_id","in":"path","required":true,"schema":{"type":"string","format":"uuid"}},
+          {"$ref":"#/components/parameters/CSRFToken"}
+        ],
+        "responses": {
+          "204": {"description":"Revoked. Existing registry access tokens expire within two minutes."},
+          "401": {"description":"Authentication required."},
+          "403": {"description":"Repository administration and CSRF proof required."},
+          "404": {"description":"Registry disabled or active credential unavailable."}
+        }
+      }
+    },
+    "/api/v1/registry/token": {
+      "get": {
+        "tags": ["repositories"],
+        "summary": "Exchange an OCI registry credential for scoped Bearer access",
+        "description": "Distribution token realm. Uses Basic authentication with the generated registry credential ID and secret rather than browser or Lore credentials. Anonymous pull respects public repository visibility and instance policy. No refresh token is issued.",
+        "operationId": "exchangeRegistryCredential",
+        "parameters": [
+          {"name":"service","in":"query","required":true,"schema":{"type":"string"},"description":"Exact configured registry HTTPS origin."},
+          {"name":"scope","in":"query","style":"form","explode":true,"schema":{"type":"array","maxItems":12,"items":{"type":"string"}}}
+        ],
+        "responses": {
+          "200": {"description":"Short-lived registry token with the granted subset of actions."},
+          "400": {"description":"Invalid service or scope request."},
+          "401": {"description":"Invalid or required registry credential."},
+          "404": {"description":"Registry authentication disabled."},
+          "503": {"description":"Temporary authorization failure."}
+        }
+      }
+    },
     "/api/v1/admin/smtp/test": {
       "post": {
         "tags": ["admin"],
