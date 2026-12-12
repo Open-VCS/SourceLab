@@ -199,6 +199,6 @@
   .variable-editor label, .editor-field { display: grid; gap: var(--space-1); min-width: 0; }
   .variable-editor label.check-row { display: flex; gap: var(--space-2); align-items: center; }
   input:not([type='checkbox']), select, textarea { min-width: 0; max-width: 100%; }
-  textarea { resize: vertical; color: var(--color-ink-1); background: var(--color-surface-2); border: 1px solid var(--color-line-1); border-radius: var(--radius-control); padding: var(--space-2); }
+  textarea { resize: vertical; color: var(--color-ink-1); background: var(--color-surface-2); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); padding: var(--space-2) var(--space-3); }
   pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 16rem; overflow-y: auto; }
 </style>

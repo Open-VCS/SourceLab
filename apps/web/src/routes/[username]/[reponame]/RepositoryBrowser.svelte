@@ -664,7 +664,7 @@ onMount(() => {
   .finder-heading { display: flex; justify-content: space-between; align-items: center; gap: var(--space-2); margin-bottom: var(--space-3); }
   .finder-heading h2 { margin: 0; font: 650 var(--type-subheading) var(--font-ui); }
   .file-finder label { display: block; margin-bottom: var(--space-1); color: var(--color-ink-2); }
-  .file-finder input { width: 100%; padding: var(--space-2); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-1); font: inherit; }
+  .file-finder input { width: 100%; padding: var(--space-2) var(--space-3); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-2); font: var(--type-body) var(--font-ui); }
   .file-finder ul { padding: 0; list-style: none; }
   .file-finder a { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2); color: var(--color-signal-1); text-decoration: none; overflow-wrap: anywhere; }
   .file-finder a:hover { background: var(--color-surface-selected); }

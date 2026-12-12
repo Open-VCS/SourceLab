@@ -253,7 +253,7 @@
   form, .actions, li { display: flex; flex-wrap: wrap; align-items: end; gap: var(--space-2); }
   form { margin-block-start: var(--space-2); }
   label { display: grid; gap: var(--space-1); min-width: 0; }
-  input, select { max-width: 100%; box-sizing: border-box; padding: var(--space-1) var(--space-2); font: inherit; color: var(--color-ink-1); background: var(--color-surface-2); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); }
+  input:not([type='checkbox']), select { max-width: 100%; box-sizing: border-box; padding: var(--space-1) var(--space-2); font: var(--type-body) var(--font-ui); color: var(--color-ink-1); background: var(--color-surface-2); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); }
   input[type='number'] { width: 6.5rem; }
   button { cursor: pointer; }
   button:disabled { opacity: .6; cursor: not-allowed; }

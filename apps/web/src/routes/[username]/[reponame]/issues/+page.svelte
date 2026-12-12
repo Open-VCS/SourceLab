@@ -615,7 +615,7 @@ const clearAssignee = (): void => {
   .issue-search { display: flex; align-items: flex-end; gap: var(--space-2); flex: 1; min-width: 240px; }
   .field { display: grid; gap: var(--space-1); color: var(--color-ink-3); font: 500 var(--type-caption) var(--font-ui); }
   .field--inline { flex: 1; }
-  .field input, .field select { min-height: 34px; padding: var(--space-1) var(--space-2); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-1); font: var(--type-body) var(--font-ui); }
+  .field input, .field select { min-height: 34px; padding: var(--space-1) var(--space-2); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-2); font: var(--type-body) var(--font-ui); }
   .field input:focus-visible, .field select:focus-visible { outline: 2px solid var(--color-signal-1); outline-offset: 2px; }
   .filter-panel { display: flex; align-items: flex-start; gap: var(--space-5); flex-wrap: wrap; margin-bottom: var(--space-3); padding: var(--space-3); border: 1px solid var(--color-line-1); border-radius: var(--radius-control); background: var(--color-surface-2); }
   .filter-group { display: grid; gap: var(--space-2); }
@@ -626,7 +626,7 @@ const clearAssignee = (): void => {
   .label-chip--button:hover { opacity: 1; }
   .label-chip--active { background: var(--color-surface-selected); opacity: 1; }
   .assignee-search { display: flex; gap: var(--space-1); }
-  .assignee-search input { min-height: 30px; width: 140px; padding: var(--space-1) var(--space-2); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-1); font: var(--type-caption) var(--font-ui); }
+  .assignee-search input { min-height: 30px; width: 140px; padding: var(--space-1) var(--space-2); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-2); font: var(--type-body) var(--font-ui); }
   .assignee-results { display: flex; gap: var(--space-1); margin: 0; padding: 0; list-style: none; flex-wrap: wrap; }
   .assignee-chip { display: inline-flex; align-items: center; gap: var(--space-1); padding: var(--space-1) var(--space-2); border: 1px solid var(--color-line-2); border-radius: var(--radius-pill); color: var(--color-ink-1); background: var(--color-surface-1); font: 500 var(--type-caption) var(--font-ui); }
   .chip-remove { padding: 0 var(--space-1); border: none; color: var(--color-ink-3); background: transparent; font: var(--type-caption) var(--font-ui); cursor: pointer; }

@@ -186,7 +186,7 @@
   .filters { align-items: end; padding-block: var(--space-3); border-block: 1px solid var(--color-line-1); }
   label { display: grid; gap: var(--space-1); min-width: 0; }
   .search { flex: 1 1 16rem; }
-  button, select, input { padding: var(--space-2) var(--space-3); min-width: 0; max-width: 100%; border: 1px solid var(--color-line-2); border-radius: var(--radius-control); color: inherit; background: var(--color-surface-1); font: inherit; }
+  button, select, input { padding: var(--space-2) var(--space-3); min-width: 0; max-width: 100%; border: 1px solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-2); font: var(--type-body) var(--font-ui); }
   button { cursor: pointer; justify-self: start; }
   button:disabled { opacity: .55; cursor: not-allowed; }
   .repos { margin: 0; padding: 0; list-style: none; border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); }

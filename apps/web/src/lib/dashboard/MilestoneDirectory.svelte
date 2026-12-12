@@ -303,7 +303,7 @@
   .new-milestone { min-width: 0; }
   .toolbar { border-bottom: 1px solid var(--color-line-2); }
   fieldset { display: flex; min-width: 0; gap: var(--space-1); margin: 0; padding: 0; border: 0; }
-  button, select, input, textarea { max-width: 100%; min-height: 34px; padding: var(--space-1) var(--space-2); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-1); font: var(--type-meta) var(--font-ui); }
+  button, select, input, textarea { max-width: 100%; min-height: 34px; padding: var(--space-1) var(--space-2); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-2); font: var(--type-body) var(--font-ui); }
   button { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-1); cursor: pointer; }
   button:not(:disabled):hover, summary:hover { background: var(--color-surface-3); }
   button:disabled { opacity: .6; cursor: not-allowed; }

@@ -565,7 +565,7 @@ const changeMilestone = async (value: string): Promise<void> => {
   .chip-remove { padding: 0 var(--space-1); border: none; color: var(--color-ink-3); background: transparent; font: var(--type-caption) var(--font-ui); cursor: pointer; }
   .chip-remove:hover { color: var(--color-status-error); }
   .assignee-search { display: flex; gap: var(--space-1); }
-  .assignee-search input { min-height: 30px; min-width: 0; flex: 1; padding: var(--space-1) var(--space-2); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-2); font: var(--type-caption) var(--font-ui); }
+  .assignee-search input { min-height: 30px; min-width: 0; flex: 1; padding: var(--space-1) var(--space-2); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-2); font: var(--type-body) var(--font-ui); }
   .assignee-results { display: flex; gap: var(--space-1); margin: 0; padding: 0; list-style: none; flex-wrap: wrap; }
   .milestone-editor select { width: 100%; min-height: 32px; padding: var(--space-1) var(--space-2); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-2); font: var(--type-caption) var(--font-ui); }
   .milestone-value { display: flex; align-items: center; gap: var(--space-2); margin: 0; color: var(--color-ink-1); font: 500 var(--type-caption) var(--font-ui); }
