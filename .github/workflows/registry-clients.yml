@@ -6,14 +6,14 @@ on:
     paths:
       - '.github/workflows/registry-clients.yml'
       - 'internal/ociregistry/**'
-      - 'scripts/test-oci-distribution.sh'
+      - 'scripts/test-oci-distribution*.sh'
       - 'go.mod'
       - 'go.sum'
   pull_request:
     paths:
       - '.github/workflows/registry-clients.yml'
       - 'internal/ociregistry/**'
-      - 'scripts/test-oci-distribution.sh'
+      - 'scripts/test-oci-distribution*.sh'
       - 'go.mod'
       - 'go.sum'
   workflow_dispatch:
@@ -46,3 +46,26 @@ jobs:
           SOURCELAB_TEST_OCI_CLIENTS: '1'
           NO_PROXY: localhost,127.0.0.1,registry.oci-fixture.test,forge.oci-fixture.test
         run: bash scripts/test-oci-distribution.sh
+
+  object_storage:
+    name: S3 registry restart and offline restore
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Verify the pinned RustFS fixture binary
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/rustfs-linux-x86_64-gnu-v1.0.7.zip"
+          curl --fail --silent --show-error --location --retry 2 --connect-timeout 10 --max-time 90 \
+            --output "$archive"             https://github.com/rustfs/rustfs/releases/download/1.0.7/rustfs-linux-x86_64-gnu-v1.0.7.zip
+          printf '%s  %s\n' 4cd2ee55b75f7cb7c935eeb20f8c22f17e1453009cf1af1ff8b42f7986cba201 "$archive" | sha256sum -c -
+          unzip -q "$archive" rustfs -d "$RUNNER_TEMP"
+      - name: Check TLS-backed object storage and an offline restore
+        env:
+          SOURCELAB_TEST_RUSTFS: ${{ runner.temp }}/rustfs
+        run: bash scripts/test-oci-distribution-s3.sh

@@ -50,11 +50,24 @@ unmodified binary on a local loopback listener with disposable filesystem
 storage. It exchanges persisted, appropriately scoped credentials over HTTPS
 against a migrated SQLite fixture, connects to Distribution through an HTTPS
 reverse proxy, checks the public upload URL, and performs an authorised upload
-and immutable manifest read by digest. It restarts Distribution on the same
-filesystem and verifies the stored blob bytes and authorization again. It rejects absent or wrong-audience credentials,
+and immutable manifest read by digest, including an OCI index with amd64 and
+arm64 manifests. It restarts Distribution on the same storage and verifies the
+stored blob bytes and authorization again. It rejects absent or wrong-audience credentials,
 cross-namespace blob or manifest reads, cross-namespace mounts without
 source read permission, read-only writes and global catalog access.
 
-The disposable fixture does not assess your DNS, reverse proxy configuration
-or trusted TLS certificate. Docker and Podman CLI workflows, S3, OCI
-conformance, multi-arch pushes and backup restoration are separate checks.
+For the TLS S3 and offline recovery version, run as a non-root user
+with the checksum-verified official RustFS 1.0.7 binary:
+
+```sh
+SOURCELAB_TEST_RUSTFS=/absolute/path/to/rustfs bash scripts/test-oci-distribution-s3.sh
+```
+
+The drill creates a local bucket, tests the same upload and read paths over
+TLS, stops the registry, copies the complete object prefix to a fresh prefix,
+and verifies exact image bytes, index digest and tenant isolation after restore.
+It does not contact an external object provider.
+
+A separate hosted CI job checks Docker and rootless Podman on filesystem
+storage. Neither fixture assesses your DNS or deployment TLS. Full upstream
+conformance and online, cross-store backup consistency remain separate tests.
