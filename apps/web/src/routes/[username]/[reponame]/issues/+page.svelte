@@ -1,4 +1,5 @@
 <script lang="ts">
+import IssuePageStatus from './IssuePageStatus.svelte';
 import { dismissOnBackdrop } from '$lib/components/dismiss-on-backdrop';
 import { tick } from 'svelte';
 import { page } from '$app/state';
@@ -296,13 +297,9 @@ const clearAssignee = (): void => {
 </svelte:head>
 
 {#if authState.status === 'loading' || loading}
-  <div class="issues-status" role="status">Loading issues…</div>
+  <IssuePageStatus loadingText="Loading issues…" />
 {:else if error}
-  <div class="issues-status issues-status--error" role="alert">
-    <h1>Issues unavailable</h1>
-    <p>{error}</p>
-    <a href="/{username}/{reponame}">Back to repository</a>
-  </div>
+  <IssuePageStatus {error} heading="Issues unavailable" backHref="/{username}/{reponame}" backLabel="Back to repository" />
 {:else if repository}
   <div>
     <header class="issues-header">
@@ -595,10 +592,6 @@ const clearAssignee = (): void => {
   .composer-close { min-width: 36px; padding: var(--space-1); }
   @media (max-width: 640px) { dialog { width: calc(100% - var(--space-2) * 2); max-height: calc(100dvh - var(--space-2) * 2); padding: var(--space-3); } }
 
-  .issues-status { display: grid; min-height: 50vh; place-items: center; color: var(--color-ink-3); font: var(--type-body) var(--font-ui); }
-  .issues-status--error { gap: var(--space-3); text-align: center; }
-  .issues-status--error h1 { margin: 0; color: var(--color-ink-1); font: 650 var(--type-title) var(--font-ui); }
-  .issues-status--error a { color: var(--color-signal-1); }
   .issues-header { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-4); flex-wrap: wrap; margin-top: var(--space-4); padding-bottom: var(--space-4); border-bottom: 1px solid var(--color-line-1); }
   .issues-header__titles { display: grid; gap: var(--space-1); }
   .issues-header__actions { display: flex; gap: var(--space-2); flex-wrap: wrap; }
