@@ -17,6 +17,7 @@ import (
 	"github.com/Open-VCS/SourceLab/internal/lore"
 	"github.com/Open-VCS/SourceLab/internal/loreserver"
 	"github.com/Open-VCS/SourceLab/internal/store"
+	"github.com/Open-VCS/SourceLab/internal/testfixture"
 	"github.com/Open-VCS/SourceLab/internal/workqueue"
 	"github.com/google/uuid"
 )
@@ -43,9 +44,10 @@ type nativeMergeTrial struct {
 func newNativeMergeTrial(t *testing.T) nativeMergeTrial {
 	t.Helper()
 	cli, daemon := officialLoreBinary(t), officialLoreServerBinary(t)
+	publicPort, healthPort := testfixture.LoreLoopbackPorts(t)
 	supervisor, err := loreserver.New(loreserver.Config{
 		Binary: daemon, DataRoot: t.TempDir(), BindHost: "127.0.0.1",
-		PublicPort: repoFreeTCPPort(t), HealthPort: repoFreeTCPPort(t), LogWriter: io.Discard,
+		PublicPort: publicPort, HealthPort: healthPort, LogWriter: io.Discard,
 		StartTimeout: 30 * time.Second,
 	})
 	if err != nil {
