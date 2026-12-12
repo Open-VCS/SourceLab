@@ -299,6 +299,12 @@ lore_jwks_url = ''
 # Environment: SOURCELAB_ALLOW_LORE_DEVICE_APPROVAL.
 allow_lore_device_approval = true
 
+# How long a new native Lore credential lasts after the browser-approved request is redeemed. Applies to both gRPC and OIDC sign-in. Shorter lifetimes can require more frequent sign-in. Previously issued credentials, pending approval windows, personal and repository tokens, and web sessions are unchanged.
+# Default: 24. Restart required: no (live).
+# Supported: 1–168 hours (up to seven days).
+# Environment: SOURCELAB_LORE_DEVICE_CREDENTIAL_LIFETIME_HOURS.
+lore_device_credential_lifetime_hours = 24
+
 # Maximum lifetime in days for newly issued repository-scoped read and mirror-write Lore access tokens. Existing tokens and other credential types are unchanged.
 # Default: 365. Restart required: no (live).
 # Supported: 1–365 days.
