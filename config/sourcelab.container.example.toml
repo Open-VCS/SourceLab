@@ -236,6 +236,12 @@ minimum_password_length = 12
 # Environment: SOURCELAB_ALLOW_INVITATION_REGISTRATION.
 allow_invitation_registration = false
 
+# Time before a new account registration code expires. Existing codes keep their original expiry. Team and access group invitations are configured separately.
+# Default: 24. Restart required: no (live).
+# Supported: 1–720 hours (up to 30 days).
+# Environment: SOURCELAB_REGISTRATION_INVITATION_LIFETIME_HOURS.
+registration_invitation_lifetime_hours = 24
+
 # Require a session to browse the instance. Sign-in, registration, health and native Lore authentication endpoints stay reachable.
 # Default: false. Restart required: no (live).
 # Environment: SOURCELAB_REQUIRE_AUTHENTICATION.
