@@ -64,6 +64,12 @@ for (const [width, colorScheme] of [[1440, 'light'], [390, 'dark']] as const) {
     await expect(page.getByRole('heading', { name: 'Users', exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Change username', exact: true })).toBeVisible({ timeout: 25_000 });
     await expect(page.getByRole('group', { name: 'Actions for @fixture-admin' })).toHaveCount(0);
+    const create = page.getByRole('button', { name: 'Create user' });
+    await expect(create).toHaveCSS('background-color', colorScheme === 'dark' ? 'rgb(100, 216, 203)' : 'rgb(7, 94, 88)');
+    await expect(create).toHaveCSS('color', colorScheme === 'dark' ? 'rgb(11, 13, 16)' : 'rgb(245, 247, 250)');
+    await expect(page.getByRole('list', { name: 'Accounts' }).getByRole('listitem').first())
+      .toHaveCSS('background-color', colorScheme === 'dark' ? 'rgb(17, 21, 26)' : 'rgb(255, 255, 255)');
+
     await expect(page.getByText('Transfer or delete owned repositories', { exact: false })).toBeVisible();
     await page.getByRole('button', { name: 'Next' }).click();
     await expect(page.getByText('@contributor-23', { exact: true })).toBeVisible();
