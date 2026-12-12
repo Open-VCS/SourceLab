@@ -23,9 +23,9 @@ describe('repository CI pool API', () => {
     mocked([{ ...worker, token }]);
     await expect(fetchProjectRunners(id)).resolves.toEqual([worker]);
     mocked({ ...worker, token });
-    await expect(registerProjectRunner(id, worker.name, 90)).resolves.toEqual({ ...worker, token });
+    await expect(registerProjectRunner({ repositoryId: id, name: worker.name, days: 90 })).resolves.toEqual({ ...worker, token });
     mocked({ ...worker, token: 'sl_status_wrong' });
-    await expect(registerProjectRunner(id, worker.name, 90)).rejects.toThrow();
+    await expect(registerProjectRunner({ repositoryId: id, name: worker.name, days: 90 })).rejects.toThrow();
   });
 
   it('fails closed on another repository or unsupported state', async () => {
@@ -38,14 +38,14 @@ describe('repository CI pool API', () => {
   it('sends only an exact source pin and rejects shifted or zero revisions', async () => {
     const send = mocked(run, 201);
     document.cookie = 'sourcelab_csrf=pool-test';
-    await expect(queueManualPipeline(id, run.branch_id, run.revision)).resolves.toEqual(run);
+    await expect(queueManualPipeline({ repositoryId: id, branchId: run.branch_id, pin: run.revision })).resolves.toEqual(run);
     expect(send).toHaveBeenCalledWith(`/api/v1/repos/${id}/ci-pipelines`, expect.objectContaining({
       method: 'POST', cache: 'no-store', credentials: 'same-origin', headers: expect.objectContaining({ 'X-CSRF-Token': 'pool-test' }),
       body: JSON.stringify({ branch_id: run.branch_id, revision: run.revision }),
     }));
-    await expect(queueManualPipeline(id, run.branch_id, '0'.repeat(64))).rejects.toThrow('Choose an exact Lore branch');
+    await expect(queueManualPipeline({ repositoryId: id, branchId: run.branch_id, pin: '0'.repeat(64) })).rejects.toThrow('Choose an exact Lore branch');
     expect(send).toHaveBeenCalledTimes(1);
     mocked({ ...run, revision: 'd'.repeat(64) }, 201);
-    await expect(queueManualPipeline(id, run.branch_id, run.revision)).rejects.toThrow('did not match the selected revision');
+    await expect(queueManualPipeline({ repositoryId: id, branchId: run.branch_id, pin: run.revision })).rejects.toThrow('did not match the selected revision');
   });
 });

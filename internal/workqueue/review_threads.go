@@ -68,6 +68,57 @@ type reviewThread struct {
 	CanResolve bool         `json:"can_resolve"`
 }
 
+// reviewThreadRow and reviewMessageRow are persistence projections scanned
+// from SQL. They carry no wire tags so API shape changes stay independent of
+// column mapping.
+type reviewThreadRow struct {
+	ID         string
+	AuthorID   string
+	Author     string
+	Body       string
+	OccurredAt string
+	Anchor     ReviewAnchor
+	Base       string
+	Head       string
+	ResolvedAt *string
+	ResolvedBy *string
+}
+
+func (row reviewThreadRow) thread() reviewThread {
+	return reviewThread{
+		reviewMessage: reviewMessage{
+			ID:         row.ID,
+			AuthorID:   row.AuthorID,
+			Author:     row.Author,
+			Body:       row.Body,
+			OccurredAt: row.OccurredAt,
+		},
+		Anchor:     row.Anchor,
+		Base:       row.Base,
+		Head:       row.Head,
+		ResolvedAt: row.ResolvedAt,
+		ResolvedBy: row.ResolvedBy,
+	}
+}
+
+type reviewMessageRow struct {
+	ID         string
+	AuthorID   string
+	Author     string
+	Body       string
+	OccurredAt string
+}
+
+func (row reviewMessageRow) message() reviewMessage {
+	return reviewMessage{
+		ID:         row.ID,
+		AuthorID:   row.AuthorID,
+		Author:     row.Author,
+		Body:       row.Body,
+		OccurredAt: row.OccurredAt,
+	}
+}
+
 type reviewThreadAccess struct {
 	repo, username, base, head string
 	write, resolve             bool
@@ -126,6 +177,10 @@ func reviewOffset(w http.ResponseWriter, r *http.Request) (int, bool) {
 	return 0, false
 }
 
+func reviewPage[T any](items []T, offset int) ([]T, *int) {
+	return paginate.Trim(items, offset, pageSize, maxOffset)
+}
+
 func (h threadHandler) listThreads(w http.ResponseWriter, r *http.Request) {
 	user, access, ok := h.threadAccess(w, r)
 	if !ok {
@@ -147,12 +202,13 @@ func (h threadHandler) listThreads(w http.ResponseWriter, r *http.Request) {
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var t reviewThread
-		if err := rows.Scan(&t.ID, &t.AuthorID, &t.Author, &t.Body, &t.OccurredAt, &t.Anchor.Path, &t.Anchor.Side,
-			&t.Anchor.Start, &t.Anchor.End, &t.Base, &t.Head, &t.ResolvedAt, &t.ResolvedBy); err != nil {
+		var row reviewThreadRow
+		if err := rows.Scan(&row.ID, &row.AuthorID, &row.Author, &row.Body, &row.OccurredAt, &row.Anchor.Path, &row.Anchor.Side,
+			&row.Anchor.Start, &row.Anchor.End, &row.Base, &row.Head, &row.ResolvedAt, &row.ResolvedBy); err != nil {
 			internalError(w, err)
 			return
 		}
+		t := row.thread()
 		t.CanResolve = access.write && (access.resolve || t.AuthorID == user)
 		threads = append(threads, t)
 	}
@@ -160,7 +216,7 @@ func (h threadHandler) listThreads(w http.ResponseWriter, r *http.Request) {
 		internalError(w, err)
 		return
 	}
-	items, next := paginate.Trim(threads, offset, pageSize, maxOffset)
+	items, next := reviewPage(threads, offset)
 	writeJSON(w, http.StatusOK, map[string]any{"items": items, "next_offset": next, "can_comment": access.write && h.verify != nil})
 }
 
@@ -294,18 +350,18 @@ func (h threadHandler) listReplies(w http.ResponseWriter, r *http.Request) {
 	defer rows.Close()
 	replies := []reviewMessage{}
 	for rows.Next() {
-		var reply reviewMessage
-		if err := rows.Scan(&reply.ID, &reply.AuthorID, &reply.Author, &reply.Body, &reply.OccurredAt); err != nil {
+		var row reviewMessageRow
+		if err := rows.Scan(&row.ID, &row.AuthorID, &row.Author, &row.Body, &row.OccurredAt); err != nil {
 			internalError(w, err)
 			return
 		}
-		replies = append(replies, reply)
+		replies = append(replies, row.message())
 	}
 	if err := rows.Err(); err != nil {
 		internalError(w, err)
 		return
 	}
-	items, next := paginate.Trim(replies, offset, pageSize, maxOffset)
+	items, next := reviewPage(replies, offset)
 	writeJSON(w, http.StatusOK, map[string]any{"items": items, "next_offset": next})
 }
 

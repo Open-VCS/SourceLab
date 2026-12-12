@@ -19,7 +19,15 @@ export type RequestErrorFactory = (
   status: number,
 ) => Error;
 
-export interface RequestOptions extends RequestInit {
+export interface RawRequestOptions extends RequestInit {
+  /**
+   * Default the request to `Content-Type: application/json` unless the caller
+   * already supplied a content type (default `true`).
+   */
+  jsonContentType?: boolean;
+}
+
+export interface RequestOptions extends RawRequestOptions {
   allowNonOk?: boolean;
   rawResponse?: boolean;
   /** Prefix for the status fallback when the error envelope is unusable. */
@@ -30,17 +38,42 @@ export interface RequestOptions extends RequestInit {
   createError?: RequestErrorFactory;
 }
 
-const fetchAPI = async (path: string, init: RequestInit): Promise<Response> => {
+/**
+ * Normalize `HeadersInit` (a `Headers` instance, tuple array, or plain record)
+ * into a plain record so existing callers keep receiving an object.
+ */
+const normalizeHeaders = (input?: HeadersInit): Record<string, string> => {
+  if (!input) return {};
+  if (input instanceof Headers) {
+    const record: Record<string, string> = {};
+    input.forEach((value, key) => {
+      record[key] = value;
+    });
+    return record;
+  }
+  if (Array.isArray(input)) return Object.fromEntries(input);
+  return { ...input };
+};
+
+const hasHeader = (headers: Record<string, string>, name: string): boolean =>
+  Object.keys(headers).some((key) => key.toLowerCase() === name.toLowerCase());
+
+const fetchAPI = async (
+  path: string,
+  init: RequestInit,
+  jsonContentType = true,
+): Promise<Response> => {
   // FormData bodies must keep the browser-generated multipart boundary.
   const isFormData =
     typeof FormData !== 'undefined' && init.body instanceof FormData;
+  const headers = normalizeHeaders(init.headers);
+  if (jsonContentType && !isFormData && !hasHeader(headers, 'content-type')) {
+    headers['Content-Type'] = 'application/json';
+  }
   const response = await fetch(path, {
     credentials: 'same-origin',
     ...init,
-    headers: {
-      ...(isFormData ? {} : { 'Content-Type': 'application/json' }),
-      ...init.headers,
-    },
+    headers,
   });
 
   if (response.status === 403 && response.headers.get('X-SourceLab-Web-Policy') === 'required' && typeof window !== 'undefined') {
@@ -72,6 +105,19 @@ const readFailure = async (response: Response, fallback: string): Promise<Failur
     : { message: fallback, code: undefined };
 };
 
+/**
+ * Performs a request through the shared transport and returns the raw
+ * `Response`. Intended for binary endpoints that must not inherit the JSON
+ * content type.
+ */
+export const requestResponse = async (
+  path: string,
+  options: RawRequestOptions = {},
+): Promise<Response> => {
+  const { jsonContentType = true, ...init } = options;
+  return fetchAPI(path, init, jsonContentType);
+};
+
 /** Optional reads treat a concealed or missing resource as absent, not an error. */
 export async function requestOptionalJson(path: string, errorMessage: string, signal?: AbortSignal) {
   const response = await fetchAPI(path, { cache: 'no-store', signal });
@@ -94,9 +140,10 @@ export const requestJson = async (
     errorLabel = 'Repository API',
     fallbackMessage,
     createError,
+    jsonContentType = true,
     ...init
   } = options;
-  const response = await fetchAPI(path, init);
+  const response = await fetchAPI(path, init, jsonContentType);
   if (rawResponse) return response;
 
   if (!response.ok && !allowNonOk) {

@@ -70,8 +70,22 @@ describe('createRepository API', () => {
       ),
     );
 
-    const result = await createRepository(projectId, 'my-repo', 'private', 'My notes');
+    const result = await createRepository({ projectId, slug: 'my-repo', visibility: 'private', description: 'My notes' });
     expect(result).toEqual(validPayload);
+  });
+
+  it('encodes the project ID in the request path', async () => {
+    const fetchMock = vi.fn(() =>
+      Promise.resolve(new Response(JSON.stringify(validPayload), { status: 200 })),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    await createRepository({ projectId: 'group/nested', slug: 'my-repo', visibility: 'private' });
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/v1/projects/group%2Fnested/repos',
+      expect.objectContaining({ method: 'POST' }),
+    );
   });
 
   it('throws the server error message from the error envelope', async () => {
@@ -87,7 +101,7 @@ describe('createRepository API', () => {
     );
 
     await expect(
-      createRepository(projectId, 'my-repo', 'private', 'My notes'),
+      createRepository({ projectId, slug: 'my-repo', visibility: 'private', description: 'My notes' }),
     ).rejects.toThrow('slug exists');
   });
 
@@ -98,7 +112,7 @@ describe('createRepository API', () => {
     );
 
     await expect(
-      createRepository(projectId, 'my-repo', 'private', 'My notes'),
+      createRepository({ projectId, slug: 'my-repo', visibility: 'private', description: 'My notes' }),
     ).rejects.toThrow('Repository API returned 500');
   });
 });
@@ -271,7 +285,7 @@ describe('createRepository CSRF', () => {
     );
     vi.stubGlobal('fetch', fetchMock);
 
-    await createRepository(projectId, 'my-repo', 'private', 'My notes');
+    await createRepository({ projectId, slug: 'my-repo', visibility: 'private', description: 'My notes' });
 
     expect(fetchMock).toHaveBeenCalledWith(
       expect.stringContaining(`/api/v1/projects/${projectId}/repos`),
@@ -292,7 +306,7 @@ describe('createRepository CSRF', () => {
     );
     vi.stubGlobal('fetch', fetchMock);
 
-    await createRepository(projectId, 'my-repo', 'private', 'My notes');
+    await createRepository({ projectId, slug: 'my-repo', visibility: 'private', description: 'My notes' });
 
     expect(fetchMock).toHaveBeenCalledWith(
       expect.stringContaining('/api/v1/projects/'),

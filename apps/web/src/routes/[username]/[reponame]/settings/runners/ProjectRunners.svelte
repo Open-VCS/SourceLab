@@ -44,7 +44,7 @@
     error = '';
     notice = '';
     try {
-      const worker = await registerProjectRunner(repoId, name.trim(), days, current.signal);
+      const worker = await registerProjectRunner({ repositoryId: repoId, name: name.trim(), days, signal: current.signal });
       if (current.signal.aborted) return;
       const { token, ...info } = worker;
       registered = { ...info, token };
@@ -62,7 +62,7 @@
     error = '';
     notice = '';
     try {
-      await revokeProjectRunner(repoId, id, current.signal);
+      await revokeProjectRunner({ repositoryId: repoId, runnerId: id, signal: current.signal });
       if (current.signal.aborted) return;
       rows = rows.filter((row) => row.id !== id);
       if (registered?.id === id) registered = undefined;
