@@ -32,6 +32,9 @@ jobs:
       - name: Check pinned Lore release handling
         run: scripts/test-lore-version.sh
 
+      - name: Check the upstream OCI registry authorization boundary
+        run: bash scripts/test-oci-distribution.sh
+
       - name: Check SourceLab image channel policy
         run: bash scripts/test-image-build-identity.sh
 
