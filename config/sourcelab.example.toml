@@ -589,6 +589,62 @@ lore_otlp_queue_size = 2048
 # Environment: SOURCELAB_LORE_OTLP_TIMEOUT_MILLIS.
 lore_otlp_timeout_millis = 10000
 
+[lore_storage]
+# Store native Lore repositories on disk or use the official S3 and DynamoDB plugin.
+# Default: 'local'. Restart required: yes.
+# Environment: SOURCELAB_LORE_STORAGE_BACKEND.
+backend = 'local'
+
+# Dedicated bucket for Lore's immutable repository data.
+# Default: ''. Restart required: yes.
+# Environment: SOURCELAB_LORE_STORAGE_S3_BUCKET.
+s3_bucket = ''
+
+# Region used to sign Lore's S3 requests.
+# Default: ''. Restart required: yes.
+# Environment: SOURCELAB_LORE_STORAGE_S3_REGION.
+s3_region = ''
+
+# HTTPS origin for an S3-compatible provider. Empty uses AWS.
+# Default: ''. Restart required: yes.
+# Environment: SOURCELAB_LORE_STORAGE_S3_ENDPOINT.
+s3_endpoint = ''
+
+# Enable when your S3-compatible endpoint does not use bucket subdomains.
+# Default: false. Restart required: yes.
+# Environment: SOURCELAB_LORE_STORAGE_S3_FORCE_PATH_STYLE.
+s3_force_path_style = false
+
+# Region used to sign Lore's DynamoDB requests.
+# Default: ''. Restart required: yes.
+# Environment: SOURCELAB_LORE_STORAGE_DYNAMODB_REGION.
+dynamodb_region = ''
+
+# HTTPS origin for an alternative DynamoDB endpoint. Empty uses AWS.
+# Default: ''. Restart required: yes.
+# Environment: SOURCELAB_LORE_STORAGE_DYNAMODB_ENDPOINT.
+dynamodb_endpoint = ''
+
+# DynamoDB table for repository and fragment associations.
+# Default: ''. Restart required: yes.
+# Environment: SOURCELAB_LORE_STORAGE_FRAGMENTS_TABLE.
+fragments_table = ''
+
+# DynamoDB table for immutable fragment state.
+# Default: ''. Restart required: yes.
+# Environment: SOURCELAB_LORE_STORAGE_FRAGMENT_STATE_TABLE.
+fragment_state_table = ''
+
+# DynamoDB table for branch pointers and mutable repository metadata.
+# Default: ''. Restart required: yes.
+# Environment: SOURCELAB_LORE_STORAGE_MUTABLE_TABLE.
+mutable_table = ''
+
+# DynamoDB table for native file locks.
+# Default: ''. Restart required: yes.
+# Environment: SOURCELAB_LORE_STORAGE_LOCKS_TABLE.
+locks_table = ''
+
 [backups]
 # Run this schedule separately from the automatic database backups.
 # Default: false. Restart required: no (live).

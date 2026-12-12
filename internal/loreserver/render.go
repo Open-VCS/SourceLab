@@ -96,17 +96,21 @@ func renderConfig(cfg Config) string {
 	fmt.Fprintf(&b, "[server.quic_internal]\nenabled = false\n\n")
 	fmt.Fprintf(&b, "[server.grpc_internal]\nenabled = false\n\n")
 
-	fmt.Fprintf(&b, "[immutable_store]\nmode = \"local\"\n\n")
-	fmt.Fprintf(&b, "[immutable_store.local]\n")
-	fmt.Fprintf(&b, "path = %s\n", tomlString(filepath.Join(cfg.DataRoot, "stores", "immutable")))
-	fmt.Fprintf(&b, "flush_delay_seconds = 10\n\n")
+	if cfg.AWSStore != nil {
+		renderAWSStore(&b, *cfg.AWSStore)
+	} else {
+		fmt.Fprintf(&b, "[immutable_store]\nmode = \"local\"\n\n")
+		fmt.Fprintf(&b, "[immutable_store.local]\n")
+		fmt.Fprintf(&b, "path = %s\n", tomlString(filepath.Join(cfg.DataRoot, "stores", "immutable")))
+		fmt.Fprintf(&b, "flush_delay_seconds = 10\n\n")
 
-	fmt.Fprintf(&b, "[mutable_store]\nmode = \"local\"\n\n")
-	fmt.Fprintf(&b, "[mutable_store.local]\n")
-	fmt.Fprintf(&b, "path = %s\n", tomlString(filepath.Join(cfg.DataRoot, "stores", "mutable")))
-	fmt.Fprintf(&b, "flush_delay_seconds = 10\n\n")
+		fmt.Fprintf(&b, "[mutable_store]\nmode = \"local\"\n\n")
+		fmt.Fprintf(&b, "[mutable_store.local]\n")
+		fmt.Fprintf(&b, "path = %s\n", tomlString(filepath.Join(cfg.DataRoot, "stores", "mutable")))
+		fmt.Fprintf(&b, "flush_delay_seconds = 10\n\n")
 
-	fmt.Fprintf(&b, "[lock_store]\nmode = \"local\"\n\n")
+		fmt.Fprintf(&b, "[lock_store]\nmode = \"local\"\n\n")
+	}
 	fmt.Fprintf(&b, "[topology]\nprovider = \"none\"\n\n")
 
 	fmt.Fprintf(&b, "[telemetry.logger]\n")

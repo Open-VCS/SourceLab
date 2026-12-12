@@ -218,6 +218,8 @@ type Config struct {
 	Binary string
 	// DataRoot is the persistent directory for generated config and stores.
 	DataRoot string
+	// AWSStore optionally uses the official AWS Lore storage plugin.
+	AWSStore *AWSStoreConfig
 	// Environment selects the generated TOML overlay name.
 	Environment string
 	// BindHost is the address all public Lore listeners bind. Defaults to
@@ -304,6 +306,11 @@ func (c Config) normalized() (Config, error) {
 		return Config{}, fmt.Errorf("loreserver: resolve data root: %w", err)
 	}
 	c.DataRoot = dataRoot
+	if c.AWSStore != nil {
+		if err := c.AWSStore.Validate(); err != nil {
+			return Config{}, err
+		}
+	}
 	if (strings.TrimSpace(c.TLS.CertFile) == "") != (strings.TrimSpace(c.TLS.KeyFile) == "") {
 		return Config{}, fmt.Errorf("loreserver: TLS cert_file and pkey_file must be supplied together")
 	}
