@@ -302,36 +302,36 @@
 </section>
 
 <style>
-  .users { width: min(100% - 2rem, 74rem); margin: 2rem auto 4rem; color: var(--sl-text); }
+  .users { width: min(100% - 2rem, 74rem); margin: 2rem auto 4rem; color: var(--color-ink-1); }
   .heading, .search-controls, .pager, .row-actions, .chips, .metadata { display: flex; flex-wrap: wrap; gap: .65rem; align-items: center; }
   .heading { justify-content: space-between; align-items: end; margin-bottom: 1.4rem; gap: 1rem; }
   h1 { margin: .55rem 0 .3rem; font-size: clamp(1.5rem, 3vw, 2.2rem); }
   p { margin: 0; }
-  .heading p, .summary, .muted { color: var(--sl-muted, #64748b); }
+  .heading p, .summary, .muted { color: var(--color-ink-2); }
   .summary { margin: .95rem 0 .55rem; }
   .search { display: grid; gap: .4rem; }
-  .users :is(input:not([type='checkbox']), button):not(dialog *) { min-height: 2.35rem; border: 1px solid var(--sl-border, #64748b); border-radius: .55rem; padding: .4rem .65rem; font: inherit; color: inherit; background: var(--sl-surface-2, transparent); }
+  .users :is(input:not([type='checkbox']), button):not(dialog *) { min-height: 2.35rem; border: 1px solid var(--color-line-2); border-radius: .55rem; padding: .4rem .65rem; font: inherit; color: inherit; background: var(--color-surface-2); }
   .search-controls input { min-width: 0; width: 100%; }
   .search-controls input { flex: 1 1 min(100%, 17rem); }
   button:not(dialog *) { cursor: pointer; max-width: 100%; text-align: center; }
   button:not(dialog *):disabled { cursor: not-allowed; opacity: .6; }
-  .primary { background: var(--sl-primary-strong, #2356af); color: white; border-color: transparent; font-weight: 650; }
+  .users button.primary:not(dialog *) { background: var(--color-signal-1); color: var(--color-canvas); border-color: var(--color-signal-1); font-weight: 650; }
   button:not(dialog *, :disabled):hover { filter: brightness(.93); }
-  :where(button,input):not(dialog *):focus-visible { outline: 2px solid var(--sl-primary, #3b82f6); outline-offset: 2px; }
+  :where(button,input):not(dialog *):focus-visible { outline: 2px solid var(--color-signal-1); outline-offset: 2px; }
   .accounts { display: grid; padding: 0; list-style: none; margin: 0; gap: .55rem; }
-  li { display: grid; grid-template-columns: minmax(11rem, 1.2fr) minmax(9rem, .8fr) minmax(10rem, 1fr) minmax(13rem, 1.3fr); gap: .65rem 1rem; padding: .9rem; align-items: start; border: 1px solid var(--sl-border, #64748b); border-radius: .75rem; background: var(--sl-panel, var(--sl-surface-2)); }
+  li { display: grid; grid-template-columns: minmax(11rem, 1.2fr) minmax(9rem, .8fr) minmax(10rem, 1fr) minmax(13rem, 1.3fr); gap: .65rem 1rem; padding: .9rem; align-items: start; border: 1px solid var(--color-line-2); border-radius: .75rem; background: var(--color-surface-1); }
   li > * { min-width: 0; overflow-wrap: anywhere; }
   .identity { display: grid; gap: .25rem; }
   .metadata { flex-direction: column; align-items: start; gap: .3rem; }
   .chips { gap: .3rem; }
-  .chips span { border: 1px solid var(--sl-border, #64748b); border-radius: 999px; padding: .15rem .5rem; font-size: .84rem; }
-  .chips .emphasis { border-color: var(--sl-primary, #3b82f6); }
-  .chips .warning, .danger { color: var(--sl-danger, #b91c1c); }
+  .chips span { border: 1px solid var(--color-line-2); border-radius: 999px; padding: .15rem .5rem; font-size: .84rem; }
+  .chips .emphasis { border-color: var(--color-signal-1); }
+  .chips .warning, .users button.danger:not(dialog *) { color: var(--color-status-error); }
   .row-actions { margin: 0; padding: 0; border: 0; }
   .row-actions button { font-size: .88rem; }
   .pager { justify-content: center; margin-top: 1rem; }
-  .notice, .alert, .empty { padding: .7rem; margin: .65rem 0; border: 1px solid var(--sl-border, #64748b); border-radius: .6rem; overflow-wrap: anywhere; }
-  .alert { border-color: var(--sl-danger, #b91c1c); }
+  .notice, .alert, .empty { padding: .7rem; margin: .65rem 0; border: 1px solid var(--color-line-2); border-radius: .6rem; overflow-wrap: anywhere; }
+  .alert { border-color: var(--color-status-error); }
   @media (max-width: 880px) { li { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
   @media (max-width: 480px) {
     .users { width: calc(100% - 1rem); margin-top: 1rem; }
