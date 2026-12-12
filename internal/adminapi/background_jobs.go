@@ -54,13 +54,9 @@ func (s *server) getBackgroundJobs(w http.ResponseWriter, r *http.Request) {
 	queue := r.URL.Query().Get("queue")
 	switch queue {
 	case "ci":
-		// Match the repository pipeline list: once an unfinished attempt
-		// loses its lease it is eligible to queue again, not still running.
-		// Project it before filtering so status and runner searches agree.
-		const expiredAttempt = "finished = 0 AND state = 'running' AND lease_until <= ?"
-		query = query.Model(&cijob.PoolRun{}).
-			Select("id, repository_id, CASE WHEN "+expiredAttempt+" THEN '' ELSE runner_id END AS runner_id, "+
-				"CASE WHEN "+expiredAttempt+" THEN 'queued' ELSE state END AS state, created AS observed_unix", now.Unix(), now.Unix())
+		query = s.orm.WithContext(ctx).
+			Table("(?) AS pipelines", cijob.PoolRunListing(query, now.Unix())).
+			Select("id, repository_id, runner_id, state, created AS observed_unix")
 	case "revision_checks":
 		query = query.Table((cijob.Job{}).TableName() + " AS jobs").
 			Select("jobs.id, COALESCE(runners.repository_id, '') AS repository_id, jobs.runner_id, jobs.state, jobs.created AS observed_unix").
