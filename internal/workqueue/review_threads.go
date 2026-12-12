@@ -203,6 +203,42 @@ func insertedReview(w http.ResponseWriter, res sql.Result, err error) bool {
 	return true
 }
 
+type pinnedReviewComment struct {
+	Anchor ReviewAnchor `json:"anchor"`
+	Base   string       `json:"base_revision"`
+	Head   string       `json:"head_revision"`
+	Body   string       `json:"body"`
+}
+
+// readPinnedReviewComment validates the submitted diff and anchor before either
+// write path performs its own database check against the current pull request.
+func (h threadHandler) readPinnedReviewComment(w http.ResponseWriter, r *http.Request, user string, access reviewThreadAccess) (pinnedReviewComment, bool) {
+	var in pinnedReviewComment
+	if !decodeReview(w, r, &in) {
+		return pinnedReviewComment{}, false
+	}
+	body, ok := reviewBody(in.Body)
+	if !ok {
+		writeError(w, http.StatusUnprocessableEntity, "enter a review comment of up to 16 KiB")
+		return pinnedReviewComment{}, false
+	}
+	if in.Base == "" || in.Head == "" || in.Base != access.base || in.Head != access.head {
+		writeError(w, http.StatusConflict, "the pull request revisions changed; reopen the diff")
+		return pinnedReviewComment{}, false
+	}
+	valid, err := h.verify(r.Context(), user, access.repo, in.Base, in.Head, in.Anchor)
+	if err != nil {
+		writeError(w, http.StatusConflict, "could not verify the pinned Lore diff; reopen the diff and retry")
+		return pinnedReviewComment{}, false
+	}
+	if !valid {
+		writeError(w, http.StatusUnprocessableEntity, "select a visible line or range on one side of the diff")
+		return pinnedReviewComment{}, false
+	}
+	in.Body = body
+	return in, true
+}
+
 func (h threadHandler) createThread(w http.ResponseWriter, r *http.Request) {
 	user, access, ok := h.threadAccess(w, r)
 	if !ok {
@@ -212,34 +248,11 @@ func (h threadHandler) createThread(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "this pull request does not accept inline comments")
 		return
 	}
-	var in struct {
-		Anchor ReviewAnchor `json:"anchor"`
-		Base   string       `json:"base_revision"`
-		Head   string       `json:"head_revision"`
-		Body   string       `json:"body"`
-	}
-	if !decodeReview(w, r, &in) {
-		return
-	}
-	body, ok := reviewBody(in.Body)
+	in, ok := h.readPinnedReviewComment(w, r, user, access)
 	if !ok {
-		writeError(w, http.StatusUnprocessableEntity, "enter a review comment of up to 16 KiB")
 		return
 	}
-	if in.Base == "" || in.Head == "" || in.Base != access.base || in.Head != access.head {
-		writeError(w, http.StatusConflict, "the pull request revisions changed; reopen the diff")
-		return
-	}
-	valid, err := h.verify(r.Context(), user, access.repo, in.Base, in.Head, in.Anchor)
-	if err != nil {
-		writeError(w, http.StatusConflict, "could not verify the pinned Lore diff; reopen the diff and retry")
-		return
-	}
-	if !valid {
-		writeError(w, http.StatusUnprocessableEntity, "select a visible line or range on one side of the diff")
-		return
-	}
-	t := reviewThread{reviewMessage: reviewMessage{ID: uuid.NewString(), AuthorID: user, Author: access.username, Body: body, OccurredAt: time.Now().UTC().Format(workTimestampFormat)},
+	t := reviewThread{reviewMessage: reviewMessage{ID: uuid.NewString(), AuthorID: user, Author: access.username, Body: in.Body, OccurredAt: time.Now().UTC().Format(workTimestampFormat)},
 		Anchor: in.Anchor, Base: in.Base, Head: in.Head, CanResolve: true}
 	res, err := h.db.ExecContext(r.Context(), `
 		INSERT INTO pull_review_threads (id, pull_id, author_id, body, base, head, file_path, side, start_line, end_line, occurred_at)
