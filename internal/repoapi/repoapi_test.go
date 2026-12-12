@@ -18,6 +18,7 @@ import (
 	"github.com/Open-VCS/SourceLab/internal/lore"
 	"github.com/Open-VCS/SourceLab/internal/mirrorconfig"
 	"github.com/Open-VCS/SourceLab/internal/mirrorjob"
+	"github.com/Open-VCS/SourceLab/internal/ociregistry"
 	"github.com/Open-VCS/SourceLab/internal/repometadata"
 	"github.com/Open-VCS/SourceLab/internal/store"
 	"github.com/google/uuid"
@@ -145,7 +146,8 @@ func newTestDB(t *testing.T) *sql.DB {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := orm.AutoMigrate(&store.DefaultLabel{}, &civariable.Record{}, &mirrorjob.Job{}, &mirrorjob.ResolutionRecord{}, &mirrorconfig.ManagedPeer{}, &repometadata.Credential{}); err != nil {
+	models := []any{&store.DefaultLabel{}, &civariable.Record{}, &mirrorjob.Job{}, &mirrorjob.ResolutionRecord{}, &mirrorconfig.ManagedPeer{}, &repometadata.Credential{}}
+	if err := orm.AutoMigrate(append(models, ociregistry.SchemaModels()...)...); err != nil {
 		t.Fatal(err)
 	}
 

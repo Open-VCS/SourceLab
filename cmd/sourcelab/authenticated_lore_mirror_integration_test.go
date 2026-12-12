@@ -49,7 +49,9 @@ func startMirrorInstanceWithAuth(t *testing.T, binary, server string, httpsAuth 
 	return startMirrorInstanceWithAuthAndWeb(t, binary, server, httpsAuth, "")
 }
 
-func startMirrorInstanceWithAuthAndWeb(t *testing.T, binary, server string, httpsAuth bool, web string) mirrorInstance {
+type mirrorFixtureConfiguration func(root, localURL string) (publicURL, extraTOML string, transport http.RoundTripper)
+
+func startMirrorInstanceWithAuthAndWeb(t *testing.T, binary, server string, httpsAuth bool, web string, extra ...mirrorFixtureConfiguration) mirrorInstance {
 	t.Helper()
 	root := t.TempDir()
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
@@ -65,6 +67,12 @@ func startMirrorInstanceWithAuthAndWeb(t *testing.T, binary, server string, http
 	d := mirrorInstance{root: root, webURL: fmt.Sprintf("http://localhost:%d", listener.Addr().(*net.TCPAddr).Port),
 		loreURL: fmt.Sprintf("lores://localhost:%d", port), dbPath: filepath.Join(root, "database.db"),
 		workspaces: filepath.Join(root, "workspaces"), ca: filepath.Join(root, "lore", "tls", "ca.crt")}
+	localURL := d.webURL
+	var extraTOML string
+	var transport http.RoundTripper
+	if len(extra) > 0 {
+		d.webURL, extraTOML, transport = extra[0](root, localURL)
+	}
 	seedOrgProject(t, d.dbPath, mirrorTeamNamespaceID, mirrorProjectID)
 	configPath := filepath.Join(root, "sourcelab.toml")
 	// Pin the file, not only the directory: TestMain supplies a per-process
@@ -102,9 +110,12 @@ enabled = false
 		d.authCA = filepath.Join(root, "lore", "internal-tls", "ca.crt")
 		fixture += fmt.Sprintf("\n[authentication]\nlore_auth_url = %q\n", d.authURL)
 	}
-	mirrorWrite(t, configPath, []byte(fixture))
-	d.stop = startMirrorProcess(t, root, d.webURL, configPath, listener.(*net.TCPListener))
+	mirrorWrite(t, configPath, []byte(fixture+extraTOML))
+	d.stop = startMirrorProcess(t, root, localURL, configPath, listener.(*net.TCPListener))
 	d.owner = newSessionClient(t, d.webURL)
+	if transport != nil {
+		d.owner.http.Transport = transport
+	}
 	id := d.owner.register(t, "mirrorowner", "mirrorowner@example.test", "disposable-strong-password")
 	insertMembership(t, d.dbPath, mirrorTeamNamespaceID, id, "owner")
 	return d

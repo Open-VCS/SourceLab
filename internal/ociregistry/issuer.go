@@ -44,11 +44,21 @@ type claims struct {
 	Access []access `json:"access"`
 }
 
-func NewIssuer(db *gorm.DB, service string, certDER []byte, key *ecdsa.PrivateKey) (*Issuer, error) {
+// ValidateOrigin accepts the public registry's exact HTTPS audience.
+func ValidateOrigin(service string) error {
 	origin, err := url.Parse(service)
 	if err != nil || origin.Scheme != "https" || origin.Hostname() == "" || origin.User != nil ||
 		origin.Path != "" || service != "https://"+origin.Host {
-		return nil, errors.New("registry service must be an HTTPS origin without a path")
+		return errors.New("registry service must be an HTTPS origin without a path")
+	}
+	return nil
+}
+
+func (i *Issuer) Origin() string { return i.service }
+
+func NewIssuer(db *gorm.DB, service string, certDER []byte, key *ecdsa.PrivateKey) (*Issuer, error) {
+	if err := ValidateOrigin(service); err != nil {
+		return nil, err
 	}
 	if db == nil || key == nil || key.Curve != elliptic.P256() {
 		return nil, errors.New("registry issuer requires a database and dedicated P-256 signing key")
