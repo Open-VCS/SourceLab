@@ -45,5 +45,4 @@ jobs:
         env:
           SOURCELAB_TEST_OCI_CLIENTS: '1'
           NO_PROXY: localhost,127.0.0.1,registry.oci-fixture.test,forge.oci-fixture.test
-          no_proxy: localhost,127.0.0.1,registry.oci-fixture.test,forge.oci-fixture.test
         run: bash scripts/test-oci-distribution.sh
