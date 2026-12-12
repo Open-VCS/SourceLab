@@ -217,3 +217,38 @@ func TestBackgroundPipelineFiltersRespectLeaseExpiry(t *testing.T) {
 		t.Fatalf("inspection must not mutate the attempt: %+v, %v", stored, err)
 	}
 }
+
+func TestExpiredRevisionCheckUsesCurrentBackgroundStatus(t *testing.T) {
+	e := newTestEnv(t)
+	admin := e.register("administrator", "admin@example.test", "password-long-enough")
+	orm, err := store.OpenGORMFromDB(e.db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := orm.Create(&cijob.Runner{ID: "runner", RepositoryID: "repository"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	rows := []cijob.Job{
+		{ID: "expired", RunnerID: "runner", Revision: "a", State: "running", Created: 1, Lease: "private-lease", LeaseUntil: 1},
+		{ID: "active", RunnerID: "runner", Revision: "b", State: "running", Created: 1, LeaseUntil: time.Now().Add(time.Hour).Unix()},
+		{ID: "finished", RunnerID: "runner", Revision: "c", State: "failure", Created: 1, LeaseUntil: 1, Finished: 2},
+	}
+	if err := orm.Create(&rows).Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, example := range []struct{ state, id string }{
+		{"queued", "expired"}, {"running", "active"}, {"failure", "finished"},
+	} {
+		got := e.request(http.MethodGet, "/api/v1/admin/background-jobs?queue=revision_checks&state="+example.state, admin, nil)
+		var page backgroundQueue
+		if got.Code != http.StatusOK || json.Unmarshal(got.Body.Bytes(), &page) != nil ||
+			len(page.Jobs) != 1 || page.Jobs[0].ID != example.id || page.Jobs[0].RunnerID != "runner" ||
+			page.Jobs[0].State != example.state || strings.Contains(got.Body.String(), "private-lease") {
+			t.Fatalf("filter %s: %d %s", example.state, got.Code, got.Body)
+		}
+	}
+	var stored cijob.Job
+	if err := orm.Take(&stored, "id = ?", "expired").Error; err != nil || stored.State != "running" || stored.Lease != "private-lease" {
+		t.Fatalf("read changed the stored attempt: %+v (%v)", stored, err)
+	}
+}

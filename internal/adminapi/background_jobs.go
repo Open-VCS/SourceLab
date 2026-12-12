@@ -58,7 +58,7 @@ func (s *server) getBackgroundJobs(w http.ResponseWriter, r *http.Request) {
 			Table("(?) AS pipelines", cijob.PoolRunListing(query, now.Unix())).
 			Select("id, repository_id, runner_id, state, created AS observed_unix")
 	case "revision_checks":
-		query = query.Table((cijob.Job{}).TableName() + " AS jobs").
+		query = s.orm.WithContext(ctx).Table("(?) AS jobs", cijob.RevisionCheckListing(query, now.Unix())).
 			Select("jobs.id, COALESCE(runners.repository_id, '') AS repository_id, jobs.runner_id, jobs.state, jobs.created AS observed_unix").
 			Joins("LEFT JOIN " + (cijob.Runner{}).TableName() + " AS runners ON runners.id = jobs.runner_id")
 	case "merges":
