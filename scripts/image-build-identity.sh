@@ -26,7 +26,7 @@ elif [[ $ref == refs/heads/main ]]; then
   version="$version.$run_number"
 elif [[ $ref == refs/heads/stable ]]; then
   stable=true
-  version=0.1.0-stable
+  version=$(bash "$(dirname "$0")/stable-version.sh" read HEAD)
 fi
 
 revision=$(git rev-parse HEAD)
