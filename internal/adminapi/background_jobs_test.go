@@ -2,6 +2,7 @@ package adminapi
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -97,5 +98,79 @@ func TestBackgroundJobsReadOnlyRedactedAndAdminOnly(t *testing.T) {
 	}
 	if !q.HasMore || len(q.Jobs) != backgroundJobLimit || q.Jobs[0].ID != runs[len(runs)-1].ID || q.Jobs[len(q.Jobs)-1].ID != runs[0].ID {
 		t.Fatalf("unexpected limit/order: %+v", q)
+	}
+}
+
+func TestBackgroundJobsPageByTimeAndID(t *testing.T) {
+	e := newTestEnv(t)
+	admin := e.register("administrator", "admin@example.test", "password-long-enough")
+	orm, err := store.OpenGORMFromDB(e.db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Put the page boundary inside a tie while still spanning distinct times.
+	var runs []cijob.PoolRun
+	var mirrors []mirrorjob.Job
+	for i := 0; i < 56; i++ {
+		id := fmt.Sprintf("job-%02d", i)
+		repo := fmt.Sprintf("repo-%02d", i)
+		timestamp := int64(i / 30)
+		runs = append(runs, cijob.PoolRun{ID: id, RepositoryID: repo, State: "queued", Created: timestamp})
+		mirrors = append(mirrors, mirrorjob.Job{ID: id, RepositoryID: repo, Status: "synced", Enabled: true, NextDue: timestamp})
+	}
+	for _, rows := range []any{&runs, &mirrors} {
+		if err := orm.Create(rows).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	const path = "/api/v1/admin/background-jobs?queue="
+	for _, queue := range []string{"ci", "mirrors"} {
+		t.Run(queue, func(t *testing.T) {
+			var ids []string
+			cursor := ""
+			for range 3 {
+				got := e.request(http.MethodGet, path+queue+cursor, admin, nil)
+				var page backgroundQueue
+				if got.Code != http.StatusOK || json.Unmarshal(got.Body.Bytes(), &page) != nil {
+					t.Fatalf("response %d: %s", got.Code, got.Body)
+				}
+				for _, item := range page.Jobs {
+					ids = append(ids, item.ID)
+				}
+				if page.NextAfter == nil {
+					if page.HasMore {
+						t.Fatal("missing cursor")
+					}
+					break
+				}
+				if !page.HasMore || len(page.Jobs) != backgroundJobLimit {
+					t.Fatalf("uneven page: %+v", page)
+				}
+				cursor = "&after=" + *page.NextAfter
+				if queue == "ci" {
+					mismatch := e.request(http.MethodGet, path+"mirrors"+cursor, admin, nil)
+					if mismatch.Code != http.StatusBadRequest {
+						t.Fatalf("cursor was accepted for the wrong queue: %d %s", mismatch.Code, mismatch.Body)
+					}
+				}
+			}
+			if len(ids) != len(runs) {
+				t.Fatalf("expected %d jobs, got %v", len(runs), ids)
+			}
+			for i, id := range ids {
+				want := i
+				if queue == "ci" {
+					want = len(runs) - 1 - i
+				}
+				if id != runs[want].ID {
+					t.Fatalf("job %d = %s, want %s", i, id, runs[want].ID)
+				}
+			}
+		})
+	}
+	for _, after := range []string{"malformed", strings.Repeat("x", 257)} {
+		if got := e.request(http.MethodGet, path+"ci&after="+after, admin, nil); got.Code != http.StatusBadRequest {
+			t.Fatalf("invalid cursor: %d %s", got.Code, got.Body)
+		}
 	}
 }

@@ -2,6 +2,8 @@ package adminapi
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"net/http"
 	"strings"
 	"time"
@@ -29,6 +31,13 @@ type backgroundQueue struct {
 	Jobs      []backgroundJob `json:"jobs"`
 	SampledAt time.Time       `json:"sampled_at"`
 	HasMore   bool            `json:"has_more"`
+	NextAfter *string         `json:"next_after"`
+}
+
+type backgroundCursor struct {
+	Queue string `json:"queue"`
+	Time  int64  `json:"time"`
+	ID    string `json:"id"`
 }
 
 func (s *server) getBackgroundJobs(w http.ResponseWriter, r *http.Request) {
@@ -80,19 +89,39 @@ func (s *server) getBackgroundJobs(w http.ResponseWriter, r *http.Request) {
 	if state != "" {
 		result = result.Where("queue_jobs.state = ?", state)
 	}
+	// Mirrors are the only queue whose current sort key is ascending.
+	// Include the ID so many jobs sharing one second still page correctly.
+	op, direction := "<", "DESC"
 	if queue == "mirrors" {
-		result = result.Order("queue_jobs.observed_unix ASC, queue_jobs.id ASC")
-	} else {
-		result = result.Order("queue_jobs.observed_unix DESC, queue_jobs.id DESC")
+		op, direction = ">", "ASC"
 	}
+	if after := r.URL.Query().Get("after"); after != "" {
+		if len(after) > 256 {
+			writeError(w, http.StatusBadRequest, "invalid background queue cursor")
+			return
+		}
+		raw, err := base64.RawURLEncoding.DecodeString(after)
+		var cursor backgroundCursor
+		if err != nil || json.Unmarshal(raw, &cursor) != nil || cursor.Queue != queue || cursor.Time < 0 || cursor.ID == "" || len(cursor.ID) > 36 {
+			writeError(w, http.StatusBadRequest, "invalid background queue cursor")
+			return
+		}
+		result = result.Where("(queue_jobs.observed_unix "+op+" ? OR (queue_jobs.observed_unix = ? AND queue_jobs.id "+op+" ?))", cursor.Time, cursor.Time, cursor.ID)
+	}
+	result = result.Order("queue_jobs.observed_unix " + direction + ", queue_jobs.id " + direction)
 	jobs := make([]backgroundJob, 0, backgroundJobLimit)
 	if err := result.Limit(backgroundJobLimit + 1).Scan(&jobs).Error; err != nil {
 		writeInternal(w, err)
 		return
 	}
 	hasMore := len(jobs) > backgroundJobLimit
+	var nextAfter *string
 	if hasMore {
 		jobs = jobs[:backgroundJobLimit]
+		last := jobs[len(jobs)-1]
+		raw, _ := json.Marshal(backgroundCursor{Queue: queue, Time: last.ObservedUnix, ID: last.ID})
+		next := base64.RawURLEncoding.EncodeToString(raw)
+		nextAfter = &next
 	}
-	writeJSON(w, http.StatusOK, backgroundQueue{Jobs: jobs, SampledAt: now, HasMore: hasMore})
+	writeJSON(w, http.StatusOK, backgroundQueue{Jobs: jobs, SampledAt: now, HasMore: hasMore, NextAfter: nextAfter})
 }

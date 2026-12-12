@@ -1,0 +1,45 @@
+import { expect, test } from '@playwright/test';
+
+for (const width of [1440, 390]) {
+  test(`production surface: jobs can be paged and filters reset the cursor at ${width}px`, async ({ page }) => {
+    test.skip(test.info().project.name === 'api', 'Browser fixture test');
+    await page.setViewportSize({ width, height: 850 });
+    await page.emulateMedia({ colorScheme: width === 390 ? 'dark' : 'light' });
+    await page.route('**/api/v1/auth/me', (route) => route.fulfill({
+      json: { user: { id: '00000000-0000-4000-8000-000000000001', username: 'operator', email: 'operator@example.test', is_admin: true } },
+    }));
+    const requests: string[] = [];
+    await page.route('**/api/v1/admin/background-jobs?*', (route) => {
+      const params = new URL(route.request().url()).searchParams;
+      requests.push(params.toString());
+      const pageTwo = params.get('after') === 'second-ci-page';
+      const hasNext = !pageTwo && params.get('queue') === 'ci' && !params.has('q');
+      const id = pageTwo ? 'older-ci-job' : 'first-page-job';
+      return route.fulfill({ json: {
+        jobs: [{ id, repository_id: '', repository: '', runner_id: '', state: 'queued', time_unix: 1700000000 }],
+        sampled_at: '2026-12-12T03:00:00Z', has_more: hasNext, next_after: hasNext ? 'second-ci-page' : null,
+      } });
+    });
+    await page.goto('/admin/background-jobs');
+    await expect(page.getByText('first-page-job')).toBeVisible();
+    await page.getByRole('button', { name: 'Next page' }).click();
+    await expect(page.getByText('older-ci-job')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Next page' })).toBeDisabled();
+    expect(requests.at(-1)).toBe('queue=ci&after=second-ci-page');
+
+    await page.getByRole('button', { name: 'Previous page' }).click();
+    await expect(page.getByText('first-page-job')).toBeVisible();
+    expect(requests.at(-1)).toBe('queue=ci');
+    await page.getByRole('button', { name: 'Next page' }).click();
+    await expect(page.getByText('older-ci-job')).toBeVisible();
+
+    await page.getByRole('searchbox', { name: 'Find a job' }).fill('fixture');
+    await page.getByRole('button', { name: 'Apply filters' }).click();
+    await expect(page.getByText('first-page-job')).toBeVisible();
+    expect(requests.at(-1)).toBe('queue=ci&q=fixture');
+    await expect(page.getByRole('navigation', { name: 'Background jobs pages' })).toHaveCount(0);
+    await page.getByLabel('Queue', { exact: true }).selectOption('mirrors');
+    await expect.poll(() => requests.at(-1)).toBe('queue=mirrors');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+  });
+}
