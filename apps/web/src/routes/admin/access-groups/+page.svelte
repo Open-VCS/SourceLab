@@ -68,13 +68,15 @@
   }
 
   function clearEditor(): void {
+    // The native close event is queued; preserve a newly reopened editor.
+    if (dialog?.open) return;
     ownerRequest?.abort();
     draft = null;
     editorError = '';
   }
 
   async function openEditor(team: AdminAccessGroup, action: 'rename' | 'owner'): Promise<void> {
-    if (saving || draft) return;
+    if (saving || dialog?.open) return;
     ownerRequest?.abort();
     draft = { team, action };
     name = team.name;
