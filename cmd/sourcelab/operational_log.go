@@ -105,7 +105,8 @@ func (l operationalLog) mirrorFailed(status string) {
 		"git_tree_unsupported", "local_read_failed", "local_tip_unavailable",
 		"local_checkout_failed", "local_empty_directory_conflict",
 		"local_manifest_unsupported_node", "local_manifest_path_conflict",
-		"local_manifest_failed", "local_snapshot_failed":
+		"local_manifest_failed", "local_snapshot_failed", "local_publish_failed",
+		"local_publish_candidate_failed", "local_publish_push_unconfirmed", "local_publish_unverified":
 	default:
 		status = "sync_failed"
 	}
