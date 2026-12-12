@@ -100,7 +100,7 @@ func (s *Service) Run(ctx context.Context, onError func()) {
 func (s *Service) once(ctx context.Context) (bool, error) {
 	db := s.db.WithContext(ctx).Session(&gorm.Session{Logger: logger.Discard})
 	now := s.now().Unix()
-	const due = "((state = 'queued' AND due_at <= ?) OR (state = 'sending' AND lease_until <= ?))"
+	const due = "((state = 'queued' AND due_at <= ?) OR (" + expiredDeliveryLease + "))"
 	var d Delivery
 	err := db.Where(due, now, now).Order("due_at, id").Take(&d).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
