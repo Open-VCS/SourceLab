@@ -868,9 +868,15 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 }
 
 func shutdownHTTP(server *http.Server) error {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	// A connection waiting for its first header can remain active until
+	// ReadHeaderTimeout. Leave time for net/http to observe it closing.
+	budget := max(5*time.Second, server.ReadHeaderTimeout+2*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), budget)
 	defer cancel()
-	return server.Shutdown(ctx)
+	if err := server.Shutdown(ctx); err != nil {
+		return fmt.Errorf("drain HTTP connections: %w", err)
+	}
+	return nil
 }
 
 func mountLoreAuth(mux *http.ServeMux, service *loreauth.Service) {
