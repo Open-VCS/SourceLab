@@ -114,6 +114,9 @@ func cmdScheduledBackup(ctx context.Context, cfg config, args []string, stdout i
 	if len(args) != 2 || args[0] != "run" || args[1] != "--offline" {
 		return fmt.Errorf("%w: scheduled-backup due | status | run --offline", errUsage)
 	}
+	if usesAWSLoreStorage(cfg) {
+		return errAWSLoreFullBackup
+	}
 	unlock, err := backup.Lock(cfg.configurationPath + ".backup-service.lock")
 	if errors.Is(err, backup.ErrBusy) {
 		return errors.New("cannot run a full backup while SourceLab is running; stop the service and wait for Lore to exit")

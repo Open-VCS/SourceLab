@@ -185,7 +185,7 @@ var Schema = slices.Concat([]Setting{
 	{Key: ConfigurationAuditRetentionDaysKey, Label: "Configuration change history retention", Description: "Permanently deletes confirmed configuration history entries older than this many days. Zero keeps all entries. Pending and unconfirmed writes and all other logs are untouched.", Constraints: "0–3650 days; 0 retains history indefinitely.", Default: int64(0), Env: []string{"SOURCELAB_CONFIGURATION_AUDIT_RETENTION_DAYS"}, Editable: true, Validate: integerRange(0, 3650)},
 	{Key: "logging.lore_otlp_queue_size", Label: "Lore telemetry queue size", Description: "Number of records allowed in the Lore telemetry export queue.", Constraints: "1–2147483647 records.", Default: int64(2048), Env: []string{"SOURCELAB_LORE_OTLP_QUEUE_SIZE"}, Restart: true, Editable: true, Validate: integerRange(1, 2147483647)},
 	{Key: "logging.lore_otlp_timeout_millis", Label: "Lore telemetry timeout", Description: "Maximum wait for a single telemetry export attempt.", Constraints: "1–2147483647 milliseconds.", Default: int64(10000), Env: []string{"SOURCELAB_LORE_OTLP_TIMEOUT_MILLIS"}, Restart: true, Editable: true, Validate: integerRange(1, 2147483647)},
-}, backupSettings, databaseBackupSettings, packageSettings, registrySettings, previewPluginSettings(),
+}, loreStorageSettings, backupSettings, databaseBackupSettings, packageSettings, registrySettings, previewPluginSettings(),
 	webOIDCSettings(), smtpSettings(), registrationEmailSettings, webPolicySettings())
 
 var dnsHost = regexp.MustCompile(`^[A-Za-z0-9_.-]+$`)
@@ -386,6 +386,9 @@ func validateSigningPEM(v any) error {
 // or opening certificate files. Startup components still check that the paths
 // and external addresses really work when bringing up the service.
 func ValidateRuntime(values map[string]any) error {
+	if err := validateLoreStorage(values); err != nil {
+		return err
+	}
 	if err := validateSMTP(values); err != nil {
 		return err
 	}

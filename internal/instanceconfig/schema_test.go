@@ -125,3 +125,29 @@ func TestSnapshotExplainsEveryReadOnlySettingWithoutRevealingSecrets(t *testing.
 		}
 	}
 }
+
+func TestAWSLoreStorageSettings(t *testing.T) {
+	values := map[string]any{"lore_storage.backend": "aws"}
+	if err := ValidateRuntime(values); err == nil || !strings.Contains(err.Error(), "s3_bucket") {
+		t.Fatalf("incomplete AWS settings: %v", err)
+	}
+	for k, v := range map[string]string{
+		"s3_bucket": "lore-fixtures", "s3_region": "us-east-1", "dynamodb_region": "us-east-1",
+		"fragments_table": "lore-fragments", "fragment_state_table": "lore-state",
+		"mutable_table": "lore-mutable", "locks_table": "lore-locks",
+	} {
+		values["lore_storage."+k] = v
+	}
+	if err := ValidateRuntime(values); err != nil {
+		t.Fatal(err)
+	}
+	values["backups.enabled"] = true
+	values["backups.scope"] = "full"
+	if err := ValidateRuntime(values); err == nil || !strings.Contains(err.Error(), "full scheduled backups") {
+		t.Fatalf("incompatible backup schedule: %v", err)
+	}
+	values["backups.scope"] = "database"
+	if err := ValidateRuntime(values); err != nil {
+		t.Fatal(err)
+	}
+}

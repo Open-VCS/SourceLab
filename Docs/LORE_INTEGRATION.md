@@ -367,3 +367,6 @@ separate.
 
 Set `authentication.lore_device_credential_lifetime_hours` in TOML or
 override it with `SOURCELAB_LORE_DEVICE_CREDENTIAL_LIFETIME_HOURS`.
+
+For a new deployment with native Lore repository data on S3 and DynamoDB,
+see [Lore object storage](LORE_OBJECT_STORAGE.md).
