@@ -210,6 +210,16 @@ cannot proxy QUIC, so UDP 41337 must reach loreserver directly.
 
 ## Source file viewing
 
+The **Code** directory view follows the default Lore branch or the branch
+selected in the Code branch picker. While the tab is visible, SourceLab checks
+the native branch tip every 15 seconds and refreshes the listing and revision
+summary only when it has changed. It keeps your current folder and checks
+again when you return to a hidden tab.
+
+Opening a file or following an exact-revision link keeps that snapshot fixed.
+To resume following the branch, select it again in the Code branch picker.
+Git mirror changes appear once they have been synced into Lore.
+
 The repository browser opens text files with line numbers and syntax
 highlighting for recognized languages. Click a line number to select a line,
 or Shift-click to extend the selection. A permalink pins the path and selected

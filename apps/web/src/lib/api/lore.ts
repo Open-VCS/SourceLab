@@ -318,13 +318,13 @@ export async function fetchRepositoryBranches(repoId: string) {
   );
 }
 
-export async function fetchBranchCatalog(repoId: string, include = '') {
+export async function fetchBranchCatalog(repoId: string, include = '', signal?: AbortSignal) {
   const params = include ? `?${new URLSearchParams({ include })}` : '';
   return z.object({
     branches: z.array(repositoryBranchSchema),
     default_id: z.string(),
     can_publish: z.boolean(),
-  }).parse(await requestJson(`/api/v1/repos/${encodeURIComponent(repoId)}/branch-catalog${params}`, { cache: 'no-store' }));
+  }).parse(await requestJson(`/api/v1/repos/${encodeURIComponent(repoId)}/branch-catalog${params}`, { cache: 'no-store', signal }));
 }
 
 const branchTipSchema = z.object({ revision: z.string(), summary: z.string(), committed_at: z.string() });
