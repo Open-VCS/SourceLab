@@ -38,3 +38,12 @@ format. Separate or filter JSON records by their SourceLab `event` field in
 a log collector. Command output, exit codes, and HTTP readiness responses
 are unchanged. Under the default text mode, some daemon event messages have
 new wording and omit previously printed endpoint, job, and error details.
+
+## Readiness during startup and shutdown
+
+Use `/health` for HTTP liveness and `/ready` to decide whether to route
+applications to SourceLab. In the production server, readiness requires the
+database, completed startup and a successful live probe of the native Lore
+child. A check in progress reports 503 if the server starts shutting down
+or the child stops being ready before that check completes. This does not
+drain traffic or provide a maintenance or backup lock.
