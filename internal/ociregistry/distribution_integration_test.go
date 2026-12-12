@@ -2,17 +2,11 @@ package ociregistry_test
 
 import (
 	"context"
-	"crypto/ecdsa"
-	"crypto/elliptic"
-	"crypto/rand"
 	"crypto/sha256"
-	"crypto/x509"
-	"crypto/x509/pkix"
 	"encoding/base64"
 	"encoding/pem"
 	"fmt"
 	"io"
-	"math/big"
 	"net"
 	"net/http"
 	"os"
@@ -22,34 +16,25 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Open-VCS/SourceLab/internal/ociregistry"
 	"github.com/golang-jwt/jwt/v5"
 )
 
-// TestDistributionRepositoryScope evaluates the upstream operation boundary,
-// not SourceLab ACLs. All data, keys and loopback listeners are disposable.
+// TestDistributionRepositoryScope exchanges tokens through SourceLab's live
+// ACL query, then evaluates the operation boundary in the upstream engine.
+// All data, keys, and listeners are disposable.
 func TestDistributionRepositoryScope(t *testing.T) {
 	binary := os.Getenv("SOURCELAB_TEST_DISTRIBUTION")
 	if binary == "" {
 		t.Skip("SOURCELAB_TEST_DISTRIBUTION is not set")
 	}
-	const origin = "https://registry.example.test"
+	const origin = registryOrigin
 	const realm = "https://forge.example.test/api/registry/token"
-	const issuer = "sourcelab-registry-test"
+	const issuer = ociregistry.IssuerName
 	work := t.TempDir()
-	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
+	key, der := signingIdentity(t)
+	exchange, _ := registryExchange(t, key, der)
 	now := time.Now()
-	cert := &x509.Certificate{
-		SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: issuer},
-		NotBefore: now.Add(-time.Minute), NotAfter: now.Add(time.Hour),
-		KeyUsage: x509.KeyUsageDigitalSignature, BasicConstraintsValid: true, IsCA: true,
-	}
-	der, err := x509.CreateCertificate(rand.Reader, cert, cert, &key.PublicKey, key)
-	if err != nil {
-		t.Fatal(err)
-	}
 	pemFile := filepath.Join(work, "issuer.pem")
 	if err := os.WriteFile(pemFile, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0600); err != nil {
 		t.Fatal(err)
@@ -156,7 +141,7 @@ http:
 		t.Fatalf("unexpected Bearer challenge: %s", challenge)
 	}
 
-	const a, b = "team-a/project/image", "team-b/project/image"
+	const a, b = imageA, imageB
 	sign := func(name, audience string, actions ...string) string {
 		t.Helper()
 		token := jwt.NewWithClaims(jwt.SigningMethodES256, jwt.MapClaims{
@@ -171,9 +156,9 @@ http:
 		}
 		return signed
 	}
-	pushA := sign(a, origin, "pull", "push")
-	pullA := sign(a, origin, "pull")
-	pushB := sign(b, origin, "pull", "push")
+	pushA := exchangedToken(t, exchange, "alice", "repository:"+a+":pull,push")
+	pullA := exchangedToken(t, exchange, "reader", "repository:"+a+":pull,push")
+	pushB := exchangedToken(t, exchange, "bob", "repository:"+b+":pull,push", "repository:"+a+":pull", "registry:catalog:*")
 	const blob = `{"architecture":"amd64","os":"linux","rootfs":{"type":"layers","diff_ids":[]}}`
 	digest := fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(blob)))
 	uploadPath := "/v2/" + a + "/blobs/uploads/"
