@@ -139,7 +139,7 @@ log('Server is ready');
 log(`Starting frontend development server on port ${WEB_PORT}...`);
 webProc = spawnProcessGroup('npm', [
   '--prefix', 'apps/web', 'run', 'dev', '--', '--port', WEB_PORT, '--host', '127.0.0.1',
-]);
+], { SOURCELAB_API_PORT: API_PORT });
 
 // Wait for frontend readiness
 log('Waiting for frontend to be ready...');

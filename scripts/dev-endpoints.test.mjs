@@ -14,16 +14,18 @@ for (const port of ['8080', '18080']) {
   });
 }
 
-// Run with a default just dev instance using node --test scripts/dev-endpoints.test.mjs
-// and SOURCELAB_TEST_DEV_LIVE=1 to verify the URLs served by the running application.
+// Run against just dev with SOURCELAB_TEST_DEV_LIVE=1 and the same SOURCELAB_API_BIND.
 test('live dev discovery, signing keys and Vite', { skip: process.env.SOURCELAB_TEST_DEV_LIVE !== '1' }, async () => {
-  const api = 'http://127.0.0.1:8080';
+  const apiPort = process.env.SOURCELAB_API_BIND?.split(':')[1] || '8080';
+  const api = devEndpoints(apiPort, '5173').SOURCELAB_LORE_AUTH_DISCOVERY_ISSUER;
   async function get(url) {
     const response = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(5000) });
     assert.equal(response.status, 200, url);
     return response;
   }
-  await get(api + '/ready');
+  const ready = await (await get(api + '/ready')).json();
+  const proxied = await (await get('http://127.0.0.1:5173/ready')).json();
+  assert.deepEqual(proxied, ready);
   const discovery = await (await get(api + '/.well-known/openid-configuration')).json();
   assert.equal(discovery.issuer, api);
   assert.equal(discovery.jwks_uri, api + '/.well-known/jwks.json');
