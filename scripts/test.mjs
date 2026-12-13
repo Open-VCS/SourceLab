@@ -8,6 +8,7 @@
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
+import { parseVitest } from './vitest-report.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -22,43 +23,12 @@ function runCapture(cmd, args, opts = {}) {
       cwd: opts.cwd,
     });
     let stdout = '';
-    let stderr = '';
-    proc.stdout.on('data', (d) => { const s = d.toString(); stdout += s; process.stdout.write(d); });
-    proc.stderr.on('data', (d) => { const s = d.toString(); stderr += s; process.stderr.write(d); });
+    proc.stdout.setEncoding('utf8');
+    proc.stdout.on('data', (d) => { stdout += d; process.stdout.write(d); });
+    proc.stderr.on('data', (d) => process.stderr.write(d));
     proc.on('close', (code) => resolve({ code: code ?? 1, stdout }));
     proc.on('error', () => resolve({ code: 1, stdout }));
   });
-}
-
-/**
- * Parse vitest output for per-test failures and pass/fail totals.
- *
- * With --reporter=verbose each test gets a line:
- *   ✓ suite > test (2ms)
- *   ✗ suite > failing test (3ms)
- *
- * Summary:
- *   Tests  2 failed | 5 passed (7 tests)
- */
-function parseVitest(stdout) {
-  const failedTests = [];
-  let passed = 0;
-  let failed = 0;
-
-  for (const line of stdout.split('\n')) {
-    const fm = line.match(/^\s*[✗×✘]\s+(.+?)(?:\s+\([\d.]+ms\))?\s*$/);
-    if (fm) {
-      failedTests.push(fm[1].trim());
-    }
-
-    const sm = line.match(/Tests\s+(\d+)\s+failed.*?(\d+)\s+passed/);
-    if (sm) {
-      failed = parseInt(sm[1], 10);
-      passed = parseInt(sm[2], 10);
-    }
-  }
-
-  return { passed, failed, failedTests };
 }
 
 /**
@@ -198,17 +168,15 @@ for (const s of suites) {
 
 log('───────────────────────────────────────────────────────────');
 log(
-  `${'Total'.padEnd(30)} ${String(totalPassed).padStart(6)}    ${String(totalFailed).padStart(6)}`,
+  `${'Counted tests'.padEnd(30)} ${String(totalPassed).padStart(6)}    ${String(totalFailed).padStart(6)}`,
 );
 log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
 
-const grandTotal = totalPassed + totalFailed;
 if (exitCode === 0) {
-  log(`All ${grandTotal} ${plural(grandTotal, 'test')} passed ✓`);
+  log('All test suites passed ✓');
 } else {
-  log(
-    `${totalFailed} ${plural(totalFailed, 'test')} failed out of ${grandTotal} total`,
-  );
+  const failedSuites = suites.filter((suite) => suite.code !== 0 || suite.failed > 0);
+  log(`Failed suites: ${failedSuites.map((suite) => suite.label).join(', ')}`);
 }
 
 process.exit(exitCode);
