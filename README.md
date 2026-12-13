@@ -84,6 +84,14 @@ Set `SOURCELAB_TEST_LORE` and `SOURCELAB_TEST_LORESERVER` for tests that use act
 native clients and server binaries. See the [deployment guide](Docs/DEPLOYMENT.md)
 for source builds and verification.
 
+Open `http://127.0.0.1:5173` for the Vite frontend. `just dev` starts both
+servers, even when `SOURCELAB_API_BIND` sets a different backend port. If you
+start Vite and the backend separately, set `SOURCELAB_API_PORT` for Vite and
+`SOURCELAB_PUBLIC_URL=http://127.0.0.1:5173` for the local backend. An explicit
+`SOURCELAB_ALLOWED_ORIGINS` (or `security.allowed_origins` in TOML) replaces the
+public URL fallback. It must contain the exact frontend origin. Restart the
+backend after changing it. Do not add a development origin to production.
+
 Run `just test` for the development checks. Playwright starts and stops its own
 Vite server and does not require a running backend. Install Playwright Chromium
 from `apps/web` with `npx playwright install chromium` and prepare the pinned Rust
