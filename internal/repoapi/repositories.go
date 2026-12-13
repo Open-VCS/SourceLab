@@ -348,14 +348,26 @@ func (s *Server) createRepository(w http.ResponseWriter, r *http.Request) {
 // Lore server and binds the workspace to that remote. Web commits and native
 // clients therefore share one repository rather than independent copies.
 func (s *Server) provisionRemoteRepository(ctx context.Context, repo *repository, workspace, loreID string) error {
+	token, err := s.remoteRepositoryCreationToken(ctx, repo.OwnerID)
+	if err != nil {
+		return err
+	}
+	return s.provisionRemoteRepositoryWithToken(ctx, repo, workspace, loreID, token)
+}
+
+func (s *Server) remoteRepositoryCreationToken(ctx context.Context, actor string) (string, error) {
+	token, err := s.accessToken(ctx, actor)
+	if err != nil {
+		return "", &apiError{status: http.StatusServiceUnavailable, message: "native Lore credential unavailable"}
+	}
+	return token, nil
+}
+
+func (s *Server) provisionRemoteRepositoryWithToken(ctx context.Context, repo *repository, workspace, loreID, token string) error {
 	if !validLoreRemoteName(repo.LoreRemoteName) {
 		return &apiError{status: http.StatusUnprocessableEntity, message: "invalid Lore remote name"}
 	}
 	args := []string{"repository", "create", "--id", loreID}
-	token, err := s.accessToken(ctx, repo.OwnerID)
-	if err != nil {
-		return &apiError{status: http.StatusServiceUnavailable, message: "native Lore credential unavailable"}
-	}
 	if token != "" {
 		args = append([]string{"--access-token", token}, args...)
 	}
