@@ -81,7 +81,7 @@ func (s *Server) registerCIPool(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE "+runner+"/{runner_id}", s.revokeCIPoolRunner)
 	const run = "/api/v1/repos/{repo_id}/ci-pipelines"
 	mux.HandleFunc("GET "+run, s.listCIPoolRuns)
-	mux.HandleFunc("GET "+run+"/history", s.listCIPoolRunHistory)
+	mux.HandleFunc("GET /api/v1/repos/{repo_id}/ci-pipeline-history", s.listCIPoolRunHistory)
 	mux.HandleFunc("POST "+run, s.createCIPoolRun)
 	mux.HandleFunc("POST "+run+"/{run_id}/cancel", s.cancelCIPoolRun)
 }

@@ -62,6 +62,13 @@ func TestOfficialLoreProjectRunnerPool(t *testing.T) {
 	if json.Unmarshal(body, &run) != nil || run.ID == "" || run.State != "queued" || run.RunnerID != "" || run.Revision != pin {
 		t.Fatalf("manual pipeline did not queue verified immutable input")
 	}
+	var history struct {
+		Items []struct{ ID, Revision, State string }
+	}
+	if b := admin(http.MethodGet, "/ci-pipeline-history", nil, 200); json.Unmarshal(b, &history) != nil ||
+		len(history.Items) != 1 || history.Items[0].ID != run.ID || history.Items[0].Revision != pin || history.Items[0].State != "queued" {
+		t.Fatalf("full repository router did not return the pinned pipeline history: %s", b)
+	}
 	// A new native push must not replace the manually requested exact source.
 	d.seed(t, repo, ".sourcelab-ci.yml", []byte("version: 1\nsteps:\n  - [printf, advanced-unexpected-message]\n"))
 	second := d.seed(t, repo, "input.txt", []byte("new branch tip"))

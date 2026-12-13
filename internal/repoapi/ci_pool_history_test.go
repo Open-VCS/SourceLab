@@ -3,6 +3,7 @@ package repoapi
 import (
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"testing"
 	"time"
 
@@ -11,8 +12,13 @@ import (
 
 func TestManualPipelineHistoryPaging(t *testing.T) {
 	f := newCISharedAdminFixture(t)
+	// Exercise the production route table as well as the paged data.
+	// A /ci-pipelines/history subpath collides with this by-path route.
+	f.mux.HandleFunc("GET /api/v1/repos/by-path/{owner}/{slug}", func(http.ResponseWriter, *http.Request) {})
 	f.s.registerCIPool(f.mux)
-	path := "/api/v1/repos/" + f.repoID + "/ci-pipelines"
+	base := "/api/v1/repos/" + f.repoID
+	path := base + "/ci-pipelines"
+	history := base + "/ci-pipeline-history"
 	now := time.Now().Unix()
 	add := func(i int, repo string) {
 		t.Helper()
@@ -30,9 +36,9 @@ func TestManualPipelineHistoryPaging(t *testing.T) {
 	}
 	add(100, f.siblingID)
 	admin := f.seed.OwnerID
-	f.request(t, "GET", path+"/history", "", nil, 401)
-	f.request(t, "GET", path+"/history", f.seed.OutsiderID, nil, 403)
-	f.request(t, "GET", path+"/history?before=bad", admin, nil, 400)
+	f.request(t, "GET", history, "", nil, 401)
+	f.request(t, "GET", history, f.seed.OutsiderID, nil, 403)
+	f.request(t, "GET", history+"?before=bad", admin, nil, 400)
 	var legacy []ciPoolRunView
 	if err := json.Unmarshal([]byte(f.request(t, "GET", path, admin, nil, 200)), &legacy); err != nil || len(legacy) != 30 {
 		t.Fatalf("legacy history is not a bounded array: %d, %v", len(legacy), err)
@@ -41,7 +47,7 @@ func TestManualPipelineHistoryPaging(t *testing.T) {
 	next := 65
 	for _, want := range []int{30, 30, 5} {
 		var page ciPoolHistoryPage
-		raw := f.request(t, "GET", path+"/history?before="+cursor, admin, nil, 200)
+		raw := f.request(t, "GET", history+"?before="+cursor, admin, nil, 200)
 		if err := json.Unmarshal([]byte(raw), &page); err != nil || len(page.Items) != want || (page.Before != "") != (want == 30) {
 			t.Fatalf("invalid history page (%v): %s", err, raw)
 		}

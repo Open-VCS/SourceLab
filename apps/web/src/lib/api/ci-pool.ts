@@ -82,7 +82,7 @@ export async function fetchManualPipelineHistory(repositoryId: string, before: s
   const result = z.object({
     items: z.array(pipeline).max(30),
     next_before: z.string().min(1).max(72).optional(),
-  }).parse(await requestJson(`${pipelines(repositoryId)}/history${query}`, { cache: 'no-store', signal }));
+  }).parse(await requestJson(`${repositoryEndpoint(repositoryId, 'ci-pipeline-history')}${query}`, { cache: 'no-store', signal }));
   return { ...result, items: result.items.map((row) => assertRepository(repositoryId, row)) };
 }
 
