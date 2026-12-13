@@ -174,11 +174,14 @@
       <p role="alert">Could not load the selected queue page.</p>
       <button class="retry" type="button" onclick={() => { refresh += 1; }}>Try again</button>
     {:else if snapshot}
+      {#if snapshot.scheduling_paused}
+        <p>New mirror runs are paused by instance policy. Existing runs may still be finishing.</p>
+      {/if}
       <p role="status">Collected <time datetime={snapshot.sampled_at}>{date.format(new Date(snapshot.sampled_at))} UTC</time>.</p>
       {#if snapshot.jobs.length === 0}
         <p>{search || statusFilter ? 'No jobs match these filters.' : 'No jobs recorded in this queue.'}</p>
       {:else}
-        <p>{queue === 'mirrors' ? 'Mirrors nearest their scheduled run appear first.' : 'Newest jobs appear first.'}</p>
+        <p>{queue === 'mirrors' ? 'Mirrors are ordered by their saved schedule.' : 'Newest jobs appear first.'}</p>
         <ul aria-label={queues[queue]}>
           {#each snapshot.jobs as job (job.id)}
             <li>
@@ -189,7 +192,7 @@
                 {#if queue === 'ci' || queue === 'revision_checks'}
                   <div><dt>Runner</dt><dd>{#if job.runner_id}<code>{job.runner_id}</code>{:else}Not assigned{/if}</dd></div>
                 {/if}
-                <div><dt>{queue === 'mirrors' ? 'Next scheduled time' : 'Created'}</dt><dd>{queue === 'mirrors' && job.state === 'disabled' ? 'Not scheduled' : timeLabel(job.time_unix)}</dd></div>
+                <div><dt>{queue === 'mirrors' ? 'Next scheduled time' : 'Created'}</dt><dd>{queue === 'mirrors' && job.state === 'disabled' ? 'Not scheduled' : snapshot.scheduling_paused ? 'Paused' : timeLabel(job.time_unix)}</dd></div>
               </dl>
             </li>
           {/each}

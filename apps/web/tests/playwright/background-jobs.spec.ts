@@ -9,6 +9,7 @@ for (const width of [1440, 390]) {
       json: { user: { id: '00000000-0000-4000-8000-000000000001', username: 'operator', email: 'operator@example.test', is_admin: true } },
     }));
     const requests: string[] = [];
+    let schedulingPaused = false;
     await page.route('**/api/v1/admin/background-jobs?*', (route) => {
       const params = new URL(route.request().url()).searchParams;
       requests.push(params.toString());
@@ -18,6 +19,7 @@ for (const width of [1440, 390]) {
       return route.fulfill({ json: {
         jobs: [{ id, repository_id: '', repository: '', runner_id: '', state: params.get('state') ?? 'queued', time_unix: 1700000000 }],
         sampled_at: '2026-12-12T03:00:00Z', has_more: hasNext, next_after: hasNext ? 'second-ci-page' : null,
+        ...(params.get('queue') === 'mirrors' && schedulingPaused ? { scheduling_paused: true } : {}),
       } });
     });
     await page.goto('/admin/background-jobs');
@@ -49,6 +51,19 @@ for (const width of [1440, 390]) {
     );
     await expect(diagnostic).toBeVisible();
     await expect(diagnostic).toHaveAttribute('title', stageFailure);
+    schedulingPaused = true;
+    const refreshJobs = page.getByRole('button', { name: 'Refresh jobs' });
+    const policyNotice = page.getByText('New mirror runs are paused by instance policy.', { exact: false });
+    await refreshJobs.click();
+    await expect(policyNotice).toBeVisible();
+    await expect(diagnostic).toBeVisible();
+    const scheduled = page.getByRole('list', { name: 'Repository mirrors' }).locator('dd').last();
+    await expect(scheduled).toHaveText('Paused');
+    schedulingPaused = false;
+    await refreshJobs.click();
+    await expect(policyNotice).toHaveCount(0);
+    await expect(scheduled).toHaveText(/UTC$/);
+
     await page.getByLabel('Queue', { exact: true }).selectOption('webhooks');
     await expect.poll(() => requests.at(-1)).toBe('queue=webhooks');
     const status = page.getByRole('combobox', { name: 'Status' });
