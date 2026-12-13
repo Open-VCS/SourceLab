@@ -180,7 +180,7 @@ func (e localMirrorEndpoint) Publish(ctx context.Context, expected string, sourc
 	defer cleanup()
 	rows, err := e.server.mergeLore(ctx, dir, "", true, "branch", "list")
 	if err != nil || !hasMergeBranch(rows, e.branch, expected) {
-		return "", mirrorjob.ErrLocalCandidateFailed
+		return "", errors.Join(mirrorjob.ErrLocalCandidateFailed, mirrorbridge.ErrLoreCandidatePinned)
 	}
 	candidate, err := mirrorbridge.LoreCandidateFromSnapshot(ctx, e.binary, dir, expected, source, old, nil)
 	if err != nil {

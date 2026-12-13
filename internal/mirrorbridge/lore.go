@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
-	"github.com/Open-VCS/SourceLab/internal/processlease"
 	"io"
 	"io/fs"
 	"math"
@@ -15,12 +14,21 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/Open-VCS/SourceLab/internal/processlease"
 )
 
 var (
 	ErrLoreManifestMetadata = errors.New("native Lore did not provide a verified tree manifest")
 	ErrLoreManifestNode     = errors.New("native Lore tree contains an unsupported node type")
 	ErrLoreManifestPaths    = errors.New("native Lore tree contains incompatible paths")
+)
+
+var (
+	ErrLoreCandidatePinned = errors.New("candidate pinned checkout failed")
+	ErrLoreCandidateStage  = errors.New("candidate staging failed")
+	ErrLoreCandidateCommit = errors.New("candidate commit failed")
+	ErrLoreCandidateVerify = errors.New("candidate verification failed")
 )
 
 const zeroLore = "0000000000000000000000000000000000000000000000000000000000000000"
@@ -437,8 +445,15 @@ func LoreReplayCandidate(ctx context.Context, binary, dir, parent string, source
 	return result, current, err
 }
 
-func loreCandidate(ctx context.Context, binary, dir, parent string, source Snapshot, preflight *Snapshot, env []string, replay *loreReplayOptions) (Result, error) {
-	var result Result
+func loreCandidate(ctx context.Context, binary, dir, parent string, source Snapshot, preflight *Snapshot, env []string, replay *loreReplayOptions) (result Result, failure error) {
+	// Only fixed stage markers leave the job as status codes. Raw native
+	// output and local paths must not enter job records or logs.
+	var phase error
+	defer func() {
+		if failure != nil && phase != nil {
+			failure = errors.Join(phase, failure)
+		}
+	}()
 	files, err := source.validated()
 	if err != nil {
 		return result, err
@@ -465,6 +480,7 @@ func loreCandidate(ctx context.Context, binary, dir, parent string, source Snaps
 	if parent != "" && !validRevision(parent, 64) {
 		return result, errors.New("Lore destination requires a full expected parent")
 	}
+	phase = ErrLoreCandidatePinned
 	stat, err := loreStatus(ctx, binary, dir, env)
 	if err != nil {
 		return result, err
@@ -500,6 +516,7 @@ func loreCandidate(ctx context.Context, binary, dir, parent string, source Snaps
 	if before == digest {
 		return Result{parent, digest, false}, nil
 	}
+	phase = ErrLoreCandidateStage
 	var dirs []string
 	dirSet := make(map[string]bool)
 	for _, d := range base.loreDirs {
@@ -563,6 +580,7 @@ func loreCandidate(ctx context.Context, binary, dir, parent string, source Snaps
 	if !confirmed(events) {
 		return result, errors.New("Lore stage did not complete")
 	}
+	phase = ErrLoreCandidateCommit
 	events, err = loreCLI(ctx, binary, dir, env, true, "commit", "--", message)
 	if err != nil {
 		return result, err
@@ -582,6 +600,7 @@ func loreCandidate(ctx context.Context, binary, dir, parent string, source Snaps
 		}
 		revision = c.Revision
 	}
+	phase = ErrLoreCandidateVerify
 	candidate, err := loreSnapshot(ctx, binary, dir, revision, verification, env, true, base)
 	if err != nil {
 		return result, err
