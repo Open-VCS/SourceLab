@@ -13,8 +13,9 @@ import (
 const ciPoolHistoryPageSize = 30
 
 type ciPoolHistoryPage struct {
-	Items  []ciPoolRunView `json:"items"`
-	Before string          `json:"next_before,omitempty"`
+	Items          []ciPoolRunView `json:"items"`
+	Before         string          `json:"next_before,omitempty"`
+	DispatchPaused bool            `json:"dispatch_paused,omitempty"`
 }
 
 func (s *Server) listCIPoolRuns(w http.ResponseWriter, r *http.Request) {
@@ -46,7 +47,7 @@ func (s *Server) writeCIPoolHistory(w http.ResponseWriter, r *http.Request, page
 		fail(w, r, http.StatusServiceUnavailable, "could not list manual pipelines")
 		return
 	}
-	page := ciPoolHistoryPage{}
+	page := ciPoolHistoryPage{DispatchPaused: s.ciRunnerClaimsPaused()}
 	if len(rows) > ciPoolHistoryPageSize {
 		rows = rows[:ciPoolHistoryPageSize]
 		last := rows[len(rows)-1]

@@ -53,6 +53,7 @@ for (const { width, theme } of [{ width: 390, theme: 'dark' }, { width: 1440, th
 
     let active = false;
     let runState = '';
+    let dispatchPaused = true;
     let failQueue = true;
     let branchReads = 0;
     await page.route(`${api}/ci-pool-runners**`, (route) => {
@@ -68,7 +69,7 @@ for (const { width, theme } of [{ width: 390, theme: 'dark' }, { width: 1440, th
       active = true;
       return route.fulfill({ status: 201, json: { ...runner, token } });
     });
-    await page.route(`${api}/ci-pipeline-history`, (route) => route.fulfill({ json: { items: runState ? [{
+    await page.route(`${api}/ci-pipeline-history`, (route) => route.fulfill({ json: { dispatch_paused: dispatchPaused, items: runState ? [{
       ...run, state: runState, runner_id: runState === 'success' ? runner.id : undefined,
       attempts: runState === 'success' ? 1 : 0, finished_at: runState === 'success' ? run.created_at + 30 : 0,
     }] : [] } }));
@@ -117,6 +118,11 @@ for (const { width, theme } of [{ width: 390, theme: 'dark' }, { width: 1440, th
     if (width === 390) await mobileMenu.click();
     await navigation.getByRole('link', { name: 'Pipelines', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Pipelines', exact: true })).toBeVisible();
+    const dispatchNotice = page.getByText('New runner assignments are paused by instance policy.', { exact: false });
+    await expect(dispatchNotice).toBeVisible();
+    dispatchPaused = false;
+    await page.getByRole('button', { name: 'Refresh pipelines' }).click();
+    await expect(dispatchNotice).toHaveCount(0);
     await expect(page.getByRole('combobox', { name: 'Branch', exact: true })).toHaveValue(a.id);
     await page.getByRole('combobox', { name: 'Branch', exact: true }).selectOption(b.id);
     await expect(page.getByText(b.revision, { exact: true })).toBeVisible();

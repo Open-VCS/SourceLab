@@ -3,6 +3,7 @@
   import { executorLabels, parseRunnerTags, type RunnerExecutor } from '$lib/api/shared-ci';
   import { fetchBranchCatalog, fetchBranchTip, type RepositoryBranch } from '$lib/api/lore';
   import { branchName } from '$lib/repositories/branches';
+  import RunnerDispatchNotice from '$lib/ci/RunnerDispatchNotice.svelte';
   import SettingsSection from '../settings/SettingsSection.svelte';
   import '$lib/ci/runner-controls.css';
 
@@ -27,6 +28,7 @@
   let retrying = $state('');
   let notice = $state('');
   let historyLoading = $state(true);
+  let dispatchPaused = $state(false);
   let branchLoading = $state(true);
   let pinLoading = $state(false);
   let submitting = $state(false);
@@ -48,6 +50,7 @@
       if (!signal.aborted && historyVersion === version) {
         rows = result.items;
         older = result.next_before;
+        dispatchPaused = result.dispatch_paused ?? false;
       }
     } catch (cause) {
       if (!signal.aborted && historyVersion === version && !quiet)
@@ -61,6 +64,7 @@
     lifetime = controller;
     rows = [];
     historyCursors = [''];
+    dispatchPaused = false;
     older = undefined;
     confirming = '';
     cancelling = '';
@@ -253,6 +257,7 @@
 <SettingsSection id="pipeline-history" title="Pipeline history">
   <div class="pool-content">
     <p>Showing up to 30 runs per page. The newest page refreshes while it has queued or running pipelines.</p>
+    {#if dispatchPaused}<RunnerDispatchNotice />{/if}
     {#if notice}<p role="status">{notice}</p>{/if}
     {#if historyError}<p role="alert">{historyError}</p>{/if}
     {#if cancelError}<p role="alert">{cancelError}</p>{/if}
