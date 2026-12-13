@@ -45,7 +45,7 @@ func (s *Server) downloadWikiAttachment(w http.ResponseWriter, r *http.Request) 
 	if reader == "" {
 		reader = parent.OwnerID
 	}
-	workspace, err := s.workspacePath(binding.StorageID)
+	workspace, err := s.managedWorkspace(binding.StorageID, binding.LoreID)
 	if err != nil {
 		fail(w, r, http.StatusServiceUnavailable, "wiki workspace is unavailable")
 		return

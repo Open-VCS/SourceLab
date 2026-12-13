@@ -36,6 +36,12 @@ existing TCP and UDP firewall openings for native Lore are sufficient.
   managed Lore operations take the same TLS routes locally without going out
   through the public network. Use a wildcard bind address such as
   `0.0.0.0` so it accepts both loopback and the container's public port mapping.
+- Existing SourceLab-managed checkouts created with a loopback Lore address
+  are updated on first use after enabling shared-port mode. SourceLab verifies
+  the repository identity before changing the stored endpoint. This does not
+  create new repositories, move data, edit external copies, or rewrite mirror
+  destinations. If a checkout was pinned to an unrelated address, it is not
+  automatically repointed.
 - Leave the signing issuer unchanged on an existing deployment. The example
   moves discovery and JWKS, but leaves the SourceLab website as the signing
   issuer and browser approval origin. A new authentication or discovery URL
