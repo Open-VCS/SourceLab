@@ -54,3 +54,11 @@ files.
 The disposable integration tests use official Lore, verify exact first-page
 bytes and live native edits, reject adoption on a name collision, and exercise
 parent collaborator permissions, archival, disablement and deletion guards.
+
+
+## Recent page history
+
+**History** checks up to 16 first-parent revisions at the current native
+branch pin and lists only commits that changed the selected page path.
+It does not follow previous filenames. If earlier changes are outside the
+verified window, the panel says so. Ordinary page reads do not open history.
