@@ -11,7 +11,7 @@ ARG SOURCELAB_BUILD_VERSION=0.1.0-dev
 ARG SOURCELAB_BUILD_REVISION=unknown
 
 # ---- Go backend -----------------------------------------------------------
-FROM --platform=$BUILDPLATFORM golang:1.27.4-bookworm AS go-build
+FROM --platform=$BUILDPLATFORM golang:1.27.5-bookworm AS go-build
 WORKDIR /src
 ENV CGO_ENABLED=0
 COPY go.mod go.sum ./
