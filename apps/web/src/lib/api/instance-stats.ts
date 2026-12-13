@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { readJsonWithDeadline } from './read-deadline';
+import { ReadTimeoutError, readJsonWithDeadline } from './read-deadline';
 
 const count = z.int().nonnegative();
 const resourceUsageSchema = z.object({
@@ -60,10 +60,26 @@ const instanceStatsSchema = z.object({
 
 export type InstanceStats = z.infer<typeof instanceStatsSchema>;
 
+class InstanceStatsHTTPError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message);
+  }
+}
+
+export function canRetryInstanceStats(error: unknown): boolean {
+  return error instanceof ReadTimeoutError ||
+    error instanceof TypeError ||
+    (error instanceof InstanceStatsHTTPError && error.status >= 500);
+}
+
 export async function fetchInstanceStats(lifecycle?: AbortSignal): Promise<InstanceStats> {
   return instanceStatsSchema.parse(await readJsonWithDeadline(
     '/api/v1/admin/stats',
-    { signal: lifecycle, errorLabel: 'Instance statistics API' },
+    {
+      signal: lifecycle,
+      errorLabel: 'Instance statistics API',
+      createError: (message, _code, status) => new InstanceStatsHTTPError(message, status),
+    },
     'SourceLab did not respond to the statistics request.',
   ));
 }
