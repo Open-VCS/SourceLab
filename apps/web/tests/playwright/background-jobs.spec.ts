@@ -16,7 +16,7 @@ for (const width of [1440, 390]) {
       const hasNext = !pageTwo && params.get('queue') === 'ci' && !params.has('q');
       const id = pageTwo ? 'older-ci-job' : 'first-page-job';
       return route.fulfill({ json: {
-        jobs: [{ id, repository_id: '', repository: '', runner_id: '', state: 'queued', time_unix: 1700000000 }],
+        jobs: [{ id, repository_id: '', repository: '', runner_id: '', state: params.get('state') ?? 'queued', time_unix: 1700000000 }],
         sampled_at: '2026-12-12T03:00:00Z', has_more: hasNext, next_after: hasNext ? 'second-ci-page' : null,
       } });
     });
@@ -47,6 +47,15 @@ for (const width of [1440, 390]) {
     await status.selectOption('queued');
     await page.getByRole('button', { name: 'Apply filters' }).click();
     await expect.poll(() => requests.at(-1)).toBe('queue=webhooks&state=queued');
+    await page.getByLabel('Queue', { exact: true }).selectOption('merges');
+    await expect.poll(() => requests.at(-1)).toBe('queue=merges');
+    await expect(status.locator('option')).toHaveText([
+      'All states', 'Queued', 'Preparing', 'Publishing', 'Merged', 'Failed', 'Cancelled', 'Outcome unknown',
+    ]);
+    await status.selectOption('indeterminate');
+    await page.getByRole('button', { name: 'Apply filters' }).click();
+    await expect.poll(() => requests.at(-1)).toBe('queue=merges&state=indeterminate');
+    await expect(page.getByRole('list', { name: 'Merge queue' }).getByText('Outcome unknown', { exact: true })).toBeVisible();
     await page.getByLabel('Queue', { exact: true }).selectOption('ci');
     await expect.poll(() => requests.at(-1)).toBe('queue=ci');
     await expect(status).toHaveValue('');
