@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -376,20 +377,23 @@ func TestPrivateRepositoryBrowsingRequiresReadAccess(t *testing.T) {
 	}
 }
 
-func TestBrowseTreeFullPinSkipsSyncOnlyWhenLocalRevisionMatches(t *testing.T) {
+func TestBrowseTreeFullPinReadsWithoutWorkspaceSync(t *testing.T) {
 	pin := strings.Repeat("a", 64)
 	for _, tc := range []struct {
-		name, revision, firstLocalRevision, want string
-		miss                                     bool
-		steps                                    []string
+		name, revision, firstLocalRevision, remoteRevision string
+		miss                                               bool
+		steps                                              []string
+		status                                             int
 	}{
-		{"exact hit", pin, pin, pin, false, []string{"offline"}},
-		{"exact uppercase hit", strings.ToUpper(pin), pin, pin, false, []string{"offline"}},
-		{"mismatched pin", pin, strings.Repeat("b", 64), pin, false, []string{"offline", "sync", "offline"}},
-		{"missing proof", pin, "", pin, false, []string{"offline", "sync", "offline"}},
-		{"cold pin fallback", pin, "", pin, true, []string{"offline", "sync", "offline", "remote"}},
-		{"ambiguous prefix", pin[:8], pin, pin, false, []string{"sync", "offline"}},
-		{"moving tip", "", pin, pin, false, []string{"sync", "offline"}},
+		{"exact hit", pin, pin, pin, false, []string{"offline"}, http.StatusOK},
+		{"exact uppercase hit", strings.ToUpper(pin), pin, pin, false, []string{"offline"}, http.StatusOK},
+		{"mismatched local pin", pin, strings.Repeat("b", 64), pin, false, []string{"offline", "remote"}, http.StatusOK},
+		{"missing local proof", pin, "", pin, false, []string{"offline", "remote"}, http.StatusOK},
+		{"cold pin", pin, "", pin, true, []string{"offline", "remote"}, http.StatusOK},
+		{"unverified remote pin", pin, "", strings.Repeat("b", 64), true, []string{"offline", "remote"}, http.StatusInternalServerError},
+		{"missing remote end", pin, "", "", true, []string{"offline", "remote"}, http.StatusInternalServerError},
+		{"ambiguous prefix", pin[:8], pin, pin, false, []string{"sync", "offline"}, http.StatusOK},
+		{"moving tip", "", pin, pin, false, []string{"sync", "offline"}, http.StatusOK},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			db := newTestDB(t)
@@ -405,22 +409,27 @@ func TestBrowseTreeFullPinSkipsSyncOnlyWhenLocalRevisionMatches(t *testing.T) {
 					steps = append(steps, "sync")
 					return "", nil
 				}
-				selected := pin
+				selected := tc.remoteRevision
 				if offline {
 					steps = append(steps, "offline")
 					if tc.miss {
 						return "", errors.New("missing local revision")
 					}
-					if len(steps) == 1 {
-						selected = tc.firstLocalRevision
-					}
+					selected = tc.firstLocalRevision
 				} else {
 					steps = append(steps, "remote")
 					if got := argValue(args, "--access-token"); got != "caller-token" {
 						t.Errorf("native fallback token = %q", got)
 					}
+					if !slices.Contains(args, "--remote") {
+						t.Error("exact revision fallback did not select the remote read source")
+					}
 				}
-				return fmt.Sprintf("{\"tagName\":\"repositoryDumpBegin\",\"data\":{\"revision\":%q}}\n", selected), nil
+				begin := fmt.Sprintf(`{"tagName":"repositoryDumpBegin","data":{"revision":%q}}`, selected)
+				if selected == "" {
+					return begin, nil // A successful process without a completed dump is not proof.
+				}
+				return begin + "\n" + `{"tagName":"repositoryDumpEnd","data":{}}`, nil
 			}}
 			mux := http.NewServeMux()
 			RegisterWithOptions(mux, db, testUserID, fake, Options{Root: root, RemoteBaseURL: "lore://loopback", Tokens: TokenProviderFunc(func(_ context.Context, userID string) (string, error) {
@@ -434,12 +443,14 @@ func TestBrowseTreeFullPinSkipsSyncOnlyWhenLocalRevisionMatches(t *testing.T) {
 				t.Fatalf("outsider status %d, commands %v", rec.Code, steps)
 			}
 			rec := request(t, mux, http.MethodGet, path, seed.OwnerID, nil)
-			if rec.Code != http.StatusOK {
-				t.Fatalf("tree HTTP %d: %s", rec.Code, rec.Body.String())
+			if rec.Code != tc.status || !slices.Equal(steps, tc.steps) {
+				t.Fatalf("tree HTTP %d, commands %v (want %d, %v): %s", rec.Code, steps, tc.status, tc.steps, rec.Body.String())
 			}
-			result := decode[treeResponse](t, rec)
-			if result.VerifiedRevision != tc.want || strings.Join(steps, ",") != strings.Join(tc.steps, ",") {
-				t.Fatalf("verified=%q, commands %v (want %q, %v)", result.VerifiedRevision, steps, tc.want, tc.steps)
+			if rec.Code == http.StatusOK {
+				result := decode[treeResponse](t, rec)
+				if result.VerifiedRevision != pin {
+					t.Fatalf("verified %q, want %q", result.VerifiedRevision, pin)
+				}
 			}
 		})
 	}

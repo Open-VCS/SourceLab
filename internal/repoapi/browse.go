@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log"
 	"mime"
@@ -240,19 +241,27 @@ func (s *Server) getTree(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, treeResponse{Entries: entries, Revision: revision, VerifiedRevision: verifiedRevision})
 }
 
-// readBrowseTree can reuse local data for an exact immutable pin after the
-// request has passed the repository ACL. A prefix or current tip still needs a
-// refresh; a missing or unverified local pin uses the existing refresh and
-// caller-authenticated remote fallback.
+// An exact immutable pin needs no workspace tip refresh. Try the local
+// cache first and, after an incomplete or missing local dump, read only that
+// revision from the remote using the transport identity of this caller.
+// Prefixes and current tips still use the existing workspace synchronization.
 func (s *Server) readBrowseTree(ctx context.Context, workspace, callerID, revision string, args []string) ([]loreEvent, error) {
 	if s.remote != "" && fullMergeHash(revision, 64) {
 		events, err := s.runLoreLimited(ctx, workspace, callerID, true, args...)
-		if err == nil && verifiedBrowseTreeRevision(events, revision) == strings.ToLower(revision) {
+		if err == nil && verifiedDumpPin(events, revision) {
 			return events, nil
 		}
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
+		events, err = s.runLoreLimited(ctx, workspace, callerID, false, append([]string{"--remote", "--cache"}, args...)...)
+		if err != nil {
+			return nil, err
+		}
+		if !verifiedDumpPin(events, revision) {
+			return nil, errors.New("could not verify the requested native tree revision")
+		}
+		return events, nil
 	}
 	s.syncForBrowse(ctx, workspace, callerID)
 	events, err := s.runLoreLimited(ctx, workspace, callerID, true, args...)

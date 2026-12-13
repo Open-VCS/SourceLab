@@ -127,3 +127,14 @@ operations, the OS and the daemon can all warm caches. Repeat on the same
 host with the same Lore build and record the fixture size, operation,
 first request and repeated percentiles. There is no timing gate; use this to
 locate regressions before profiling or running larger real-project drills.
+
+For the specific cold-pinned-tree regression, use
+`go test ./cmd/sourcelab -run '^TestOfficialLoreCodeReadsColdHistoricalTree$'`
+with those same binary variables. It verifies the older revision is absent
+from the web workspace before the read, then checks both immutable listings
+against different contents pushed from a disposable native branch. The
+companion `TestBrowseTreeFullPinReadsWithoutWorkspaceSync` API test counts
+native operations: one local dump on a hit; one local and one authenticated
+remote dump on a miss, with no workspace synchronization. It also verifies
+that current-tip and ambiguous-prefix requests retain their existing refresh
+behavior. Command counts are regression assertions, not production timings.
