@@ -288,6 +288,10 @@ func callLoreRPCWithTLS(ctx context.Context, address, method, token string, tlsC
 	protocols := new(http.Protocols)
 	scheme := "http"
 	transport := &http.Transport{Protocols: protocols}
+	// This transport serves one probe. Release its connection after reading
+	// and closing the response so repeated checks don't occupy the router's
+	// bounded connection slots indefinitely.
+	defer transport.CloseIdleConnections()
 	if tlsConfig != nil {
 		protocols.SetHTTP2(true)
 		transport.TLSClientConfig = tlsConfig

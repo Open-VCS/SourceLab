@@ -5,6 +5,7 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -89,6 +90,20 @@ func testOfficialLoreAuthPort(t *testing.T, shared bool) {
 
 	t.Cleanup(startMirrorProcess(t, site.root, internalWeb, site.config))
 	if shared {
+		// Each readiness request uses the shared router for a real authenticated
+		// gRPC call. Run more checks than its connection budget so unused
+		// healthcheck connections cannot silently exhaust it over time.
+		for check := 1; check <= sharedLoreConnectionLimit+8; check++ {
+			resp, err := tlsFront.Client().Get(site.webURL + "/ready")
+			if err != nil {
+				t.Fatalf("readiness check %d: %v", check, err)
+			}
+			body, err := io.ReadAll(resp.Body)
+			resp.Body.Close()
+			if err != nil || resp.StatusCode != http.StatusOK {
+				t.Fatalf("readiness check %d: HTTP %d, %s (%v)", check, resp.StatusCode, body, err)
+			}
+		}
 		// TCP routing must not displace the stock child's public UDP binding.
 		l, err := net.ListenPacket("udp", fmt.Sprintf("[::]:%d", lorePort))
 		if err == nil {
