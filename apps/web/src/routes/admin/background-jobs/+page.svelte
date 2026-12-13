@@ -24,6 +24,15 @@
   const queueStatuses: Partial<Record<BackgroundQueue, Record<string, string>>> = {
     ci: pipelineStatuses,
     revision_checks: pipelineStatuses,
+    merges: {
+      queued: 'Queued',
+      preparing: 'Preparing',
+      publishing: 'Publishing',
+      merged: 'Merged',
+      failed: 'Failed',
+      cancelled: 'Cancelled',
+      indeterminate: 'Outcome unknown',
+    },
     webhooks: {
       queued: 'Queued',
       sending: 'Sending',
@@ -168,7 +177,7 @@
           {#each snapshot.jobs as job (job.id)}
             <li>
               <dl>
-                <div><dt>Status</dt><dd><span class="job-state" data-state={job.state} title={job.state}>{job.state.replaceAll('_', ' ')}</span></dd></div>
+                <div><dt>Status</dt><dd><span class="job-state" data-state={job.state} title={job.state}>{statuses?.[job.state] ?? job.state.replaceAll('_', ' ')}</span></dd></div>
                 <div><dt>{queue === 'ci' ? 'Pipeline run' : 'Job'}</dt><dd><code>{job.id}</code></dd></div>
                 <div><dt>Repository</dt><dd>{#if job.repository}<span title={job.repository_id}>{job.repository}</span>{:else if job.repository_id}<code>{job.repository_id}</code>{:else}Not recorded{/if}</dd></div>
                 {#if queue === 'ci' || queue === 'revision_checks'}
@@ -204,7 +213,7 @@
   input { max-width: 100%; }
   .job-state { display: inline-block; padding: var(--space-1) var(--space-2); border: 1px solid var(--color-line-2); border-radius: var(--radius-pill); font-weight: 600; text-transform: capitalize; }
   .job-state:is([data-state='failure'], [data-state='failed'], [data-state$='_failed']) { color: var(--color-status-error); }
-  .job-state:is([data-state='queued'], [data-state='running'], [data-state='publishing'], [data-state='awaiting_resolution']) { color: var(--color-status-attention); }
+  .job-state:is([data-state='queued'], [data-state='running'], [data-state='preparing'], [data-state='publishing'], [data-state='indeterminate'], [data-state='awaiting_resolution']) { color: var(--color-status-attention); }
   .job-state:is([data-state='success'], [data-state='synced'], [data-state='merged'], [data-state='delivered']) { color: var(--color-signal-1); }
   ul { list-style: none; display: grid; gap: var(--space-2); padding: 0; margin: 0; }
   li { padding: var(--space-3); background: var(--color-surface-2); border: 1px solid var(--color-line-1); border-radius: var(--radius-control); }
