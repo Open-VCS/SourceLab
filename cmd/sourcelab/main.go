@@ -49,6 +49,7 @@ import (
 	"github.com/Open-VCS/SourceLab/internal/loreserver"
 	"github.com/Open-VCS/SourceLab/internal/markdownembed"
 	"github.com/Open-VCS/SourceLab/internal/metrics"
+	"github.com/Open-VCS/SourceLab/internal/mirrorbridge"
 	"github.com/Open-VCS/SourceLab/internal/mirrorconfig"
 	"github.com/Open-VCS/SourceLab/internal/mirrorjob"
 	"github.com/Open-VCS/SourceLab/internal/packageblob"
@@ -794,8 +795,8 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 	mirrorCtx, cancelMirror := context.WithCancel(ctx)
 	mirrorDone := make(chan struct{})
 	if mirrorRunner.DB != nil {
-		mirrorRunner.ReportFailure = func(_, status string) {
-			events.mirrorFailed(status)
+		mirrorRunner.ReportFailure = func(_, status string, stage mirrorbridge.LoreStageDiagnostic) {
+			events.mirrorFailed(status, stage)
 		}
 		go func() {
 			defer close(mirrorDone)
