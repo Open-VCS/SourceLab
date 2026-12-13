@@ -135,10 +135,11 @@ export const fetchFile = async (
   repoId: string,
   path: string,
   revision?: string,
+  signal?: AbortSignal,
 ): Promise<FileResponse> => {
   const params = new URLSearchParams({ path });
   if (revision) params.set('revision', revision);
-  const payload = await requestJson(withQuery(repositoryEndpoint(repoId, 'file'), params));
+  const payload = await requestJson(withQuery(repositoryEndpoint(repoId, 'file'), params), { signal });
   return fileResponseSchema.parse(payload);
 };
 
