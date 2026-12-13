@@ -2,9 +2,9 @@
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
-  import { createWikiHome, getWikiHistory, getWikiPage, setWikiEnabled, updateWikiPage, type WikiHome } from '$lib/api/repository-wiki';
+  import { createWikiHome, getWikiHistory, getWikiPage, getWikiRevision, setWikiEnabled, updateWikiPage, wikiAttachmentHref, type WikiHome } from '$lib/api/repository-wiki';
   import { authState, initialiseAuth } from '$lib/auth.svelte';
-  import { wikiAttachmentHref } from '$lib/api/repository-wiki';
+  import { isRequestAccessDenied, RequestStatusError } from '$lib/api/request';
   import { wikiAttachmentLink } from '$lib/repositories/wiki-attachments';
   import MarkdownComposer from '$lib/components/MarkdownComposer.svelte';
   import MarkdownView from '$lib/components/MarkdownView.svelte';
@@ -30,11 +30,13 @@
   let saving = $state(false);
   let showingHistory = $state(false);
   let requestSequence = 0;
+  const refreshInterval = 20_000;
+  const wikiIsOpen = $derived(home?.state === 'active');
   const owner = $derived(page.params.username ?? '');
   const slug = $derived(page.params.reponame ?? '');
   const selected = $derived(page.url.searchParams.get('page') || 'Home.md');
   const pageTitle = $derived(selected.slice(0, -3));
-  const context = $derived(JSON.stringify([owner, slug, authState.status, selected]));
+  const context = $derived(JSON.stringify([owner, slug, authState.status, authState.user?.id, selected]));
 
   const wikiRoute = $derived(resolve('/[username]/[reponame]/wiki', { username: owner, reponame: slug }));
 
@@ -82,15 +84,23 @@
     return () => abort.abort();
   });
 
-  async function refresh(repo: string, signal?: AbortSignal) {
+  const cannotReadWiki = (cause: unknown) => isRequestAccessDenied(cause) ||
+    (cause instanceof RequestStatusError && cause.status === 404);
+
+  async function refresh(repo: string, signal?: AbortSignal, quiet = false) {
     const seq = ++requestSequence;
-    error = '';
-    loading = !home;
+    if (!quiet) {
+      error = '';
+      loading = !home;
+    }
     try {
       const result = await getWikiPage(repo, selected, signal);
-      if (id === repo && !signal?.aborted && seq === requestSequence) home = result;
-    } catch (cause) {
       if (id === repo && !signal?.aborted && seq === requestSequence) {
+        home = result;
+        if (quiet && !editingRevision) error = '';
+      }
+    } catch (cause) {
+      if (id === repo && !signal?.aborted && seq === requestSequence && (!quiet || cannotReadWiki(cause))) {
         home = undefined;
         error = cause instanceof Error ? cause.message : 'Could not refresh the wiki page.';
       }
@@ -98,6 +108,45 @@
       if (id === repo && !signal?.aborted && seq === requestSequence) loading = false;
     }
   }
+
+  $effect(() => {
+    const repo = id;
+    const who = context;
+    if (!repo || !wikiIsOpen || saving) return;
+    const controller = new AbortController();
+    let pending = false;
+    async function check() {
+      if (pending || document.hidden || controller.signal.aborted) return;
+      pending = true;
+      const sequence = requestSequence;
+      const applies = () => !controller.signal.aborted && context === who && id === repo && sequence === requestSequence;
+      try {
+        const latest = await getWikiRevision(repo, controller.signal);
+        if (!applies() || home?.state !== 'active') return;
+        if (latest.state !== 'active' || latest.revision !== home.revision) {
+          await refresh(repo, controller.signal, true);
+        } else if (home.can_edit !== latest.can_edit || home.can_manage !== latest.can_manage || home.lore_url !== latest.lore_url) {
+          home = { ...home, ...latest };
+        }
+      } catch (cause) {
+        if (applies() && cannotReadWiki(cause)) {
+          home = undefined;
+          discardEdit();
+          error = cause instanceof Error ? cause.message : 'This wiki is no longer accessible.';
+        }
+      } finally {
+        pending = false;
+      }
+    }
+    const wake = () => { void check(); };
+    const timer = window.setInterval(wake, refreshInterval);
+    document.addEventListener('visibilitychange', wake);
+    return () => {
+      controller.abort();
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', wake);
+    };
+  });
 
   async function changeWikiAccess(enabled: boolean) {
     if (saving || !id || !home?.can_manage) return;
