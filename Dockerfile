@@ -41,7 +41,7 @@ FROM --platform=$BUILDPLATFORM node:24-bookworm-slim AS web-build
 WORKDIR /src/apps/web
 COPY apps/web/package.json apps/web/package-lock.json ./
 RUN npm ci --no-audit --no-fund
-COPY apps/web/svelte.config.js apps/web/vite.config.ts apps/web/tsconfig.json apps/web/vite-glb-frame.ts ./
+COPY apps/web/sveltekit-options.ts apps/web/vite.config.ts apps/web/tsconfig.json apps/web/vite-glb-frame.ts ./
 COPY apps/web/src ./src
 COPY apps/web/static ./static
 COPY --from=unreal-preview-build /src/apps/web/static/unreal-metadata.wasm ./static/unreal-metadata.wasm

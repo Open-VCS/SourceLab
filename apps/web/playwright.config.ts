@@ -19,7 +19,8 @@ export default defineConfig({
   webServer,
   projects: [
     {
-      ...previewProject,
+      name: previewProject.name,
+      use: previewProject.use,
     },
     {
       name: 'api',

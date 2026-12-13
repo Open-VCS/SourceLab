@@ -75,7 +75,7 @@
 
   async function closeUpload() {
     opened = false;
-    if (showNew) await goto(packagesHref, { replaceState: true, noScroll: true });
+    if (showNew) await goto(packagesHref, { replaceState: true, reset: false });
   }
 
   async function perform(action: (original: string) => Promise<void>) {

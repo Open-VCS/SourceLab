@@ -107,7 +107,7 @@
 
 
   function filterHref(param: string, key: string): string {
-    const params = new URLSearchParams(page.url.searchParams);
+    const params = new URLSearchParams(page.url.searchParams.toString());
     params.set(param, key);
     return `/dashboard?${params.toString()}`;
   }
@@ -206,7 +206,7 @@
       <label class="scope">
         <span class="visually-hidden">Activity scope</span>
         <select value={activityScope} onchange={(event) => {
-          void goto(filterHref('scope', event.currentTarget.value), { noScroll: true, keepFocus: true });
+          void goto(filterHref('scope', event.currentTarget.value), { reset: false });
         }}>
           {#each activityOptions as [key, label] (key)}
             <option value={key}>{label}</option>
