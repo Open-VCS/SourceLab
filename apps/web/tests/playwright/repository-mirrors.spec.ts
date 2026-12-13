@@ -105,6 +105,10 @@ for (const [width, colorScheme] of [[390, 'dark'], [1440, 'light']] as const) {
     await expect(page.getByText('Waiting for first sync')).toBeVisible();
     for (const [status, message] of [
       ['local_publish_candidate_failed', 'Could not prepare a verified Lore commit. No branch update was attempted.'],
+      ['local_publish_candidate_pin_failed', 'The temporary Lore checkout did not match the expected branch revision. No branch update was attempted.'],
+      ['local_publish_candidate_stage_failed', 'Could not prepare and stage the snapshot in the temporary Lore checkout. No branch update was attempted.'],
+      ['local_publish_candidate_commit_failed', 'Lore did not create the expected local mirror commit. No branch update was attempted.'],
+      ['local_publish_candidate_verify_failed', 'The prepared Lore commit could not be verified against the source snapshot. No branch update was attempted.'],
       ['local_publish_push_unconfirmed', 'Lore did not confirm the push. Check branch protection and the mirror owner’s write access.'],
       ['local_publish_unverified', 'Could not verify the new Lore revision. Check the branch tip before retrying.'],
     ] as const) {
