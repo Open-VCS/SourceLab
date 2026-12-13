@@ -200,14 +200,7 @@ func (s *S3Store) Publish(ctx context.Context, staged *Staged, id string) error 
 		return err
 	}
 	if err := staged.withReader(func(body io.ReadSeeker) error {
-		_, err := s.client.PutObject(ctx, &s3.PutObjectInput{
-			Bucket: aws.String(s.bucket), Key: aws.String(key),
-			Body: body, ContentLength: aws.Int64(staged.Size),
-			ContentType:    aws.String("application/octet-stream"),
-			IfNoneMatch:    aws.String("*"),
-			ChecksumSHA256: aws.String(base64.StdEncoding.EncodeToString(digest)),
-			Metadata:       map[string]string{"sourcelab-sha256": staged.SHA256},
-		})
+		_, err := s.putImmutable(ctx, key, body, staged.Size, staged.SHA256, digest)
 		return s3PublicError(err)
 	}); err != nil {
 		return err
@@ -215,6 +208,16 @@ func (s *S3Store) Publish(ctx context.Context, staged *Staged, id string) error 
 	// Never publish SQL metadata for an acknowledged write if the
 	// provider cannot immediately serve the expected object metadata.
 	return s.CheckObject(ctx, id, staged.Size, staged.SHA256)
+}
+
+// putImmutable keeps the operator probe's wire behavior identical to package publication.
+func (s *S3Store) putImmutable(ctx context.Context, key string, body io.Reader, size int64, digest string, checksum []byte) (*s3.PutObjectOutput, error) {
+	return s.client.PutObject(ctx, &s3.PutObjectInput{
+		Bucket: aws.String(s.bucket), Key: aws.String(key),
+		Body: body, ContentLength: aws.Int64(size), ContentType: aws.String("application/octet-stream"),
+		IfNoneMatch: aws.String("*"), ChecksumSHA256: aws.String(base64.StdEncoding.EncodeToString(checksum)),
+		Metadata: map[string]string{"sourcelab-sha256": digest},
+	})
 }
 
 // OpenVerified downloads to the bounded private stage, compares the digest

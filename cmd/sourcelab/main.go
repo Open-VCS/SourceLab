@@ -315,7 +315,7 @@ func main() {
 	if err := run(ctx, os.Args[1:], os.Stdout, os.Stderr); err != nil {
 		switch {
 		case errors.Is(err, errUsage):
-			fmt.Fprintln(os.Stderr, "Usage: sourcelab <serve|migrate|healthcheck|backup|restore|verify|scheduled-backup|config-example>")
+			fmt.Fprintln(os.Stderr, "Usage: sourcelab <serve|migrate|healthcheck|backup|restore|verify|scheduled-backup|probe-package-s3|config-example>")
 			os.Exit(1)
 		case errors.Is(err, errUnhealthy):
 			os.Exit(1)
@@ -336,6 +336,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	switch command {
 	case "verify":
 		return cmdVerify(ctx, args[1:], stdout)
+	case "probe-package-s3":
+		return cmdProbePackageS3(ctx, args[1:], stdout)
 	case "config-example":
 		if len(args) > 2 || (len(args) == 2 && args[1] != "--container") {
 			return fmt.Errorf("%w: config-example accepts only --container", errUsage)
