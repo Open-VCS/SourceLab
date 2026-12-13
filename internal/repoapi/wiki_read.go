@@ -6,11 +6,24 @@ import (
 	"errors"
 	"net/http"
 	"os"
+	"time"
 	"unicode/utf8"
 
 	"github.com/Open-VCS/SourceLab/internal/repositorywiki"
 	"gorm.io/gorm"
 )
+
+// Keep idle browser polling from occupying the native server under load.
+var wikiRevisionProbes = make(chan struct{}, 8)
+
+// A lightweight revision check does not fetch Markdown or scan the index.
+type wikiRevisionView struct {
+	State     string `json:"state"`
+	Revision  string `json:"revision"`
+	CanEdit   bool   `json:"can_edit"`
+	CanManage bool   `json:"can_manage"`
+	LoreURL   string `json:"lore_url"`
+}
 
 type wikiHome struct {
 	State        string       `json:"state"`
@@ -41,16 +54,17 @@ func (s *Server) getWikiHome(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, http.StatusUnprocessableEntity, "invalid wiki page path")
 		return
 	}
+	revisionOnly := r.URL.Query().Get("revision_only") == "1"
 	ctx := r.Context()
+	if revisionOnly {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, 8*time.Second)
+		defer cancel()
+	}
 	parent, err := s.repositoryForView(ctx, id, actor)
 	if err != nil {
 		problem := normalizeError(err)
 		fail(w, r, problem.status, problem.message)
-		return
-	}
-	admin, err := s.canAdmin(ctx, parent, actor)
-	if err != nil {
-		fail(w, r, http.StatusInternalServerError, "could not check wiki permissions")
 		return
 	}
 	var binding repositorywiki.Binding
@@ -61,6 +75,11 @@ func (s *Server) getWikiHome(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Cache-Control", "private, no-store")
 	if found != nil || binding.State != repositorywiki.StateActive {
+		admin, err := s.canAdmin(ctx, parent, actor)
+		if err != nil {
+			fail(w, r, http.StatusInternalServerError, "could not check wiki permissions")
+			return
+		}
 		state := "not_created"
 		canCreate := admin && !parent.Archived && parent.LoreRepositoryID != nil && *parent.LoreRepositoryID != ""
 		if found == nil && binding.State == repositorywiki.StateDisabled {
@@ -69,8 +88,21 @@ func (s *Server) getWikiHome(w http.ResponseWriter, r *http.Request) {
 		if binding.State == repositorywiki.StatePreparing && admin {
 			state = repositorywiki.StatePreparing
 		}
+		if revisionOnly {
+			writeJSON(w, http.StatusOK, wikiRevisionView{State: state, CanManage: state == repositorywiki.StateDisabled && admin})
+			return
+		}
 		writeJSON(w, http.StatusOK, wikiHome{State: state, CanCreate: canCreate, CanManage: state == repositorywiki.StateDisabled && admin})
 		return
+	}
+	if revisionOnly {
+		select {
+		case wikiRevisionProbes <- struct{}{}:
+			defer func() { <-wikiRevisionProbes }()
+		default:
+			fail(w, r, http.StatusServiceUnavailable, "native wiki revision checks are busy")
+			return
+		}
 	}
 	// For anonymous, public reads use the parent owner's server credential for
 	// this bounded read only. Recheck anonymous visibility before responding.
@@ -91,6 +123,16 @@ func (s *Server) getWikiHome(w http.ResponseWriter, r *http.Request) {
 	branch, tip, err := s.wikiPosition(ctx, binding, workspace, token)
 	if err != nil {
 		fail(w, r, http.StatusServiceUnavailable, "could not verify the native wiki revision")
+		return
+	}
+	if revisionOnly {
+		view, err := s.liveWikiRevision(ctx, actor, binding, tip)
+		if err != nil {
+			problem := normalizeError(err)
+			fail(w, r, problem.status, problem.message)
+			return
+		}
+		writeJSON(w, http.StatusOK, view)
 		return
 	}
 	if err := s.checkWikiPageFile(ctx, workspace, token, binding.LoreID, tip, page); err != nil {
@@ -136,17 +178,29 @@ func (s *Server) getWikiHome(w http.ResponseWriter, r *http.Request) {
 		history = &result
 	}
 	pages, limited := s.wikiPages(ctx, workspace, token, binding.LoreID, tip)
-	liveParent, err := s.recheckWikiRead(ctx, actor, binding)
+	view, err := s.liveWikiRevision(ctx, actor, binding, tip)
 	if err != nil {
 		problem := normalizeError(err)
 		fail(w, r, problem.status, problem.message)
 		return
 	}
-	canEdit := false
-	if actor != "" && !liveParent.Archived {
-		canEdit, _ = s.hasRepositoryPermission(ctx, liveParent, actor, permPushRepository)
+	writeJSON(w, http.StatusOK, wikiHome{State: view.State, CanManage: view.CanManage, CanEdit: view.CanEdit, Markdown: string(data), Revision: view.Revision, LoreURL: view.LoreURL, Path: page, Pages: pages, IndexLimited: limited, History: history})
+}
+
+func (s *Server) liveWikiRevision(ctx context.Context, actor string, binding repositorywiki.Binding, tip string) (wikiRevisionView, error) {
+	parent, err := s.recheckWikiRead(ctx, actor, binding)
+	if err != nil {
+		return wikiRevisionView{}, err
 	}
-	writeJSON(w, http.StatusOK, wikiHome{State: repositorywiki.StateActive, CanManage: admin, CanEdit: canEdit, Markdown: string(data), Revision: tip, LoreURL: s.wikiCloneURL(binding.RemoteName), Path: page, Pages: pages, IndexLimited: limited, History: history})
+	canManage, err := s.canAdmin(ctx, parent, actor)
+	if err != nil {
+		return wikiRevisionView{}, &apiError{http.StatusInternalServerError, "could not check wiki permissions"}
+	}
+	canEdit := false
+	if actor != "" && !parent.Archived {
+		canEdit, _ = s.hasRepositoryPermission(ctx, parent, actor, permPushRepository)
+	}
+	return wikiRevisionView{State: repositorywiki.StateActive, Revision: tip, CanEdit: canEdit, CanManage: canManage, LoreURL: s.wikiCloneURL(binding.RemoteName)}, nil
 }
 
 // Confirm the parent and attachment binding after native work, before

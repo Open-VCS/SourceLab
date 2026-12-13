@@ -38,7 +38,10 @@ and renaming cannot claim a new name ending in `.wiki`.
 The Wiki tab displays the latest verified revision of the native default
 branch. After cloning its URL, add Markdown files with stock Lore and push.
 For example, `Guides/Set up.md` appears alongside Home in the page list.
-**Refresh wiki** reads the new revision. Repository writers can edit existing
+On an open, visible wiki page, SourceLab checks the current native revision
+about every twenty seconds and reloads the Markdown only when the revision
+changes. An already-open editor keeps its draft and asks the writer to review
+new native content. **Refresh wiki** reads the latest revision immediately. Repository writers can edit existing
 pages in the browser. The edit is committed against the
 exact revision they opened, in a private sparse checkout that leaves other
 pages and attachments untouched. If the native branch advances, SourceLab
