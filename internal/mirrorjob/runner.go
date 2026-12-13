@@ -84,8 +84,8 @@ type Runner struct {
 	// Open must resolve a configured peer and recheck current repo/branch
 	// permissions. The returned cleanup removes job-private workspaces.
 	Open func(context.Context, Job) (session Session, cleanup func(), err error)
-	// ReportFailure receives only a generated job ID and an enumerated status.
-	ReportFailure func(jobID, status string)
+	// ReportFailure receives only a generated job ID, a fixed status, and an optional native staging error code.
+	ReportFailure func(jobID, status string, nativeStage mirrorbridge.LoreStageDiagnostic)
 	clock         func() time.Time
 	heartbeat     time.Duration
 }
@@ -247,7 +247,7 @@ func (r Runner) ProcessDue(ctx context.Context) (bool, error) {
 	}
 	err = finish(save, r.DB, *job, state, r.now(), runErr != nil)
 	if err == nil && runErr != nil && !errors.Is(runErr, context.Canceled) && r.ReportFailure != nil {
-		r.ReportFailure(job.ID, state.status)
+		r.ReportFailure(job.ID, state.status, mirrorbridge.StageDiagnostic(runErr))
 	}
 	return true, err
 }

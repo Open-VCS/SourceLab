@@ -114,6 +114,55 @@ func confirmed(events []event) bool {
 	return false
 }
 
+// LoreStageDiagnostic contains only a numeric native error code and a
+// fixed category. It must never retain the command's error message.
+type LoreStageDiagnostic struct {
+	Code       int32
+	CaseRename bool
+}
+
+type loreStageFailure struct{ diagnostic LoreStageDiagnostic }
+
+func (e loreStageFailure) Error() string { return "native Lore returned a staging error" }
+
+// StageDiagnostic safely projects the reported stage error for operator logs.
+func StageDiagnostic(err error) LoreStageDiagnostic {
+	var failure loreStageFailure
+	if errors.As(err, &failure) {
+		return failure.diagnostic
+	}
+	return LoreStageDiagnostic{}
+}
+
+func stageCompletionError(events []event, err error) error {
+	if err == nil && confirmed(events) {
+		return nil
+	}
+	if err == nil {
+		err = errors.New("Lore stage did not complete")
+	}
+	for _, e := range events {
+		if e.Tag != "complete" {
+			continue
+		}
+		var completion struct {
+			Status *int
+			Error  struct {
+				ErrorCode int32
+				Message   string
+			}
+		}
+		if json.Unmarshal(e.Data, &completion) == nil && completion.Status != nil &&
+			*completion.Status != 0 && completion.Error.ErrorCode != 0 {
+			return errors.Join(err, loreStageFailure{LoreStageDiagnostic{
+				Code:       completion.Error.ErrorCode,
+				CaseRename: strings.HasPrefix(completion.Error.Message, "Unable to rename file system path "),
+			}})
+		}
+	}
+	return err
+}
+
 type loreNode struct {
 	Name, TypeData string
 	Mode, Flags    uint32
@@ -579,11 +628,8 @@ func loreCandidate(ctx context.Context, binary, dir, parent string, source Snaps
 	// in the source instead of failing at Lore's default case check.
 	phase = ErrLoreCandidateStage
 	events, err := loreCLI(ctx, binary, dir, env, true, "stage", "--force", "--case", "rename", ".")
-	if err != nil {
+	if err := stageCompletionError(events, err); err != nil {
 		return result, err
-	}
-	if !confirmed(events) {
-		return result, errors.New("Lore stage did not complete")
 	}
 	phase = ErrLoreCandidateCommit
 	events, err = loreCLI(ctx, binary, dir, env, true, "commit", "--", message)

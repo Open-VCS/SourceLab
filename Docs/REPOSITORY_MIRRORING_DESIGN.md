@@ -118,6 +118,13 @@ Git LFS imports stream verified bytes for canonical pointers; missing, corrupt, 
 Mirroring does not synchronize branch deletions, linked repositories, symlinks, submodules, or all branches at once. Lore jobs need an existing local branch with at least one revision; seed a remote Lore branch with a commit before pushing to it. An absent Git branch may be created.
 
 
+### Native staging diagnostics
+
+If offline Lore staging fails before publishing, the service log records the
+staging phase and, when Lore supplies it, the numeric error code. A known
+case-rename rejection is identified separately. No native error text, local
+paths, credentials, or source filenames are recorded.
+
 ### Native empty directories
 
 Lore can explicitly track directories with no files. A file snapshot does
