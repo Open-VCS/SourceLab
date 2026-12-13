@@ -64,8 +64,10 @@ func (s *server) getBackgroundJobs(w http.ResponseWriter, r *http.Request) {
 			Select("jobs.id, COALESCE(runners.repository_id, '') AS repository_id, jobs.runner_id, jobs.state, jobs.created AS observed_unix").
 			Joins("LEFT JOIN " + (cijob.Runner{}).TableName() + " AS runners ON runners.id = jobs.runner_id")
 	case "merges":
+		// Expired preparation can be reclaimed. Publishing may already have
+		// reached Lore and must retain its distinct recovery state.
 		query = query.Model(&mergejob.Job{}).
-			Select("id, repository_id, '' AS runner_id, state, requested_at AS observed_unix")
+			Select("id, repository_id, '' AS runner_id, CASE WHEN state = 'preparing' AND next_at <= ? THEN 'queued' ELSE state END AS state, requested_at AS observed_unix", now.Unix())
 	case "mirrors":
 		query = query.Model(&mirrorjob.Job{}).
 			Select("id, repository_id, '' AS runner_id, CASE WHEN enabled = ? THEN 'disabled' WHEN lease_until > ? THEN 'running' ELSE status END AS state, next_due AS observed_unix", false, now.Unix())
