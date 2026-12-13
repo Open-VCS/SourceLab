@@ -4,6 +4,7 @@
   import { page } from '$app/state';
   import { onDestroy, tick, untrack } from 'svelte';
   import { repositoryInventory, setInventoryRepositoryArchived, type AdminRepository, type InventoryFilters } from '$lib/api/admin-repositories';
+  import { isRequestAccessDenied } from '$lib/api/request';
   import { authState, initialiseAuth } from '$lib/auth.svelte';
 
   initialiseAuth();
@@ -28,14 +29,25 @@
   let scopeGeneration = 0;
   onDestroy(() => { active = false; controller?.abort(); });
 
+  function clearInventory() {
+    items = [];
+    next = null;
+    chosen = undefined;
+    trigger = undefined;
+    actionError = '';
+    success = '';
+  }
+
   $effect(() => {
+    const actor = authState.user?.id;
+    const team = selectedTeam;
+    clearInventory();
+    saving = false;
+    loadingError = '';
     if (authState.status === 'anonymous') void goto(resolve('/sign-in'), { replaceState: true });
-    else if (authState.isAdmin) {
-      const criteria = { ...untrack(() => ({ ...filters })), team_id: selectedTeam };
+    else if (authState.isAdmin && actor) {
+      const criteria = { ...untrack(() => ({ ...filters })), team_id: team };
       filters = criteria;
-      chosen = undefined;
-      actionError = '';
-      success = '';
       void load(criteria);
     }
     return () => {
@@ -57,7 +69,10 @@
       items = after ? [...items, ...outcome.items] : outcome.items;
       next = outcome.next_after;
     } catch (cause) {
-      if (!request.signal.aborted && active) loadingError = cause instanceof Error ? cause.message : 'Could not load repositories.';
+      if (!request.signal.aborted && active) {
+        if (isRequestAccessDenied(cause)) clearInventory();
+        loadingError = cause instanceof Error ? cause.message : 'Could not load repositories.';
+      }
     } finally {
       if (!request.signal.aborted && active) loading = false;
     }
@@ -86,7 +101,7 @@
   }
 
   async function submitArchive() {
-    if (!chosen || saving) return;
+    if (!chosen || saving || loading) return;
     const repo = chosen;
     const generation = scopeGeneration;
     saving = true;
@@ -104,9 +119,15 @@
         trigger?.focus();
       }
     } catch (cause) {
-      if (active && generation === scopeGeneration) actionError = cause instanceof Error ? cause.message : 'Could not change repository archive status.';
+      if (active && generation === scopeGeneration) {
+        const message = cause instanceof Error ? cause.message : 'Could not change repository archive status.';
+        if (isRequestAccessDenied(cause)) {
+          clearInventory();
+          loadingError = message;
+        } else actionError = message;
+      }
     } finally {
-      if (active) saving = false;
+      if (active && generation === scopeGeneration) saving = false;
     }
   }
 </script>
@@ -164,7 +185,7 @@
               <span>{repo.state !== 'active' ? 'Unavailable' : repo.archived ? 'Archived' : 'Active'}</span>
             </div>
             {#if repo.state === 'active'}
-              <button type="button" disabled={Boolean(chosen)} onclick={(event) => void choose(repo, event.currentTarget)}
+              <button type="button" disabled={loading || Boolean(chosen)} onclick={(event) => void choose(repo, event.currentTarget)}
                 aria-label={`${repo.archived ? 'Unarchive' : 'Archive'} ${repo.slug}`}>{repo.archived ? 'Unarchive' : 'Archive'}</button>
             {:else}
               <span class="hint">Unavailable repositories cannot be archived.</span>
@@ -176,7 +197,7 @@
                     : 'Archiving makes this repository read-only and removes its team repository grants. You’ll need to grant them again after unarchiving.'}</p>
                 {#if actionError}<p role="alert">{actionError}</p>{/if}
                 <button type="button" bind:this={confirmation} disabled={saving} onclick={() => void cancel()}>Cancel</button>
-                <button type="button" disabled={saving} onclick={() => void submitArchive()}>{saving ? 'Saving…' : repo.archived ? 'Unarchive repository' : 'Archive repository'}</button>
+                <button type="button" disabled={saving || loading} onclick={() => void submitArchive()}>{saving ? 'Saving…' : repo.archived ? 'Unarchive repository' : 'Archive repository'}</button>
               </section>
             {/if}
           </li>
