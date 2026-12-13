@@ -1,6 +1,7 @@
 <script lang="ts">
   import { resolve } from '$app/paths';
   import { canRetryInstanceStats, fetchInstanceResourceStats, fetchInstanceStats, type InstanceStats } from '$lib/api/instance-stats';
+  import { isRequestAccessDenied } from '$lib/api/request';
   import { authState, initialiseAuth } from '$lib/auth.svelte';
   import { formatBinaryBytes } from '$lib/format-bytes';
   import { untrack } from 'svelte';
@@ -9,7 +10,7 @@
 
   let stats = $state<InstanceStats>();
   let loading = $state(true);
-  let failed = $state(false);
+  let failure = $state<'unavailable' | 'denied'>();
   let usage = $state<InstanceStats['resource_usage']>(null);
   let resourceDelayed = $state(false);
   let requestFullRefresh = () => {};
@@ -65,7 +66,7 @@
       try {
         if (kind === 'full') {
           loading = true;
-          failed = false;
+          failure = undefined;
           const result = await fetchInstanceStats(lifecycle.signal);
           if (!lifecycle.signal.aborted) {
             stats = result;
@@ -78,8 +79,19 @@
       } catch (error) {
         // Retain previous data on failure. Only retry initial, transient failures
         // with the heavier request; after a snapshot, poll resources as usual.
-        if (!lifecycle.signal.aborted && kind === 'full') {
-          failed = true;
+        if (lifecycle.signal.aborted) return;
+        if (isRequestAccessDenied(error)) {
+          stats = undefined;
+          usage = null;
+          resourceDelayed = false;
+          lastSampleTime = -Infinity;
+          sampleObservedAt = 0;
+          initialRetryAfter = Infinity;
+          fullQueued = false;
+          loading = false;
+          failure = 'denied';
+        } else if (kind === 'full') {
+          failure = 'unavailable';
           if (!stats && canRetryInstanceStats(error)) {
             initialRetryAfter = performance.now() + initialRetryDelayMs;
             initialRetryDelayMs = Math.min(2 * initialRetryDelayMs, maximumInitialRetryMs);
@@ -202,10 +214,12 @@
         {/if}
       </p>
       <button type="button" disabled={loading} onclick={() => requestFullRefresh()}>
-        {failed ? 'Try again' : 'Refresh statistics'}
+        {failure ? 'Try again' : 'Refresh statistics'}
       </button>
     </div>
-    {#if failed}
+    {#if failure === 'denied'}
+      <p role="alert">Access to instance statistics was denied. Check your session or administrator access, then try again.</p>
+    {:else if failure === 'unavailable'}
       <p role="alert">{stats ? 'Could not refresh instance statistics. Showing the last successful results.' : 'Could not load instance statistics. Try again in a moment.'}</p>
     {/if}
     {#if stats}
