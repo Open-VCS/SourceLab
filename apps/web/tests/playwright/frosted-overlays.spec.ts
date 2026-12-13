@@ -323,6 +323,29 @@ test('production surface contains the clone popover and settings dialog at 360px
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
 });
 
+test('production surface avoids scrolling the clone menu when it fits', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 360 });
+  await useWorkspace(page);
+  await page.goto('/river/sourcelab');
+  const trigger = page.getByRole('button', { name: 'Code', exact: true });
+  await expect(trigger).toBeVisible();
+  await page.addStyleTag({ content: 'body { min-height: 160vh; }' });
+  await trigger.evaluate((button) => window.scrollBy(0, button.getBoundingClientRect().top - 64));
+  await trigger.click();
+  const clone = page.getByRole('region', { name: 'Clone with Lore' });
+  await expectInsideViewport(page, clone);
+  await expect.poll(() => clone.evaluate((panel) => panel.scrollHeight - panel.clientHeight)).toBe(0);
+  const preferences = clone.getByRole('link', { name: 'Preferences' });
+  await expect(preferences).toBeInViewport();
+
+  await page.setViewportSize({ width: 1280, height: 270 });
+  await expect.poll(() => clone.evaluate((panel) => panel.scrollHeight - panel.clientHeight)).toBeGreaterThan(0);
+  await expectInsideViewport(page, clone);
+  await preferences.focus();
+  await expect(preferences).toBeInViewport();
+  expect(await clone.evaluate((panel) => panel.scrollTop)).toBeGreaterThan(0);
+});
+
 test('production surface scrolls keyboard focus within a short account menu', async ({
   page,
 }) => {

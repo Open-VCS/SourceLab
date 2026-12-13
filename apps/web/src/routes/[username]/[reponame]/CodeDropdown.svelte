@@ -94,14 +94,16 @@
       panel.style.width = `${width}px`;
       const below = vy + vh - edge - anchor.bottom - gap;
       const above = anchor.top - gap - vy - edge;
-      const desired = Math.min(448, vh * 0.55, panel.scrollHeight + panel.offsetHeight - panel.clientHeight);
+      const desired = panel.scrollHeight + panel.offsetHeight - panel.clientHeight;
       const openAbove = below < desired && above > below;
-      const height = Math.max(1, Math.min(desired, openAbove ? above : below));
+      // Limit scrolling by available room, not by the rounded content size.
+      const available = Math.max(1, openAbove ? above : below);
+      const height = Math.min(desired, available);
       const left = Math.min(Math.max(anchor.right - width, vx + edge), vx + vw - edge - width);
       const top = openAbove ? anchor.top - gap - height : anchor.bottom + gap;
       panel.style.left = `${left}px`;
       panel.style.top = `${Math.max(vy + edge, top)}px`;
-      panel.style.maxHeight = `${height}px`;
+      panel.style.maxHeight = `${available}px`;
     };
 
     update();
@@ -257,7 +259,6 @@
     position: fixed;
     z-index: var(--z-popover);
     width: min(400px, calc(100vw - var(--space-8)));
-    max-height: min(28rem, 55dvh);
     overflow: auto;
     padding: var(--space-4);
   }
