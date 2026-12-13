@@ -1,0 +1,141 @@
+package main
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
+)
+
+func TestReadOnlyWebMethodAndAuthExceptions(t *testing.T) {
+	app := readOnlyWebPolicy(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	for _, tc := range []struct {
+		method, path string
+		want         int
+	}{
+		{"GET", "/api/v1/repos/example/branches", 204},
+		{"HEAD", "/api/v1/repos/example/files", 204},
+		{"POST", "/api/v1/auth/login", 204},
+		{"POST", "/api/v1/auth/oidc/complete", 204},
+		{"PATCH", "/api/v1/admin/configuration", 204},
+		{"POST", "/api/v1/auth/register", 403},
+		{"POST", "/api/v1/auth/oidc/unlink", 403},
+		{"POST", "/api/v1/auth/lore-tokens", 403},
+		{"PATCH", "/api/v1/admin/configuration/history", 403},
+		{"POST", "/api/v1/repos/example/commit", 403},
+		{"POST", "/api/v1/repos/example/issues", 403},
+		{"DELETE", "/api/v1/repos/example", 403},
+		{"PUT", "/api/v1/ci/runner/output", 403},
+	} {
+		w := httptest.NewRecorder()
+		app.ServeHTTP(w, httptest.NewRequest(tc.method, tc.path, nil))
+		if w.Code != tc.want || tc.want == 403 && !strings.Contains(w.Body.String(), "read-only") {
+			t.Errorf("%s %s: %d %s", tc.method, tc.path, w.Code, w.Body)
+		}
+	}
+}
+
+func TestOfficialLoreReadOnlyDemoAfterRestart(t *testing.T) {
+	cli, server := os.Getenv("SOURCELAB_TEST_LORE"), os.Getenv("SOURCELAB_TEST_LORESERVER")
+	if cli == "" || server == "" {
+		t.Skip("set official Lore CLI and server paths")
+	}
+	site := newRestoreDrillSite(t, cli, server, freePort(t), freePort(t), freePort(t))
+	admin := newSessionClient(t, site.webURL)
+	const password = "local-demo-fixture-password"
+	stop := startMirrorProcess(t, site.root, site.webURL, site.config)
+	admin.register(t, "demo-admin", "demo-admin@example.test", password)
+	unseeded := newSessionClient(t, site.webURL)
+	unseeded.register(t, "reader-demo", "reader-demo@example.test", password)
+	var team, project struct{ ID string }
+	drillJSON(t, admin, "POST", "/api/v1/teams", map[string]string{"name": "Example Team", "slug": "example-team"}, &team, 201)
+	drillJSON(t, admin, "POST", "/api/v1/teams/"+team.ID+"/projects", map[string]string{"name": "Examples", "slug": "examples"}, &project, 201)
+	type repoInfo struct {
+		ID     string
+		Remote string `json:"lore_remote_name"`
+	}
+	var repo repoInfo
+	drillJSON(t, admin, "POST", "/api/v1/projects/"+project.ID+"/repos", map[string]any{
+		"slug": "demo", "visibility": "public", "initialize_readme": true,
+	}, &repo, 201)
+	token := admin.createManagedToken(t, "token-issued-before-readonly")
+	stop()
+
+	cfg, err := os.ReadFile(site.config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	next := strings.Replace(string(cfg), "read_only = false", "read_only = true", 1)
+	if next == string(cfg) {
+		t.Fatal("first boot did not populate the read-only setting")
+	}
+	mirrorWrite(t, site.config, []byte(next))
+
+	stop = startMirrorProcess(t, site.root, site.webURL, site.config)
+	var profile struct {
+		ReadOnly     bool `json:"read_only"`
+		Registration bool `json:"allow_public_registration"`
+	}
+	guest := newSessionClient(t, site.webURL)
+	drillJSON(t, guest, "GET", "/api/v1/instance", nil, &profile, 200)
+	if !profile.ReadOnly || profile.Registration {
+		t.Fatal("public metadata did not reflect the enforced demo mode")
+	}
+	var branches struct {
+		Branches []struct{ Name, Revision string }
+	}
+	// The public metadata stays available to anonymous visitors. Native
+	// branch resolution still uses the site's existing authenticated ACL.
+	drillJSON(t, guest, "GET", "/api/v1/repos/"+repo.ID, nil, nil, 200)
+	drillJSON(t, admin, "GET", "/api/v1/repos/"+repo.ID+"/branches", nil, &branches, 200)
+	if len(branches.Branches) != 1 || branches.Branches[0].Name != "main" {
+		t.Fatalf("public demo branch unreadable: %+v", branches)
+	}
+	drillJSON(t, guest, "POST", "/api/v1/auth/register", map[string]string{"username": "blocked", "email": "blocked@example.test", "password": password}, nil, 403)
+	reader := newSessionClient(t, site.webURL)
+	drillJSON(t, reader, "POST", "/api/v1/auth/login", map[string]string{"email": "reader-demo@example.test", "password": password}, nil, 200)
+	drillJSON(t, reader, "GET", "/api/v1/user/default-project", nil, nil, 403)
+	drillJSON(t, admin, "POST", "/api/v1/repos/"+repo.ID+"/commit", map[string]any{"message": "blocked", "files": []string{"README.md"}}, nil, 403)
+	drillJSON(t, admin, "POST", "/api/v1/projects/"+project.ID+"/repos", map[string]string{"slug": "blocked"}, nil, 403)
+
+	ca := filepath.Join(site.lore, "tls", "ca.crt")
+	remote := site.loreURL + "/" + repo.Remote
+	home := filepath.Join(site.root, "readonly-native-home")
+	e2eLoreLogin(t, cli, site.root, home, ca, site.webURL, remote, token)
+	clone := filepath.Join(site.root, "readonly-clone")
+	e2eLoreRun(t, cli, site.root, home, ca, "clone", remote, clone)
+	e2eReadFile(t, filepath.Join(clone, "README.md"))
+	e2eWriteFile(t, filepath.Join(clone, "local.txt"), "local change\n")
+	e2eLoreRun(t, cli, clone, home, ca, "stage", "local.txt")
+	e2eLoreRun(t, cli, clone, home, ca, "commit", "local-only")
+	out, err := e2eLoreRunErr(cli, clone, home, ca, "push")
+	if err == nil || !loreAuthorizationDenied(out) {
+		t.Fatalf("expected fresh native session to deny push with the old write token, got %v: %s", err, out)
+	}
+	var unchanged struct {
+		Branches []struct{ Name, Revision string }
+	}
+	drillJSON(t, admin, "GET", "/api/v1/repos/"+repo.ID+"/branches", nil, &unchanged, 200)
+	if len(unchanged.Branches) != 1 || unchanged.Branches[0].Revision != branches.Branches[0].Revision {
+		t.Fatal("read-only mode changed the authoritative branch")
+	}
+
+	var snapshot instanceconfig.Snapshot
+	drillJSON(t, admin, "GET", "/api/v1/admin/configuration", nil, &snapshot, 200)
+	drillJSON(t, admin, "PATCH", "/api/v1/admin/configuration", map[string]any{
+		"revision": snapshot.Revision, "changes": map[string]bool{instanceconfig.ReadOnlyModeKey: false},
+	}, nil, 200)
+	drillJSON(t, guest, "GET", "/api/v1/instance", nil, &profile, 200)
+	if !profile.ReadOnly {
+		t.Fatal("read-only mode changed before restart")
+	}
+	stop()
+	startMirrorProcess(t, site.root, site.webURL, site.config)
+	e2eLoreRun(t, cli, clone, home, ca, "push")
+}

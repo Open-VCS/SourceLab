@@ -87,6 +87,9 @@
 <div class="app-shell" class:admin-shell={isAdminWorkspace} class:error-shell={page.error !== null}>
   <AppHeader />
   <InstanceAnnouncements />
+  {#if instanceInfo.readOnly}
+    <p class="read-only-notice" role="status"><strong>Read-only mode.</strong> You can browse, but changes are disabled.</p>
+  {/if}
   <main id="main-content">
     {@render children()}
   </main>
@@ -95,6 +98,14 @@
 
 <style>
   .app-shell { display: contents; }
+  .read-only-notice {
+    margin: 0;
+    padding: var(--space-2) var(--space-4);
+    background: var(--color-surface-2);
+    color: var(--color-ink-1);
+    border-bottom: 1px solid var(--color-line-2);
+    text-align: center;
+  }
   .app-shell:is(.admin-shell, .error-shell) {
     display: flex;
     flex-direction: column;

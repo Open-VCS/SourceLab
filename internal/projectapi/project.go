@@ -206,6 +206,11 @@ func (s *server) getOrCreateDefaultProject(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
+	if s.configuration.ReadOnlyMode() {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "This SourceLab instance is read-only."})
+		return
+	}
+
 	p, _, err := s.createDefaultProject(r.Context(), callerID)
 	if err != nil {
 		writeInternal(w, err)
