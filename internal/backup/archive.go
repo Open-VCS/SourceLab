@@ -67,13 +67,16 @@ type CommandRunner interface {
 	Run(ctx context.Context, name string, args, env []string, stdin io.Reader, stdout, stderr io.Writer) error
 }
 
-type execRunner struct{}
+type execRunner struct{ isolated bool }
 
 func (execRunner) LookPath(name string) (string, error) { return exec.LookPath(name) }
 
-func (execRunner) Run(ctx context.Context, name string, args, env []string, stdin io.Reader, stdout, stderr io.Writer) error {
+func (r execRunner) Run(ctx context.Context, name string, args, env []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	cmd := exec.CommandContext(ctx, name, args...)
-	cmd.Env = append(os.Environ(), env...)
+	cmd.Env = env
+	if !r.isolated {
+		cmd.Env = append(os.Environ(), env...)
+	}
 	cmd.Stdin = stdin
 	cmd.Stdout = stdout
 	cmd.Stderr = stderr
