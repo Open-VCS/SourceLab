@@ -56,6 +56,10 @@ func TestOperationalLogLiveFormatAndRedaction(t *testing.T) {
 	events.mirrorFailed(private)
 	events.mirrorFailed("git_tls_failed")
 	events.mirrorFailed("local_publish_candidate_failed")
+	events.mirrorFailed("local_publish_candidate_pin_failed")
+	events.mirrorFailed("local_publish_candidate_stage_failed")
+	events.mirrorFailed("local_publish_candidate_commit_failed")
+	events.mirrorFailed("local_publish_candidate_verify_failed")
 	events.mirrorFailed("local_publish_push_unconfirmed")
 	events.mirrorFailed("local_publish_unverified")
 	events.workerUnavailable(false)
@@ -71,6 +75,10 @@ func TestOperationalLogLiveFormatAndRedaction(t *testing.T) {
 		{"mirror.run_failed", "reason", "sync_failed"},
 		{"mirror.run_failed", "reason", "git_tls_failed"},
 		{"mirror.run_failed", "reason", "local_publish_candidate_failed"},
+		{"mirror.run_failed", "reason", "local_publish_candidate_pin_failed"},
+		{"mirror.run_failed", "reason", "local_publish_candidate_stage_failed"},
+		{"mirror.run_failed", "reason", "local_publish_candidate_commit_failed"},
+		{"mirror.run_failed", "reason", "local_publish_candidate_verify_failed"},
 		{"mirror.run_failed", "reason", "local_publish_push_unconfirmed"},
 		{"mirror.run_failed", "reason", "local_publish_unverified"},
 		{"worker.state_unavailable", "component", "webhook"},

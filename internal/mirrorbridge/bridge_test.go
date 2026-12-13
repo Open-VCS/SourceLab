@@ -2,6 +2,7 @@ package mirrorbridge
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -153,8 +154,8 @@ func TestLocalStockGitLoreRoundTrip(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(loreDir, "untracked"), []byte("not ours"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := LoreCandidate(ctx, exe, loreDir, priorLore, stale); err == nil {
-		t.Fatal("allowed dirty destination")
+	if _, err := LoreCandidate(ctx, exe, loreDir, priorLore, stale); !errors.Is(err, ErrLoreCandidatePinned) {
+		t.Fatalf("expected pinned checkout failure for dirty destination, got %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(loreDir, "untracked")); err != nil {
 		t.Fatal("dirty target file was removed")
