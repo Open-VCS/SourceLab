@@ -2,6 +2,7 @@
   import { onDestroy, tick } from 'svelte';
   import { repositoryInventory, type AdminRepository } from '$lib/api/admin-repositories';
   import { createServiceAccount, disableServiceAccount, listServiceAccounts, type ServiceAccount } from '$lib/api/instance-service-accounts';
+  import { isRequestAccessDenied } from '$lib/api/request';
   import { authState } from '$lib/auth.svelte';
 
   let items = $state<ServiceAccount[]>([]);
@@ -9,6 +10,7 @@
   let filter = $state('');
   let applied = $state('');
   let loading = $state(true);
+  let accessDenied = $state(false);
   let listError = $state('');
   let actionError = $state('');
   let notice = $state('');
@@ -27,17 +29,32 @@
 
   const accountNamePattern = String.raw`[a-z0-9][a-z0-9_\-]{0,47}`;
   const date = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
-  const activeActor = (id: string | undefined) => mounted && authState.isAdmin && authState.user?.id === id;
+  const activeActor = (id: string | undefined) => mounted && !accessDenied && authState.isAdmin && authState.user?.id === id;
   const message = (error: unknown, fallback: string) => error instanceof Error ? error.message : fallback;
 
   onDestroy(() => { mounted = false; request?.abort(); repoRequest?.abort(); });
   $effect(() => {
-    if (authState.isAdmin && authState.user?.id) void load('');
-    else {
-      request?.abort(); repoRequest?.abort();
-      items = []; repositories = []; after = null; disable = undefined; openCreate = false;
-    }
+    const actor = authState.isAdmin ? authState.user?.id : undefined;
+    clearProtectedData();
+    accessDenied = false;
+    if (actor) void load('');
   });
+
+  function clearProtectedData() {
+    request?.abort();
+    repoRequest?.abort();
+    items = []; repositories = []; after = null;
+    disable = undefined; openCreate = false; repoID = '';
+    name = ''; repositoryQuery = ''; notice = '';
+    listError = ''; actionError = ''; loading = false; finding = false;
+  }
+
+  function denied(error: unknown): boolean {
+    if (!isRequestAccessDenied(error)) return false;
+    accessDenied = true;
+    clearProtectedData();
+    return true;
+  }
 
   async function load(q: string, cursor?: string) {
     request?.abort();
@@ -54,7 +71,7 @@
         after = result.next_after;
       }
     } catch (error) {
-      if (!controller.signal.aborted && activeActor(actor)) listError = message(error, 'Could not load service accounts.');
+      if (!controller.signal.aborted && activeActor(actor) && !denied(error)) listError = message(error, 'Could not load service accounts.');
     } finally {
       if (!controller.signal.aborted && activeActor(actor)) loading = false;
     }
@@ -70,7 +87,7 @@
       const result = await repositoryInventory({ q: repositoryQuery.trim(), visibility: '', state: 'active' }, undefined, controller.signal);
       if (!controller.signal.aborted && activeActor(actor)) repositories = result.items;
     } catch (error) {
-      if (!controller.signal.aborted && activeActor(actor)) actionError = message(error, 'Could not load repositories.');
+      if (!controller.signal.aborted && activeActor(actor) && !denied(error)) actionError = message(error, 'Could not load repositories.');
     } finally {
       if (!controller.signal.aborted && activeActor(actor)) finding = false;
     }
@@ -95,7 +112,7 @@
         await load(applied);
       }
     } catch (error) {
-      if (activeActor(actor)) actionError = message(error, 'Could not create the service account.');
+      if (activeActor(actor) && !denied(error)) actionError = message(error, 'Could not create the service account.');
     } finally { if (mounted) busy = false; }
   }
 
@@ -112,7 +129,7 @@
         await load(applied);
       }
     } catch (error) {
-      if (activeActor(actor)) actionError = message(error, 'Could not disable the service account.');
+      if (activeActor(actor) && !denied(error)) actionError = message(error, 'Could not disable the service account.');
     } finally { if (mounted) busy = false; }
   }
 </script>
@@ -126,11 +143,11 @@
       <h1 id="accounts-title">Service accounts</h1>
       <p>Manage non-human CI identities that can report revision status for one repository. They cannot sign in, clone, push, or administer repositories.</p>
     </div>
-    {#if authState.isAdmin}<button class="primary" type="button" onclick={startCreate} disabled={openCreate || busy}>Add service account</button>{/if}
+    {#if authState.isAdmin && !accessDenied}<button class="primary" type="button" onclick={startCreate} disabled={openCreate || busy}>Add service account</button>{/if}
   </header>
   {#if authState.isLoading}
     <p role="status">Checking instance administration access…</p>
-  {:else if !authState.isAdmin}
+  {:else if !authState.isAdmin || accessDenied}
     <p role="alert">Instance administrator access required.</p>
   {:else}
     {#if notice}<p role="status">{notice}</p>{/if}
