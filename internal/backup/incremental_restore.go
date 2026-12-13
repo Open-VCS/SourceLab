@@ -249,8 +249,8 @@ func RestoreExtractedIncremental(ctx context.Context, opts ExtractedIncrementalO
 		if dbDestination == "" {
 			return nil, errors.New("backup: a file-backed SQLite destination is required")
 		}
-		if _, err := os.Lstat(dbDestination); !errors.Is(err, os.ErrNotExist) {
-			return nil, errors.New("backup: SQLite database destination must be empty")
+		if _, err := preflightSQLiteInstall(dbDestination, false); err != nil {
+			return nil, err
 		}
 	} else if err := checkSQLRestoreTarget(ctx, opts.DatabaseURL, false); err != nil {
 		return nil, err
