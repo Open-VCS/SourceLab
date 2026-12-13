@@ -79,6 +79,7 @@
   }
 
   function choiceLabel(key: string, choice: string): string {
+    if (key === 'instance.landing_mode') return choice.split('_').map(word => word.charAt(0).toUpperCase() + word.slice(1)).join(' ');
     if (key === 'lore_storage.backend') return choice === 'aws' ? 'S3 and DynamoDB' : 'Local filesystem';
     if (key === 'backups.scope') return choice === 'database' ? 'Database only' : 'Database and Lore repositories';
     if (key === 'backups.mode') return choice === 'incremental' ? 'Incremental (restic)' : 'Full archive (compressed tar)';
@@ -280,7 +281,7 @@
       </div>
       <form class="configuration-form" onsubmit={saveConfiguration} aria-busy={busy} novalidate>
           {#each visibleSections as section (section)}
-            {@const settings = configuration.settings.filter((setting) => setting.section === section && matches(setting))}
+            {@const settings = configuration.settings.filter((setting) => setting.key !== "instance.themes" && setting.section === section && matches(setting))}
             {#if settings.length}
               {@const searching = Boolean(filter.trim())}
               {@const expanded = searching || (expandedSections[section] ?? section === (requestedSection || 'instance'))}
@@ -373,12 +374,12 @@
                           onchange={(event) => { drafts[setting.key] = event.currentTarget.checked; }} disabled={busy} />
                         <span>{drafts[setting.key] ? 'Enabled' : 'Disabled'}</span>
                       </div>
-                    {:else if setting.key === 'authentication.web_policy_markdown' || setting.key === 'authentication.registration_welcome_markdown'}
+                    {:else if setting.key === 'authentication.web_policy_markdown' || setting.key === 'authentication.registration_welcome_markdown' || setting.key === 'instance.landing_markdown'}
                       <textarea id={inputId} rows="10" maxlength="16384" aria-describedby={helpIds}
                         value={String(drafts[setting.key] ?? '')} oninput={(event) => { drafts[setting.key] = event.currentTarget.value; }} disabled={busy}></textarea>
                       {#if drafts[setting.key]}
                         <details>
-                          <summary>{setting.key === 'authentication.web_policy_markdown' ? 'Preview policy Markdown' : 'Preview welcome message'}</summary>
+                          <summary>{setting.key === 'authentication.web_policy_markdown' ? 'Preview policy Markdown' : setting.key === 'instance.landing_markdown' ? 'Preview landing page' : 'Preview welcome message'}</summary>
                           <MarkdownView source={String(drafts[setting.key])} compact />
                         </details>
                       {/if}
@@ -448,16 +449,16 @@
   .eyebrow { color: var(--color-signal-1); font: var(--type-overline) var(--font-mono); text-transform: uppercase; letter-spacing: .12em; }
   h1 { margin: var(--space-2) 0; color: var(--color-ink-1); font: 650 var(--type-title) var(--font-ui); letter-spacing: -.035em; }
   .intro { margin: var(--space-3) 0 0; color: var(--color-ink-2); font: var(--type-body) var(--font-ui); }
-  .restart-banner { margin: var(--space-5) 0; padding: var(--space-4); border: 1px solid var(--color-status-attention); border-inline-start-width: 4px; border-radius: var(--radius-panel); background: var(--color-surface-2); }
+  .restart-banner { margin: var(--space-5) 0; padding: var(--space-4); border: var(--border-width) solid var(--color-status-attention); border-inline-start-width: 4px; border-radius: var(--radius-panel); background: var(--color-surface-2); }
   .restart-banner p { margin: var(--space-1) 0 0; color: var(--color-ink-2); font: var(--type-body) var(--font-ui); }
-  .summary { display: flex; flex-wrap: wrap; gap: var(--space-3) var(--space-8); margin: var(--space-5) 0; padding: var(--space-4); border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); background: var(--color-surface-2); }
+  .summary { display: flex; flex-wrap: wrap; gap: var(--space-3) var(--space-8); margin: var(--space-5) 0; padding: var(--space-4); border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-panel); background: var(--color-surface-2); }
   .summary p { margin: var(--space-1) 0 0; color: var(--color-ink-1); font: var(--type-body) var(--font-ui); }
   .summary-label, .filter-label { color: var(--color-ink-2); font: 600 var(--type-caption) var(--font-ui); }
-  .warnings { margin: var(--space-4) 0; padding: var(--space-3) var(--space-4); border: 1px solid var(--color-status-attention); border-radius: var(--radius-panel); color: var(--color-status-attention); font: var(--type-body) var(--font-ui); overflow-wrap: anywhere; }
+  .warnings { margin: var(--space-4) 0; padding: var(--space-3) var(--space-4); border: var(--border-width) solid var(--color-status-attention); border-radius: var(--radius-panel); color: var(--color-status-attention); font: var(--type-body) var(--font-ui); overflow-wrap: anywhere; }
   .warnings summary { cursor: pointer; }
   .setting-filter { display: grid; min-width: 0; gap: var(--space-1); margin: var(--space-5) 0; }
   .configuration-form { display: grid; min-width: 0; gap: var(--space-4); }
-  .settings-panel { min-width: 0; border: 1px solid var(--color-line-2); border-radius: var(--radius-panel); background: var(--color-surface-1); }
+  .settings-panel { min-width: 0; border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-panel); background: var(--color-surface-1); }
   h2 { margin: 0; color: var(--color-ink-1); font: 600 var(--type-subheading) var(--font-ui); }
   .section-toggle { display: flex; width: 100%; gap: var(--space-3); align-items: center; text-align: start;
     background: transparent; border: 0; padding: var(--space-4); color: var(--color-ink-1);
@@ -468,31 +469,31 @@
   .section-chevron { width: .5rem; height: .5rem; margin-inline: .2rem; flex: none;
     border: solid currentColor; border-width: 0 1px 1px 0; transform: rotate(-45deg); }
   .section-toggle[aria-expanded='true'] .section-chevron { transform: rotate(45deg); }
-  .section-body { border-top: 1px solid var(--color-line-1); }
+  .section-body { border-top: var(--border-width) solid var(--color-line-1); }
   .setting { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: var(--space-2); padding: var(--space-4); }
-  .setting + .setting { border-top: 1px solid var(--color-line-1); }
+  .setting + .setting { border-top: var(--border-width) solid var(--color-line-1); }
   .setting-header, .setting-meta, .limits, .badges { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-1) var(--space-3); }
   .setting-header { justify-content: space-between; gap: var(--space-2); }
   .setting-label { color: var(--color-ink-1); font: 600 var(--type-body) var(--font-ui); }
   .description, .read-only-note, .value { margin: 0; color: var(--color-ink-2); font: var(--type-body) var(--font-ui); overflow-wrap: anywhere; }
   .setting-meta, .limits { color: var(--color-ink-2); font: var(--type-caption) var(--font-ui); }
   code { overflow-wrap: anywhere; font: var(--type-caption) var(--font-mono); }
-  .badge { flex: none; padding: var(--space-1) var(--space-2); border: 1px solid var(--color-line-2); border-radius: var(--radius-pill); color: var(--color-ink-2); font: var(--type-caption) var(--font-ui); }
+  .badge { flex: none; padding: var(--space-1) var(--space-2); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-pill); color: var(--color-ink-2); font: var(--type-caption) var(--font-ui); }
   .badge--pending { color: var(--color-status-attention); border-color: currentColor; }
   .read-only-note { font: var(--type-caption) var(--font-ui); }
-  .value { padding: var(--space-2) var(--space-3); border: 1px dashed var(--color-line-2); border-radius: var(--radius-control); background: var(--color-surface-2); }
-  input:not([type='checkbox']), textarea, select { width: 100%; min-width: 0; min-height: 40px; padding: var(--space-2) var(--space-3); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-2); font: var(--type-body) var(--font-ui); }
+  .value { padding: var(--space-2) var(--space-3); border: var(--border-width) dashed var(--color-line-2); border-radius: var(--radius-control); background: var(--color-surface-2); }
+  input:not([type='checkbox']), textarea, select { width: 100%; min-width: 0; min-height: 40px; padding: var(--space-2) var(--space-3); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-2); font: var(--type-body) var(--font-ui); }
   textarea { resize: vertical; }
   .boolean-value { display: flex; min-height: 40px; align-items: center; gap: var(--space-2); color: var(--color-ink-2); font: var(--type-body) var(--font-ui); }
   .boolean-value input { width: 18px; height: 18px; margin: 0; accent-color: var(--color-signal-1); }
-  .actions { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); color: var(--color-ink-2); background: var(--color-surface-2); font: var(--type-caption) var(--font-ui); }
+  .actions { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-panel); color: var(--color-ink-2); background: var(--color-surface-2); font: var(--type-caption) var(--font-ui); }
   .actions--pinned { position: sticky; z-index: 1; bottom: var(--space-2); }
   .actions > div { display: flex; flex-wrap: wrap; gap: var(--space-2); }
-  .primary { border: 1px solid var(--color-signal-1); color: var(--color-canvas); background: var(--color-signal-1); }
-  .secondary { border: 1px solid var(--color-line-2); color: var(--color-ink-1); background: var(--color-surface-1); }
+  .primary { border: var(--border-width) solid var(--color-signal-1); color: var(--color-canvas); background: var(--color-signal-1); }
+  .secondary { border: var(--border-width) solid var(--color-line-2); color: var(--color-ink-1); background: var(--color-surface-1); }
   .secondary:hover { border-color: var(--color-signal-1); }
   button:disabled { cursor: default; opacity: .62; }
-  .status-message { padding: var(--space-3) var(--space-4); border: 1px solid var(--color-line-2); border-radius: var(--radius-panel); color: var(--color-ink-2); font: var(--type-body) var(--font-ui); overflow-wrap: anywhere; }
+  .status-message { padding: var(--space-3) var(--space-4); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-panel); color: var(--color-ink-2); font: var(--type-body) var(--font-ui); overflow-wrap: anywhere; }
   .actions .status-message { flex-basis: 100%; margin: 0; }
   .status-message--error { border-color: var(--color-status-error); color: var(--color-status-error); }
   .status-message--success, .plain-link { color: var(--color-signal-1); }

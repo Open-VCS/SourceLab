@@ -137,7 +137,7 @@
 <style>
   details {
     color: var(--color-ink-1);
-    border: 1px solid var(--color-line-1);
+    border: var(--border-width) solid var(--color-line-1);
     background: var(--color-surface-1);
     border-radius: var(--radius-panel);
     padding: 0.9rem 1rem;
@@ -160,7 +160,7 @@
   }
   ol > li {
     padding: 0.75rem 0;
-    border-block-start: 1px solid var(--color-line-1);
+    border-block-start: var(--border-width) solid var(--color-line-1);
   }
   .meta, .actions {
     display: flex;
@@ -182,8 +182,8 @@
   code {
     display: block;
     padding: 0.15rem 0.35rem;
-    border: 1px solid var(--color-line-1);
-    border-radius: 0.3rem;
+    border: var(--border-width) solid var(--color-line-1);
+    border-radius: var(--radius-control);
     overflow-wrap: anywhere;
   }
   form { align-items: end; }
@@ -198,7 +198,7 @@
     font: inherit;
     color: var(--color-ink-1);
     background: var(--color-surface-2);
-    border: 1px solid var(--color-line-1);
+    border: var(--border-width) solid var(--color-line-1);
     border-radius: var(--radius-control);
     padding: 0.35rem 0.65rem;
     cursor: pointer;

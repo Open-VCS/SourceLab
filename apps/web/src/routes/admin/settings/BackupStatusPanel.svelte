@@ -86,7 +86,7 @@
 </section>
 
 <style>
-  .backup-status { display: grid; gap: var(--space-3); padding: var(--space-4); border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); background: var(--color-surface-1); }
+  .backup-status { display: grid; gap: var(--space-3); padding: var(--space-4); border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-panel); background: var(--color-surface-1); }
   .heading { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--space-3); }
   h2, dl, dd, p { margin: 0; }
   h2 { color: var(--color-ink-1); font: 650 var(--type-subheading) var(--font-ui); }
@@ -95,6 +95,6 @@
   dt, p { color: var(--color-ink-2); }
   dt { font: var(--type-caption) var(--font-ui); }
   dd, p { font: var(--type-body) var(--font-ui); overflow-wrap: anywhere; }
-  button { min-height: 40px; padding-inline: var(--space-3); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-2); cursor: pointer; }
+  button { min-height: 40px; padding-inline: var(--space-3); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-2); cursor: pointer; }
   button:focus-visible { outline: 2px solid var(--color-signal-1); outline-offset: 3px; }
 </style>

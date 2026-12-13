@@ -236,7 +236,7 @@
             <div class="branch-main">
               <div class="name">
                 <a href={browseHref(branch)}>{branchName(branch)}</a>
-                <button class="copy" type="button" aria-label={`Copy ${branchName(branch)}`} onclick={() => { void copy(branch); }}><Icon name={copied === branch.id ? 'check' : 'copy'} /></button>
+                <button class="copy" type="button" data-success={copied === branch.id} aria-label={`Copy ${branchName(branch)}`} onclick={() => { void copy(branch); }}><Icon name={copied === branch.id ? 'check' : 'copy'} /></button>
                 {#if branch.id === defaultID}<span class="badge">Default</span>{/if}
                 {#if actions[branch.id]?.protected}<span class="badge" title="Native Lore protection restricts direct pushes">Protected</span>
                 {:else if canPublish && actions[branch.id]?.protected === null}<span class="badge" title="Lore did not confirm protection for this branch">Protection unavailable</span>{/if}
@@ -339,19 +339,19 @@
   header, .name, .revision, .row-actions, .search, .tabs, .dialog-actions { display: flex; align-items: center; gap: var(--space-2); }
   header { justify-content: space-between; flex-wrap: wrap; gap: var(--space-3); margin: var(--space-3) 0; }
   h1 { display: flex; align-items: center; gap: var(--space-2); margin: 0; font: 700 var(--type-title) var(--font-ui); }
-  .tabs { flex-wrap: wrap; padding-inline: var(--space-1); border-bottom: 1px solid var(--color-line-2); }
+  .tabs { flex-wrap: wrap; padding-inline: var(--space-1); border-bottom: var(--border-width) solid var(--color-line-2); }
   .tabs a { padding: var(--space-2) var(--space-3); border-bottom: 2px solid transparent; color: var(--color-ink-2); text-decoration: none; }
   .tabs a[aria-current] { border-color: var(--color-signal-1); color: var(--color-ink-1); font-weight: 650; }
-  .search { padding: var(--space-3); border: 1px solid var(--color-line-1); border-top: 0; border-radius: 0 0 var(--radius-control) var(--radius-control); background: var(--color-surface-2); }
-  input, select { min-width: 0; max-width: 100%; min-height: 36px; padding: var(--space-2) var(--space-3); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); background: var(--color-surface-1); color: var(--color-ink-1); font: var(--type-meta) var(--font-ui); }
+  .search { padding: var(--space-3); border: var(--border-width) solid var(--color-line-1); border-top: 0; border-radius: 0 0 var(--radius-control) var(--radius-control); background: var(--color-surface-2); }
+  input, select { min-width: 0; max-width: 100%; min-height: 36px; padding: var(--space-2) var(--space-3); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); background: var(--color-surface-1); color: var(--color-ink-1); font: var(--type-meta) var(--font-ui); }
   .search input { flex: 1; }
   .groups { display: grid; gap: var(--space-3); margin-top: var(--space-3); }
-  .branch-group { min-width: 0; border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); background: var(--color-surface-2); }
+  .branch-group { min-width: 0; border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-panel); background: var(--color-surface-2); }
   h2 { margin: 0; font: 650 var(--type-subheading) var(--font-ui); }
   .branch-group h2 { padding: var(--space-2) var(--space-3); font: 650 var(--type-meta) var(--font-ui); }
   h2 span, .badge { margin-inline-start: var(--space-1); border-radius: var(--radius-pill); padding: 1px var(--space-2); background: var(--color-surface-selected); color: var(--color-signal-1); font: 600 var(--type-caption) var(--font-ui); }
   ul { margin: 0; padding: 0; list-style: none; background: var(--color-surface-1); }
-  li { display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-3); border-top: 1px solid var(--color-line-1); }
+  li { display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-3); border-top: var(--border-width) solid var(--color-line-1); }
   .branch-main { min-width: 0; display: grid; gap: 1px; }
   .name, .revision, .row-actions { flex-wrap: wrap; }
   .name a { color: var(--color-ink-1); font: 600 var(--type-meta) var(--font-mono); overflow-wrap: anywhere; }
@@ -359,7 +359,7 @@
   .revision a { font-family: var(--font-mono); }
   .row-actions { justify-content: flex-end; }
   .copy { display: inline-grid; place-items: center; padding: 2px; border: 0; background: transparent; color: var(--color-ink-2); cursor: pointer; }
-  .button, .more { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-1); padding: var(--space-1) var(--space-2); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); background: var(--color-surface-2); color: var(--color-ink-1); font: 600 var(--type-meta) var(--font-ui); text-decoration: none; cursor: pointer; min-height: 32px; }
+  .button, .more { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-1); padding: var(--space-1) var(--space-2); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); background: var(--color-surface-2); color: var(--color-ink-1); font: 600 var(--type-meta) var(--font-ui); text-decoration: none; cursor: pointer; min-height: 32px; }
   .button:hover, .copy:hover { color: var(--color-signal-1); }
   .primary { background: var(--color-signal-1); color: var(--color-surface-1); border-color: var(--color-signal-1); }
   .primary:hover { background: var(--color-signal-2); color: var(--color-surface-1); }
@@ -370,7 +370,7 @@
   .empty, .standalone { padding: var(--space-3); }
   .note, .notice { margin: 0; }
   .notice { padding: var(--space-2) 0; color: var(--color-signal-1); }
-  dialog { width: min(28rem, calc(100% - var(--space-4) * 2)); max-height: calc(100dvh - var(--space-4) * 2); padding: var(--space-4); border: 1px solid var(--color-line-2); border-radius: var(--radius-panel); background: var(--color-surface-2); color: var(--color-ink-1); }
+  dialog { width: min(28rem, calc(100% - var(--space-4) * 2)); max-height: calc(100dvh - var(--space-4) * 2); padding: var(--space-4); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-panel); background: var(--color-surface-2); color: var(--color-ink-1); }
   dialog::backdrop { background: rgb(0 0 0 / 65%); }
   .create, .create label { display: grid; gap: var(--space-2); }
   .create { gap: var(--space-3); font: var(--type-meta) var(--font-ui); }

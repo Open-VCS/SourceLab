@@ -99,7 +99,7 @@
 
 <style>
   .overview { position: sticky; top: var(--space-5); display: grid; align-self: start; gap: var(--space-4); min-width: 0; color: var(--color-ink-2); font: var(--type-meta) var(--font-ui); }
-  .about { display: grid; gap: var(--space-3); min-width: 0; padding: var(--space-2) 0 var(--space-3); border-bottom: 1px solid var(--repo-border); }
+  .about { display: grid; gap: var(--space-3); min-width: 0; padding: var(--space-2) 0 var(--space-3); border-bottom: var(--border-width) solid var(--repo-border); }
   .about-title { display: flex; align-items: center; justify-content: space-between; min-width: 0; }
   h2, h3 { margin: 0; color: var(--color-ink-1); font: 680 var(--type-body) var(--font-ui); }
   p { margin: 0; overflow-wrap: anywhere; }
@@ -113,13 +113,13 @@
   .website { color: var(--color-signal-1); }
   .resources a:hover, .website:hover { text-decoration: underline; }
   .resources small { display: block; color: var(--color-ink-3); font-size: var(--type-caption); }
-  .contributors { min-width: 0; padding-bottom: var(--space-3); border-bottom: 1px solid var(--repo-border); }
+  .contributors { min-width: 0; padding-bottom: var(--space-3); border-bottom: var(--border-width) solid var(--repo-border); }
   .contributors ul { display: grid; gap: var(--space-1); margin: var(--space-2) 0; padding: 0; list-style: none; overflow-wrap: anywhere; }
   .contributors a { display: inline-block; padding-block: var(--space-1); color: var(--color-signal-1); }
   .created { color: var(--color-ink-3); font-size: var(--type-caption); }
   .overview :global(svg) { flex: none; }
   @media (max-width: 620px) {
-    .overview { position: static; margin-top: var(--space-4); padding: var(--space-3); border: 1px solid var(--repo-border); border-radius: var(--radius-control); }
+    .overview { position: static; margin-top: var(--space-4); padding: var(--space-3); border: var(--border-width) solid var(--repo-border); border-radius: var(--radius-control); }
     .resources a, .website, .edit { min-height: 32px; }
   }
 </style>

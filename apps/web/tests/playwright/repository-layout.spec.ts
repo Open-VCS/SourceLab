@@ -40,10 +40,19 @@ test('production surface keeps one repository layout through Issues, Branches an
   await page.route(`**/api/v1/repos/${repoId}/history*`, (route) => route.fulfill({ json: {
     entries: [], has_more: false, total: 0,
   } }));
-  await page.route(`**/api/v1/repos/${repoId}/readme*`, (route) => route.fulfill({ status: 404, json: { error: 'No README' } }));
+  await page.route(`**/api/v1/repos/${repoId}/readme*`, (route) => route.fulfill({ status: 404, json: { error: 'README not found' } }));
   await page.route(`**/api/v1/repos/${repoId}/tree*`, (route) => route.fulfill({ json: { entries: [], revision: 'aaaa' } }));
   await page.route(`**/api/v1/repos/${repoId}/branches`, (route) => route.fulfill({ json: { branches: [] } }));
-  await page.route(`**/api/v1/repos/${repoId}/star`, (route) => route.fulfill({ json: { starred: false, count: 0 } }));
+  let starred = false;
+  await page.route(`**/api/v1/user/work/stars/${repoId}`, route => {
+    starred = route.request().method() === 'PUT';
+    return route.fulfill({ status: 204 });
+  });
+  await page.route(`**/api/v1/repos/${repoId}/star`, route => route.fulfill({ json: { starred, count: Number(starred) } }));
+  await page.route(`**/api/v1/repos/${repoId}/watch`, route => {
+    const watching = route.request().method() === 'PUT';
+    return route.fulfill({ json: { watching, count: Number(watching) } });
+  });
   await page.route(`**/api/v1/repos/${repoId}/issues*`, (route) => route.fulfill({ json: {
     items: [], total: 0, page: 1, per_page: 20, total_pages: 1,
   } }));
@@ -58,6 +67,14 @@ test('production surface keeps one repository layout through Issues, Branches an
   await expect(nav.getByRole('link', { name: 'Issues' })).toHaveAccessibleDescription('19 open issues');
   await expect(nav.getByRole('link', { name: 'Pull requests' })).toHaveAccessibleDescription('1 open pull request');
   const workspace = page.locator('.repository-workspace');
+  await page.getByRole('button', {name:'Star repository', exact:true}).click();
+  await expect(page.locator('.star-count')).toHaveText('1');
+  await expect(page.locator('.star-count')).toHaveAttribute('data-change','increase');
+  await page.getByRole('button', {name:'Watch',exact:true}).click();
+  await expect(page.locator('.watch-count')).toHaveText('1 watcher');
+  await expect(page.locator('.watch-count')).toHaveAttribute('data-change','increase');
+  await expect(page.locator('.repository-sidebar')).toHaveCSS('margin-left','0px');
+  if (process.env.SOURCELAB_DASHBOARD_CAPTURE) await page.screenshot({path:process.env.SOURCELAB_DASHBOARD_CAPTURE+'/repository.png'});
   const desktopBounds = await workspace.boundingBox();
   expect(desktopBounds?.x).toBeLessThan(200);
   expect(desktopBounds?.width).toBeGreaterThan(1150);
@@ -98,6 +115,7 @@ test('production surface keeps one repository layout through Issues, Branches an
   await expect(settings).toHaveAttribute('aria-expanded', 'true');
   await expect(nav.getByRole('link', { name: 'General', exact: true })).toBeFocused();
   await expect(nav.getByRole('link', { name: 'Collaborators' })).toHaveAttribute('href', `${repositoryPath}/settings/access`);
+  if (process.env.SOURCELAB_DASHBOARD_CAPTURE) await page.screenshot({path:process.env.SOURCELAB_DASHBOARD_CAPTURE+'/collapsed.png'});
   await page.keyboard.press('Escape');
   await expect(settings).toBeFocused();
   await expect(settings).toHaveAttribute('aria-expanded', 'false');

@@ -86,7 +86,7 @@
 <style>
   .source-find { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-4); font: var(--type-caption) var(--font-ui); }
   .source-find__query { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); max-width: 100%; }
-  .source-find input, .source-find button { padding: var(--space-1) var(--space-2); border: 1px solid var(--color-line-1); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-1); font: inherit; }
+  .source-find input, .source-find button { padding: var(--space-1) var(--space-2); border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-1); font: inherit; }
   .source-find input { width: 20ch; max-width: 100%; }
   .source-find button:not(:disabled) { cursor: pointer; }
   .source-find button:disabled, .source-find__status { color: var(--color-ink-3); }

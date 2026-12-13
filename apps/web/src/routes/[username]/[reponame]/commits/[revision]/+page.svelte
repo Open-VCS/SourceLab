@@ -130,7 +130,7 @@ $effect(() => {
   a { color: var(--color-signal-1); text-underline-offset: var(--space-1); }
   a:focus-visible, button:focus-visible { outline: 2px solid var(--color-signal-1); outline-offset: 3px; }
   .back-link { display: inline-block; margin-bottom: var(--space-3); }
-  .panel, .initial-files { padding: var(--space-4); border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); background: var(--color-surface-1); }
+  .panel, .initial-files { padding: var(--space-4); border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-panel); background: var(--color-surface-1); }
   h1, h2 { margin: 0 0 var(--space-2); color: var(--color-ink-1); }
   h1 { white-space: pre-wrap; overflow-wrap: anywhere; font: 650 var(--type-title) var(--font-ui); }
   h2 { font: 650 var(--type-subheading) var(--font-ui); }
@@ -140,7 +140,7 @@ $effect(() => {
   .commit-meta, nav, nav > span { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-3); align-items: baseline; }
   .commit-meta { margin-top: var(--space-3); color: var(--color-ink-2); }
   .changes-header { margin-top: var(--space-4); }
-  nav > span { border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); padding: var(--space-2); }
+  nav > span { border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-panel); padding: var(--space-2); }
   nav a[aria-current] { font-weight: 650; }
   .initial-files { list-style: none; margin: var(--space-3) 0 0; }
   li { display: flex; gap: var(--space-3); align-items: baseline; overflow-wrap: anywhere; }

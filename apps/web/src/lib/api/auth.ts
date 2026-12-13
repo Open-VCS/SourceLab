@@ -8,7 +8,24 @@ import { apiErrorSchema, requestJson, type RequestOptions } from './request';
 // Response schemas – validated at the API boundary, never trusted raw
 // ---------------------------------------------------------------------------
 
+export const appearanceSchema = z.object({
+  theme: z.string(),
+  scheme: z.enum(['', 'system', 'dark', 'light']),
+  motion: z.enum(['', 'full', 'reduced', 'disabled']),
+});
+export type Appearance = z.infer<typeof appearanceSchema>;
+export async function saveAppearance(value: Appearance) {
+  return appearanceSchema.parse(
+    await requestJson('/api/v1/user/appearance', {
+      method: 'PUT',
+      headers: mutationHeaders(),
+      body: JSON.stringify(value),
+    }),
+  );
+}
+
 export const userProfileSchema = z.object({
+  appearance: appearanceSchema.optional(),
   id: z.string().uuid(),
   username: z.string().min(1),
   email: z.string().email(),
@@ -32,7 +49,12 @@ export type AuthResponse = z.infer<typeof authResponseSchema>;
  * The Actix `AppError` handler emits this shape for all domain errors.
  */
 export class AuthRequestError extends Error {
-  constructor(message: string, public readonly code?: string) { super(message); }
+  constructor(
+    message: string,
+    public readonly code?: string,
+  ) {
+    super(message);
+  }
 }
 
 export const authErrorSchema = apiErrorSchema;
@@ -50,7 +72,10 @@ export const loreTokenMetadataSchema = z.object({
   last_used_at: z.string().nullable().optional(),
   revoked_at: z.string().nullable().optional(),
 });
-export const loreTokenSchema = z.object({ token: z.string().min(1), expires_at: z.string().min(1) });
+export const loreTokenSchema = z.object({
+  token: z.string().min(1),
+  expires_at: z.string().min(1),
+});
 export const managedLoreTokenSchema = z.object({
   id: z.string().uuid(),
   name: z.string().min(1),
@@ -76,7 +101,8 @@ export const parseUserProfile = (payload: unknown): UserProfile =>
 export const parseAuthResponse = (payload: unknown): AuthResponse =>
   authResponseSchema.parse(payload);
 
-export const parseLoreToken = (payload: unknown): LoreToken => loreTokenSchema.parse(payload);
+export const parseLoreToken = (payload: unknown): LoreToken =>
+  loreTokenSchema.parse(payload);
 export const parseLoreTokenMetadata = (payload: unknown): LoreTokenMetadata =>
   loreTokenMetadataSchema.parse(payload);
 export const parseLoreTokenList = (payload: unknown): LoreTokenMetadata[] =>
@@ -91,7 +117,10 @@ export { readCsrfToken } from './csrf';
  * In prod the backend serves everything from the same origin.
  * No client-side prefix is needed — the paths are absolute.
  */
-const requestAuthJson = (path: string, options: RequestOptions = {}): Promise<unknown> =>
+const requestAuthJson = (
+  path: string,
+  options: RequestOptions = {},
+): Promise<unknown> =>
   requestJson(path, {
     errorLabel: 'Auth API',
     createError: (message, code) => new AuthRequestError(message, code),
@@ -111,7 +140,12 @@ export const register = async (
 ): Promise<AuthResponse> => {
   const payload = await requestAuthJson('/api/v1/auth/register', {
     method: 'POST',
-    body: JSON.stringify({ username, email, password, ...(inviteCode ? { invite_code: inviteCode } : {}) }),
+    body: JSON.stringify({
+      username,
+      email,
+      password,
+      ...(inviteCode ? { invite_code: inviteCode } : {}),
+    }),
   });
   return parseAuthResponse(payload);
 };
@@ -124,23 +158,50 @@ export const login = async (
 ): Promise<AuthResponse> => {
   const payload = await requestAuthJson('/api/v1/auth/login', {
     method: 'POST',
-    body: JSON.stringify({ email, password, ...(proof ? { mfa_code: proof } : {}) }),
+    body: JSON.stringify({
+      email,
+      password,
+      ...(proof ? { mfa_code: proof } : {}),
+    }),
   });
   return parseAuthResponse(payload);
 };
 
-const factorStatus = z.object({ enabled: z.boolean(), enrollment_available: z.boolean() });
-const factorSetup = z.object({ secret: z.string().regex(/^[A-Z2-7]{32}$/), uri: z.string().startsWith('otpauth://totp/'), expires_at: z.iso.datetime() });
-const recovery = z.object({ recovery_codes: z.array(z.string().regex(/^[a-f0-9]{8}(?:-[a-f0-9]{8}){3}$/)).length(10) });
+const factorStatus = z.object({
+  enabled: z.boolean(),
+  enrollment_available: z.boolean(),
+});
+const factorSetup = z.object({
+  secret: z.string().regex(/^[A-Z2-7]{32}$/),
+  uri: z.string().startsWith('otpauth://totp/'),
+  expires_at: z.iso.datetime(),
+});
+const recovery = z.object({
+  recovery_codes: z
+    .array(z.string().regex(/^[a-f0-9]{8}(?:-[a-f0-9]{8}){3}$/))
+    .length(10),
+});
 export type FactorStatus = z.infer<typeof factorStatus>;
 export type FactorSetup = z.infer<typeof factorSetup>;
-export const loadTOTP = async () => factorStatus.parse(await requestAuthJson('/api/v1/auth/totp'));
-const factorAction = (action: 'setup' | 'confirm' | 'disable', password: string, code?: string) =>
-  requestAuthJson(`/api/v1/auth/totp/${action}`, { method: 'POST',
-    body: JSON.stringify({ password, code }), headers: mutationHeaders() });
-export const beginTOTP = async (password: string) => factorSetup.parse(await factorAction('setup', password));
-export const confirmTOTP = async (password: string, code: string) => recovery.parse(await factorAction('confirm', password, code)).recovery_codes;
-export const disableTOTP = async (password: string, code: string) => { await factorAction('disable', password, code); };
+export const loadTOTP = async () =>
+  factorStatus.parse(await requestAuthJson('/api/v1/auth/totp'));
+const factorAction = (
+  action: 'setup' | 'confirm' | 'disable',
+  password: string,
+  code?: string,
+) =>
+  requestAuthJson(`/api/v1/auth/totp/${action}`, {
+    method: 'POST',
+    body: JSON.stringify({ password, code }),
+    headers: mutationHeaders(),
+  });
+export const beginTOTP = async (password: string) =>
+  factorSetup.parse(await factorAction('setup', password));
+export const confirmTOTP = async (password: string, code: string) =>
+  recovery.parse(await factorAction('confirm', password, code)).recovery_codes;
+export const disableTOTP = async (password: string, code: string) => {
+  await factorAction('disable', password, code);
+};
 
 /** POST /api/v1/auth/logout – sends CSRF header read from cookie */
 export const logout = async (): Promise<void> => {
@@ -154,7 +215,8 @@ export const logout = async (): Promise<void> => {
 /** GET /api/v1/auth/me – returns { user: UserProfile } when session is valid */
 export const fetchCurrentUser = async (): Promise<UserProfile> => {
   const payload = await readWithDeadline(
-    (signal) => requestAuthJson('/api/v1/auth/me', { allowNonOk: true, signal }),
+    (signal) =>
+      requestAuthJson('/api/v1/auth/me', { allowNonOk: true, signal }),
     'SourceLab did not respond to the session check.',
   );
   // Backend returns { user: { id, username, email, created_at } }
@@ -176,7 +238,9 @@ export const createLoreToken = async (
 
 export const mintLoreToken = async (): Promise<LoreToken> => {
   const payload = await requestAuthJson('/api/v1/auth/lore-token', {
-    method: 'POST', body: '{}', headers: mutationHeaders(),
+    method: 'POST',
+    body: '{}',
+    headers: mutationHeaders(),
   });
   return parseLoreToken(payload);
 };
@@ -193,10 +257,18 @@ export const revokeLoreToken = async (id: string): Promise<void> => {
   });
 };
 
-const credentialStatusSchema = z.object({ has_local_password: z.boolean(), requires_factor: z.boolean() });
+const credentialStatusSchema = z.object({
+  has_local_password: z.boolean(),
+  requires_factor: z.boolean(),
+});
 export type AccountCredentialStatus = z.infer<typeof credentialStatusSchema>;
-export type AccountCredentialChange = { current_password: string; code?: string } &
-  ({ email: string; new_password?: never } | { email?: never; new_password: string });
+export type AccountCredentialChange = {
+  current_password: string;
+  code?: string;
+} & (
+  | { email: string; new_password?: never }
+  | { email?: never; new_password: string }
+);
 
 export async function fetchAccountCredentialStatus(): Promise<AccountCredentialStatus> {
   const payload = await readWithDeadline(
@@ -206,10 +278,14 @@ export async function fetchAccountCredentialStatus(): Promise<AccountCredentialS
   return credentialStatusSchema.parse(payload);
 }
 
-export async function updateAccountCredentials(input: AccountCredentialChange): Promise<UserProfile> {
-  return parseAuthResponse(await requestAuthJson('/api/v1/auth/credentials', {
-    method: 'PATCH',
-    headers: mutationHeaders(),
-    body: JSON.stringify(input),
-  })).user;
+export async function updateAccountCredentials(
+  input: AccountCredentialChange,
+): Promise<UserProfile> {
+  return parseAuthResponse(
+    await requestAuthJson('/api/v1/auth/credentials', {
+      method: 'PATCH',
+      headers: mutationHeaders(),
+      body: JSON.stringify(input),
+    }),
+  ).user;
 }

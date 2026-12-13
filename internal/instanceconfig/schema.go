@@ -48,6 +48,11 @@ const RequireMergeHeadRevisionKey = "repositories.require_merge_head_revision"
 
 const ConfigurationAuditRetentionDaysKey = "logging.configuration_audit_retention_days"
 
+const LandingModeKey = "instance.landing_mode"
+const LandingMarkdownKey = "instance.landing_markdown"
+
+var landingModes = []string{"sign_in", "product_showcase", "explore_repositories", "custom_markdown"}
+
 var repositoryVisibilityChoices = []string{"private", "public"}
 var operationalLogFormats = []string{"text", "json"}
 
@@ -58,6 +63,12 @@ var operationalLogFormats = []string{"text", "json"}
 var Schema = slices.Concat([]Setting{
 	{Key: ReadOnlyModeKey, Label: "Read-only mode", Description: "Block repository and collaboration writes and pause their workers. Authorized reads and sign-in remain available. Restart to close existing native sessions and apply the change.", Default: false, Editable: true, Restart: true, Env: []string{"SOURCELAB_READ_ONLY"}},
 	{Key: "instance.name", Label: "Instance name", Description: "Display name for the SourceLab instance.", Constraints: "1–120 UTF-8 bytes", Default: "SourceLab", Env: []string{"SOURCELAB_INSTANCE_NAME"}, Editable: true, Validate: validateInstanceName},
+	{Key: SchemeKey, Label: "Default color scheme", Description: "Use the visitor’s system preference or select a fixed light or dark variant.", Default: "system", Editable: true, Choices: []string{"system", "light", "dark"}, Validate: oneOf("system", "light", "dark")},
+	{Key: MotionKey, Label: "Default animations", Description: "Motion level for the web interface. Disabled turns off motion for everyone. System reduced motion always takes precedence over full motion.", Default: "full", Editable: true, Choices: []string{"full", "reduced", "disabled"}, Validate: oneOf("full", "reduced", "disabled")},
+	{Key: MotionOverrideKey, Label: "Allow animation preferences", Description: "Allow signed-in users to choose a motion level unless animations are disabled instance-wide.", Default: true, Editable: true},
+	{Key: ThemeCatalogKey, Label: "Theme catalog", Description: "Theme choices and visual tokens. Manage these in Appearance → Themes.", Constraints: "Up to 32 custom themes and 48 KiB of validated JSON.", Default: defaultCatalog, Editable: true, Validate: validateThemes},
+	{Key: LandingModeKey, Label: "Unauthenticated landing page", Description: "Choose what visitors see at the root URL. Signed-in users go to their dashboard. Required authentication or policy acceptance takes precedence.", Default: "sign_in", Choices: landingModes, Editable: true, Validate: oneOf(landingModes...)},
+	{Key: LandingMarkdownKey, Label: "Custom landing Markdown", Description: "Public content for Custom Markdown mode. Leave blank to show sign-in. Do not include secrets.", Constraints: "Up to 16 KiB of valid UTF-8 Markdown.", Default: "", Editable: true, Validate: validatePublicMarkdown},
 	{Key: IconKey, Label: "Instance icon", Description: "Custom icon for the site, browser tab, and installed web app. Empty restores the SourceLab icon.", Constraints: "PNG or JPEG base64 data URI; at most 64 KiB and 512 × 512 pixels.", Default: "", Env: []string{"SOURCELAB_INSTANCE_ICON"}, Editable: true, Validate: validateIcon},
 	{Key: "server.bind_address", Label: "HTTP listen address", Description: "IP address or hostname and TCP port for SourceLab's web and API server.", Constraints: "Host and port; use [address]:port for IPv6. Port 0 selects an available port.", Default: DefaultBindAddress, ContainerDefault: "0.0.0.0:8080", Env: []string{"SOURCELAB_GO_ADDR", "SOURCELAB_API_BIND"}, Restart: true, Editable: true, Validate: validateBind},
 	{Key: "server.public_url", Label: "Public web URL", Description: "Externally reachable URL. Also supplies defaults for cookie security and advertised Lore authentication URLs. Empty derives local Lore endpoints from the listener.", Constraints: "An HTTP(S) URL or empty for local development.", Default: "", ContainerDefault: "http://localhost:8080", Env: []string{"SOURCELAB_PUBLIC_URL"}, Restart: true, Editable: true, Validate: validateHTTPURL},

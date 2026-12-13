@@ -148,5 +148,5 @@
   dl, dd { margin: 0; }
   dt { color: var(--color-ink-2); font: 650 var(--type-meta) var(--font-ui); }
   dd { color: var(--color-ink-1); }
-  .editor { padding-top: var(--space-3); border-top: 1px solid var(--color-line-1); }
+  .editor { padding-top: var(--space-3); border-top: var(--border-width) solid var(--color-line-1); }
 </style>

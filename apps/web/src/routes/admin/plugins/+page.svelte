@@ -279,7 +279,7 @@
 <style>
   .catalog, .panel, form, article, label, .version-review { display: grid; min-width: 0; gap: var(--space-3); }
   .catalog { max-width: 62rem; margin: auto; padding: var(--space-5); }
-  .panel, form, article { padding: var(--space-4); border: 1px solid var(--color-line-2); border-radius: var(--radius-panel); }
+  .panel, form, article { padding: var(--space-4); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-panel); }
   .panel, article { background: var(--color-surface-2); }
   article { overflow-wrap: anywhere; }
   a { color: var(--color-signal-1); }
@@ -290,7 +290,7 @@
   .state, .extensions code { justify-self: start; padding: var(--space-1) var(--space-2); border-radius: var(--radius-control); background: var(--color-surface-3); color: var(--color-ink-1); }
   .meta { font: var(--type-caption) var(--font-ui); }
   .error { color: var(--color-status-error); }
-  input, textarea, select, button { box-sizing: border-box; max-width: 100%; min-width: 0; padding: var(--space-2); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); background: var(--color-surface-1); color: var(--color-ink-1); font: inherit; }
+  input, textarea, select, button { box-sizing: border-box; max-width: 100%; min-width: 0; padding: var(--space-2); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); background: var(--color-surface-1); color: var(--color-ink-1); font: inherit; }
   button { justify-self: start; cursor: pointer; }
   button:disabled { cursor: default; opacity: .65; }
   textarea { font-family: var(--font-mono); }

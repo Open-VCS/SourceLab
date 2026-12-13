@@ -145,24 +145,24 @@
 {/if}
 
 <style>
-  .pending { min-width: 0; padding: var(--space-3); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); background: var(--color-surface-1); }
+  .pending { min-width: 0; padding: var(--space-3); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); background: var(--color-surface-1); }
   h3 { margin: var(--space-2) 0 0; font: 650 var(--type-subheading) var(--font-ui); }
   h3 span { padding: 0 var(--space-2); border-radius: var(--radius-pill); background: var(--color-surface-2); }
   fieldset { min-width: 0; display: grid; gap: var(--space-1); margin: var(--space-2) 0 0; padding: 0; border: 0; }
   legend { font-weight: 600; margin-bottom: var(--space-1); }
   label.choice { display: flex; align-items: center; gap: var(--space-2); margin: 0; }
-  .submission { padding-bottom: var(--space-3); margin-bottom: var(--space-3); border-bottom: 1px solid var(--color-line-1); }
-  .pending button { padding: var(--space-1) var(--space-2); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); font: inherit; }
+  .submission { padding-bottom: var(--space-3); margin-bottom: var(--space-3); border-bottom: var(--border-width) solid var(--color-line-1); }
+  .pending button { padding: var(--space-1) var(--space-2); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); font: inherit; }
   p { color: var(--color-ink-2); margin: var(--space-2) 0; }
   .error { color: var(--color-status-error); }
   ul { list-style-type: none; display: grid; gap: var(--space-2); margin: var(--space-3) 0; padding: 0; }
-  li { min-width: 0; border: 1px solid var(--color-line-1); border-radius: var(--radius-control); padding: var(--space-2); }
+  li { min-width: 0; border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-control); padding: var(--space-2); }
   .draft-body { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--color-ink-1); }
   .actions, .item-header { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
   .item-header { overflow-wrap: anywhere; font: var(--type-caption) var(--font-ui); }
   .item-header code { min-width: 0; overflow-wrap: anywhere; }
   .item-header strong { color: var(--color-status-attention); }
   label { display: grid; margin: var(--space-2) 0; gap: var(--space-1); }
-  textarea { box-sizing: border-box; max-width: 100%; color: var(--color-ink-1); background: var(--color-surface-2); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); font: inherit; }
+  textarea { box-sizing: border-box; max-width: 100%; color: var(--color-ink-1); background: var(--color-surface-2); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); font: inherit; }
   .primary { color: var(--color-signal-1); background: var(--color-surface-selected); }
 </style>

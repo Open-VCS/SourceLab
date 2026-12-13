@@ -113,11 +113,11 @@
 
 <style>
   .invitations { color: var(--color-signal-1); }
-  .entries { list-style: none; margin: 0; padding: 0; border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); }
+  .entries { list-style: none; margin: 0; padding: 0; border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-panel); }
   li { display: flex; gap: var(--space-3); justify-content: space-between; align-items: center; padding: var(--space-3); overflow-wrap: anywhere; }
-  li + li { border-top: 1px solid var(--color-line-1); }
+  li + li { border-top: var(--border-width) solid var(--color-line-1); }
   li a { color: var(--color-signal-1); font: 600 var(--type-body) var(--font-ui); }
   li span { display: block; color: var(--color-ink-2); font: var(--type-caption) var(--font-ui); }
-  .state { border: 1px solid var(--color-line-1); padding: var(--space-1) var(--space-2); border-radius: var(--radius-pill); }
-  button { margin-block-start: var(--space-3); padding: var(--space-2) var(--space-3); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-2); cursor: pointer; }
+  .state { border: var(--border-width) solid var(--color-line-1); padding: var(--space-1) var(--space-2); border-radius: var(--radius-pill); }
+  button { margin-block-start: var(--space-3); padding: var(--space-2) var(--space-3); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-2); cursor: pointer; }
 </style>

@@ -429,7 +429,7 @@ onMount(() => {
     </div>
     <div class="commit-actions">
       <a class="latest-commit__hash" href={historyRevisionHref(latestCommit.revision)}>{latestCommit.revision.slice(0, 8)}</a>
-      <button class="browse-button copy-revision" type="button" aria-label="Copy revision" title="Copy revision" onclick={copyRevision}><Icon name={copyStatus === 'Revision copied' ? 'check' : 'copy'} /></button>
+      <button data-success={copyStatus === 'Revision copied'} class="browse-button copy-revision" type="button" aria-label="Copy revision" title="Copy revision" onclick={copyRevision}><Icon name={copyStatus === 'Revision copied' ? 'check' : 'copy'} /></button>
       <a class="browse-button history-link" href={commitsHref}>History</a>
       <span class="sr-only" role="status">{copyStatus}</span>
     </div>
@@ -585,7 +585,7 @@ onMount(() => {
           <tr>
             <td>
               <button class="file-row" type="button" onclick={(event) => entry.kind === 'dir' ? openDirectory(entry.path, event) : openFile(entry.path, event)}>
-                <span class="file-icon"><Icon name={entry.kind === 'dir' ? 'folder' : 'file-text'} /></span>
+                <span class="file-icon" class:directory={entry.kind === 'dir'}><Icon name={entry.kind === 'dir' ? 'folder' : 'file-text'} /></span>
                 <span class="file-name">{fileName(entry.path)}</span>
               </button>
             </td>
@@ -614,19 +614,19 @@ onMount(() => {
 </section>
 
 <style>
-  .file-browser, .file-content { min-width: 0; border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); overflow: hidden; }
+  .file-browser, .file-content { min-width: 0; border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-panel); overflow: hidden; }
   .file-content { border: 0; }
-  .file-content__header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--color-line-1); color: var(--color-ink-3); background: var(--color-surface-1); font: var(--type-caption) var(--font-ui); }
+  .file-content__header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-3) var(--space-4); border-bottom: var(--border-width) solid var(--color-line-1); color: var(--color-ink-3); background: var(--color-surface-1); font: var(--type-caption) var(--font-ui); }
   .file-content__header h3 { margin: 0; color: var(--color-ink-1); font: 650 var(--type-body) var(--font-ui); overflow-wrap: anywhere; }
   .browse-toolbar, .browse-reference, .browse-actions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); min-width: 0; }
   .browse-toolbar { justify-content: space-between; gap: var(--space-2); margin-bottom: var(--space-3); }
   .browse-actions { margin-inline-start: auto; }
-  .browse-button { display: inline-flex; align-items: center; gap: var(--space-1); min-height: 31px; padding: var(--space-1) var(--space-2); border: 1px solid var(--color-line-1); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-2); font: 600 var(--type-meta) var(--font-ui); text-decoration: none; cursor: pointer; }
+  .browse-button { display: inline-flex; align-items: center; gap: var(--space-1); min-height: 31px; padding: var(--space-1) var(--space-2); border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-2); font: 600 var(--type-meta) var(--font-ui); text-decoration: none; cursor: pointer; }
   .browse-button:hover { color: var(--color-signal-1); background: var(--color-surface-selected); }
   .repo-breadcrumbs { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); color: var(--color-ink-3); min-width: 0; overflow-wrap: anywhere; font: 600 var(--type-meta) var(--font-ui); }
   .repo-breadcrumbs a, .file-content__header a, .file-status a, .commit-count { color: var(--color-signal-1); }
   .commit-count { display: block; padding: var(--space-2) var(--space-3); font: var(--type-caption) var(--font-ui); }
-  .latest-commit { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-width: 0; padding: var(--space-2) var(--space-3); margin-bottom: var(--space-3); border: 1px solid var(--color-line-1); border-radius: var(--radius-control); color: var(--color-ink-2); background: var(--color-surface-2); font: var(--type-caption) var(--font-ui); }
+  .latest-commit { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-width: 0; padding: var(--space-2) var(--space-3); margin-bottom: var(--space-3); border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-control); color: var(--color-ink-2); background: var(--color-surface-2); font: var(--type-caption) var(--font-ui); }
   .commit-identity { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: var(--radius-control); background: var(--color-surface-selected); color: var(--color-signal-1); }
   .latest-main { min-width: 0; flex: 1 1 10rem; }
   .latest-commit__summary { overflow: hidden; color: var(--color-ink-1); font: 650 var(--type-meta) var(--font-ui); text-overflow: ellipsis; white-space: nowrap; }
@@ -636,7 +636,7 @@ onMount(() => {
   .copy-revision { padding-inline: var(--space-2); }
   .file-list { width: 100%; border-collapse: collapse; table-layout: fixed; background: var(--color-surface-2); }
   .file-list thead { color: var(--color-ink-1); background: var(--color-surface-3); font: 650 var(--type-meta) var(--font-ui); text-align: left; }
-  .file-list th, .file-list td { padding: 0; border-bottom: 1px solid var(--color-line-1); }
+  .file-list th, .file-list td { padding: 0; border-bottom: var(--border-width) solid var(--color-line-1); }
   .file-list th { padding: var(--space-2) var(--space-3); }
   .file-list td:last-child { padding-inline: var(--space-3); color: var(--color-ink-3); font: var(--type-caption) var(--font-ui); }
   .file-list th:first-child { width: 36%; }
@@ -645,7 +645,7 @@ onMount(() => {
   .last-change-summary a { display: block; color: var(--color-ink-2); font: var(--type-meta) var(--font-ui); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .last-change-summary a:hover { color: var(--color-signal-1); }
   .last-change-date { overflow-wrap: anywhere; }
-  .last-change-status { margin: 0; padding: var(--space-2) var(--space-3); border-top: 1px solid var(--color-line-1); color: var(--color-ink-2); font: var(--type-caption) var(--font-ui); }
+  .last-change-status { margin: 0; padding: var(--space-2) var(--space-3); border-top: var(--border-width) solid var(--color-line-1); color: var(--color-ink-2); font: var(--type-caption) var(--font-ui); }
   @media (max-width: 600px) {
     .file-list th:first-child { width: 39%; }
     .file-list th:last-child { width: 24%; }
@@ -653,18 +653,19 @@ onMount(() => {
   }
   .file-list th:last-child, .file-list td:last-child { text-align: right; }
   .file-list tbody tr:last-child td { border-bottom: 0; }
-  .file-list tbody tr:hover { background: var(--color-surface-1); }
-  .file-row { display: flex; align-items: center; gap: var(--space-2); min-width: 0; width: 100%; min-height: 34px; padding: var(--space-1) var(--space-3); border: 0; color: var(--color-ink-1); background: transparent; font: var(--type-meta) var(--font-ui); text-align: left; cursor: pointer; }
+  .file-list tbody tr:hover { background: var(--color-surface-selected); }
+  .file-row { display: flex; align-items: center; gap: var(--space-2); min-width: 0; width: 100%; min-height: 41px; padding: var(--space-1) var(--space-3); border: 0; color: var(--color-ink-1); background: transparent; font: var(--type-meta) var(--font-ui); text-align: left; cursor: pointer; }
   .file-row:focus-visible, .browse-button:focus-visible, .repo-breadcrumbs a:focus-visible { outline: 2px solid var(--color-signal-1); outline-offset: -2px; }
-  .file-icon { flex: none; color: var(--color-ink-3); }
+  .file-icon.directory { color: var(--color-signal-1); }
+  .file-icon { display: flex; font-size: 16px; flex: none; color: var(--color-ink-3); }
   .file-name { min-width: 0; overflow-wrap: anywhere; }
   .file-row:hover .file-name { color: var(--color-signal-1); text-decoration: underline; }
-  .file-finder { width: min(calc(100% - var(--space-6)), 32rem); max-height: min(75dvh, 38rem); padding: var(--space-4); border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); color: var(--color-ink-1); font: var(--type-body) var(--font-ui); }
+  .file-finder { width: min(calc(100% - var(--space-6)), 32rem); max-height: min(75dvh, 38rem); padding: var(--space-4); border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-panel); color: var(--color-ink-1); font: var(--type-body) var(--font-ui); }
   .file-finder::backdrop { background: rgb(10 15 25 / 42%); }
   .finder-heading { display: flex; justify-content: space-between; align-items: center; gap: var(--space-2); margin-bottom: var(--space-3); }
   .finder-heading h2 { margin: 0; font: 650 var(--type-subheading) var(--font-ui); }
   .file-finder label { display: block; margin-bottom: var(--space-1); color: var(--color-ink-2); }
-  .file-finder input { width: 100%; padding: var(--space-2) var(--space-3); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-2); font: var(--type-body) var(--font-ui); }
+  .file-finder input { width: 100%; padding: var(--space-2) var(--space-3); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-2); font: var(--type-body) var(--font-ui); }
   .file-finder ul { padding: 0; list-style: none; }
   .file-finder a { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2); color: var(--color-signal-1); text-decoration: none; overflow-wrap: anywhere; }
   .file-finder a:hover { background: var(--color-surface-selected); }
@@ -683,11 +684,11 @@ onMount(() => {
   .asset-actions .browse-button { text-decoration: none; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
   :global(.image-preview) { padding: var(--space-6); text-align: center; background: var(--color-surface-2); }
   :global(.image-preview img) { max-width: 100%; max-height: 70vh; object-fit: contain; }
-  :global(.file-content__views) { display: flex; gap: var(--space-1); padding: 3px; border: 1px solid var(--color-line-1); border-radius: var(--radius-control); background: var(--color-surface-1); }
+  :global(.file-content__views) { display: flex; gap: var(--space-1); padding: 3px; border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-control); background: var(--color-surface-1); }
   :global(.file-content__views button) { padding: var(--space-1) var(--space-3); border: 0; border-radius: var(--radius-control); color: var(--color-ink-2); background: transparent; font: var(--type-caption) var(--font-ui); cursor: pointer; }
   :global(.file-content__views button[aria-pressed='true']) { color: var(--color-signal-1); background: var(--color-surface-selected); }
   .line-jump { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-4); font: var(--type-caption) var(--font-ui); }
-  .line-jump input, .line-jump button { padding: var(--space-1) var(--space-2); border: 1px solid var(--color-line-1); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-1); font: inherit; }
+  .line-jump input, .line-jump button { padding: var(--space-1) var(--space-2); border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-1); font: inherit; }
   .line-jump input { width: 7ch; }
   .line-jump button { cursor: pointer; }
   .line-jump [role='alert'] { color: var(--color-status-error); }

@@ -80,7 +80,7 @@
 
 <style>
   .options { display: grid; gap: var(--space-2); }
-  .option { display: grid; gap: var(--space-1); padding-block: var(--space-2); border-block-start: 1px solid var(--color-line-1); }
+  .option { display: grid; gap: var(--space-1); padding-block: var(--space-2); border-block-start: var(--border-width) solid var(--color-line-1); }
   label { display: flex; align-items: center; gap: var(--space-2); min-width: 0; width: fit-content; min-height: 32px; color: var(--color-ink-1); font: 650 var(--type-body) var(--font-ui); }
   label input { flex: none; width: 1.15rem; height: 1.15rem; margin: 0; accent-color: var(--color-signal-1); }
   a { color: var(--color-signal-1); }

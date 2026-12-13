@@ -332,6 +332,7 @@ const openAPISpecJSON = `{
         "type": "object",
         "required": ["id", "username", "email", "is_admin", "created_at"],
         "properties": {
+          "appearance": {"type":"object","properties":{"theme":{"type":"string"},"scheme":{"enum":["","system","light","dark"]},"motion":{"enum":["","full","reduced","disabled"]}}},
           "id": { "type": "string", "format": "uuid" },
           "username": { "type": "string" },
           "email": { "type": "string", "format": "email" },
@@ -1164,6 +1165,11 @@ const openAPISpecJSON = `{
           "minimum_password_length": { "type": "integer", "minimum": 8, "maximum": 128, "description": "Minimum Unicode code points for newly written local passwords." },
           "name": { "type": "string", "description": "Public name of this SourceLab instance." },
           "read_only": { "type": "boolean", "description": "Whether the running instance permits browsing and sign-in but blocks repository and collaboration writes." },
+          "color_scheme": {"enum":["light","dark","system"]},
+          "motion": {"type":"object","properties":{"level":{"enum":["full","reduced","disabled"]},"override":{"type":"boolean"}}},
+          "themes": {"type":"object","description":"Enabled theme IDs, default ID, enforcement flag and validated custom token sets. Omitted for the built-in defaults."},
+          "landing_mode": { "type": "string", "enum": ["sign_in", "product_showcase", "explore_repositories", "custom_markdown"] },
+          "landing_markdown": { "type": "string", "description": "Published only in Custom Markdown mode." },
           "allow_public_registration": { "type": "boolean" },
           "allow_invitation_registration": { "type": "boolean" },
           "allow_user_public_visibility": { "type": "boolean", "description": "Whether non-instance-administrators may create a public repository or change a private repository to public, subject to existing project and repository permissions." },
@@ -3491,6 +3497,7 @@ const openAPISpecJSON = `{
         }
       }
     },
+    "/api/v1/user/appearance": {"put":{"tags":["auth"],"operationId":"saveAppearance","summary":"Save account theme, color scheme and motion preferences","requestBody":{"required":true,"content":{"application/json":{"schema":{"type":"object","properties":{"theme":{"type":"string"},"scheme":{"enum":["","system","dark","light"]},"motion":{"enum":["","full","disabled","reduced"]}}}}}},"responses":{"200":{"description":"Saved account appearance"},"422":{"description":"Invalid or disallowed appearance"}}}},
     "/api/v1/search/repositories": {
       "get": {
         "tags": ["repositories"],
@@ -3498,7 +3505,8 @@ const openAPISpecJSON = `{
         "operationId": "searchRepositories",
         "security": [ {}, { "sessionCookie": [] } ],
         "parameters": [
-          { "name": "q", "in": "query", "required": false, "description": "Case-insensitive search term matched against repository slug, description, and owner username. Empty returns no results.", "schema": { "type": "string", "maxLength": 100 } },
+          { "name": "scope", "in": "query", "schema": { "type": "string", "enum": ["public"] }, "description": "List only active public repositories, including when q is empty." },
+          { "name": "q", "in": "query", "required": false, "description": "Case-insensitive search term matched against repository slug, description, and owner username. Empty returns no results unless scope is public.", "schema": { "type": "string", "maxLength": 100 } },
           { "name": "limit", "in": "query", "required": false, "schema": { "type": "integer", "minimum": 1, "maximum": 50, "default": 20 } },
           { "name": "offset", "in": "query", "required": false, "schema": { "type": "integer", "minimum": 0, "maximum": 500, "default": 0 } }
         ],

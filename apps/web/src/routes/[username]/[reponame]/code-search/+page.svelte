@@ -235,10 +235,10 @@
   .error { color: var(--color-status-error); }
   .controls { display: flex; align-items: end; gap: var(--space-2); flex-wrap: wrap; min-width: 0; }
   label { display: grid; gap: var(--space-1); min-width: 0; max-width: 100%; }
-  input, select, button { box-sizing: border-box; min-width: 0; min-height: 40px; max-width: 100%; width: fit-content; padding: var(--space-1) var(--space-2); color: var(--color-ink-1); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); background: var(--color-surface-1); font: var(--type-body) var(--font-ui); }
+  input, select, button { box-sizing: border-box; min-width: 0; min-height: 40px; max-width: 100%; width: fit-content; padding: var(--space-1) var(--space-2); color: var(--color-ink-1); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); background: var(--color-surface-1); font: var(--type-body) var(--font-ui); }
   button:disabled { opacity: .55; }
   a { color: var(--color-signal-1); overflow-wrap: anywhere; }
   ul { display: grid; gap: var(--space-2); list-style: none; padding: 0; }
-  li { min-width: 0; border: 1px solid var(--color-line-1); border-radius: var(--radius-control); background: var(--color-surface-2); padding: var(--space-2); }
+  li { min-width: 0; border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-control); background: var(--color-surface-2); padding: var(--space-2); }
   pre { margin: var(--space-2) 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 </style>

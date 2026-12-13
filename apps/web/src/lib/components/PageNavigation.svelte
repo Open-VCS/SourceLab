@@ -22,6 +22,6 @@
 <style>
   nav { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-block: var(--space-3); }
   span { color: var(--color-ink-2); font: var(--type-caption) var(--font-ui); }
-  button { min-height: 44px; padding-inline: var(--space-3); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); background: var(--color-surface-1); color: var(--color-ink-1); font: var(--type-caption) var(--font-ui); }
+  button { min-height: 44px; padding-inline: var(--space-3); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); background: var(--color-surface-1); color: var(--color-ink-1); font: var(--type-caption) var(--font-ui); }
   button[aria-disabled='true'] { opacity: 0.6; cursor: default; }
 </style>

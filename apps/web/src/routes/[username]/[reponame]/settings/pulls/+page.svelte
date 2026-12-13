@@ -185,18 +185,18 @@
   h2 { margin: 0; font: 600 var(--type-heading) var(--font-ui); }
   p { margin: 0; }
   fieldset { display: grid; min-width: 0; gap: var(--space-4); margin: 0; padding: 0; border: 0; }
-  .panel { display: grid; gap: var(--space-3); min-width: 0; padding: var(--space-5); border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); background: var(--color-surface-2); }
+  .panel { display: grid; gap: var(--space-3); min-width: 0; padding: var(--space-5); border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-panel); background: var(--color-surface-2); }
   label { font-weight: 600; }
-  input:not([type='checkbox']), textarea { box-sizing: border-box; min-width: 0; max-width: 100%; padding: var(--space-2) var(--space-3); color: var(--color-ink-1); background: var(--color-surface-2); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); font: var(--type-body) var(--font-ui); }
+  input:not([type='checkbox']), textarea { box-sizing: border-box; min-width: 0; max-width: 100%; padding: var(--space-2) var(--space-3); color: var(--color-ink-1); background: var(--color-surface-2); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); font: var(--type-body) var(--font-ui); }
   input[type="number"] { width: 7rem; }
   .toggle { display: flex; align-items: center; gap: var(--space-2); width: fit-content; }
   .toggle input { width: 1.2rem; height: 1.2rem; margin: 0; accent-color: var(--color-signal-1); }
   textarea { width: 100%; font-family: var(--font-mono); resize: vertical; }
   .variables { display: flex; flex-wrap: wrap; gap: var(--space-2); list-style: none; margin: var(--space-2) 0 0; padding: 0; }
-  .variables li { min-width: 0; padding: var(--space-1) var(--space-2); border: 1px solid var(--color-line-1); border-radius: var(--radius-control); background: var(--color-surface-1); }
+  .variables li { min-width: 0; padding: var(--space-1) var(--space-2); border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-control); background: var(--color-surface-1); }
   code { font-family: var(--font-mono); overflow-wrap: anywhere; }
   .actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
-  button { min-height: 38px; padding: var(--space-2) var(--space-4); border: 1px solid var(--color-signal-1); border-radius: var(--radius-control); color: var(--color-canvas); background: var(--color-signal-1); font: 600 var(--type-body) var(--font-ui); cursor: pointer; }
+  button { min-height: 38px; padding: var(--space-2) var(--space-4); border: var(--border-width) solid var(--color-signal-1); border-radius: var(--radius-control); color: var(--color-canvas); background: var(--color-signal-1); font: 600 var(--type-body) var(--font-ui); cursor: pointer; }
   button:disabled { opacity: 0.65; cursor: not-allowed; }
   .error { color: var(--color-status-error); }
   :is(input, textarea):focus-visible { outline: 2px solid var(--color-signal-1); outline-offset: 2px; }

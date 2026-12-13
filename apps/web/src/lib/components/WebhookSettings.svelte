@@ -181,8 +181,8 @@
 <style>
   .subscriptions { overflow-wrap: anywhere; }
   section, form, label, article { display: grid; gap: var(--space-2); min-width: 0; }
-  form, article { padding: var(--space-3); border: 1px solid var(--color-line-2); border-radius: var(--radius-panel); overflow-wrap: anywhere; }
-  input, button { padding: var(--space-2); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); background: var(--color-surface-2); color: var(--color-ink-1); }
+  form, article { padding: var(--space-3); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-panel); overflow-wrap: anywhere; }
+  input, button { padding: var(--space-2); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); background: var(--color-surface-2); color: var(--color-ink-1); }
   .actions { display: flex; gap: var(--space-2); flex-wrap: wrap; }
   button { justify-self: start; }
 </style>

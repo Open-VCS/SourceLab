@@ -221,19 +221,19 @@
   p { color: var(--color-ink-2); }
   .eyebrow { color: var(--color-signal-1); }
   .filters, .tags { display: flex; gap: var(--space-2); flex-wrap: wrap; }
-  .filters { align-items: end; padding-block: var(--space-3); border-block: 1px solid var(--color-line-1); }
+  .filters { align-items: end; padding-block: var(--space-3); border-block: var(--border-width) solid var(--color-line-1); }
   label { display: grid; gap: var(--space-1); min-width: 0; }
   .search { flex: 1 1 16rem; }
-  button, select, input { padding: var(--space-2) var(--space-3); min-width: 0; max-width: 100%; border: 1px solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-2); font: var(--type-body) var(--font-ui); }
+  button, select, input { padding: var(--space-2) var(--space-3); min-width: 0; max-width: 100%; border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-2); font: var(--type-body) var(--font-ui); }
   button { cursor: pointer; justify-self: start; }
   button:disabled { opacity: .55; cursor: not-allowed; }
-  .repos { margin: 0; padding: 0; list-style: none; border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); }
+  .repos { margin: 0; padding: 0; list-style: none; border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-panel); }
   .repos li { padding: var(--space-3); display: flex; justify-content: space-between; gap: var(--space-2); align-items: center; flex-wrap: wrap; }
-  .repos li + li { border-top: 1px solid var(--color-line-1); }
+  .repos li + li { border-top: var(--border-width) solid var(--color-line-1); }
   .repository { flex: 1 1 16rem; min-width: 0; }
   .tags span, .hint { color: var(--color-ink-2); font: var(--type-caption) var(--font-ui); }
-  .tags span { border: 1px solid var(--color-line-2); padding: var(--space-1) var(--space-2); border-radius: var(--radius-pill); }
-  .confirmation { flex: 1 0 100%; min-width: 0; border-top: 1px solid var(--color-line-1); padding-block-start: var(--space-2); }
+  .tags span { border: var(--border-width) solid var(--color-line-2); padding: var(--space-1) var(--space-2); border-radius: var(--radius-pill); }
+  .confirmation { flex: 1 0 100%; min-width: 0; border-top: var(--border-width) solid var(--color-line-1); padding-block-start: var(--space-2); }
   .confirmation p { margin-block-end: var(--space-2); }
   p[role='alert'] { color: var(--color-status-error); }
 </style>

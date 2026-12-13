@@ -71,13 +71,13 @@
 </section>
 
 <style>
-  .checks { min-width: 0; padding: var(--space-3); margin-block: var(--space-3); border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); background: var(--color-surface-1); }
+  .checks { min-width: 0; padding: var(--space-3); margin-block: var(--space-3); border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-panel); background: var(--color-surface-1); }
   .heading, li div { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); }
   h2 { margin: 0; font: 650 var(--type-subheading) var(--font-ui); }
   code { color: var(--color-ink-2); font: var(--type-meta) var(--font-mono); }
   button {
     margin-inline-start: auto; min-height: 36px; padding: var(--space-1) var(--space-3);
-    border: 1px solid var(--color-line-2); border-radius: var(--radius-control);
+    border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control);
     color: var(--color-ink-1); background: var(--color-surface-2);
     font: 650 var(--type-meta) var(--font-ui); cursor: pointer;
   }
@@ -85,8 +85,8 @@
   @media (max-width: 640px) { button { min-height: 44px; } }
   button:disabled { opacity: .6; cursor: wait; }
   ul { list-style: none; padding: 0; margin: var(--space-2) 0 0; }
-  li { border-top: 1px solid var(--color-line-1); padding-block: var(--space-2); overflow-wrap: anywhere; }
-  li span:not(.sr-only) { font: 650 var(--type-caption) var(--font-ui); padding: 0 var(--space-2); border: 1px solid var(--color-line-2); border-radius: var(--radius-pill); }
+  li { border-top: var(--border-width) solid var(--color-line-1); padding-block: var(--space-2); overflow-wrap: anywhere; }
+  li span:not(.sr-only) { font: 650 var(--type-caption) var(--font-ui); padding: 0 var(--space-2); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-pill); }
   p { margin: var(--space-1) 0 0; color: var(--color-ink-2); overflow-wrap: anywhere; }
   a, .success { color: var(--color-signal-1); }
   .failure { color: var(--color-status-error); }
