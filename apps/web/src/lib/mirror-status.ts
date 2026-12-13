@@ -62,6 +62,8 @@ const mirrorStatuses: Record<string, string> = {
   queued: 'Queued',
 };
 
+export const mirrorStatusOptions = Object.entries(mirrorStatuses);
+
 export function mirrorStatusLabel(state: string): string {
   const label = Object.hasOwn(mirrorStatuses, state) ? mirrorStatuses[state] : undefined;
   return label ?? 'Status unavailable';

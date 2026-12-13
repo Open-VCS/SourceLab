@@ -2,7 +2,7 @@
   import RunnerDispatchNotice from '$lib/ci/RunnerDispatchNotice.svelte';
   import { resolve } from '$app/paths';
   import { fetchBackgroundJobs, type BackgroundJobs, type BackgroundQueue } from '$lib/api/background-jobs';
-  import { mirrorStatusLabel } from '$lib/mirror-status';
+  import { mirrorStatusLabel, mirrorStatusOptions } from '$lib/mirror-status';
   import { authState, initialiseAuth } from '$lib/auth.svelte';
 
   initialiseAuth();
@@ -22,6 +22,8 @@
     failure: 'Failed',
     cancelled: 'Cancelled',
   };
+
+  const exactStatusOption = ':exact';
 
   const queueStatuses: Partial<Record<BackgroundQueue, Record<string, string>>> = {
     ci: pipelineStatuses,
@@ -50,9 +52,11 @@
   });
 
   let queue = $state<BackgroundQueue>('ci');
-  const statuses = $derived(queueStatuses[queue]);
+  const statusOptions = $derived(queue === 'mirrors' ? mirrorStatusOptions : Object.entries(queueStatuses[queue] ?? {}));
   let searchText = $state('');
   let stateText = $state('');
+  let exactStateText = $state('');
+  const exactStatus = $derived(queue === 'mirrors' && stateText === exactStatusOption);
   let search = $state('');
   let statusFilter = $state('');
   let snapshot = $state<BackgroundJobs>();
@@ -90,13 +94,14 @@
   function applyFilters(event: SubmitEvent) {
     event.preventDefault();
     search = searchText.trim();
-    statusFilter = stateText.trim();
+    statusFilter = exactStatus ? exactStateText.trim() : stateText;
     refreshFirstPage();
   }
 
   function clearFilters() {
     searchText = '';
     stateText = '';
+    exactStateText = '';
     search = '';
     statusFilter = '';
     cursors = [''];
@@ -109,7 +114,7 @@
 
   function statusLabel(value: string) {
     if (queue === 'mirrors') return mirrorStatusLabel(value);
-    return statuses?.[value] ?? value.replaceAll('_', ' ');
+    return queueStatuses[queue]?.[value] ?? value.replaceAll('_', ' ');
   }
 
   function timeLabel(value: number) {
@@ -153,17 +158,22 @@
       </div>
       <div class="field">
         <label for="job-state">Status</label>
-        {#if statuses}
-          <select id="job-state" bind:value={stateText}>
-            <option value="">All states</option>
-            {#each Object.entries(statuses) as [value, label] (value)}
-              <option {value}>{label}</option>
-            {/each}
-          </select>
-        {:else}
-          <input id="job-state" maxlength="48" bind:value={stateText} placeholder="Exact status code" />
-        {/if}
+        <select id="job-state" bind:value={stateText}>
+          <option value="">All states</option>
+          {#each statusOptions as [value, label] (value)}
+            <option {value}>{label}</option>
+          {/each}
+          {#if queue === 'mirrors'}
+            <option value={exactStatusOption}>Enter an exact status code</option>
+          {/if}
+        </select>
       </div>
+      {#if exactStatus}
+        <div class="field">
+          <label for="job-state-code">Exact status code</label>
+          <input id="job-state-code" maxlength="48" bind:value={exactStateText} />
+        </div>
+      {/if}
       <button type="submit">Apply filters</button>
       {#if search || statusFilter}
         <button type="button" onclick={clearFilters}>Clear filters</button>
@@ -223,7 +233,8 @@
   button, select, input { min-height: 44px; padding: var(--space-2) var(--space-3); color: var(--color-ink-1); background: var(--color-surface-2); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); }
   form.toolbar { align-items: end; }
   button.retry { justify-self: start; }
-  .field { display: grid; gap: var(--space-1); }
+  .field { display: grid; gap: var(--space-1); min-width: 0; max-width: min(100%, 27rem); }
+  #job-state { width: 100%; min-width: 0; text-overflow: ellipsis; }
   input { max-width: 100%; }
   .job-state { display: inline-block; padding: var(--space-1) var(--space-2); border: 1px solid var(--color-line-2); border-radius: var(--radius-pill); font-weight: 600; }
   .job-state:is([data-state='failure'], [data-state='failed'], [data-state$='_failed']) { color: var(--color-status-error); }
