@@ -16,6 +16,7 @@ let current = $state(fallback);
 let requestSequence = 0;
 
 export const instanceInfo = {
+  get readOnly(): boolean { return current.read_only === true; },
   get webPolicyRequired(): boolean { return current.web_policy_required === true; },
   get webPolicyPublished(): boolean { return current.web_policy_published === true; },
   get iconURL(): string | undefined {
@@ -37,16 +38,16 @@ export const instanceInfo = {
     return current.allow_public_registration || current.allow_invitation_registration;
   },
   get canCreateRepository(): boolean {
-    return current.allow_user_repository_creation || authState.isAdmin;
+    return !current.read_only && (current.allow_user_repository_creation || authState.isAdmin);
   },
   get canCreateTeam(): boolean {
-    return current.allow_user_team_creation || authState.isAdmin;
+    return !current.read_only && (current.allow_user_team_creation || authState.isAdmin);
   },
   get canCreateAccessGroup(): boolean {
-    return current.allow_user_access_group_creation || authState.isAdmin;
+    return !current.read_only && (current.allow_user_access_group_creation || authState.isAdmin);
   },
   get canMakeRepositoryPublic(): boolean {
-    return current.allow_user_public_visibility || authState.isAdmin;
+    return !current.read_only && (current.allow_user_public_visibility || authState.isAdmin);
   },
   get defaultRepositoryVisibility(): 'public' | 'private' {
     return current.default_repository_visibility;
