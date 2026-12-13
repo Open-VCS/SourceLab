@@ -82,8 +82,9 @@ var (
 // config mirrors the Rust baseline's ServerConfig/DatabaseConfig inputs while
 // accepting both the Go-rewrite environment names and the original names.
 type config struct {
-	configuration     *instanceconfig.Manager
-	configurationPath string
+	configuration            *instanceconfig.Manager
+	configurationPath        string
+	databaseMigrationTimeout time.Duration
 
 	bindAddress    string
 	databaseURL    string
@@ -517,7 +518,7 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 		return fmt.Errorf("scheduled backup service lock: %w", err)
 	}
 	defer unlockBackup()
-	db, err := openMigratedDatabase(ctx, cfg.databaseURL)
+	db, err := openMigratedDatabase(ctx, cfg)
 	if err != nil {
 		return err
 	}
@@ -948,31 +949,40 @@ func dialableBaseURL(address net.Addr) string {
 }
 
 func cmdMigrate(ctx context.Context, cfg config) error {
-	db, err := openMigratedDatabase(ctx, cfg.databaseURL)
+	db, err := openMigratedDatabase(ctx, cfg)
 	if err != nil {
 		return err
 	}
 	return db.Close()
 }
 
-func openMigratedDatabase(ctx context.Context, databaseURL string) (*sql.DB, error) {
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-
-	db, err := store.Open(ctx, databaseURL)
+func openMigratedDatabase(ctx context.Context, cfg config) (*sql.DB, error) {
+	connectCtx, cancelConnect := context.WithTimeout(ctx, 30*time.Second)
+	db, err := store.Open(connectCtx, cfg.databaseURL)
+	cancelConnect()
 	if err != nil {
-		return nil, store.RedactDatabaseError(databaseURL, err)
+		return nil, store.RedactDatabaseError(cfg.databaseURL, err)
 	}
-	if err := store.Migrate(ctx, db); err != nil {
+
+	timeout := cfg.databaseMigrationTimeout
+	if timeout <= 0 {
+		timeout = instanceconfig.DefaultDatabaseMigrationTimeoutSeconds * time.Second
+	}
+	migrationCtx, cancelMigration := context.WithTimeout(ctx, timeout)
+	defer cancelMigration()
+	if err := store.Migrate(migrationCtx, db); err != nil {
 		_ = db.Close()
-		return nil, store.RedactDatabaseError(databaseURL, err)
+		if ctx.Err() == nil && errors.Is(migrationCtx.Err(), context.DeadlineExceeded) {
+			return nil, fmt.Errorf("database schema migration exceeded %s; check database health or increase database.migration_timeout_seconds: %w", timeout, store.RedactDatabaseError(cfg.databaseURL, err))
+		}
+		return nil, store.RedactDatabaseError(cfg.databaseURL, err)
 	}
 	// Promote the earliest existing account exactly once on deployments that
 	// predate instance administration. Fresh installs with no users are a
 	// no-op; the first registration claims the bootstrap marker instead.
-	if _, err := instance.EnsureBootstrapAdmin(ctx, db); err != nil {
+	if _, err := instance.EnsureBootstrapAdmin(migrationCtx, db); err != nil {
 		_ = db.Close()
-		return nil, fmt.Errorf("bootstrap instance administrator: %w", store.RedactDatabaseError(databaseURL, err))
+		return nil, fmt.Errorf("bootstrap instance administrator: %w", store.RedactDatabaseError(cfg.databaseURL, err))
 	}
 	return db, nil
 }
