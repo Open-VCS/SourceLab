@@ -18,6 +18,7 @@ jobs:
     permissions:
       contents: read
       packages: write
+      attestations: read
     steps:
       - uses: actions/checkout@v5
         with:
@@ -47,5 +48,5 @@ jobs:
         env:
           VERSION: ${{ steps.release.outputs.version }}
           REVISION: ${{ steps.release.outputs.revision }}
-          RELEASE_BODY: ${{ github.event.release.body }}
-        run: bash scripts/stable-image.sh promote "ghcr.io/${GITHUB_REPOSITORY,,}" "$VERSION" "$REVISION" "$RELEASE_BODY"
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/stable-image.sh promote "$GITHUB_REPOSITORY" "$VERSION" "$REVISION"
