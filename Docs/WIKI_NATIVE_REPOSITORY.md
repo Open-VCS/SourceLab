@@ -39,7 +39,10 @@ the underlying native data.
 The browser lists up to 200 regular Markdown pages of at most 256 KiB each.
 If the index is incomplete, a known page still has a direct link, such as
 `/studio/game/wiki?page=Guides%2FSet+up.md`. Paths accepted by the browser use
-letters, numbers, spaces, underscores, dots and hyphens. Hidden paths are
+letters, numbers, spaces, underscores, dots and hyphens. Use ordinary relative
+Markdown links, such as `[Setup](Guides/Set%20up.md#linux)` from Home or
+`[Home](../Home.md)` from inside `Guides/`. These open the latest wiki pages;
+relative links to non-page attachments are not supported. Hidden paths are
 not listed. Create additional pages in stock Lore; browser creation beyond
 Home and wiki history are not available yet.
 

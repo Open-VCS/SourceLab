@@ -26,7 +26,7 @@ for (const width of [1440, 390]) {
     } }));
     await page.route(`**/api/v1/repos/${id}/open-counts`, (route) => route.fulfill({ json: { open_issues: 0, open_pull_requests: 0 } }));
     let markdown = '';
-    let guide = '# Native setup guide';
+    let guide = '# Native setup guide\n\n[Return to handbook](../Home.md)';
     const guidePath = 'Guides/Set up.md';
     let revision = initialRevision;
     let edits = 0;
@@ -76,8 +76,15 @@ for (const width of [1440, 390]) {
     await expect(page.getByLabel('Native clone URL')).toHaveValue(remote);
     await expect(page.getByRole('heading', { name: 'Studio handbook', exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Publish wiki home', exact: true })).toHaveCount(0);
-    markdown = '# Updated in Lore';
+    markdown = '# Updated in Lore\n\n[Open the setup guide](Guides/Set%20up.md#native-setup-guide)';
     await page.getByRole('button', { name: 'Refresh wiki', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Updated in Lore', exact: true })).toBeVisible();
+    const crossPage = page.getByRole('link', { name: 'Open the setup guide', exact: true });
+    await expect(crossPage).toHaveAttribute('href', '/river/studio/wiki?page=Guides%2FSet+up.md#native-setup-guide');
+    await crossPage.click();
+    await expect(page.getByRole('heading', { name: 'Native setup guide' })).toHaveAttribute('id', /-heading-native-setup-guide$/);
+    await page.getByRole('link', { name: 'Return to handbook' }).click();
+    await expect(page).toHaveURL(/wiki$/);
     await expect(page.getByRole('heading', { name: 'Updated in Lore', exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Edit Home', exact: true }).click();
     const draft = page.getByLabel('Home page Markdown', { exact: true });
