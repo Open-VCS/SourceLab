@@ -385,6 +385,10 @@ jobs:
           context: .
           file: ./Dockerfile
           platforms: linux/amd64,linux/arm64
+          # Refresh the base image and Ubuntu security packages without
+          # invalidating the cached Go, frontend, and Lore build stages.
+          pull: true
+          no-cache-filters: runtime
           # Stable indexes are uploaded by digest. The candidate tag becomes
           # reusable only once the attestation and exact index are verified.
           push: ${{ steps.build-identity.outputs.stable != 'true' }}
