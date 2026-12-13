@@ -170,8 +170,7 @@ func (s *Service) ServeDeviceAuthorization(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	issuer := strings.TrimRight(s.issuerURL(r), "/")
-	verificationURI := issuer + DeviceVerificationPath
+	verificationURI := s.browserOrigin(r) + DeviceVerificationPath
 	writeOAuthJSON(w, http.StatusOK, deviceAuthorizationResponse{
 		DeviceCode:              deviceCode,
 		UserCode:                created.UserCode,
@@ -180,6 +179,15 @@ func (s *Service) ServeDeviceAuthorization(w http.ResponseWriter, r *http.Reques
 		ExpiresIn:               int(DeviceAuthorizationLifetime.Seconds()),
 		Interval:                DeviceDefaultInterval,
 	})
+}
+
+// browserOrigin keeps user approval on the web application even when native
+// auth and OIDC discovery live on another host. Never use the HTTP Host header.
+func (s *Service) browserOrigin(r *http.Request) string {
+	if origin := strings.TrimRight(strings.TrimSpace(s.publicURL), "/"); origin != "" {
+		return origin
+	}
+	return strings.TrimRight(s.issuerURL(r), "/")
 }
 
 // ServeDeviceToken implements the RFC 8628 token endpoint for the device code

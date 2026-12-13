@@ -132,6 +132,7 @@ type serviceState struct {
 	metrics      *metrics.Metrics
 	usage        *instanceusage.Sampler
 	shuttingDown atomic.Bool
+	sharedPort   uint16
 }
 
 // loreReadiness requires the completed startup state in addition to a live
@@ -149,7 +150,11 @@ func (s *serviceState) loreReadiness(ctx context.Context) (string, error) {
 	if probeErr != nil {
 		return "", probeErr
 	}
-	return fmt.Sprintf("version=%s grpc=%s", status.Version, s.process.GRPCAddress()), nil
+	detail := fmt.Sprintf("version=%s grpc=%s", status.Version, s.process.GRPCAddress())
+	if s.sharedPort != 0 {
+		detail += fmt.Sprintf(" shared_tcp=%d", s.sharedPort)
+	}
+	return detail, nil
 }
 
 func (s *serviceState) readyLoreStatus() (loreserver.Status, error) {
@@ -651,13 +656,24 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 	if err != nil {
 		return err
 	}
-	internalAuth, err := startInternalAuth(loreConfig.DataRoot, endpoints, authService, cfg.configuration)
+	sharedConfig, err := instanceconfig.LoreSharedPort(cfg.configuration.Values())
+	if err != nil {
+		return err
+	}
+	internalAuth, err := startInternalAuthWithSharedPort(loreConfig.DataRoot, endpoints, authService, cfg.configuration, sharedConfig)
 	if err != nil {
 		return err
 	}
 	if internalAuth != nil {
 		defer internalAuth.Close()
 		loreConfig.AuthEnvironment = internalAuth.env
+	}
+	sharedPort, err := startSharedLorePort(sharedConfig, cfg.configuration, &loreConfig, authService)
+	if err != nil {
+		return err
+	}
+	if sharedPort != nil {
+		defer sharedPort.Close()
 	}
 	// Install the generated transport CA for in-process CLI subprocesses as
 	// soon as the supervisor prepares it. Waiting until Start returns leaves a
@@ -685,9 +701,19 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 	usageCtx, stopUsage := context.WithCancel(ctx)
 	defer stopUsage()
 	state := &serviceState{process: supervisor, metrics: scrapeMetrics, usage: instanceusage.Start(usageCtx, cfg.loreDataRoot)}
+	if sharedConfig != nil {
+		state.sharedPort = sharedConfig.PublicPort
+	}
 	remoteScheme := "lore"
 	if supervisor.TLSConfigured() {
 		remoteScheme = "lores"
+	}
+	managedRemoteBase := remoteScheme + "://" + supervisor.GRPCAddress()
+	if sharedConfig != nil {
+		// The native CLI uses QUIC for storage and expects TCP and UDP on
+		// the same authority. Use the locally mapped, certificate-bearing
+		// hostname and enter the same router as external clients.
+		managedRemoteBase = strings.TrimRight(cfg.lorePublicURL, "/")
 	}
 	var hookWorker *repositoryhook.Service
 	var runMerges func(context.Context, func())
@@ -718,7 +744,7 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 		SetCIWorker:              func(run func(context.Context)) { runCI = run },
 		SetRepositoryUsageWorker: func(run func(context.Context)) { runRepositoryUsage = run },
 		SetMirrorRunner:          func(r mirrorjob.Runner) { mirrorRunner = r },
-		RemoteBaseURL:            remoteScheme + "://" + supervisor.GRPCAddress(),
+		RemoteBaseURL:            managedRemoteBase,
 		PublicRemoteBaseURL:      cfg.lorePublicURL,
 		Tokens:                   credentials,
 		IssueRepositoryToken:     authService.IssueRepositoryToken,
@@ -769,6 +795,9 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 		return err
 	}
 	events.loreReady(supervisor.TLSEnabled())
+	if sharedPort != nil {
+		events.sharedLoreReady(sharedConfig.PublicPort)
+	}
 	defer func() { events.stopped(retErr) }()
 
 	stopConfigAuditCleanup := startConfigurationAuditCleanup(ctx, policyDB, cfg.configuration, opts.stderr)
@@ -845,6 +874,10 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 	if internalAuth != nil {
 		internalErr = internalAuth.done
 	}
+	var sharedAuthErr, sharedRouterErr <-chan error
+	if sharedPort != nil {
+		sharedAuthErr, sharedRouterErr = sharedPort.done, sharedPort.router.Done()
+	}
 	serverStopped := false
 	select {
 	case err := <-serveErr:
@@ -855,6 +888,10 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 	case <-ctx.Done():
 	case err := <-internalErr:
 		runErr = fmt.Errorf("serve internal auth HTTPS: %w", err)
+	case err := <-sharedAuthErr:
+		runErr = fmt.Errorf("serve shared-port auth HTTPS: %w", err)
+	case err := <-sharedRouterErr:
+		runErr = fmt.Errorf("serve shared-port Lore TCP router: %w", err)
 	case <-supervisor.Done():
 		runErr = fmt.Errorf("Lore child exited unexpectedly: %w", supervisor.Err())
 	}
@@ -864,6 +901,9 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 	stopCtx, cancel := context.WithTimeout(context.Background(), supervisor.ShutdownTimeout())
 	stopErr := supervisor.Stop(stopCtx)
 	cancel()
+	if sharedPort != nil {
+		sharedPort.Shutdown()
+	}
 	// Keep the auth listener and database alive until the child has finished
 	// draining; only then stop accepting HTTP requests.
 	if err := shutdownHTTP(server); err != nil && runErr == nil {
