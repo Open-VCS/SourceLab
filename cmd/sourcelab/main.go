@@ -712,11 +712,13 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 		remoteScheme = "lores"
 	}
 	managedRemoteBase := remoteScheme + "://" + supervisor.GRPCAddress()
+	var managedWorkspaceRemote *lore.ManagedWorkspaceRemote
 	if sharedConfig != nil {
 		// The native CLI uses QUIC for storage and expects TCP and UDP on
 		// the same authority. Use the locally mapped, certificate-bearing
 		// hostname and enter the same router as external clients.
 		managedRemoteBase = strings.TrimRight(cfg.lorePublicURL, "/")
+		managedWorkspaceRemote = lore.NewManagedWorkspaceRemote(cfg.repoRoot, managedRemoteBase)
 	}
 	var hookWorker *repositoryhook.Service
 	var runMerges func(context.Context, func())
@@ -748,6 +750,7 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 		SetRepositoryUsageWorker: func(run func(context.Context)) { runRepositoryUsage = run },
 		SetMirrorRunner:          func(r mirrorjob.Runner) { mirrorRunner = r },
 		RemoteBaseURL:            managedRemoteBase,
+		ManagedWorkspaceRemote:   managedWorkspaceRemote,
 		PublicRemoteBaseURL:      cfg.lorePublicURL,
 		Tokens:                   credentials,
 		IssueRepositoryToken:     authService.IssueRepositoryToken,

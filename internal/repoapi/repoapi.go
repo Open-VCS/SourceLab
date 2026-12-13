@@ -87,6 +87,8 @@ type Options struct {
 	// official native transport and keeps web content on the same remote. Empty
 	// preserves standalone local repository behavior.
 	RemoteBaseURL string
+	// ManagedWorkspaceRemote is non-nil only for the shared-port upgrade.
+	ManagedWorkspaceRemote *lore.ManagedWorkspaceRemote
 	// Tokens supplies the caller's native credential when RemoteBaseURL is set.
 	// A loopback daemon without authentication may leave it nil; production
 	// deployments must supply it so Lore enforces the same permissions as the
@@ -112,6 +114,7 @@ type Options struct {
 
 // Server carries the dependencies for the repository HTTP surface.
 type Server struct {
+	managedWorkspaceRemote   *lore.ManagedWorkspaceRemote
 	registryIssuer           *ociregistry.Issuer
 	codeSearch               *codesearch.Manager
 	mergeQueueWorker         bool
@@ -189,13 +192,14 @@ func RegisterWithOptions(
 	opts Options,
 ) *Server {
 	server := &Server{
-		registryIssuer:  opts.RegistryIssuer,
-		codeSearch:      opts.CodeSearch,
-		mirrorManifest:  opts.MirrorManifest,
-		mirrorWorkspace: opts.MirrorWorkspace,
-		mirrorKey:       deriveMirrorKey(opts.MirrorSecretKey),
-		ciVariableVault: civariable.NewVault(opts.MirrorSecretKey),
-		mirrors:         opts.Mirrors, mirrorBinary: opts.MirrorBinary,
+		managedWorkspaceRemote: opts.ManagedWorkspaceRemote,
+		registryIssuer:         opts.RegistryIssuer,
+		codeSearch:             opts.CodeSearch,
+		mirrorManifest:         opts.MirrorManifest,
+		mirrorWorkspace:        opts.MirrorWorkspace,
+		mirrorKey:              deriveMirrorKey(opts.MirrorSecretKey),
+		ciVariableVault:        civariable.NewVault(opts.MirrorSecretKey),
+		mirrors:                opts.Mirrors, mirrorBinary: opts.MirrorBinary,
 		userID:                   userID,
 		lore:                     cli,
 		root:                     opts.Root,
