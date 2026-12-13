@@ -60,6 +60,7 @@ for (const [width, colorScheme] of [
         },
       }),
     );
+    let deletionAllowed: boolean | undefined;
     await page.route(`**/api/v1/repos/${repoId}/settings*`, (route) =>
       route.fulfill({
         json: {
@@ -73,6 +74,7 @@ for (const [width, colorScheme] of [
             stats_available: false,
           },
           default_branch_supported: false,
+          managed_deletion_allowed: deletionAllowed,
         },
       }),
     );
@@ -140,6 +142,12 @@ for (const [width, colorScheme] of [
       await expect(other).toBeHidden();
       await expect(button).toBeFocused();
     }
+    deletionAllowed = false;
+    await page.reload();
+    await expect(opener).toBeDisabled();
+    await expect(page.getByText('Instance policy pauses repository deletion through SourceLab.', { exact: false })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Archive', exact: true })).toBeEnabled();
+    await expect(dialog).toBeHidden();
     expect(mutations).toBe(0);
   });
 }

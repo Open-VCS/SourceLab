@@ -8,6 +8,7 @@
 
   let { session }: { session: RepositorySettingsSession } = $props();
   const settings = $derived(session.settings);
+  const deletionAllowed = $derived(settings.managed_deletion_allowed !== false);
   // Dialogs
   type Dialog = 'archive' | 'unarchive' | 'transfer' | 'delete' | null;
   let dialog = $state<Dialog>(null);
@@ -23,7 +24,7 @@
   let deleteConfirm = $state('');
 
   const openDialog = async (next: NonNullable<Dialog>): Promise<void> => {
-    if (confirmation?.open || actionBusy) return;
+    if (confirmation?.open || actionBusy || (next === 'delete' && !deletionAllowed)) return;
     actionError = null;
     deleteConfirm = '';
     transferQuery = '';
@@ -106,7 +107,7 @@
   };
 
   const confirmDelete = async (): Promise<void> => {
-    if (actionBusy || deleteConfirm !== settings.repository.slug) return;
+    if (actionBusy || !deletionAllowed || deleteConfirm !== settings.repository.slug) return;
     actionBusy = true;
     actionError = null;
     try {
@@ -147,9 +148,13 @@
   <div class="danger-row">
     <div>
       <strong>Delete this repository</strong>
-      <p>Permanently removes the native repository, its SourceLab metadata, issues, pull requests, collaborators, and access grants. This cannot be undone.</p>
+      {#if deletionAllowed}
+        <p>Permanently removes the native repository, its SourceLab metadata, issues, pull requests, collaborators, and access grants. This cannot be undone.</p>
+      {:else}
+        <p>Instance policy pauses repository deletion through SourceLab. You can still archive this repository.</p>
+      {/if}
     </div>
-    <button type="button" class="button button--danger" onclick={() => openDialog('delete')}>Delete repository</button>
+    <button type="button" class="button button--danger" disabled={!deletionAllowed} onclick={() => openDialog('delete')}>Delete repository</button>
   </div>
 </SettingsSection>
 
@@ -160,7 +165,9 @@
     <div class="confirmation-content">
       {#if dialog === 'delete'}
         <h2 id="dialog-title">Delete {settings.repository.slug}?</h2>
-        <p id="dialog-explanation">This permanently deletes the repository and all associated data. Enter the full repository name to confirm.</p>
+        <p id="dialog-explanation">{deletionAllowed
+          ? 'This permanently deletes the repository and all associated data. Enter the full repository name to confirm.'
+          : 'Instance policy pauses repository deletion through SourceLab.'}</p>
         <label class="field">
           <span>Repository name</span>
           <input type="text" bind:value={deleteConfirm} placeholder={settings.repository.slug} autocomplete="off" />
@@ -168,7 +175,7 @@
         {#if actionError}<p class="message message--error" role="alert">{actionError}</p>{/if}
         <div class="actions">
           <button type="button" class="button" bind:this={cancelButton} onclick={closeDialog} disabled={actionBusy}>Cancel</button>
-          <button type="button" class="button button--danger" disabled={actionBusy || deleteConfirm !== settings.repository.slug} onclick={() => void confirmDelete()}>
+          <button type="button" class="button button--danger" disabled={actionBusy || !deletionAllowed || deleteConfirm !== settings.repository.slug} onclick={() => void confirmDelete()}>
             {actionBusy ? 'Deleting…' : 'Permanently delete'}
           </button>
         </div>

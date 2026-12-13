@@ -56,6 +56,7 @@ type repositorySettingsResponse struct {
 	// Lore v0.15.0 exposes no supported API for configuring a repository's
 	// default branch. The field is false so the UI never offers a dead control.
 	DefaultBranchSupported bool `json:"default_branch_supported"`
+	ManagedDeletionAllowed bool `json:"managed_deletion_allowed"`
 }
 
 type repositoryPermissionsResponse struct {
@@ -172,6 +173,7 @@ func (s *Server) getRepositorySettings(w http.ResponseWriter, r *http.Request) {
 		Collaborators:          collaborators,
 		Storage:                storage,
 		DefaultBranchSupported: false,
+		ManagedDeletionAllowed: s.configuration.AllowManagedRepositoryDeletion(),
 	})
 }
 
