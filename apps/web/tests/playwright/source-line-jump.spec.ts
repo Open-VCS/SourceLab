@@ -1,4 +1,5 @@
 import { expect, type Page, test } from './fixture';
+import { themeToken } from './theme-token';
 
 const repoId = '00000000-0000-4000-8000-000000000042';
 const revision = 'abcdef0123456789';
@@ -180,7 +181,7 @@ for (const [width, colorScheme] of [[390, 'dark'], [1440, 'light']] as const) {
     await expect(page.locator('#L2 .hljs-comment')).toHaveText('const still inside */');
     const keyword = page.locator('#L3 .hljs-keyword');
     await expect(keyword).toHaveText('const');
-    await expect(keyword).toHaveCSS('color', colorScheme === 'dark' ? 'rgb(100, 216, 203)' : 'rgb(7, 94, 88)');
+    await expect(keyword).toHaveCSS('color', await themeToken(page, 'color', '--color-signal-1'));
     await expect(page.locator('#L3 code')).toHaveText('const constraint = "<img src=x>";');
     await expect(page.locator('.code-view img')).toHaveCount(0);
     await page.getByRole('button', { name: 'Select line 3', exact: true }).click();

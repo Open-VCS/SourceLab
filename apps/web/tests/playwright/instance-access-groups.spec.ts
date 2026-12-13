@@ -1,4 +1,5 @@
 import { expect, test } from './fixture';
+import { themeToken } from './theme-token';
 
 const api = '/api/v1/admin/access-groups';
 const team = {
@@ -65,7 +66,7 @@ for (const viewport of [{ width: 390, height: 830, mode: 'dark' }, { width: 1440
     await page.keyboard.press('Enter');
     await expect(name).toBeFocused();
     await expect(editor).toHaveClass(/overlay-glass/);
-    await expect(editor).toHaveCSS('border-radius', '8px');
+    await expect(editor).toHaveCSS('border-radius', await themeToken(page, 'border-radius', '--radius-panel'));
     await expect(editor.getByRole('button', { name: 'Save name' })).toBeDisabled();
     await name.fill('Discard this draft');
     await page.mouse.click(4, 4);
