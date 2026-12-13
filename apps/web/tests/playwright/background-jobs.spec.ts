@@ -40,6 +40,15 @@ for (const width of [1440, 390]) {
     await expect(page.getByRole('navigation', { name: 'Background jobs pages' })).toHaveCount(0);
     await page.getByLabel('Queue', { exact: true }).selectOption('mirrors');
     await expect.poll(() => requests.at(-1)).toBe('queue=mirrors');
+    const stageFailure = 'local_publish_candidate_stage_failed';
+    await page.getByRole('textbox', { name: 'Status' }).fill(stageFailure);
+    await page.getByRole('button', { name: 'Apply filters' }).click();
+    await expect.poll(() => requests.at(-1)).toBe(`queue=mirrors&state=${stageFailure}`);
+    const diagnostic = page.getByRole('list', { name: 'Repository mirrors' }).getByText(
+      'Could not prepare and stage the snapshot in the temporary Lore checkout. No branch update was attempted.',
+    );
+    await expect(diagnostic).toBeVisible();
+    await expect(diagnostic).toHaveAttribute('title', stageFailure);
     await page.getByLabel('Queue', { exact: true }).selectOption('webhooks');
     await expect.poll(() => requests.at(-1)).toBe('queue=webhooks');
     const status = page.getByRole('combobox', { name: 'Status' });

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { resolve } from '$app/paths';
   import { fetchBackgroundJobs, type BackgroundJobs, type BackgroundQueue } from '$lib/api/background-jobs';
+  import { mirrorStatusLabel } from '$lib/mirror-status';
   import { authState, initialiseAuth } from '$lib/auth.svelte';
 
   initialiseAuth();
@@ -105,6 +106,11 @@
     refresh += 1;
   }
 
+  function statusLabel(value: string) {
+    if (queue === 'mirrors') return mirrorStatusLabel(value);
+    return statuses?.[value] ?? value.replaceAll('_', ' ');
+  }
+
   function timeLabel(value: number) {
     return value > 0 ? `${date.format(new Date(value * 1000))} UTC` : 'Not available';
   }
@@ -177,7 +183,7 @@
           {#each snapshot.jobs as job (job.id)}
             <li>
               <dl>
-                <div><dt>Status</dt><dd><span class="job-state" data-state={job.state} title={job.state}>{statuses?.[job.state] ?? job.state.replaceAll('_', ' ')}</span></dd></div>
+                <div><dt>Status</dt><dd><span class="job-state" data-state={job.state} title={job.state}>{statusLabel(job.state)}</span></dd></div>
                 <div><dt>{queue === 'ci' ? 'Pipeline run' : 'Job'}</dt><dd><code>{job.id}</code></dd></div>
                 <div><dt>Repository</dt><dd>{#if job.repository}<span title={job.repository_id}>{job.repository}</span>{:else if job.repository_id}<code>{job.repository_id}</code>{:else}Not recorded{/if}</dd></div>
                 {#if queue === 'ci' || queue === 'revision_checks'}
@@ -211,7 +217,7 @@
   button.retry { justify-self: start; }
   .field { display: grid; gap: var(--space-1); }
   input { max-width: 100%; }
-  .job-state { display: inline-block; padding: var(--space-1) var(--space-2); border: 1px solid var(--color-line-2); border-radius: var(--radius-pill); font-weight: 600; text-transform: capitalize; }
+  .job-state { display: inline-block; padding: var(--space-1) var(--space-2); border: 1px solid var(--color-line-2); border-radius: var(--radius-pill); font-weight: 600; }
   .job-state:is([data-state='failure'], [data-state='failed'], [data-state$='_failed']) { color: var(--color-status-error); }
   .job-state:is([data-state='queued'], [data-state='running'], [data-state='preparing'], [data-state='publishing'], [data-state='indeterminate'], [data-state='awaiting_resolution']) { color: var(--color-status-attention); }
   .job-state:is([data-state='success'], [data-state='synced'], [data-state='merged'], [data-state='delivered']) { color: var(--color-signal-1); }
