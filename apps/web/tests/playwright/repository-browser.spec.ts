@@ -1,4 +1,4 @@
-import { expect, type Page, type Route, test } from '@playwright/test';
+import { expect, type Page, type Route, test } from './fixture';
 
 const repositoryId = '00000000-0000-4000-8000-000000000042';
 const repository = {

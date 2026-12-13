@@ -1,4 +1,4 @@
-import { expect, type Page, test } from '@playwright/test';
+import { expect, type Page, test } from './fixture';
 
 const resource = (sample: number, sampled_at: string) => ({
   sampled_at, scope: 'sourcelab_process',

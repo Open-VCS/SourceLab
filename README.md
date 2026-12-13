@@ -79,4 +79,22 @@ npm --prefix apps/web ci
 just dev
 ```
 
-Use `SOURCELAB_LORE_BIN` and `SOURCELAB_LORE_SERVER_BINARY` if the binaries are not on `PATH`. Run `just test` for the development checks. Set `SOURCELAB_TEST_LORE` and `SOURCELAB_TEST_LORESERVER` for tests that use actual native clients and server binaries. See the [deployment and development guide](Docs/DEPLOYMENT.md) for source builds and verification.
+Use `SOURCELAB_LORE_BIN` and `SOURCELAB_LORE_SERVER_BINARY` if the binaries are not on `PATH`.
+Set `SOURCELAB_TEST_LORE` and `SOURCELAB_TEST_LORESERVER` for tests that use actual
+native clients and server binaries. See the [deployment guide](Docs/DEPLOYMENT.md)
+for source builds and verification.
+
+Run `just test` for the development checks. Playwright starts and stops its own
+Vite server and does not require a running backend. Install Playwright Chromium
+from `apps/web` with `npx playwright install chromium` and prepare the pinned Rust
+toolchain with `rustup toolchain install 1.91.1 --profile minimal --target wasm32-unknown-unknown`.
+The tests build Unreal WASM and fetch checksum-pinned fixtures into
+`${XDG_CACHE_HOME:-$HOME/.cache}/sourcelab/unreal-test-fixtures`. Later runs verify
+and reuse that cache. CI and offline setups can supply the absolute path to a
+prepared fixture directory using `SOURCELAB_TEST_UNREAL_FIXTURES`.
+
+The summary reports passed, failed, and skipped outcomes for each suite. Go
+counts named tests and subtests, not packages. Tear counts executed trials;
+known-bug masks count as skipped. Vitest includes to-do cases in skipped,
+and Playwright counts each case once across retries. If a runner cannot
+produce a report, its counts are unavailable rather than zero.

@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixture';
 
 for (const width of [1440, 390]) {
   test(`production surface: usage trends refresh, recover and respect access at ${width}px`, async ({ page }) => {

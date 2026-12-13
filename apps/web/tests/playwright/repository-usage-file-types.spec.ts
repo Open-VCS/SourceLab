@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixture';
 
 for (const [device, width, colorScheme] of [
   ['desktop', 1280, 'light'], ['mobile', 390, 'dark'],

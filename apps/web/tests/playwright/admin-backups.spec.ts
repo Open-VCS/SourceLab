@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixture';
 
 const user = { id: '00000000-0000-4000-8000-000000000005', username: 'admin', email: 'admin@example.test', is_admin: true };
 

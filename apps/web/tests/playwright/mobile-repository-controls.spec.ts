@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixture';
 
 const longSlug = 'localization-cinematic-rendering-and-world-building-toolchain';
 const secondSlug = 'rendering-toolchain';

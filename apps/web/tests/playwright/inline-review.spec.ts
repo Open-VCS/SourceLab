@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixture';
 import type { ReviewDraft, ReviewReply, ReviewThread } from '../../src/lib/api/review-threads';
 
 const pull = '00000000-0000-4000-8000-000000000064';

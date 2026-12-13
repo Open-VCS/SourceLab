@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixture';
 
 for (const [width, colorScheme] of [[1440, 'light'], [390, 'dark']] as const) {
   test(`repository creation explains restricted public visibility at ${width}px`, async ({ browser, baseURL }, info) => {

@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixture';
 import type { Team, TeamMembership } from '../../src/lib/api/teams';
 
 const owner = '00000000-0000-4000-8000-000000000081';

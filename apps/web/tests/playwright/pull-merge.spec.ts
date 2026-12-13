@@ -1,4 +1,4 @@
-import { expect, type Page, test } from '@playwright/test';
+import { expect, type Page, test } from './fixture';
 
 const pullId = '00000000-0000-4000-8000-000000000064';
 const userId = '00000000-0000-4000-8000-000000000062';

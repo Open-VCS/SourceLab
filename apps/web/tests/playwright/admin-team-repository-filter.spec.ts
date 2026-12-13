@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixture';
 
 const teamID = '40000000-0000-4000-8000-000000000001';
 const otherTeamID = '40000000-0000-4000-8000-000000000002';

@@ -1,4 +1,4 @@
-import { expect, test, type BrowserContext } from '@playwright/test';
+import { expect, test, type BrowserContext } from './fixture';
 
 for (const [device, width, colorScheme] of [
   ['desktop', 1280, 'light'], ['mobile', 390, 'dark'],
