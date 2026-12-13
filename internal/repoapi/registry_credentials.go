@@ -15,6 +15,7 @@ func (s *Server) registerRegistryCredentials(mux *http.ServeMux) {
 		return
 	}
 	const path = "/api/v1/repos/{repo_id}/registry-credentials"
+	mux.HandleFunc("GET /api/v1/repos/{repo_id}/registry-manifest", s.inspectRegistryManifest)
 	mux.HandleFunc("GET "+path, s.listRegistryCredentials)
 	mux.HandleFunc("POST "+path, s.createRegistryCredential)
 	mux.HandleFunc("DELETE "+path+"/{credential_id}", s.revokeRegistryCredential)

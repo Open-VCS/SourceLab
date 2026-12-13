@@ -73,6 +73,19 @@ for (const { width, theme } of [{ width: 390, theme: 'dark' }, { width: 1440, th
       registryCredential.revoked_at = new Date(now * 1000).toISOString();
       return route.fulfill({ status: 204 });
     });
+    const indexDigest = `sha256:${'8'.repeat(64)}`;
+    await page.route(`${path}/registry-manifest?*`, (route) => {
+      const req = route.request();
+      const params = new URL(req.url()).searchParams;
+      expect(req.method()).toBe('GET');
+      expect(params.get('image')).toBe('build/tools');
+      expect(req.headers().authorization).toBeUndefined();
+      if (params.get('reference') === 'absent') {
+        return route.fulfill({ status: 404, json: { error: { message: 'Image reference not found.' } } });
+      }
+      expect(params.get('reference')).toBe('latest');
+      return route.fulfill({ json: { digest: indexDigest, media_type: 'application/vnd.oci.image.index.v1+json', size: 416 } });
+    });
     await page.goto('/river/renderer/settings/access-tokens');
     await expect(page.getByRole('button', { name: 'Create read-only token' })).toBeVisible();
     expect(loads).toBe(0);
@@ -89,6 +102,17 @@ for (const { width, theme } of [{ width: 390, theme: 'dark' }, { width: 1440, th
     await drawer.getByRole('button', { name: 'Revoke metadata token', exact: true }).click();
     await drawer.getByRole('button', { name: 'Confirm revoke metadata token' }).click();
     await expect(drawer.getByRole('list', { name: 'Metadata tokens' })).toContainText('Revoked');
+    const inspector = page.getByRole('region', { name: 'Inspect a container image' });
+    await inspector.getByLabel('Image name').fill('build/tools');
+    await inspector.getByLabel('Tag or manifest digest').fill('latest');
+    await inspector.getByRole('button', { name: 'Inspect image' }).click();
+    const manifest = inspector.getByRole('region', { name: 'Manifest metadata' });
+    await expect(manifest).toContainText(indexDigest);
+    await expect(manifest).toContainText('416 B');
+    await inspector.getByLabel('Tag or manifest digest').fill('absent');
+    await inspector.getByRole('button', { name: 'Inspect image' }).click();
+    await expect(manifest).toHaveCount(0);
+    await expect(inspector.getByRole('alert')).toBeVisible();
     const registry = page.getByRole('region', { name: 'Container registry credentials' });
     await expect(registry.getByText(`registry.example.test:5443/r/${repo.id}/<image>`, { exact: true })).toBeVisible();
     await registry.getByLabel('Registry credential name').fill(registryCredential.name);

@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -285,6 +286,26 @@ http:
 	}
 	assertIndex(pullA)
 	requireStatus(http.MethodGet, manifestPath+indexDigest, pushB, "", "", http.StatusUnauthorized)
+
+	// Inspect the real registry using the same read-only browser service as
+	// production, with only the disposable test CA added to its transport.
+	inspect := func(actor, repo, image, ref string) (ociregistry.ManifestMetadata, error) {
+		return ociregistry.InspectManifestWithFixtureTLS(t, authority, registry, actor, repo, image, ref)
+	}
+	inspected, err := inspect("reader", repositoryA, strings.TrimPrefix(a, "r/"+repositoryA+"/"), "multi-arch")
+	if err != nil || inspected.Digest != indexDigest || inspected.MediaType != indexType || inspected.Size == nil || *inspected.Size != int64(len(index)) {
+		t.Fatalf("manifest inspection did not return exact upstream headers: %+v, %v", inspected, err)
+	}
+	inspected, err = inspect("reader", repositoryA, strings.TrimPrefix(a, "r/"+repositoryA+"/"), want)
+	if err != nil || inspected.Digest != want || inspected.MediaType != image {
+		t.Fatalf("digest-pinned manifest inspection failed: %+v, %v", inspected, err)
+	}
+	if _, err := inspect("bob", repositoryA, strings.TrimPrefix(a, "r/"+repositoryA+"/"), "multi-arch"); !errors.Is(err, ociregistry.ErrCredentialDenied) {
+		t.Fatalf("another repository's owner could inspect a private manifest: %v", err)
+	}
+	if _, err := inspect("reader", repositoryA, strings.TrimPrefix(a, "r/"+repositoryA+"/"), "no-such-tag"); !errors.Is(err, ociregistry.ErrManifestAbsent) {
+		t.Fatalf("missing manifest was not distinguished: %v", err)
+	}
 
 	qualifyOCIClients(t, origin, certFile, a, alice, reader)
 	revoked, err := ociregistry.RevokeCredential(t.Context(), orm, repositoryA, alice.ID, time.Now())
