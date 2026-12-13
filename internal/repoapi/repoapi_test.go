@@ -22,6 +22,7 @@ import (
 	"github.com/Open-VCS/SourceLab/internal/repometadata"
 	"github.com/Open-VCS/SourceLab/internal/repositorywiki"
 	"github.com/Open-VCS/SourceLab/internal/store"
+	"github.com/Open-VCS/SourceLab/internal/workfeed"
 	"github.com/google/uuid"
 )
 
@@ -132,7 +133,6 @@ func newTestDB(t *testing.T) *sql.DB {
 		`CREATE TABLE repository_watches (id TEXT PRIMARY KEY, repository_id TEXT NOT NULL, user_id TEXT NOT NULL, started_at TEXT NOT NULL, UNIQUE(repository_id, user_id))`,
 		`CREATE TABLE repository_notification_reads (watch_id TEXT NOT NULL, kind TEXT NOT NULL, event_id TEXT NOT NULL, PRIMARY KEY(watch_id, kind, event_id))`,
 		`CREATE TABLE user_work_todos (repository_id TEXT NOT NULL)`,
-		`CREATE TABLE work_lore_revisions (repository_id TEXT NOT NULL)`,
 		`CREATE TABLE work_lore_native_cursors (repository_id TEXT NOT NULL)`,
 		`CREATE TABLE repository_lore_tokens (
 			id TEXT PRIMARY KEY, repository_id TEXT NOT NULL, lore_id TEXT NOT NULL,
@@ -147,7 +147,7 @@ func newTestDB(t *testing.T) *sql.DB {
 	if err != nil {
 		t.Fatal(err)
 	}
-	models := []any{&store.DefaultLabel{}, &civariable.Record{}, &mirrorjob.Job{}, &mirrorjob.ResolutionRecord{}, &mirrorconfig.ManagedPeer{}, &repometadata.Credential{}, &repositorywiki.Binding{}}
+	models := []any{&store.DefaultLabel{}, &civariable.Record{}, &mirrorjob.Job{}, &mirrorjob.ResolutionRecord{}, &mirrorconfig.ManagedPeer{}, &repometadata.Credential{}, &repositorywiki.Binding{}, &workfeed.LoreRevision{}}
 	if err := orm.AutoMigrate(append(models, ociregistry.SchemaModels()...)...); err != nil {
 		t.Fatal(err)
 	}
@@ -587,6 +587,14 @@ func TestOfficialLoreCLI(t *testing.T) {
 	commit := decode[commitResponse](t, rec)
 	if commit.Revision == "" {
 		t.Fatalf("official commit did not return a revision: %+v", commit)
+	}
+	var actor, title, origin string
+	if err := db.QueryRow(`SELECT actor_id, title, origin FROM work_lore_revisions WHERE repository_id = ? AND revision = ?`,
+		created.ID, commit.Revision).Scan(&actor, &title, &origin); err != nil {
+		t.Fatalf("read activity recorded for official commit: %v", err)
+	}
+	if actor != seed.OwnerID || title != "initial commit" || origin != "web" {
+		t.Fatalf("recorded commit activity = actor %q, title %q, origin %q", actor, title, origin)
 	}
 
 	readme := decode[readmeResponse](t, request(t, mux, http.MethodGet,
