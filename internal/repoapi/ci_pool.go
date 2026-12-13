@@ -58,6 +58,7 @@ type ciPoolRunView struct {
 	Created      int64  `json:"created_at"`
 	Finished     int64  `json:"finished_at"`
 	Executor     string `json:"executor,omitempty"`
+	RetryOf      string `json:"retry_of,omitempty"`
 }
 
 func ciPoolRunFrom(run cijob.PoolRun) ciPoolRunView {
@@ -65,7 +66,7 @@ func ciPoolRunFrom(run cijob.PoolRun) ciPoolRunView {
 		ID: run.ID, RepositoryID: run.RepositoryID, Branch: run.Branch,
 		Revision: run.Revision, RunnerID: run.RunnerID, Attempts: run.Attempts,
 		State: run.State, Created: run.Created, Finished: run.Finished,
-		Executor: run.Executor,
+		Executor: run.Executor, RetryOf: run.RetryOf,
 	}
 }
 
@@ -84,6 +85,7 @@ func (s *Server) registerCIPool(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}/ci-pipeline-history", s.listCIPoolRunHistory)
 	mux.HandleFunc("POST "+run, s.createCIPoolRun)
 	mux.HandleFunc("POST "+run+"/{run_id}/cancel", s.cancelCIPoolRun)
+	mux.HandleFunc("POST "+run+"/{run_id}/retry", s.retryCIPoolRun)
 }
 
 func (s *Server) ciPoolScope(ctx context.Context, db *gorm.DB, repoID, nativeID, actor string, lock bool) error {
@@ -248,6 +250,13 @@ func (s *Server) cancelCIPoolRun(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, ciPoolRunFrom(run))
 }
 
+type ciPoolQueueInput struct {
+	Branch   string   `json:"branch_id"`
+	Revision string   `json:"revision"`
+	Tags     []string `json:"tags,omitempty"`
+	Executor string   `json:"executor,omitempty"`
+}
+
 func (s *Server) createCIPoolRun(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "private, no-store")
 	repo, actor, ok := s.loadAdminRepository(w, r)
@@ -258,30 +267,29 @@ func (s *Server) createCIPoolRun(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, http.StatusConflict, "a manual pipeline requires an active managed Lore repository")
 		return
 	}
-	var in struct {
-		Branch   string   `json:"branch_id"`
-		Revision string   `json:"revision"`
-		Tags     []string `json:"tags,omitempty"`
-		Executor string   `json:"executor,omitempty"`
-	}
+	var in ciPoolQueueInput
 	if !decodeStatusRequest(w, r, &in) {
-		return
-	}
-	if !fullMergeHash(in.Branch, 32) || !fullMergeHash(in.Revision, 64) || in.Branch != strings.ToLower(in.Branch) || in.Revision != strings.ToLower(in.Revision) {
-		fail(w, r, http.StatusUnprocessableEntity, "choose an exact native branch and immutable revision")
-		return
-	}
-	if !cijob.SupportsExecutorRequirement(in.Executor) {
-		fail(w, r, http.StatusUnprocessableEntity, "choose Docker or Kubernetes, or leave the executor unfiltered")
-		return
-	}
-	if in.Executor != "" && s.issueRunnerCheckoutToken == nil {
-		fail(w, r, http.StatusUnprocessableEntity, "executor filters require the shared runner service")
 		return
 	}
 	tags, err := cijob.EncodeRunnerTags(in.Tags)
 	if err != nil {
 		fail(w, r, http.StatusUnprocessableEntity, "invalid pipeline tags")
+		return
+	}
+	s.queueCIPoolRun(w, r, repo, actor, cijob.PoolRun{Branch: in.Branch, Revision: in.Revision, RequiredTags: tags, Executor: in.Executor})
+}
+
+func (s *Server) queueCIPoolRun(w http.ResponseWriter, r *http.Request, repo *repository, actor string, row cijob.PoolRun) {
+	if !fullMergeHash(row.Branch, 32) || !fullMergeHash(row.Revision, 64) || row.Branch != strings.ToLower(row.Branch) || row.Revision != strings.ToLower(row.Revision) {
+		fail(w, r, http.StatusUnprocessableEntity, "choose an exact native branch and immutable revision")
+		return
+	}
+	if !cijob.SupportsExecutorRequirement(row.Executor) {
+		fail(w, r, http.StatusUnprocessableEntity, "choose Docker or Kubernetes, or leave the executor unfiltered")
+		return
+	}
+	if row.Executor != "" && s.issueRunnerCheckoutToken == nil {
+		fail(w, r, http.StatusUnprocessableEntity, "executor filters require the shared runner service")
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
@@ -293,7 +301,7 @@ func (s *Server) createCIPoolRun(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, http.StatusTooManyRequests, "Lore verification is busy")
 		return
 	}
-	valid, err := s.verifyStatusRevision(ctx, repo, actor, in.Branch, in.Revision, true)
+	valid, err := s.verifyStatusRevision(ctx, repo, actor, row.Branch, row.Revision, true)
 	if err != nil || !valid {
 		fail(w, r, http.StatusUnprocessableEntity, "could not verify this revision on the active native branch")
 		return
@@ -304,23 +312,46 @@ func (s *Server) createCIPoolRun(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, http.StatusServiceUnavailable, "could not read CI/CD variable policy")
 		return
 	}
-	if counts.Total > 0 && in.Executor == "kubernetes" {
+	if counts.Total > 0 && row.Executor == "kubernetes" {
 		fail(w, r, http.StatusConflict, "CI/CD variables require a compatible shared Linux Docker runner")
 		return
 	}
 	pinProtected := false
 	if counts.Protected > 0 {
-		pinProtected, err = s.verifyCIVariablePin(ctx, repo, actor, in.Branch, in.Revision)
+		pinProtected, err = s.verifyCIVariablePin(ctx, repo, actor, row.Branch, row.Revision)
 		if err != nil {
 			fail(w, r, http.StatusServiceUnavailable, "could not verify current native branch protection")
 			return
 		}
 	}
-	row := cijob.PoolRun{ID: uuid.NewString(), RepositoryID: repo.ID, NativeID: *repo.LoreRepositoryID, Branch: in.Branch,
-		Revision: in.Revision, ActorID: actor, RequiredTags: tags, Executor: in.Executor, State: "queued", Created: time.Now().Unix(), ProtectedVariablePin: pinProtected}
-	err = s.auditMutation(ctx, actor, repo.ID, "queue_ci_pool_run", func(tx *Server) error {
+	row.ID, row.RepositoryID, row.NativeID, row.ActorID = uuid.NewString(), repo.ID, *repo.LoreRepositoryID, actor
+	row.State, row.Created, row.ProtectedVariablePin = "queued", time.Now().Unix(), pinProtected
+	action := "queue_ci_pool_run"
+	if row.RetryOf != "" {
+		action = "retry_ci_pool_run"
+	}
+	status := http.StatusCreated
+	err = s.auditMutation(ctx, actor, repo.ID, action, func(tx *Server) error {
 		if err := s.ciPoolScope(ctx, tx.orm, repo.ID, row.NativeID, actor, false); err != nil {
 			return ciPoolAdminError(err)
+		}
+		if row.RetryOf != "" {
+			var original cijob.PoolRun
+			if err := tx.orm.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id=? AND repository_id=? AND native_id=?", row.RetryOf, repo.ID, row.NativeID).Take(&original).Error; err != nil {
+				return ciPoolRetryError(err)
+			}
+			if !ciPoolRetryable(original) {
+				return ciPoolRetryConflict()
+			}
+			var active cijob.PoolRun
+			err := tx.orm.Clauses(clause.Locking{Strength: "UPDATE"}).Where("repository_id=? AND native_id=? AND retry_of=? AND finished=0", repo.ID, row.NativeID, row.RetryOf).Take(&active).Error
+			if err == nil {
+				row, status = active, http.StatusOK
+				return errAuditNoChange
+			}
+			if !errors.Is(err, gorm.ErrRecordNotFound) {
+				return err
+			}
 		}
 		var count int64
 		if err := tx.orm.Model(&cijob.PoolRun{}).Where("repository_id=?", repo.ID).Count(&count).Error; err != nil {
@@ -328,7 +359,7 @@ func (s *Server) createCIPoolRun(w http.ResponseWriter, r *http.Request) {
 		}
 		for count >= ciPoolMaxRuns {
 			var old cijob.PoolRun
-			e := tx.orm.Where("repository_id=? AND finished>0", repo.ID).Order("finished,id").Take(&old).Error
+			e := tx.orm.Where("repository_id=? AND finished>0 AND id<>?", repo.ID, row.RetryOf).Order("finished,id").Take(&old).Error
 			if errors.Is(e, gorm.ErrRecordNotFound) {
 				return &apiError{http.StatusConflict, "manual pipeline queue is full"}
 			}
@@ -346,7 +377,7 @@ func (s *Server) createCIPoolRun(w http.ResponseWriter, r *http.Request) {
 		statusMutationError(w, r, err, "could not queue manual pipeline")
 		return
 	}
-	writeJSON(w, http.StatusCreated, ciPoolRunFrom(row))
+	writeJSON(w, status, ciPoolRunFrom(row))
 }
 
 type ciPoolAction struct {

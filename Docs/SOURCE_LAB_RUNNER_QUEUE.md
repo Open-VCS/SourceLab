@@ -79,6 +79,14 @@ check to pending. The replacement occupies the previous run's history slot;
 this view is not an indefinite audit of all attempts. Use **Refresh jobs** to
 see updated results. Run controls do not change the contents of Lore branches.
 
+On the repository’s **Pipelines** page, **Retry pipeline** queues a fresh run
+from a failed or cancelled manual pipeline. It keeps the original result and
+reuses its exact Lore branch, revision, executor and tags. The original pin
+must still be verifiable on the active branch. The retry uses current runner
+grants and CI/CD variable policy, not the previous run’s credentials or
+variable values. An already queued or running retry from the same entry is
+reused. Normal pipeline history retention still applies.
+
 ### Optional managed output
 
 On a compatible standalone runner set `publish_logs = true` and/or
