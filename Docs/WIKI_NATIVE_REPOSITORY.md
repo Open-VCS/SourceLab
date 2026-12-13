@@ -47,9 +47,9 @@ If the index is incomplete, a known page still has a direct link, such as
 `/studio/game/wiki?page=Guides%2FSet+up.md`. Paths accepted by the browser use
 letters, numbers, spaces, underscores, dots and hyphens. Use ordinary relative
 Markdown links, such as `[Setup](Guides/Set%20up.md#linux)` from Home or
-`[Home](../Home.md)` from inside `Guides/`. These open the latest wiki pages;
-relative links to non-page attachments are not supported. Hidden paths are
-not listed. Additional page paths are native Lore Markdown files.
+`[Home](../Home.md)` from inside `Guides/`. These open the latest wiki pages.
+Hidden paths are not listed. Additional page paths are native Lore Markdown
+files.
 
 The disposable integration tests use official Lore, verify exact first-page
 bytes and live native edits, reject adoption on a name collision, and exercise
