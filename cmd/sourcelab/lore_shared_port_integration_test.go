@@ -108,6 +108,7 @@ func testOfficialLoreAuthPort(t *testing.T, shared bool) {
 	drillJSON(t, admin, "POST", "/api/v1/teams", map[string]string{"name": "TLS lab", "slug": "tls-lab"}, &team, 201)
 	drillJSON(t, admin, "POST", "/api/v1/teams/"+team.ID+"/projects", map[string]string{"name": "Project", "slug": "project"}, &project, 201)
 	var repo struct {
+		ID     string `json:"id"`
 		Remote string `json:"lore_remote_name"`
 	}
 	drillJSON(t, admin, "POST", "/api/v1/projects/"+project.ID+"/repos", map[string]any{
@@ -125,6 +126,33 @@ func testOfficialLoreAuthPort(t *testing.T, shared bool) {
 	}
 	if err := os.WriteFile(roots, bundle, 0600); err != nil {
 		t.Fatal(err)
+	}
+	if shared {
+		workspace := workspaceFor(t, site.db, site.workspaces, repo.ID)
+		path := filepath.Join(workspace, ".lore", "config.toml")
+		nativeConfig, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		prior := fmt.Sprintf("lores://127.0.0.1:%d", freePort(t))
+		migrating := strings.Replace(string(nativeConfig), site.loreURL, prior, 1)
+		if migrating == string(nativeConfig) {
+			t.Fatal("fixture config did not persist the native address")
+		}
+		if err := os.WriteFile(path, []byte(migrating), 0600); err != nil {
+			t.Fatal(err)
+		}
+		var result struct {
+			Branches []struct{ Name, Revision string }
+		}
+		drillJSON(t, admin, http.MethodGet, "/api/v1/repos/"+repo.ID+"/branches", nil, &result, http.StatusOK)
+		if len(result.Branches) != 1 || result.Branches[0].Name != "main" || len(result.Branches[0].Revision) != 64 {
+			t.Fatalf("upgraded Branches did not return its original committed main: %+v", result)
+		}
+		after, err := os.ReadFile(path)
+		if err != nil || string(after) != string(nativeConfig) {
+			t.Fatal("only the managed workspaces' obsolete remote URL should change")
+		}
 	}
 	remote := site.loreURL + "/" + repo.Remote
 	e2eProveInteractiveLogin(t, cli, site.root, roots, site.webURL, remote, repo.Remote, admin)

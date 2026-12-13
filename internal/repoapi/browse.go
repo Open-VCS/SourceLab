@@ -84,8 +84,23 @@ func (s *Server) requireLore(w http.ResponseWriter, r *http.Request) bool {
 	return true
 }
 
-func (s *Server) repositoryWorkspace(ctx context.Context, repo *repository) (string, error) {
-	return s.workspacePath(repo.StorageID)
+func (s *Server) repositoryWorkspace(_ context.Context, repo *repository) (string, error) {
+	id := ""
+	if repo.LoreRepositoryID != nil {
+		id = *repo.LoreRepositoryID
+	}
+	return s.managedWorkspace(repo.StorageID, id)
+}
+
+func (s *Server) managedWorkspace(storageID, loreID string) (string, error) {
+	dir, err := s.workspacePath(storageID)
+	if err != nil {
+		return "", err
+	}
+	if err := s.managedWorkspaceRemote.Ensure(storageID, loreID); err != nil {
+		return "", err
+	}
+	return dir, nil
 }
 
 // syncFromRemote refreshes the shared workspace from the native Lore remote so
