@@ -102,6 +102,8 @@ Set **Enable issues in new repositories** under **Administration → Repository 
 
 **Administration → CI/CD → Jobs** lists up to 25 jobs per page.
 Search or filter within a queue, then use **Next page** and **Previous page**.
+Use the named Status options to find a mirror outcome, or choose **Enter an exact
+status code** to filter for a code from an older installation or log.
 Refresh returns to the first page. The listing reflects the live queue, so
 new or rescheduled jobs can move between pages. Unfinished pipeline and
 revision-check attempts and webhook sends with expired leases appear as queued. For revision

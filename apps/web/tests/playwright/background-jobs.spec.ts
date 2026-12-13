@@ -51,7 +51,12 @@ for (const width of [1440, 390]) {
     await page.getByLabel('Queue', { exact: true }).selectOption('mirrors');
     await expect.poll(() => requests.at(-1)).toBe('queue=mirrors');
     const stageFailure = 'local_publish_candidate_stage_failed';
-    await page.getByRole('textbox', { name: 'Status' }).fill(stageFailure);
+    const mirrorStatus = page.getByRole('combobox', { name: 'Status' });
+    await expect(mirrorStatus.getByRole('option', { name: 'In sync', exact: true })).toHaveAttribute('value', 'synced');
+    await mirrorStatus.selectOption({
+      label: 'Could not prepare and stage the snapshot in the temporary Lore checkout. No branch update was attempted.',
+    });
+    await expect(mirrorStatus).toHaveValue(stageFailure);
     await page.getByRole('button', { name: 'Apply filters' }).click();
     await expect.poll(() => requests.at(-1)).toBe(`queue=mirrors&state=${stageFailure}`);
     const diagnostic = page.getByRole('list', { name: 'Repository mirrors' }).getByText(
@@ -71,6 +76,14 @@ for (const width of [1440, 390]) {
     await refreshJobs.click();
     await expect(policyNotice).toHaveCount(0);
     await expect(scheduled).toHaveText(/UTC$/);
+
+    await mirrorStatus.selectOption({ label: 'Enter an exact status code' });
+    await page.getByRole('textbox', { name: 'Exact status code' }).fill('older_status');
+    await page.getByRole('button', { name: 'Apply filters' }).click();
+    await expect.poll(() => requests.at(-1)).toBe('queue=mirrors&state=older_status');
+    await page.getByRole('button', { name: 'Clear filters' }).click();
+    await expect.poll(() => requests.at(-1)).toBe('queue=mirrors');
+    await expect(mirrorStatus).toHaveValue('');
 
     await page.getByLabel('Queue', { exact: true }).selectOption('webhooks');
     await expect.poll(() => requests.at(-1)).toBe('queue=webhooks');
