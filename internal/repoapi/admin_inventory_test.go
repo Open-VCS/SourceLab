@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Open-VCS/SourceLab/internal/adminapi"
 	"github.com/Open-VCS/SourceLab/internal/authapi"
 	"github.com/Open-VCS/SourceLab/internal/store"
 	"github.com/google/uuid"
@@ -94,7 +95,11 @@ func TestInstanceRepositoryInventoryPreservesPrivateACL(t *testing.T) {
 		return id
 	}
 	private := makeRepo("private_engine", "private", "active")
-	makeRepo("private-other", "private", "active")
+	otherTeam, otherProject := uuid.NewString(), uuid.NewString()
+	execSQL("INSERT INTO teams (id,slug,name,created_at) VALUES (?,?,?,?)", otherTeam, "other-tools", "Tools", nowTimestamp())
+	execSQL("INSERT INTO projects (id,team_id,slug,name,created_at) VALUES (?,?,?,?,?)", otherProject, otherTeam, "engine", "Engine", nowTimestamp())
+	otherPrivate := makeRepo("private-other", "private", "active")
+	execSQL("UPDATE repositories SET project_id=? WHERE id=?", otherProject, otherPrivate)
 	makeRepo("unavailable-engine", "public", "failed")
 	for i := 0; i < repositoryInventoryPageSize; i++ {
 		makeRepo("public-"+uuid.NewString(), "public", "active")
@@ -108,6 +113,21 @@ func TestInstanceRepositoryInventoryPreservesPrivateACL(t *testing.T) {
 	check(http.MethodPut, path, admin, false, `{"archived":true}`, 403)
 	check(http.MethodPut, path, admin, true, `{}`, 400)
 	check(http.MethodGet, list+"?after=invalid!", admin, false, "", 400)
+	check(http.MethodGet, list+"?team_id=tools", admin, false, "", 400)
+	check(http.MethodGet, list+"?team_id="+org, owner, false, "", 403)
+	byTeam := func(id string, want string) {
+		t.Helper()
+		scoped := check(http.MethodGet, list+"?visibility=private&q=Tools&team_id="+id, admin, false, "", 200)
+		data := decode[inventoryPage](t, scoped)
+		if len(data.Items) != 1 || data.Items[0].ID != want || data.Next != nil {
+			t.Fatalf("wrong exact Team inventory: %+v", data)
+		}
+	}
+	byTeam(org, private)
+	byTeam(otherTeam, otherPrivate)
+	if absent := decode[inventoryPage](t, check(http.MethodGet, list+"?team_id="+uuid.NewString(), admin, false, "", 200)); len(absent.Items) != 0 {
+		t.Fatalf("unknown Team did not leave an empty inventory: %+v", absent)
+	}
 
 	filtered := check(http.MethodGet, list+"?visibility=private&q=PRIVATE_", admin, false, "", 200)
 	if want := filtered.Header().Get("Cache-Control"); want != "private, no-store" {
@@ -135,6 +155,21 @@ func TestInstanceRepositoryInventoryPreservesPrivateACL(t *testing.T) {
 			if one.ID == other.ID {
 				t.Fatal("previous result repeated")
 			}
+		}
+	}
+
+	scopedPath := list + "?team_id=" + org
+	scopedFirst := decode[inventoryPage](t, check(http.MethodGet, scopedPath, admin, false, "", 200))
+	if len(scopedFirst.Items) != repositoryInventoryPageSize || scopedFirst.Next == nil {
+		t.Fatalf("wrong first Team inventory page: %+v", scopedFirst)
+	}
+	scopedNext := decode[inventoryPage](t, check(http.MethodGet, scopedPath+"&after="+url.QueryEscape(*scopedFirst.Next), admin, false, "", 200))
+	if len(scopedNext.Items) != 2 || scopedNext.Next != nil {
+		t.Fatalf("wrong next Team inventory page: %+v", scopedNext)
+	}
+	for _, item := range append(scopedFirst.Items, scopedNext.Items...) {
+		if item.ID == otherPrivate {
+			t.Fatal("a same-name Team's repository leaked into the filtered inventory")
 		}
 	}
 
@@ -172,9 +207,9 @@ func TestInstanceRepositoryInventoryPreservesPrivateACL(t *testing.T) {
 	}
 	if root, script := os.Getenv("SOURCELAB_TEST_ADMIN_REPO_WEB"), os.Getenv("SOURCELAB_TEST_ADMIN_REPO_BROWSER"); root != "" && script != "" {
 		mux.Handle("GET /_app/", http.FileServer(http.Dir(root)))
-		mux.HandleFunc("GET /api/v1/instance", func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, 200, map[string]any{"name": "SourceLab"}) })
+		adminapi.Register(mux, db, func(r *http.Request) (string, error) { return authapi.UserID(r, db) }, adminapi.Options{})
 		mux.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) { http.ServeFile(w, r, filepath.Join(root, "index.html")) })
-		cmd := exec.CommandContext(t.Context(), "node", script, srv.URL, private)
+		cmd := exec.CommandContext(t.Context(), "node", script, srv.URL, private, org)
 		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 		if err := cmd.Run(); err != nil {
 			t.Fatal(err)
