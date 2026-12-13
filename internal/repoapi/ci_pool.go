@@ -436,6 +436,9 @@ func (s *Server) ciPoolWorker(w http.ResponseWriter, r *http.Request) {
 			return errStatusScope
 		}
 		if in.Action == "claim" {
+			if s.ciRunnerClaimsPaused() {
+				return nil
+			}
 			var err error
 			assigned, err = claimCIPoolRun(tx, worker, now)
 			return err

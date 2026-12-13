@@ -200,6 +200,9 @@ func (s *Server) ciSharedWorker(w http.ResponseWriter, r *http.Request) {
 			if in.Executor != worker.Executor || in.OS != worker.OS || in.Arch != worker.Arch {
 				return &apiError{http.StatusConflict, "runner executor capability does not match registration"}
 			}
+			if s.ciRunnerClaimsPaused() {
+				return nil
+			}
 			var err error
 			run, err = s.claimSharedRun(ctx, tx, worker, now, in.VariablesVersion)
 			return err

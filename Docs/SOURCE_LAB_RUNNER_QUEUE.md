@@ -38,6 +38,19 @@ image, limits and isolation. Runner tags and one-job-per-push delivery are not
 included. External status reporters and repository webhooks continue to work
 independently.
 
+### Pause new job assignments for maintenance
+
+Under **Administration → Settings → CI/CD policies → Runner dispatch**, turn off **Allow runners
+to claim new CI work**. This live policy applies to SourceLab-managed pipelines
+on repository, Team and instance runners and to managed revision checks. New
+jobs can still queue. A claim that already passed the admission check can
+complete as usual; pausing does not revoke a lease, block checkout for a live
+lease, or prevent cancellation. Re-enable dispatch to let runners pick up
+queued work again. External CI, status reports and native Lore are unaffected.
+
+The default is enabled. Set `[ci] runner_claims_enabled` in `sourcelab.toml` or
+use `SOURCELAB_CI_RUNNER_CLAIMS_ENABLED` to pin the setting at deployment.
+
 ### Build exact pull-request pins (optional)
 
 When registering a runner select **Include pull requests targeting this branch**.
