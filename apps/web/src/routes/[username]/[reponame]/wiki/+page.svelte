@@ -6,6 +6,7 @@
   import MarkdownComposer from '$lib/components/MarkdownComposer.svelte';
   import MarkdownView from '$lib/components/MarkdownView.svelte';
   import SettingsPanel from '$lib/components/SettingsPanel.svelte';
+  import { wikiMarkdownLink } from '$lib/repositories/wiki-markdown';
   import { useRepositoryWorkspace } from '$lib/repositories/workspace.svelte';
 
   initialiseAuth();
@@ -26,10 +27,17 @@
   const pageTitle = $derived(selected.slice(0, -3));
   const context = $derived(JSON.stringify([owner, slug, authState.status, selected]));
 
-  function wikiLink(file: string) {
-    const route = resolve('/[username]/[reponame]/wiki', { username: owner, reponame: slug });
+  const wikiRoute = $derived(resolve('/[username]/[reponame]/wiki', { username: owner, reponame: slug }));
+
+  function wikiLink(file: string, route = wikiRoute) {
     return file === 'Home.md' ? route : `${route}?${new URLSearchParams({ page: file })}`;
   }
+
+  const relativeLink = $derived.by(() => {
+    const file = selected;
+    const route = wikiRoute;
+    return (href: string) => wikiMarkdownLink(href, file, (target) => wikiLink(target, route));
+  });
 
   $effect(() => {
     const who = context;
@@ -161,12 +169,12 @@
     <SettingsPanel heading="wiki-home-heading" title={pageTitle}>
       {#if editingRevision}
         <form onsubmit={save}>
-          <MarkdownComposer bind:value={markdown} label={`${pageTitle} page Markdown`} disabled={saving} />
+          <MarkdownComposer bind:value={markdown} label={`${pageTitle} page Markdown`} disabled={saving} {relativeLink} />
           {#if draftIsStale}
             <p role="status">A newer revision is available. Review it before applying your draft.</p>
             <details>
               <summary>Review the latest {pageTitle} page</summary>
-              <MarkdownView source={home.markdown} />
+              <MarkdownView source={home.markdown} {relativeLink} />
               {#if home.can_edit}
                 <button type="button" disabled={saving} onclick={() => { if (home?.can_edit) editingRevision = home.revision; }}>
                   Keep draft against this revision
@@ -180,7 +188,7 @@
           </div>
         </form>
       {:else}
-        <MarkdownView source={home.markdown} />
+        <MarkdownView source={home.markdown} {relativeLink} />
       {/if}
       <div class="wiki-actions">
         <span title={home.revision}>Revision <code>{home.revision.slice(0, 12)}</code></span>
@@ -198,7 +206,7 @@
         <p>A previous attempt was interrupted. Retry with the same Markdown.</p>
       {/if}
       <form onsubmit={save}>
-        <MarkdownComposer bind:value={markdown} label="Home page Markdown" disabled={saving} />
+        <MarkdownComposer bind:value={markdown} label="Home page Markdown" disabled={saving} {relativeLink} />
         <button type="submit" disabled={saving || !markdown.trim()}>{saving ? 'Publishing…' : 'Publish wiki home'}</button>
       </form>
     </SettingsPanel>

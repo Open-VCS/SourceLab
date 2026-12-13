@@ -1,5 +1,6 @@
 <script lang="ts">
   import { tick } from 'svelte';
+  import type { RelativeMarkdownLink } from '$lib/markdown';
   import MarkdownView from './MarkdownView.svelte';
 
   type Props = {
@@ -8,9 +9,10 @@
     placeholder?: string;
     rows?: number;
     disabled?: boolean;
+    relativeLink?: RelativeMarkdownLink;
   };
 
-  let { value = $bindable(''), label, placeholder, rows = 9, disabled = false }: Props = $props();
+  let { value = $bindable(''), label, placeholder, rows = 9, disabled = false, relativeLink }: Props = $props();
   const id = $props.id();
   let field = $state<HTMLTextAreaElement>();
   let preview = $state(false);
@@ -66,7 +68,7 @@
     {#if preview}
       <section class="preview" aria-label={`${label} preview`}>
         {#if value.trim()}
-          <MarkdownView source={value} compact />
+          <MarkdownView source={value} compact {relativeLink} />
         {:else}
           <p>Nothing to preview yet.</p>
         {/if}

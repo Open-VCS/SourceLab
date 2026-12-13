@@ -1,7 +1,7 @@
 <script lang="ts">
   import { tick } from 'svelte';
   import type { ElementContent } from 'hast';
-  import { type HighlightFence, renderMarkdown, markdownNodes } from '$lib/markdown';
+  import { type HighlightFence, type RelativeMarkdownLink, renderMarkdown, markdownNodes } from '$lib/markdown';
   import MarkdownEmbed from './MarkdownEmbed.svelte';
   import { markdownEmbedEnabled, refreshMarkdownEmbedPolicy } from '$lib/markdown-embed-policy.svelte';
   import { markdownEmbedPath, mayContainMarkdownEmbed, standaloneMarkdownEmbed } from '$lib/markdown-embeds';
@@ -9,8 +9,8 @@
   import { fragmentText, repositoryHeadingId, safeDOMAttributes } from '$lib/repositories/readme-html';
   import type { RepositoryMarkdownContext } from '$lib/repositories/markdown-links';
 
-  type Props = { readonly source: string; readonly compact?: boolean; readonly repository?: RepositoryMarkdownContext };
-  let { source, compact = false, repository }: Props = $props();
+  type Props = { readonly source: string; readonly compact?: boolean; readonly repository?: RepositoryMarkdownContext; readonly relativeLink?: RelativeMarkdownLink };
+  let { source, compact = false, repository, relativeLink }: Props = $props();
   const scope = $props.id();
   let highlighter = $state.raw<HighlightFence>();
   $effect(() => {
@@ -26,8 +26,8 @@
     repositoryId: previewPlugins.visible('raster') ? repository.repositoryId : undefined,
     allowTrustedBadges: previewPlugins.visible('raster'),
   } : undefined);
-  const nodes = $derived(context || mayContainMarkdownEmbed(source)
-    ? markdownNodes(source, scope, context, highlighter) : undefined);
+  const nodes = $derived(context || relativeLink || mayContainMarkdownEmbed(source)
+    ? markdownNodes(source, scope, context, highlighter, relativeLink) : undefined);
   const content = $derived.by(() => {
     let remaining = 4;
     return nodes?.map((node) => {
@@ -42,7 +42,7 @@
   });
   let body: HTMLElement;
   $effect(() => {
-    if (!context || !nodes?.length) return;
+    if (!(context || relativeLink) || !nodes?.length) return;
     const scrollToUnscopedHeading = () => {
       const hash = fragmentText(window.location.hash.slice(1));
       if (!hash) return;
