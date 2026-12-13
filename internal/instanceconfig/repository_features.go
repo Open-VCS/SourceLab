@@ -12,3 +12,15 @@ func (m *Manager) DefaultRepositoryIssuesEnabled() bool {
 	}
 	return true
 }
+
+const AllowManagedRepositoryDeletionKey = "repositories.allow_managed_deletion"
+
+// AllowManagedRepositoryDeletion applies at SourceLab's delete endpoint only.
+func (m *Manager) AllowManagedRepositoryDeletion() bool {
+	if m != nil {
+		if enabled, ok := m.Value(AllowManagedRepositoryDeletionKey).(bool); ok {
+			return enabled
+		}
+	}
+	return true
+}

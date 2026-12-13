@@ -664,7 +664,7 @@ const openAPISpecJSON = `{
       },
       "RepositorySettings": {
         "type": "object",
-        "required": ["repository", "owner", "collaborators", "storage", "default_branch_supported"],
+        "required": ["repository", "owner", "collaborators", "storage", "default_branch_supported", "managed_deletion_allowed"],
         "properties": {
           "repository": {
             "type": "object",
@@ -702,7 +702,8 @@ const openAPISpecJSON = `{
               "stats_available": { "type": "boolean" }
             }
           },
-          "default_branch_supported": { "type": "boolean", "description": "False because stock Lore v0.15.0 exposes no supported default-branch API." }
+          "default_branch_supported": { "type": "boolean", "description": "False because stock Lore v0.15.0 exposes no supported default-branch API." },
+          "managed_deletion_allowed": { "type": "boolean", "description": "False when instance policy pauses deletion through SourceLab. Does not alter native Lore policy." }
         }
       },
       "RepositoryTransfer": {
@@ -3068,7 +3069,7 @@ const openAPISpecJSON = `{
           "204": { "description": "Repository deleted." },
           "400": { "description": "Malformed body.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
-          "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "403": { "description": "Insufficient permissions or instance policy has paused SourceLab repository deletion.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "404": { "description": "Repository not found.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "422": { "description": "The confirmation name does not match.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "502": { "description": "Native Lore deletion failed; the repository row is preserved for retry.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }

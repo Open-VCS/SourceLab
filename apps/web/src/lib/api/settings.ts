@@ -59,6 +59,7 @@ export const repositorySettingsSchema = z.object({
   collaborators: z.array(collaboratorSchema),
   storage: repositoryStorageSchema,
   default_branch_supported: z.boolean(),
+  managed_deletion_allowed: z.boolean().optional(),
 });
 
 export type RepositoryPermissions = z.infer<typeof repositoryPermissionsSchema>;
