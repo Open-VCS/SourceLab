@@ -1974,6 +1974,7 @@ const openAPISpecJSON = `{
         "operationId": "listInstanceRepositoryInventory",
         "parameters": [
           { "name": "q", "in": "query", "schema": { "type": "string", "maxLength": 255 } },
+          { "name": "team_id", "in": "query", "schema": { "type": "string", "format": "uuid" }, "description": "Filter by the exact repository-owning Team ID." },
           { "name": "visibility", "in": "query", "schema": { "type": "string", "enum": ["public", "private"] } },
           { "name": "state", "in": "query", "schema": { "type": "string", "enum": ["active", "archived", "unavailable"] } },
           { "name": "after", "in": "query", "schema": { "type": "string" }, "description": "Opaque next_after from the previous page." }
