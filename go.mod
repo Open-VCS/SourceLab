@@ -1,6 +1,6 @@
 module github.com/Open-VCS/SourceLab
 
-go 1.27.4
+go 1.27.5
 
 require (
 	github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream v1.7.30 // indirect
