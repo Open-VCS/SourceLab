@@ -8,9 +8,13 @@ needed to build or run the production image.
 From the repository root with Go, Node and npm available:
 
 ```sh
-npm ci --prefix tools/tear
-bash scripts/test-tear-mirror.sh --runs 100 --seed 31415
+just test      # Go, Tear, frontend and preview tests
+just test-tear # Tear only
 ```
+
+Both recipes install the pinned Tear and Bun into `tools/tear` using the
+project lockfile. No global Tear or Bun installation is required. Without
+`just`, run `bash scripts/test-tear-mirror.sh` for Tear alone.
 
 The pilot drives the real mirror job store through a Go test subprocess. Each
 trial uses a fresh SQLite database, a fixed logical time, and at most two
