@@ -313,6 +313,8 @@ jobs:
       packages: write
     outputs:
       version: ${{ steps.build-identity.outputs.version }}
+      image: ${{ steps.build-identity.outputs.image }}
+      fresh_digest: ${{ steps.build.outputs.digest }}
       digest: ${{ steps.candidate.outputs.digest || steps.build.outputs.digest }}
     steps:
       - uses: actions/checkout@v5
@@ -324,6 +326,7 @@ jobs:
         run: |
           set -euo pipefail
           bash scripts/image-build-identity.sh "$SOURCE_REF" "$GITHUB_RUN_NUMBER" >> "$GITHUB_OUTPUT"
+          printf 'image=ghcr.io/%s\n' "${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
           # A published managed Stable release copies the candidate index
           # in the release workflow. Its tag push must not rebuild it.
           if [[ $SOURCE_REF == refs/tags/* ]] &&
@@ -352,7 +355,6 @@ jobs:
             type=ref,event=tag
             type=semver,pattern={{version}}
             type=sha,format=short,enable=${{ steps.build-identity.outputs.stable != 'true' }}
-            type=raw,value=candidate-${{ steps.build-identity.outputs.version }}-${{ steps.build-identity.outputs.revision }},enable=${{ steps.build-identity.outputs.stable == 'true' }}
             type=raw,value=dev,enable=${{ steps.build-identity.outputs.dev == 'true' }}
             type=raw,value=${{ steps.build-identity.outputs.version }},enable=${{ steps.build-identity.outputs.dev == 'true' }}
 
@@ -372,7 +374,7 @@ jobs:
           REVISION: ${{ steps.build-identity.outputs.revision }}
         run: |
           set -euo pipefail
-          digest=$(bash scripts/stable-image.sh probe "ghcr.io/${GITHUB_REPOSITORY,,}:candidate-$VERSION-$REVISION")
+          digest=$(bash scripts/stable-image.sh probe-candidate "$GITHUB_REPOSITORY" "$VERSION" "$REVISION")
           printf 'digest=%s\n' "$digest" >> "$GITHUB_OUTPUT"
 
       - name: Build and push
@@ -383,19 +385,56 @@ jobs:
           context: .
           file: ./Dockerfile
           platforms: linux/amd64,linux/arm64
-          push: true
+          # Stable indexes are uploaded by digest. The candidate tag becomes
+          # reusable only once the attestation and exact index are verified.
+          push: ${{ steps.build-identity.outputs.stable != 'true' }}
+          outputs: ${{ steps.build-identity.outputs.stable == 'true' && format('type=image,name={0},push=true,push-by-digest=true,name-canonical=true', steps.build-identity.outputs.image) || '' }}
           build-args: |
             SOURCELAB_BUILD_VERSION=${{ steps.build-identity.outputs.version }}
             SOURCELAB_BUILD_REVISION=${{ steps.build-identity.outputs.revision }}
-          tags: ${{ steps.meta.outputs.tags }}
+          tags: ${{ steps.build-identity.outputs.stable != 'true' && steps.meta.outputs.tags || '' }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
+  stable-candidate:
+    name: Attest and record the tested Stable candidate
+    if: github.ref == 'refs/heads/stable'
+    needs: docker
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+      packages: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Attest the freshly built index
+        if: needs.docker.outputs.fresh_digest != ''
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ needs.docker.outputs.image }}
+          subject-digest: ${{ needs.docker.outputs.fresh_digest }}
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Verify provenance before recording the candidate tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.docker.outputs.version }}
+          DIGEST: ${{ needs.docker.outputs.digest }}
+        run: bash scripts/stable-image.sh record-candidate "$GITHUB_REPOSITORY" "$VERSION" "$GITHUB_SHA" "$DIGEST"
+
   stable-draft:
     name: Record draft Stable release
     if: github.event_name == 'push' && github.ref == 'refs/heads/stable'
-    needs: docker
+    needs: [docker, stable-candidate]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

@@ -29,24 +29,56 @@ existing_digest() {
   fi
 }
 
+release_identity() {
+  repository=${1:?GitHub repository required}
+  version=${2:?version required}
+  revision=${3:?revision required}
+  if [[ ! $repository =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] ||
+     ! valid_version "$version" || [[ $version == 0.0.0 || ! $revision =~ ^[0-9a-f]{40}$ ]]; then
+    printf 'Invalid Stable release identity.\n' >&2
+    return 1
+  fi
+  image="ghcr.io/${repository,,}"
+  candidate="$image:candidate-$version-$revision"
+}
+
+verify_candidate() {
+  local digest=$1
+  if ! gh attestation verify "oci://$image@$digest" --repo "$repository" \
+    --signer-workflow "$repository/.github/workflows/ci.yml" \
+    --source-ref refs/heads/stable --source-digest "$revision" --deny-self-hosted-runners; then
+    printf 'No verified Stable CI attestation for %s at %s. No image tags were changed.\n' "$digest" "$revision" >&2
+    return 1
+  fi
+}
+
 case ${1:-} in
-  probe)
-    existing_digest "${2:?image reference required}"
+  probe-candidate)
+    release_identity "${@:2}"
+    existing_digest "$candidate"
+    ;;
+  record-candidate)
+    release_identity "${@:2}"
+    digest=${5:?built image digest required}
+    if [[ ! $digest =~ ^sha256:[0-9a-f]{64}$ ]]; then
+      printf 'Invalid candidate image digest.\n' >&2
+      exit 1
+    fi
+    verify_candidate "$digest"
+    saved=$(existing_digest "$candidate")
+    if [[ -n $saved && $saved != "$digest" ]]; then
+      printf 'Stable candidate tag already points to a different image.\n' >&2
+      exit 1
+    fi
+    if [[ -z $saved ]]; then
+      docker buildx imagetools create -t "$candidate" "$image@$digest"
+    fi
+    [[ $(image_digest "$candidate") == "$digest" ]]
     ;;
   promote)
-    image=${2:?image repository required}
-    version=${3:?version required}
-    revision=${4:?revision required}
-    body=${5:-}
-    if ! valid_version "$version" || [[ $version == 0.0.0 || ! $revision =~ ^[0-9a-f]{40}$ ]]; then
-      printf 'Invalid Stable release identity.\n' >&2
-      exit 1
-    fi
-    digest=$(image_digest "$image:candidate-$version-$revision")
-    if [[ $body != *"$image@$digest"* ]]; then
-      printf 'Release notes must retain the verified candidate digest.\n' >&2
-      exit 1
-    fi
+    release_identity "${@:2}"
+    digest=$(image_digest "$candidate")
+    verify_candidate "$digest"
     for tag in "$version" "v$version"; do
       existing=$(existing_digest "$image:$tag")
       if [[ -n $existing && $existing != "$digest" ]]; then
@@ -80,7 +112,7 @@ case ${1:-} in
     [[ $(image_digest "$image:latest") == "$digest" ]]
     ;;
   *)
-    printf 'Usage: stable-image.sh probe <image-ref> | promote <image> <version> <commit> <release-notes>\n' >&2
+    printf 'Usage: stable-image.sh probe-candidate <repository> <version> <commit> | record-candidate <repository> <version> <commit> <digest> | promote <repository> <version> <commit>\n' >&2
     exit 2
     ;;
 esac
