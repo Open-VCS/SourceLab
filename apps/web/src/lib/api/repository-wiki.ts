@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { mutationHeaders } from './csrf';
-import { requestJson } from './request';
+import { readJsonWithDeadline } from './read-deadline';
+import { requestErrorWithStatus, requestJson } from './request';
 
 const historySchema = z.object({
   entries: z.array(z.object({
@@ -25,6 +26,7 @@ const wikiSchema = z.object({
   index_limited: z.boolean().default(false),
   history: historySchema.optional(),
 });
+const wikiRevisionSchema = wikiSchema.pick({ state: true, revision: true, can_edit: true, can_manage: true, lore_url: true });
 const createdSchema = z.object({
   path: z.literal('Home.md'),
   revision: z.string().regex(/^[0-9a-f]{64}$/),
@@ -40,7 +42,15 @@ function pagePath(id: string, page: string) {
 }
 
 export async function getWikiPage(id: string, page: string, signal?: AbortSignal) {
-  return wikiSchema.parse(await requestJson(pagePath(id, page), { signal, cache: 'no-store' }));
+  return wikiSchema.parse(await requestJson(pagePath(id, page), {
+    signal, cache: 'no-store', createError: requestErrorWithStatus,
+  }));
+}
+
+export async function getWikiRevision(id: string, signal: AbortSignal) {
+  return wikiRevisionSchema.parse(await readJsonWithDeadline(`${path(id)}?revision_only=1`, {
+    signal, createError: requestErrorWithStatus,
+  }, 'SourceLab did not respond to the wiki revision check.'));
 }
 
 export async function getWikiHistory(id: string, page: string, signal?: AbortSignal) {

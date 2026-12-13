@@ -9,7 +9,7 @@ const createRevision = 'd'.repeat(64);
 const remote = 'lores://forge.example.test/river/studio.wiki';
 
 for (const width of [1440, 390]) {
-  test(`repository wiki creates and refreshes a native home at ${width}px`, async ({ page, context, baseURL }) => {
+  test(`production surface: repository wiki creates and refreshes a native home at ${width}px`, async ({ page, context, baseURL }) => {
     test.skip(test.info().project.name === 'api', 'Browser fixture test');
     if (!baseURL) throw Error('Preview URL is required');
     await page.setViewportSize({ width, height: 850 });
@@ -35,6 +35,8 @@ for (const width of [1440, 390]) {
     let edits = 0;
     let enabled = true;
     let historyReads = 0;
+    let revisionChecks = 0;
+    let pageReads = 0;
     await page.route((url) => url.pathname === `/api/v1/repos/${id}/wiki`, (route) => {
       const params = new URL(route.request().url()).searchParams;
       const selected = params.get('page') ?? 'Home.md';
@@ -81,6 +83,12 @@ for (const width of [1440, 390]) {
         enabled = route.request().postDataJSON().enabled;
         return route.fulfill({ status: 204 });
       }
+      if (params.get('revision_only') === '1') {
+        revisionChecks++;
+        return route.fulfill({ json: { state: enabled ? 'active' : 'disabled', revision,
+          can_manage: true, can_edit: enabled, lore_url: remote } });
+      }
+      pageReads++;
       return route.fulfill({ json: {
         state: markdown ? enabled ? 'active' : 'disabled' : 'not_created', can_create: !markdown, can_manage: !!markdown, can_edit: !!markdown && enabled,
         path: selected, pages: enabled && markdown ? (additional ? [guidePath, newPath] : [guidePath]) : [],
@@ -109,6 +117,10 @@ for (const width of [1440, 390]) {
     await expect(page.getByRole('heading', { name: 'Studio handbook', exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Publish wiki home', exact: true })).toHaveCount(0);
     expect(historyReads).toBe(0);
+    const previousReads = pageReads;
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await expect.poll(() => revisionChecks).toBe(1);
+    expect(pageReads).toBe(previousReads);
     const historyToggle = page.getByRole('button', { name: 'History', exact: true });
     await historyToggle.click();
     const history = page.getByRole('region', { name: 'Recent page history' });
@@ -136,7 +148,8 @@ for (const width of [1440, 390]) {
     await page.getByRole('button', { name: 'Save changes', exact: true }).click();
     await expect(page.getByRole('alert')).toHaveText('The wiki changed; refresh it before applying your draft.');
     await expect(draft).toHaveValue('# Draft from browser');
-    await page.getByRole('button', { name: 'Refresh wiki', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Refresh wiki', exact: true })).toBeEnabled();
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
     await expect(draft).toHaveValue('# Draft from browser');
     await expect(page.getByRole('button', { name: 'Save changes', exact: true })).toBeDisabled();
     await page.getByText('Review the latest Home page', { exact: true }).click();
