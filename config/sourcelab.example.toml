@@ -396,6 +396,11 @@ root = '.data/go-lore/repos'
 # Environment: SOURCELAB_ALLOW_USER_REPOSITORY_CREATION.
 allow_user_creation = true
 
+# Allow authorized repository administrators to delete repositories through SourceLab’s website and API. When disabled, those deletion requests are blocked. Archiving and native Lore administrative commands are unchanged.
+# Default: true. Restart required: no (live).
+# Environment: SOURCELAB_ALLOW_MANAGED_REPOSITORY_DELETION.
+allow_managed_deletion = true
+
 # When disabled, only instance administrators can create a public repository or change a private repository to public. Existing public repositories are unchanged.
 # Default: true. Restart required: no (live).
 # Environment: SOURCELAB_ALLOW_USER_PUBLIC_VISIBILITY.
