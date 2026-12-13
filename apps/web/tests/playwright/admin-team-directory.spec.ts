@@ -51,3 +51,43 @@ test('production surface: an ordinary member cannot request the admin Team direc
   await expect(page.getByRole('navigation', { name: 'Instance management' })).toHaveCount(0);
   expect(requests).toBe(0);
 });
+
+for (const [width, denial] of [[390, 401], [1440, 403]] as const) {
+  test(`production surface removes loaded Teams when a page request is denied at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 850 });
+    await page.route('**/api/v1/auth/me', (route) => route.fulfill({ json: {
+      user: { id: '00000000-0000-4000-8000-000000000001', username: 'operator', email: 'operator@example.test', is_admin: true },
+    } }));
+    await page.route('**/api/v1/instance', (route) => route.fulfill({ json: {
+      name: 'SourceLab', allow_public_registration: true, default_repository_visibility: 'private',
+    } }));
+    let problem: number | undefined;
+    const cursors: Array<string | null> = [];
+    await page.route('**/api/v1/admin/teams**', (route) => {
+      const cursor = new URL(route.request().url()).searchParams.get('after');
+      cursors.push(cursor);
+      if (problem) return route.fulfill({ status: problem, json: { error: problem === 503 ? 'Service temporarily unavailable' : 'Administration access lost' } });
+      return route.fulfill({ json: { items: [team('art', 'Art Team')], next_after: 'art' } });
+    });
+
+    await page.goto('/admin/teams');
+    const list = page.getByRole('list', { name: 'Instance Teams' });
+    const retry = page.getByRole('button', { name: 'Try again' });
+    await expect(list.getByRole('heading', { name: 'Art Team' })).toBeVisible();
+
+    problem = 503;
+    await page.getByRole('button', { name: 'Load more Teams' }).click();
+    await expect(page.getByRole('alert')).toHaveText('Service temporarily unavailable');
+    await expect(list.getByRole('heading', { name: 'Art Team' })).toBeVisible();
+
+    problem = denial;
+    await retry.click();
+    await expect(page.getByRole('alert')).toHaveText('Administration access lost');
+    await expect(list).toHaveCount(0);
+
+    problem = undefined;
+    await retry.click();
+    await expect(list.getByRole('heading', { name: 'Art Team' })).toBeVisible();
+    expect(cursors).toEqual([null, 'art', 'art', null]);
+  });
+}
