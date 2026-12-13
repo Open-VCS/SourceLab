@@ -57,17 +57,20 @@ build identity does not use that file.
 
 ## Publish a Stable release
 
-A successful push to `stable` builds an AMD64/ARM64 candidate and records
-its full commit and image digest in a GitHub Release draft. The candidate
-is available by explicit candidate tag or digest. Neither the draft nor
-the candidate build moves `:latest` or publishes the final Docker tags.
-A retry reuses the same candidate and draft.
+A successful push to `stable` builds an AMD64/ARM64 index. Stable CI signs
+the exact digest before recording the candidate tag and creating its GitHub
+Release draft. The draft lists the source commit and tested digest for
+reference. A retry can reuse a candidate only if its provenance still verifies.
+Neither the candidate nor the draft moves `:latest`.
 
-Review the draft, retaining its candidate digest, then choose **Publish
-release** in GitHub. The publish workflow verifies the tag against the Stable
-commit and copies the tested manifest index to the two version tags (for
-example `:0.2.0` and `:v0.2.0`) and then `:latest`. No image is rebuilt.
-The workflow refuses to replace a version tag with different content or to
-move `:latest` back to an older version. If qualification or promotion fails,
-the previous `:latest` stays in place; inspect the failed workflow and
-retry that run. Dev publishing and prerelease tags do not move `:latest`.
+Edit the draft as needed, then choose **Publish release** in GitHub. The
+publish workflow checks the release tag against the Stable commit and verifies
+that the exact image digest has a signed attestation from SourceLab's CI for
+that commit on `stable`. Release notes are not part of the verification.
+The workflow copies the index to both version tags (for example `:0.2.0` and
+`:v0.2.0`) and then `:latest`, without rebuilding it.
+
+A missing or invalid attestation stops publication before any image tags change.
+The workflow also refuses to replace a version tag with different content or
+move `:latest` backward. Dev publishing and prerelease tags do not move
+`:latest`. This does not retroactively attest older releases.

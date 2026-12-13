@@ -17,14 +17,13 @@ image="ghcr.io/${repository,,}"
 existing=$(gh api "repos/$repository/releases?per_page=100" --paginate |
   jq -sc --arg tag "$tag" '[.[][] | select(.tag_name == $tag)]')
 if [[ $existing != '[]' ]]; then
-  if ! jq -e --arg revision "$revision" --arg digest "$digest" '
-    length == 1 and .[0].target_commitish == $revision and
-    (.[0].body // "" | contains($digest))
+  if ! jq -e --arg revision "$revision" '
+    length == 1 and .[0].target_commitish == $revision
   ' <<< "$existing" >/dev/null; then
-    printf 'An existing release for %s does not match this commit and image; left unchanged.\n' "$tag" >&2
+    printf 'An existing release for %s does not match this commit; left unchanged.\n' "$tag" >&2
     exit 1
   fi
-  printf 'Release for %s already records this commit and image.\n' "$tag"
+  printf 'Release for %s already targets this commit.\n' "$tag"
   exit 0
 fi
 notes=$(printf 'SourceLab %s\n\nSource commit: `%s`\n\nTested image: `%s@%s`' "$version" "$revision" "$image" "$digest")
