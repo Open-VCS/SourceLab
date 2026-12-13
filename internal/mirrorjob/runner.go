@@ -200,7 +200,18 @@ func (r Runner) ProcessDue(ctx context.Context) (bool, error) {
 	case errors.Is(runErr, ErrLocalSnapshotFailed):
 		state.status = "local_snapshot_failed"
 	case errors.Is(runErr, ErrLocalCandidateFailed):
-		state.status = "local_publish_candidate_failed"
+		switch {
+		case errors.Is(runErr, mirrorbridge.ErrLoreCandidatePinned):
+			state.status = "local_publish_candidate_pin_failed"
+		case errors.Is(runErr, mirrorbridge.ErrLoreCandidateStage):
+			state.status = "local_publish_candidate_stage_failed"
+		case errors.Is(runErr, mirrorbridge.ErrLoreCandidateCommit):
+			state.status = "local_publish_candidate_commit_failed"
+		case errors.Is(runErr, mirrorbridge.ErrLoreCandidateVerify):
+			state.status = "local_publish_candidate_verify_failed"
+		default:
+			state.status = "local_publish_candidate_failed"
+		}
 	case errors.Is(runErr, ErrLocalPushUnconfirmed):
 		state.status = "local_publish_push_unconfirmed"
 	case errors.Is(runErr, ErrLocalPublishUnverified):
