@@ -485,6 +485,20 @@ still presents the loreserver certificate.
 Never terminate TLS for `lores://` at a proxy: the advertised host and the
 certificate the client validates must belong to the loreserver listeners.
 
+Native clients may also use gRPC on the advertised **web authentication**
+origin (`auth_url`), independent of the TLS connection to the native Lore
+port. Keep native clients' HTTP/2 route to the auth origin gRPC-capable:
+intermediaries must forward the response message and its final
+`grpc-status` trailer. An HTTP/1.1 upstream hop is only usable when its
+proxy preserves trailers. A successful HTTP status or a working browser
+login does not verify this path.
+
+[Cloudflare Tunnel supports gRPC only over private subnet
+routing](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/use-cases/grpc/),
+not public hostnames. A public Tunnel can still serve the normal website,
+but do not advertise it as the only native gRPC auth endpoint. Use a
+reachable, trusted HTTPS auth endpoint on a gRPC-capable path instead.
+
 ### Authentication
 
 SourceLab remains the token issuer and permission authority and always
