@@ -111,6 +111,12 @@ Mirroring is opt-in. The worker does not contact a peer before a repository admi
 
 A file conflict can be resolved with stock Lore on the temporary resolution branch. Push the fix, select **Refresh resolution branch** on that same PR, then review the new pinned diff. Approvals from older revisions do not count. If both tracked snapshots already match, the worker closes the PR without writing either branch. For differing resolutions the worker verifies the merge and the reviewed peer pin. The temporary branch is retained for audit; automated cleanup does not delete native branches.
 
+Native Lore peers are read with an immutable manifest check followed by a
+private pinned checkout, not a separate Lore invocation for each file. The
+worker rejects unsupported manifest entries before checkout and validates the
+resulting branch, revision and regular files before it uses them. Allow scratch
+space for each verified checkout held by an active mirror run.
+
 Mirrors create new destination commits without transferring native IDs or author/timestamp metadata. They stream file payloads through the operator's private scratch volume, with no fixed SourceLab file, snapshot, or file-count ceiling. A job renews its lease as it runs, and a lost lease cancels transfers rather than allowing an old worker to continue. Host quotas, available storage, Git/LFS server policy, and native client/filesystem constraints still apply.
 
 Git LFS imports stream verified bytes for canonical pointers; missing, corrupt, or unsupported objects stop the run. On export, native Git evaluates the pinned Git attributes (including nested rules). Required LFS objects are uploaded and, if the server requests it, verified before Git receives the ref update. SourceLab rejects removal of tracking from a path still being mirrored, rather than silently publishing it as an ordinary blob. The operator, never repository-controlled files, chooses the HTTPS LFS control URL and approved transfer origins.
