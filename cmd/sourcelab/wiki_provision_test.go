@@ -2,6 +2,8 @@ package main
 
 import (
 	"encoding/json"
+	"io"
+	"mime"
 	"net/http"
 	"net/url"
 	"os"
@@ -57,12 +59,17 @@ func TestOfficialWikiHomePublishesExactNativeContent(t *testing.T) {
 	const updated = "# Updated from stock Lore\n"
 	mirrorWrite(t, filepath.Join(clone, "Home.md"), []byte(updated))
 	mirrorWrite(t, filepath.Join(clone, "attachment.bin"), []byte("native attachment\x00\xff"))
+	oversized := filepath.Join(clone, "oversized.bin")
+	mirrorWrite(t, oversized, nil)
+	if err := os.Truncate(oversized, (16<<20)+1); err != nil {
+		t.Fatal(err)
+	}
 	const guide = "Guides/Set up.md"
 	if err := os.Mkdir(filepath.Join(clone, "Guides"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	mirrorWrite(t, filepath.Join(clone, filepath.FromSlash(guide)), []byte("# Setup guide from Lore\n"))
-	mirrorCLI(t, binary, clone, home, d.ca, "stage", "Home.md", "attachment.bin", guide)
+	mirrorCLI(t, binary, clone, home, d.ca, "stage", "Home.md", "attachment.bin", "oversized.bin", guide)
 	mirrorCLI(t, binary, clone, home, d.ca, "commit", "Edit native wiki page")
 	mirrorCLI(t, binary, clone, home, d.ca, "push")
 	read(d.owner, http.StatusOK, updated, "")
@@ -70,6 +77,49 @@ func TestOfficialWikiHomePublishesExactNativeContent(t *testing.T) {
 		t.Fatalf("the old browser draft should not overwrite a native edit: HTTP %d", status)
 	}
 	nativeTip := mirrorField(t, mirrorCLI(t, binary, clone, home, d.ca, "--remote", "branch", "info", "main"), "branchInfo", "latestRemote")
+	attachmentURL := func(file, revision string) string {
+		return "/api/v1/repos/" + parent.ID + "/wiki-attachment?" + url.Values{"path": {file}, "revision": {revision}}.Encode()
+	}
+	const attachmentBytes = "native attachment\x00\xff"
+	verifyDownload := func(client *sessionClient, method, file, revision string, want int) {
+		t.Helper()
+		req, err := http.NewRequestWithContext(t.Context(), method, d.webURL+attachmentURL(file, revision), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res, err := client.http.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		data, err := io.ReadAll(res.Body)
+		if err != nil || res.StatusCode != want {
+			t.Fatalf("wiki attachment %s %s: HTTP %d, want %d (%v)", method, file, res.StatusCode, want, err)
+		}
+		if want != http.StatusOK {
+			if res.Header.Get("Content-Disposition") != "" || strings.Contains(string(data), attachmentBytes) {
+				t.Fatal("denied response exposed attachment metadata or bytes")
+			}
+			return
+		}
+		disposition, fields, err := mime.ParseMediaType(res.Header.Get("Content-Disposition"))
+		if err != nil || disposition != "attachment" || fields["filename"] != filepath.Base(file) ||
+			res.Header.Get("Cache-Control") != "private, no-store" || res.Header.Get("Content-Type") != "application/octet-stream" ||
+			res.Header.Get("X-Content-Type-Options") != "nosniff" || res.ContentLength != int64(len(attachmentBytes)) {
+			t.Fatalf("attachment headers were not safe: %v (%v)", res.Header, err)
+		}
+		if method == http.MethodGet && string(data) != attachmentBytes || method == http.MethodHead && len(data) != 0 {
+			t.Fatal("attachment body did not match native bytes or HEAD returned a body")
+		}
+	}
+	verifyDownload(d.owner, http.MethodGet, "attachment.bin", nativeTip, http.StatusOK)
+	verifyDownload(d.owner, http.MethodHead, "attachment.bin", nativeTip, http.StatusOK)
+	verifyDownload(visitor, http.MethodGet, "attachment.bin", nativeTip, http.StatusNotFound)
+	verifyDownload(d.owner, http.MethodGet, "attachment.bin", created.Revision, http.StatusConflict)
+	verifyDownload(d.owner, http.MethodGet, "unknown.bin", nativeTip, http.StatusNotFound)
+	verifyDownload(d.owner, http.MethodGet, "oversized.bin", nativeTip, http.StatusRequestEntityTooLarge)
+	verifyDownload(d.owner, http.MethodGet, "Home.md", nativeTip, http.StatusUnprocessableEntity)
+	verifyDownload(d.owner, http.MethodGet, "Guides/*.bin", nativeTip, http.StatusUnprocessableEntity)
 	const edited = "# Edited on the web\n"
 	written, body := d.owner.request(t, http.MethodPut, path, map[string]string{"expected_revision": nativeTip, "markdown": edited})
 	var saved struct{ Revision string }
@@ -150,6 +200,7 @@ func TestOfficialWikiHomePublishesExactNativeContent(t *testing.T) {
 	if code, body := d.owner.request(t, http.MethodPost, collaborators, map[string]string{"user_id": readerID, "role": "read"}); code != http.StatusCreated {
 		t.Fatalf("grant read-only wiki fixture access: %d %s", code, body)
 	}
+	verifyDownload(reader, http.MethodGet, "attachment.bin", saved.Revision, http.StatusOK)
 	if code, body := reader.request(t, http.MethodGet, path, nil); code != http.StatusOK || !strings.Contains(string(body), `"can_edit":false`) {
 		t.Fatalf("reader edit capability: %d %s", code, body)
 	}
@@ -172,6 +223,7 @@ func TestOfficialWikiHomePublishesExactNativeContent(t *testing.T) {
 		}
 	}
 	change(false)
+	verifyDownload(d.owner, http.MethodGet, "attachment.bin", saved.Revision, http.StatusNotFound)
 	if code, body := d.owner.request(t, http.MethodPut, path, map[string]string{"expected_revision": saved.Revision, "markdown": "# Disabled edit"}); code != http.StatusNotFound {
 		t.Fatalf("disabled wiki accepted an edit: %d %s", code, body)
 	}
@@ -184,6 +236,18 @@ func TestOfficialWikiHomePublishesExactNativeContent(t *testing.T) {
 	}
 	change(true)
 	read(d.owner, http.StatusOK, edited, saved.Revision)
+	if code, body := d.owner.request(t, http.MethodPatch, "/api/v1/repos/"+parent.ID, map[string]string{"visibility": "public"}); code != http.StatusOK {
+		t.Fatalf("make parent public: HTTP %d %s", code, body)
+	}
+	verifyDownload(visitor, http.MethodGet, "attachment.bin", saved.Revision, http.StatusOK)
+	if code, body := d.owner.request(t, http.MethodPatch, "/api/v1/repos/"+parent.ID, map[string]string{"visibility": "private"}); code != http.StatusOK {
+		t.Fatalf("make parent private again: HTTP %d %s", code, body)
+	}
+	verifyDownload(visitor, http.MethodGet, "attachment.bin", saved.Revision, http.StatusNotFound)
+	if code, body := d.owner.request(t, http.MethodDelete, collaborators+"/"+readerID, nil); code != http.StatusNoContent {
+		t.Fatalf("revoke collaborator access: HTTP %d %s", code, body)
+	}
+	verifyDownload(reader, http.MethodGet, "attachment.bin", saved.Revision, http.StatusNotFound)
 
 	if got, _ := d.owner.request(t, http.MethodPost, path, map[string]string{"markdown": "# Must not overwrite"}); got != http.StatusConflict {
 		t.Fatalf("reinitializing an existing wiki must be rejected: %d", got)

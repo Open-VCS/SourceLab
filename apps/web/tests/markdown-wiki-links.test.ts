@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { renderMarkdown } from '$lib/markdown';
+import { wikiAttachmentLink } from '../src/lib/repositories/wiki-attachments';
 import { wikiMarkdownLink } from '$lib/repositories/wiki-markdown';
 
 const wiki = '/river/studio/wiki';
@@ -29,4 +30,15 @@ describe('native wiki Markdown destinations', () => {
     expect(html).toContain('href="https://example.org"');
     expect(html).not.toContain('<img');
   });
+});
+
+it('does not resolve wiki download links outside literal files or follow user query parameters', () => {
+  const page = 'Guides/Setup.md';
+  const file = (path: string) => `/attachment?${new URLSearchParams({ path })}`;
+  const link = (href: string) => wikiAttachmentLink(href, page, file);
+  expect(link('../assets/Reference%20Guide.pdf')).toBe('/attachment?path=assets%2FReference+Guide.pdf');
+  expect(link('../Home.md#help')).toBeNull();
+  for (const invalid of ['assets/', '../.hidden.pdf', '../../outside.txt', 'notes.MD', 'guide.pdf?revision=anything', 'guide.pdf#part']) {
+    expect(link(invalid)).toBeNull();
+  }
 });
