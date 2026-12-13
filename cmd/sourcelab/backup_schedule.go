@@ -23,6 +23,8 @@ func scheduledBackup(cfg config) backup.Schedule {
 			Mode:               backup.Mode(values["backups.mode"].(string)),
 			FullKeep:           int(values["backups.full_keep"].(int64)),
 			ResticPasswordFile: values["backups.restic_password_file"].(string),
+			ResticB2Repository: values["backups.restic_b2_repository"].(string),
+			ResticB2KeyFile:    values["backups.restic_b2_key_file"].(string),
 			Scope:              backup.Scope(values["backups.scope"].(string)),
 			Frequency:          values["backups.frequency"].(string),
 			Weekday:            values["backups.weekday"].(string),

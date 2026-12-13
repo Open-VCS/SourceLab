@@ -379,6 +379,51 @@ the configured paths while SourceLab is offline. Restore configuration and
 operator secrets separately and confirm startup and representative repos.
 Do not point restic straight at live stores using its restore target.
 
+#### Optional Backblaze B2 destination
+
+To store these encrypted incremental snapshots off-site, create a **private** B2
+bucket and an application key restricted to that bucket and, if used, its
+repository prefix. Allow listing and reading objects, creating objects and
+removing restic lock objects. Use the exact S3 endpoint shown for your bucket.
+See the [Backblaze restic guide](https://help.backblaze.com/hc/en-us/articles/4403944998811-Quickstart-Guide-for-Restic-and-Backblaze-B2-Cloud-Storage).
+Create a protected JSON file with the keys `key_id` and `application_key`.
+Mount it read-only, mode `0400` or `0600`, readable by the SourceLab service
+identity. Keep both this file and the restic password outside archived directories.
+
+```toml
+[backups]
+enabled = true
+scope = "database" # or "full", which still requires the offline runner
+mode = "incremental"
+restic_password_file = "/run/secrets/sourcelab-backup-password"
+restic_b2_repository = "s3:https://s3.us-west-002.backblazeb2.com/my-private-bucket/sourcelab"
+restic_b2_key_file = "/run/secrets/sourcelab-b2-key.json"
+```
+
+Initialize the exact repository **once** on an administrative machine using
+restic and the same password. Supply the bucket credentials to that restic
+process as `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` using your secret
+manager. For example, after injecting those environment variables:
+
+```sh
+export RESTIC_PASSWORD_FILE=/run/secrets/sourcelab-backup-password
+export RESTIC_REPOSITORY=s3:https://s3.us-west-002.backblazeb2.com/my-private-bucket/sourcelab
+restic -o s3.region=us-west-002 -o s3.bucket-lookup=path init
+```
+
+Run the `snapshots` and `restore` commands above with the same endpoint,
+credentials, password and `-o` options instead of `--repo /backups`. The backup
+schedule needs no local backup mount in B2 mode, but still uses private local
+database staging and its regular status file. The independent automatic
+database backup remains local and unchanged. Setting this destination does not
+copy or remove previous local archives. Full-archive retention does not apply
+to B2 snapshots; schedule retention separately using restic and never configure
+bucket rules to delete current objects belonging to the live repository. B2
+version history can continue consuming storage after restic deletes an object;
+review lifecycle rules for non-current object versions. Uploads and verification
+downloads can incur charges. This configures a backup destination, not a live
+Lore storage backend, and retains the existing incremental scope limitations.
+
 For a database-only tar archive, use
 `sourcelab restore <archive> --confirm --database-only` after stopping the
 service. This explicit flag acknowledges that the archive cannot recover

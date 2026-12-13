@@ -119,3 +119,18 @@ point-in-time full backup by pausing a process, sleeping for a flush
 interval, or combining independent volume snapshots. For this managed local
 deployment, gracefully stop SourceLab and its supervised Lore server before
 taking the backup, then test recovery with the stock client.
+
+### Encrypted incremental backups over the B2 S3-compatible API
+
+Run the isolated HTTPS drill with stock restic 0.20.0 and RustFS 1.0.7:
+
+```sh
+SOURCELAB_TEST_RESTIC=/absolute/path/to/restic \
+SOURCELAB_TEST_RUSTFS=/absolute/path/to/rustfs \
+  bash scripts/test-restic-b2.sh
+```
+
+It checks the exact configured B2 URI and SigV4 region before substituting a
+disposable loopback endpoint for the restic process. It verifies creation,
+read-back and restoration of a scheduled snapshot, compares SQLite and file
+contents, and rejects a wrong signing key. No live B2 account is used.

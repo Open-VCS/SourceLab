@@ -40,7 +40,7 @@ type incrementalSnapshot struct {
 func (s Schedule) incrementalSettings(dest string) (CommandRunner, []string, []string, error) {
 	runner := s.CreateOptions.Runner
 	if runner == nil {
-		runner = execRunner{}
+		runner = execRunner{isolated: s.Policy.ResticB2Repository != ""}
 	}
 	if _, err := runner.LookPath("restic"); err != nil {
 		return nil, nil, nil, errors.New("incremental backups require restic on PATH")
@@ -77,10 +77,18 @@ func (s Schedule) incrementalSettings(dest string) (CommandRunner, []string, []s
 			return nil, nil, nil, errors.New("backup state and restic password must be outside the archived repository and Lore roots")
 		}
 	}
-	// The local read/write repository path is chosen inside the mounted root;
-	// unset inherited password commands because they can execute programs.
+	// Unset inherited password commands because they can execute programs.
 	env := []string{"RESTIC_PASSWORD_FILE=" + pass, "RESTIC_PASSWORD=", "RESTIC_PASSWORD_COMMAND=", "RESTIC_REPOSITORY_FILE=", "RESTIC_REPOSITORY="}
-	return runner, []string{"--no-cache", "--repo", dest}, env, nil
+	args := []string{"--no-cache", "--repo", dest}
+	if s.Policy.ResticB2Repository != "" {
+		remoteArgs, remoteEnv, err := s.b2ResticOptions(dest)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		args = append(args, remoteArgs...)
+		env = append(env, remoteEnv...)
+	}
+	return runner, args, env, nil
 }
 
 func (s Schedule) incrementalPreflight(ctx context.Context, dest string) error {
@@ -112,7 +120,11 @@ func (s Schedule) incremental(ctx context.Context, scope Scope, dest string) (st
 	if err != nil {
 		return "", err
 	}
-	blobs, objects, release, err := startIncrementalPackages(ctx, s.CreateOptions, scope, stage, dest, s.Policy.ResticPasswordFile)
+	localDest := dest
+	if s.Policy.ResticB2Repository != "" {
+		localDest = ""
+	}
+	blobs, objects, release, err := startIncrementalPackages(ctx, s.CreateOptions, scope, stage, localDest, s.Policy.ResticPasswordFile)
 	if err != nil {
 		return "", err
 	}
@@ -124,7 +136,11 @@ func (s Schedule) incremental(ctx context.Context, scope Scope, dest string) (st
 		return "", err
 	}
 	defer os.RemoveAll(stage)
-	db, err := dumpDatabaseWithPackages(ctx, dialect, s.CreateOptions.DatabaseURL, stage, runner, len(objects) != 0)
+	dumpRunner := s.CreateOptions.Runner
+	if dumpRunner == nil {
+		dumpRunner = execRunner{}
+	}
+	db, err := dumpDatabaseWithPackages(ctx, dialect, s.CreateOptions.DatabaseURL, stage, dumpRunner, len(objects) != 0)
 	if err != nil {
 		return "", err
 	}
