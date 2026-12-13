@@ -6,7 +6,6 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
-	"strings"
 	"time"
 )
 
@@ -41,12 +40,6 @@ func (s *Service) handleStartAuthSession(ctx context.Context, r *http.Request, m
 	if !validUCSClientState(state) {
 		return nil, rpcErrorf(grpcInvalidArgument, "invalid client state")
 	}
-	// Prefer the browser origin even if the native auth listener or discovery
-	// uses a separate hostname. As with discovery, never trust request Host.
-	browserOrigin := strings.TrimRight(strings.TrimSpace(s.publicURL), "/")
-	if browserOrigin == "" {
-		browserOrigin = strings.TrimRight(s.issuerURL(r), "/")
-	}
 	// The stock UCS method has no scope field. Its explicit web approval
 	// shows the read/write access the client requests; repository policy is
 	// still enforced exactly as for an approved OAuth device or PAT.
@@ -59,7 +52,7 @@ func (s *Service) handleStartAuthSession(ctx context.Context, r *http.Request, m
 	if err != nil {
 		return nil, rpcErrorf(grpcInternal, "could not start device approval")
 	}
-	loginURL := browserOrigin + DeviceVerificationPath + "?user_code=" + url.QueryEscape(record.UserCode)
+	loginURL := s.browserOrigin(r) + DeviceVerificationPath + "?user_code=" + url.QueryEscape(record.UserCode)
 	return appendProtoString(encodeStringField(1, code), 2, loginURL), nil
 }
 

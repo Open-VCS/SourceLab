@@ -78,10 +78,11 @@ func renderConfig(cfg Config) string {
 	renderTransportCertificate(&b, "server.quic", cfg.TLS)
 	fmt.Fprintf(&b, "\n")
 
+	grpcHost, grpcPort := cfg.grpcHostPort()
 	fmt.Fprintf(&b, "[server.grpc]\n")
 	fmt.Fprintf(&b, "enabled = true\n")
-	fmt.Fprintf(&b, "host = %s\n", tomlString(cfg.BindHost))
-	fmt.Fprintf(&b, "port = %d\n", cfg.PublicPort)
+	fmt.Fprintf(&b, "host = %s\n", tomlString(grpcHost))
+	fmt.Fprintf(&b, "port = %d\n", grpcPort)
 	renderTransportCertificate(&b, "server.grpc", cfg.TLS)
 	fmt.Fprintf(&b, "\n")
 

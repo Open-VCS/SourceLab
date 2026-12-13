@@ -29,16 +29,20 @@ func (s *internalAuthServer) Close() {
 	_ = os.RemoveAll(s.dir)
 }
 
-func startInternalAuth(root string, endpoints loreEndpoints, service *loreauth.Service, managers ...*instanceconfig.Manager) (_ *internalAuthServer, err error) {
+func startInternalAuth(root string, endpoints loreEndpoints, service *loreauth.Service, managers ...*instanceconfig.Manager) (*internalAuthServer, error) {
 	var manager *instanceconfig.Manager
 	if len(managers) > 0 {
 		manager = managers[0]
 	}
+	return startInternalAuthWithSharedPort(root, endpoints, service, manager, nil)
+}
+
+func startInternalAuthWithSharedPort(root string, endpoints loreEndpoints, service *loreauth.Service, manager *instanceconfig.Manager, shared *instanceconfig.LoreSharedPortConfig) (_ *internalAuthServer, err error) {
 	mode := lookupRuntimeSetting(manager, "security.internal_tls_mode", "auto", "SOURCELAB_INTERNAL_TLS_MODE")
 	if mode != "auto" && mode != "manual" {
 		return nil, fmt.Errorf("SOURCELAB_INTERNAL_TLS_MODE must be auto or manual, got %q", mode)
 	}
-	var hosts []string
+	var hosts, internalHosts []string
 	ports := map[string]bool{}
 	for _, raw := range []string{endpoints.Discovery, endpoints.JWKS, endpoints.Auth} {
 		u, err := url.Parse(raw)
@@ -64,22 +68,29 @@ func startInternalAuth(root string, endpoints loreEndpoints, service *loreauth.S
 		if port == "" {
 			port = "443"
 		}
-		ports[port] = true
 		hosts = append(hosts, u.Hostname())
+		if shared != nil && port == fmt.Sprint(shared.PublicPort) {
+			if !strings.EqualFold(u.Hostname(), shared.AuthHost) {
+				return nil, fmt.Errorf("Lore authentication URL %q conflicts with the shared-port hostname", raw)
+			}
+			continue // the public TLS listener handles this hostname/port locally
+		}
+		internalHosts = append(internalHosts, u.Hostname())
+		ports[port] = true
 	}
 	if len(hosts) == 0 && mode == "auto" {
 		return nil, nil
 	}
 	var config *tls.Config
 	var ca []byte
-	if mode == "manual" {
+	if (shared == nil || len(internalHosts) > 0) && mode == "manual" {
 		config, ca, err = internaltls.Manual(internaltls.Files{
 			CertFile: lookupRuntimeSetting(manager, "security.internal_tls_cert_file", "", "SOURCELAB_INTERNAL_TLS_CERT_FILE"),
 			KeyFile:  lookupRuntimeSetting(manager, "security.internal_tls_key_file", "", "SOURCELAB_INTERNAL_TLS_KEY_FILE"),
 			CAFile:   lookupRuntimeSetting(manager, "security.internal_tls_ca_file", "", "SOURCELAB_INTERNAL_TLS_CA_FILE"),
-		}, hosts)
-	} else {
-		config, ca, err = internaltls.Prepare(filepath.Join(root, "internal-tls"), hosts)
+		}, internalHosts)
+	} else if len(internalHosts) > 0 {
+		config, ca, err = internaltls.Prepare(filepath.Join(root, "internal-tls"), internalHosts)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("internal TLS (%s): %w", mode, err)
@@ -105,6 +116,9 @@ func startInternalAuth(root string, endpoints loreEndpoints, service *loreauth.S
 	if err = os.WriteFile(caPath, append(append(systemCA, '\n'), ca...), 0600); err != nil {
 		return nil, err
 	}
+	if shared != nil {
+		hosts = append(hosts, shared.NativeHost)
+	}
 	noProxy := strings.Join(hosts, ",") + ",localhost,127.0.0.1,::1"
 	for _, name := range []string{"NO_PROXY", "no_proxy"} {
 		if value := os.Getenv(name); value != "" {
@@ -119,16 +133,21 @@ func startInternalAuth(root string, endpoints loreEndpoints, service *loreauth.S
 		if bindErr != nil {
 			return nil, fmt.Errorf("bind internal auth HTTPS on loopback (check port conflicts and unprivileged port policy): %w", bindErr)
 		}
-		protocols := new(http.Protocols)
-		protocols.SetHTTP1(true)
-		protocols.SetHTTP2(true)
-		server := loreauth.NewHTTPServer(listener.Addr().String(), mux)
-		server.Protocols = protocols
-		server.TLSConfig = config
+		server := loreHTTPSAuthServer(listener, mux, config)
 		s.servers = append(s.servers, server)
 		go func() { s.done <- server.ServeTLS(listener, "", "") }()
 	}
 	return s, nil
+}
+
+func loreHTTPSAuthServer(listener net.Listener, handler http.Handler, config *tls.Config) *http.Server {
+	protocols := new(http.Protocols)
+	protocols.SetHTTP1(true)
+	protocols.SetHTTP2(true)
+	server := loreauth.NewHTTPServer(listener.Addr().String(), handler)
+	server.Protocols = protocols
+	server.TLSConfig = config
+	return server
 }
 
 func resolvesToInternalAuth(addresses []net.IP) bool {
