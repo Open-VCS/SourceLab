@@ -332,10 +332,34 @@ func (e *loreEndpoint) snapshot(ctx context.Context, revision string) (*mirrorbr
 	if e.cached != nil && e.cached.Revision == revision {
 		return e.cached, nil
 	}
-	snapshot, err := mirrorbridge.ReadRemoteLoreSnapshot(ctx, e.binary, e.probe, revision, e.root, e.tokenEnv)
+	// Validate the complete immutable tree before allowing Lore to write
+	// repository paths. Use one pinned checkout instead of a separate
+	// native process and connection for every tracked file.
+	plan, err := mirrorbridge.PlanRemoteLoreCheckout(ctx, e.binary, e.probe, revision, e.tokenEnv)
 	if err != nil {
 		return nil, err
 	}
+	parent, err := os.MkdirTemp(e.root, "snapshot-")
+	if err != nil {
+		return nil, errors.New("could not create Lore mirror snapshot scratch")
+	}
+	dest := filepath.Join(parent, "checkout")
+	ok := false
+	defer func() {
+		if !ok {
+			_ = os.RemoveAll(parent)
+		}
+	}()
+	if err := e.clone(ctx, dest, revision, false); err != nil {
+		return nil, err
+	}
+	snapshot, err := plan.Read(ctx, e.binary, dest, e.remote.Branch, e.tokenEnv)
+	if err != nil {
+		return nil, err
+	}
+	// Earlier snapshots can still be in use by the same mirror run. Keep
+	// all successful checkouts until the endpoint's job cleanup.
+	ok = true
 	e.cached = &snapshot
 	return &snapshot, nil
 }
