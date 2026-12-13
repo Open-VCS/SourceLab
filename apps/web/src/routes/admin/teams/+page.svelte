@@ -1,5 +1,6 @@
 <script lang="ts">
   import { listAdminTeams, type DirectoryTeam } from '$lib/api/admin-team-directory';
+  import { RequestStatusError } from '$lib/api/request';
   import { authState } from '$lib/auth.svelte';
 
   const counts = new Intl.NumberFormat();
@@ -37,7 +38,13 @@
       }
       next = page.next_after;
     } catch (cause) {
-      if (!current.signal.aborted) error = cause instanceof Error ? cause.message : 'Could not load Teams.';
+      if (current.signal.aborted) return;
+      if (cause instanceof RequestStatusError && (cause.status === 401 || cause.status === 403)) {
+        // A failed later page must not leave already displayed admin-only data.
+        teams = [];
+        next = null;
+      }
+      error = cause instanceof Error ? cause.message : 'Could not load Teams.';
     } finally {
       if (!current.signal.aborted) loading = false;
     }
