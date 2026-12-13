@@ -349,3 +349,37 @@ func TestBackgroundMirrorJobsFilterByDisplayedOutcome(t *testing.T) {
 		}
 	}
 }
+
+func TestBackgroundMergePreparationWithExpiredLeaseIsQueued(t *testing.T) {
+	e := newTestEnv(t)
+	admin := e.register("administrator", "admin@example.test", "password-long-enough")
+	orm, err := store.OpenGORMFromDB(e.db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().Unix()
+	rows := []mergejob.Job{
+		{ID: "expired", PullID: "pull-expired", State: "preparing", NextAt: now - 3600, Lease: "private-lease"},
+		{ID: "active", PullID: "pull-active", State: "preparing", NextAt: now + 3600, Lease: "private-lease"},
+		{ID: "verification", PullID: "pull-verification", State: "publishing", NextAt: now - 3600, Lease: "private-lease"},
+	}
+	if err := orm.Create(&rows).Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []struct{ state, id string }{
+		{"queued", "expired"}, {"preparing", "active"}, {"publishing", "verification"},
+	} {
+		got := e.request(http.MethodGet, "/api/v1/admin/background-jobs?queue=merges&state="+want.state, admin, nil)
+		var page backgroundQueue
+		if got.Code != http.StatusOK || json.Unmarshal(got.Body.Bytes(), &page) != nil ||
+			len(page.Jobs) != 1 || page.Jobs[0].ID != want.id || page.Jobs[0].State != want.state ||
+			strings.Contains(got.Body.String(), "private-lease") {
+			t.Fatalf("filter %s: %d %s", want.state, got.Code, got.Body)
+		}
+	}
+	var stored mergejob.Job
+	if err := orm.Take(&stored, "id = ?", "expired").Error; err != nil ||
+		stored.State != "preparing" || stored.NextAt != rows[0].NextAt || stored.Lease != "private-lease" {
+		t.Fatalf("inspection changed the stored merge: %+v (%v)", stored, err)
+	}
+}
