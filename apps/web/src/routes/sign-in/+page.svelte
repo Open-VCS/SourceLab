@@ -5,7 +5,7 @@
   import PasskeySignIn from './PasskeySignIn.svelte';
   import { instanceInfo } from '$lib/instance-info.svelte';
   import { goto } from '$app/navigation';
-  import { browser } from '$app/environment';
+  import { browser } from '$app/env';
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
   import { authenticate, authState } from '$lib/auth.svelte';
