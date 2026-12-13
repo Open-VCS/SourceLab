@@ -352,7 +352,7 @@
 <style>
   .toolbar, .mirror-title { display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: var(--space-3); margin-bottom: var(--space-3); }
   .mirror-list { display: grid; gap: var(--space-3); list-style: none; padding: 0; margin: var(--space-4) 0 0; }
-  .mirror-list li { display: grid; gap: var(--space-2); min-width: 0; border: 1px solid var(--color-line-1); border-radius: var(--radius-control); padding: var(--space-4); background: var(--color-surface-2); }
+  .mirror-list li { display: grid; gap: var(--space-2); min-width: 0; border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-control); padding: var(--space-4); background: var(--color-surface-2); }
   .mirror-title { margin: 0; }
   h3 { margin: 0; color: var(--color-ink-1); font: 650 var(--type-subheading) var(--font-ui); overflow-wrap: anywhere; }
   h3 span { color: var(--color-ink-3); }

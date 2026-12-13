@@ -427,16 +427,16 @@
   p, .team-meta { color: var(--color-ink-2); }
   h2 + p, h3 + p { margin-block-start: var(--space-1); }
   fieldset { border: 0; padding: 0; margin: 0; }
-  .panel, .team-list, .options { border: 1px solid var(--color-line-1); border-radius: var(--radius-control); background: var(--color-surface-1); }
+  .panel, .team-list, .options { border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-control); background: var(--color-surface-1); }
   .panel, .notice { padding: var(--space-4); }
-  .notice { border: 1px solid currentColor; border-radius: var(--radius-control); }
+  .notice { border: var(--border-width) solid currentColor; border-radius: var(--radius-control); }
   .success { color: var(--color-signal-1); }
   .error, .control.danger { color: var(--color-status-error); }
   .danger-zone { border-inline-start: 2px solid var(--color-status-error); }
   .team-list, .options { padding: 0; list-style: none; }
   .options { max-block-size: 20rem; overflow: auto; }
   .team-list li { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-3); padding: var(--space-3) var(--space-4); }
-  .team-list li + li, .options li + li { border-block-start: 1px solid var(--color-line-1); }
+  .team-list li + li, .options li + li { border-block-start: var(--border-width) solid var(--color-line-1); }
   .team-name { flex: 1 1 9rem; text-align: start; font-weight: 650; }
   .team-meta { font-size: 0.88rem; }
   .draft-notice { flex-basis: 100%; font-size: 0.88rem; }
@@ -444,10 +444,10 @@
   .option:hover { background: var(--color-surface-selected); }
   .option input { flex: none; inline-size: 1rem; block-size: 1rem; accent-color: var(--color-signal-1); }
   .option span { flex: 1 1 10rem; min-width: 0; }
-  .badge { border: 1px solid var(--color-line-2); border-radius: 100vw; color: var(--color-ink-2); padding: 0 var(--space-2); }
+  .badge { border: var(--border-width) solid var(--color-line-2); border-radius: 100vw; color: var(--color-ink-2); padding: 0 var(--space-2); }
   .empty { padding: var(--space-4); }
   .field { display: grid; gap: var(--space-1); max-width: 30rem; font-weight: 600; }
-  .field input, .field select, .control { color: var(--color-ink-1); background: var(--color-surface-1); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); padding: var(--space-2) var(--space-3); }
+  .field input, .field select, .control { color: var(--color-ink-1); background: var(--color-surface-1); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); padding: var(--space-2) var(--space-3); }
   .field small { font-weight: 400; }
   .field input, .field select { width: 100%; min-width: 0; box-sizing: border-box; font: inherit; font-weight: 400; }
   button { color: inherit; background: none; border: 0; font: inherit; cursor: pointer; }
@@ -459,7 +459,7 @@
   .control:not(:disabled):hover { background: var(--color-surface-selected); border-color: currentColor; }
   .back:not(:disabled):hover, .team-name:hover { text-decoration: underline; }
   .back, .team-name { color: var(--color-signal-1); padding: 0; }
-  .sections { display: flex; flex-wrap: wrap; gap: var(--space-1); border-block-end: 1px solid var(--color-line-1); }
+  .sections { display: flex; flex-wrap: wrap; gap: var(--space-1); border-block-end: var(--border-width) solid var(--color-line-1); }
   .section { padding: var(--space-2) var(--space-3); border-block-end: 2px solid transparent; }
   .section[aria-pressed='true'] { border-block-end-color: currentColor; }
   .owner-badge { background: var(--color-surface-selected); color: var(--color-signal-1); }

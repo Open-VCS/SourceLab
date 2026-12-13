@@ -18,7 +18,7 @@
 
 <style>
   .subpage { max-width: 72rem; padding: var(--space-6); margin-inline: auto; }
-  header { border-bottom: 1px solid var(--color-line-1); padding-block: var(--space-4); margin-block-end: var(--space-4); }
+  header { border-bottom: var(--border-width) solid var(--color-line-1); padding-block: var(--space-4); margin-block-end: var(--space-4); }
   h1 { margin: 0; font: 650 var(--type-subheading) var(--font-ui); overflow-wrap: anywhere; }
   header p { margin: var(--space-2) 0 0; color: var(--color-ink-2); font: var(--type-body) var(--font-ui); }
   .back { color: var(--color-signal-1); font: 600 var(--type-meta) var(--font-ui); }

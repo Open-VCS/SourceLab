@@ -171,18 +171,18 @@
   p { color: var(--color-ink-2); font: var(--type-body) var(--font-ui); }
   .reason { white-space: pre-wrap; color: var(--color-ink-1); }
   nav, .actions, .card-header { display: flex; gap: var(--space-2); flex-wrap: wrap; }
-  nav { padding-bottom: var(--space-3); border-bottom: 1px solid var(--color-line-1); }
+  nav { padding-bottom: var(--space-3); border-bottom: var(--border-width) solid var(--color-line-1); }
 .target-filter { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-top: var(--space-3); }
-  button, select { min-height: 38px; padding: var(--space-1) var(--space-3); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-1); font: 600 var(--type-body) var(--font-ui); cursor: pointer; }
+  button, select { min-height: 38px; padding: var(--space-1) var(--space-3); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-1); font: 600 var(--type-body) var(--font-ui); cursor: pointer; }
   button[aria-pressed="true"], button:hover:not(:disabled) { border-color: var(--color-signal-1); color: var(--color-signal-1); }
   button:disabled { cursor: not-allowed; opacity: .6; }
   :is(a, button):focus-visible { outline: 2px solid var(--color-signal-1); outline-offset: 2px; }
   .reports { display: grid; gap: var(--space-3); list-style: none; margin: var(--space-4) 0; padding: 0; }
-  .reports article { padding: var(--space-4); background: var(--color-surface-2); border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); }
+  .reports article { padding: var(--space-4); background: var(--color-surface-2); border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-panel); }
   .card-header { justify-content: space-between; }
   .card-header p { margin: var(--space-2) 0 0; }
   time { color: var(--color-ink-3); font: var(--type-caption) var(--font-ui); }
-  .badge { display: inline-block; padding: 0 var(--space-2); border: 1px solid var(--color-line-2); border-radius: var(--radius-pill); font: var(--type-meta) var(--font-ui); }
+  .badge { display: inline-block; padding: 0 var(--space-2); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-pill); font: var(--type-meta) var(--font-ui); }
   .actions { justify-content: end; align-items: center; }
   .confirmation p { margin: 0; }
   .closed { margin-bottom: 0; }

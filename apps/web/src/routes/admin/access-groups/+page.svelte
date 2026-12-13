@@ -202,7 +202,7 @@
   h2 { font-size: 1.1rem; }
   p, dd, h2 { overflow-wrap: anywhere; }
   ul { list-style: none; padding: 0; display: grid; gap: .75rem; }
-  article { background: var(--color-surface-1); border: 1px solid var(--color-line-1); border-radius: var(--radius-control); padding: 1rem; display: grid; gap: .8rem; }
+  article { background: var(--color-surface-1); border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-control); padding: 1rem; display: grid; gap: .8rem; }
   dl, .actions, .search { display: flex; flex-wrap: wrap; gap: .6rem 1rem; align-items: end; }
   dt, .hint { color: var(--color-ink-2); font-size: .875rem; }
   .search label { display: grid; gap: .3rem; min-width: 0; }

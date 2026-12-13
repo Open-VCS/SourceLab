@@ -29,7 +29,8 @@ func (s *Server) searchRepositories(w http.ResponseWriter, r *http.Request) {
 	}
 
 	query := strings.TrimSpace(r.URL.Query().Get("q"))
-	if query == "" {
+	publicOnly := r.URL.Query().Get("scope") == "public"
+	if query == "" && !publicOnly {
 		writeJSON(w, http.StatusOK, []repositoryResponse{})
 		return
 	}
@@ -58,7 +59,7 @@ func (s *Server) searchRepositories(w http.ResponseWriter, r *http.Request) {
 		fetchLimit = maxRepositorySearchLimit + maxRepositorySearchOffset
 	}
 
-	repos, err := s.searchRepositoriesByMetadata(r.Context(), query, fetchLimit)
+	repos, err := s.searchRepositoriesByMetadata(r.Context(), query, fetchLimit, publicOnly)
 	if err != nil {
 		api := normalizeError(err)
 		fail(w, r, api.status, api.message)

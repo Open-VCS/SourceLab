@@ -64,11 +64,11 @@
 </dialog>
 
 <style>
-  dialog { width: min(28rem, calc(100% - var(--space-4) * 2)); padding: var(--space-4); border: 1px solid var(--color-line-2); border-radius: var(--radius-panel); color: var(--color-ink-1); background: var(--color-surface-2); overflow-wrap: anywhere; }
+  dialog { width: min(28rem, calc(100% - var(--space-4) * 2)); padding: var(--space-4); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-panel); color: var(--color-ink-1); background: var(--color-surface-2); overflow-wrap: anywhere; }
   dialog::backdrop { background: var(--glass-scrim); }
   h2 { margin: 0; font: 650 var(--type-subheading) var(--font-ui); }
   .actions { display: flex; gap: var(--space-2); align-items: center; justify-content: flex-end; flex-wrap: wrap; }
-  button { min-height: 32px; padding: var(--space-1) var(--space-2); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); background: var(--color-surface-2); color: var(--color-ink-1); font: 600 var(--type-meta) var(--font-ui); cursor: pointer; }
+  button { min-height: 32px; padding: var(--space-1) var(--space-2); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); background: var(--color-surface-2); color: var(--color-ink-1); font: 600 var(--type-meta) var(--font-ui); cursor: pointer; }
   button:disabled { cursor: wait; opacity: .65; }
   .danger, .error { color: var(--color-status-error); }
 </style>

@@ -79,11 +79,11 @@
 {/if}
 
 <style>
-  .external { display: grid; gap: var(--space-2); margin-top: var(--space-4); padding-block: var(--space-4); border-top: 1px solid var(--color-line-1); }
+  .external { display: grid; gap: var(--space-2); margin-top: var(--space-4); padding-block: var(--space-4); border-top: var(--border-width) solid var(--color-line-1); }
   form { display: grid; gap: var(--space-2); }
   p { overflow-wrap: anywhere; margin: 0; }
   p.error { color: var(--color-status-error); }
-  button, input { font: var(--type-body) var(--font-ui); color: var(--color-ink-1); padding: var(--space-2) var(--space-3); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); background: var(--color-surface-2); min-width: 0; }
+  button, input { font: var(--type-body) var(--font-ui); color: var(--color-ink-1); padding: var(--space-2) var(--space-3); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); background: var(--color-surface-2); min-width: 0; }
   button { cursor: pointer; width: 100%; }
   a { color: var(--color-signal-1); }
 </style>

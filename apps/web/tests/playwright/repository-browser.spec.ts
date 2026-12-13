@@ -4,6 +4,12 @@ const repositoryId = '00000000-0000-4000-8000-000000000042';
 const repository = {
   id: repositoryId,
   project_id: '00000000-0000-4000-8000-000000000043',
+  owner: 'preview-user',
+  description: '',
+  archived: false,
+  issues_enabled: true,
+  pulls_enabled: true,
+  lore_remote_url: null,
   slug: 'dogfooding-mvp',
   visibility: 'public',
   provisioning_state: 'active',
@@ -17,9 +23,7 @@ const rootEntries = [
 ] as const;
 
 const childEntries = [{ path: 'docs/hello.txt', kind: 'file' }] as const;
-const evidenceDirectory = process.cwd().endsWith('/apps/web')
-  ? '../../.omo/evidence/live-provisioning-ui-fix'
-  : '.omo/evidence/live-provisioning-ui-fix';
+const evidenceDirectory = 'test-results/repository-browser-captures';
 
 const fulfillJson = async (
   route: Route,
@@ -52,12 +56,25 @@ const installAuthenticatedRepositoryRoutes = async (
       },
     }),
   );
-  await page.route(`**/api/v1/repos/${repositoryId}`, (route) =>
+  await page.route(`**/api/v1/repos/${repositoryId}/permissions`, (route) =>
     fulfillJson(route, {
-      ...repository,
-      provisioning_state:
-        options.provisioningState ?? repository.provisioning_state,
+      can_view: true,
+      can_write: true,
+      can_admin: true,
+      can_create_issue: true,
+      archived: false,
+      issues_enabled: true,
+      pulls_enabled: true,
     }),
+  );
+  await page.route(
+    '**/api/v1/repos/by-path/preview-user/dogfooding-mvp',
+    (route) =>
+      fulfillJson(route, {
+        ...repository,
+        provisioning_state:
+          options.provisioningState ?? repository.provisioning_state,
+      }),
   );
   await page.route(`**/api/v1/repos/${repositoryId}/history**`, (route) =>
     options.historyError
@@ -73,7 +90,7 @@ const installAuthenticatedRepositoryRoutes = async (
           total: 1,
         }),
   );
-  await page.route(`**/api/v1/repos/${repositoryId}/readme`, (route) =>
+  await page.route(`**/api/v1/repos/${repositoryId}/readme**`, (route) =>
     options.readmeNotFound
       ? fulfillJson(route, { error: 'README not found' }, 404)
       : fulfillJson(route, { path: 'README.md', content: '# Dogfooding MVP' }),
@@ -112,7 +129,7 @@ const installAuthenticatedRepositoryRoutes = async (
 
 const openRepository = async (page: Page, width = 1280): Promise<void> => {
   await page.setViewportSize({ width, height: 900 });
-  await page.goto(`/repos/${repositoryId}`);
+  await page.goto('/preview-user/dogfooding-mvp');
   await expect(
     page.getByRole('heading', { level: 1, name: 'dogfooding-mvp' }),
   ).toBeVisible();
@@ -154,7 +171,11 @@ test('baseline: authenticated repository metadata and root tree render', async (
 }) => {
   await openRepository(page);
 
-  await expect(page.locator('.repo-owner')).toHaveText('preview-user');
+  await expect(
+    page
+      .getByRole('navigation', { name: 'Breadcrumb' })
+      .getByRole('link', { name: 'preview-user' }),
+  ).toHaveText('preview-user');
   await expect(
     page.getByRole('heading', { level: 1, name: 'dogfooding-mvp' }),
   ).toBeVisible();
@@ -163,7 +184,9 @@ test('baseline: authenticated repository metadata and root tree render', async (
   await expect(page.getByText('baseline repository state')).toBeVisible();
   await expect(page.getByRole('link', { name: '1 commit' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'README' })).toBeVisible();
-  await expect(page.getByText('# Dogfooding MVP')).toBeVisible();
+  await expect(
+    page.getByRole('heading', { name: 'Dogfooding MVP' }),
+  ).toBeVisible();
   await capture(page, 'baseline-root', 375);
   await capture(page, 'baseline-root', 768);
   await capture(page, 'baseline-root', 1280);
@@ -175,9 +198,7 @@ test('directory navigation exposes the child tree and a breadcrumb location', as
   await openRepository(page);
 
   await page.getByRole('button', { name: 'docs' }).click();
-  await expect(
-    page.getByRole('button', { name: 'hello.txt' }),
-  ).toBeVisible();
+  await expect(page.getByRole('button', { name: 'hello.txt' })).toBeVisible();
   await capture(page, 'directory-navigation', 375);
   await expect(
     page.getByRole('link', { name: 'docs', exact: true }),
@@ -269,16 +290,15 @@ test('back and breadcrumb navigation recover the root tree after entering docs',
 }) => {
   await openRepository(page);
   await page.getByRole('button', { name: 'docs' }).click();
-  await expect(
-    page.getByRole('button', { name: 'hello.txt' }),
-  ).toBeVisible();
+  await expect(page.getByRole('button', { name: 'hello.txt' })).toBeVisible();
 
-  await page.getByRole('link', { name: 'root', exact: true }).click();
+  await page
+    .getByRole('navigation', { name: 'Repository path' })
+    .getByRole('link', { name: 'dogfooding-mvp', exact: true })
+    .click();
   await expect(page.getByRole('button', { name: 'image.bin' })).toBeVisible();
   await page.goBack();
-  await expect(
-    page.getByRole('button', { name: 'hello.txt' }),
-  ).toBeVisible();
+  await expect(page.getByRole('button', { name: 'hello.txt' })).toBeVisible();
   await capture(page, 'back-breadcrumb-recovery', 1280);
 });
 
@@ -301,7 +321,9 @@ test('pending repositories stay truthful and make no Lore content requests', asy
   await openRepository(page);
 
   await expect(
-    page.getByText(/repository is waiting for setup to finish/i),
+    page.getByText(
+      /Lore content will be available after repository setup is active/i,
+    ),
   ).toBeVisible();
   await expect(page.getByText(/provisioned|connected/i)).toHaveCount(0);
   expect(contentRequests).toEqual([]);
@@ -329,7 +351,9 @@ test('failed repositories stay truthful and make no Lore content requests', asyn
   await openRepository(page);
 
   await expect(
-    page.getByText(/repository is unavailable because provisioning failed/i),
+    page.getByText(
+      /Lore content is unavailable because repository provisioning failed/i,
+    ),
   ).toBeVisible();
   await expect(page.getByText(/provisioned|connected/i)).toHaveCount(0);
   expect(contentRequests).toEqual([]);
@@ -357,7 +381,9 @@ test('unknown provisioning states stay neutral and make no Lore content requests
   await openRepository(page);
 
   await expect(
-    page.getByText(/repository is waiting for setup to finish/i),
+    page.getByText(
+      /Lore content will be available after repository setup is active/i,
+    ),
   ).toBeVisible();
   await expect(page.getByText(/provisioned|connected/i)).toHaveCount(0);
   expect(contentRequests).toEqual([]);

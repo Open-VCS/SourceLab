@@ -1,0 +1,78 @@
+/* Workspace navigation. The content measure is independent of the left edge. */
+.studio {
+  display: grid;
+  grid-template-columns: var(--rail) minmax(0, 1fr);
+  min-height: calc(100dvh - 64px);
+  background: linear-gradient(to right, var(--rail-bg) var(--rail), var(--color-surface-1) var(--rail));
+}
+.studio > aside {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  align-self: start;
+  min-width: 0;
+  padding: 0 10px var(--space-3);
+  background: var(--rail-bg);
+
+}
+.studio > .studio-content {
+  min-width: 0;
+  padding: 0 max(var(--gutter), (100% - 1860px) / 2) var(--gutter);
+}
+.rail-link {
+  display: flex; align-items: center; min-height: 38px; min-width: 0; width: 100%;
+  position: relative; padding: var(--space-2) 11px; gap: 11px; border: none;
+  color: var(--color-ink-2); background: transparent; border-radius: var(--radius-control);
+  font: 550 var(--type-meta) var(--font-ui); text-decoration: none; text-align: start;
+}
+.studio .rail-link > svg {
+  flex: none; width: 18px; height: 18px; color: var(--color-ink-3);
+  transition: color var(--motion-fast), transform var(--motion-normal) var(--ease-out);
+}
+.rail-link:hover, .rail-link[aria-expanded='true']:not(.group-toggle,.rail-button) {
+  color: var(--color-ink-1); background: var(--color-surface-3);
+}
+.rail-link:hover > svg { color: var(--color-signal-1); }
+.studio .rail-link:is([aria-current='page'],.repo-tab--active) {
+  color: var(--color-canvas); background: var(--color-ink-1); font-weight: 700;
+  box-shadow: 0 2px 5px var(--glass-shadow);
+}
+.studio .rail-link:is([aria-current='page'],.repo-tab--active) svg { color: var(--brand); }
+.rail-section {
+  display: flex; align-items: center; gap: 8px; white-space: nowrap;
+  height: 32px; margin: var(--space-2) 0 0; padding-inline: 11px;
+  color: var(--color-ink-3); font: 650 10px/1.2 var(--font-mono);
+  letter-spacing: .12em; text-transform: uppercase;
+}
+.rail-section::after { content:''; height:1px; flex:1; background:var(--color-line-1); }
+.rail-button {
+  margin-top: auto; min-height: 42px; color: var(--color-ink-3);
+  border-top: var(--border-width) solid var(--color-line-1);
+  white-space: nowrap; overflow: hidden;
+}
+.rail-badge {
+  margin-left: auto; font: 600 var(--type-caption) var(--font-mono);
+  background: var(--color-surface-1); color: var(--color-ink-2);
+  border-radius: var(--radius-control); min-width: 22px; padding: 2px 5px; text-align: center;
+}
+.rail-link[aria-current] .rail-badge { color: var(--brand-ink); background: var(--brand); }
+@media (min-width: 761px) {
+  .studio:has(> aside.collapsed),.studio:has(.repository-nav.collapsed) { --rail:64px; }
+  .rail-link[data-hint]:is(:hover,:focus-visible):not([aria-expanded='true'])::after {
+    content: attr(data-hint); position:absolute; left:calc(100% + 14px); top:50%;
+    translate:0 -50%; z-index:var(--z-popover); width:max-content; pointer-events:none;
+    border-radius:var(--radius-control); padding:7px 10px; white-space:nowrap;
+    font:600 var(--type-meta) var(--font-ui); color:var(--color-canvas); background:var(--color-ink-1);
+    animation: reveal var(--motion-fast) var(--ease-out);
+  }
+}
+@media (max-width: 840px) {
+  .studio > .studio-content { padding: 0 14px 24px; }
+  .repository-shell.studio { background:var(--color-surface-1); }
+  .repository-shell.studio > aside { position: relative; box-shadow:none; padding: 8px 12px; }
+}
+@media (max-width: 760px) {
+  .studio { display:block; background:var(--color-surface-1); }
+  .studio > aside { position:relative; box-shadow:none; padding: 8px 12px; }
+  .rail-link { min-height: 44px; }
+}

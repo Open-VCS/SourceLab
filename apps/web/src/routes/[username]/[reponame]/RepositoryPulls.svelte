@@ -75,21 +75,21 @@ async function load(offset: number): Promise<void> {
 </section>
 
 <style>
-  .repository-pulls { padding: var(--space-4); border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); background: var(--color-surface-2); color: var(--color-ink-2); font: var(--type-meta) var(--font-ui); }
+  .repository-pulls { padding: var(--space-4); border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-panel); background: var(--color-surface-2); color: var(--color-ink-2); font: var(--type-meta) var(--font-ui); }
   h2 { margin: 0; color: var(--color-ink-1); font: 650 var(--type-subheading) var(--font-ui); }
   a { color: var(--color-signal-1); font-weight: 650; }
   .pulls-heading { display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); flex-wrap: wrap; }
   .pull-action {
     display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); min-height: 40px; max-width: 100%;
-    padding: var(--space-1) var(--space-3); border: 1px solid var(--color-signal-1); border-radius: var(--radius-control);
+    padding: var(--space-1) var(--space-3); border: var(--border-width) solid var(--color-signal-1); border-radius: var(--radius-control);
     color: var(--color-canvas); background: var(--color-signal-1); text-decoration: none;
   }
   .pull-action:hover { background: var(--color-signal-2); border-color: var(--color-signal-2); }
   .branch-help a { white-space: nowrap; }
   ul { margin: var(--space-3) 0; padding: 0; list-style: none; }
-  li { display: flex; gap: var(--space-2); align-items: start; justify-content: space-between; padding: var(--space-3) 0; border-bottom: 1px solid var(--color-line-1); }
+  li { display: flex; gap: var(--space-2); align-items: start; justify-content: space-between; padding: var(--space-3) 0; border-bottom: var(--border-width) solid var(--color-line-1); }
   li > div { min-width: 0; overflow-wrap: anywhere; }
   li p { margin: var(--space-1) 0 0; }
-  li > span { flex: none; padding: var(--space-1) var(--space-2); border: 1px solid var(--color-line-2); border-radius: var(--radius-pill); color: var(--color-ink-2); text-transform: capitalize; }
-  button { padding: var(--space-2); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); background: var(--color-surface-1); color: var(--color-ink-1); font: inherit; cursor: pointer; }
+  li > span { flex: none; padding: var(--space-1) var(--space-2); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-pill); color: var(--color-ink-2); text-transform: capitalize; }
+  button { padding: var(--space-2); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); background: var(--color-surface-1); color: var(--color-ink-1); font: inherit; cursor: pointer; }
 </style>

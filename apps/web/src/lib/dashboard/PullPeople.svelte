@@ -84,7 +84,7 @@
 </section>
 
 <style>
-  section { margin-block: var(--space-4); padding: var(--space-4); border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); }
+  section { margin-block: var(--space-4); padding: var(--space-4); border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-panel); }
   h2, h3, p { margin: 0 0 var(--space-2); }
   h2 { font: 650 var(--type-subheading) var(--font-ui); }
   h3, label { font: 600 var(--type-meta) var(--font-ui); }
@@ -92,6 +92,6 @@
   ul { padding: 0; list-style: none; }
   li, .fields { display: flex; align-items: end; flex-wrap: wrap; gap: var(--space-2); margin-block: var(--space-2); }
   label { display: grid; gap: var(--space-1); }
-  input, select, button { max-width: 100%; padding: var(--space-2); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-2); }
+  input, select, button { max-width: 100%; padding: var(--space-2); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-2); }
   button { cursor: pointer; }
 </style>

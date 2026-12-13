@@ -20,6 +20,7 @@ var gormCache sync.Map // map[*sql.DB]*gorm.DB
 // types still expose time.Time to the rest of the package.
 
 type userRow struct {
+	Appearance   string `gorm:"column:appearance;->"`
 	ID           string `gorm:"column:id;primaryKey"`
 	Username     string `gorm:"column:username"`
 	Email        string `gorm:"column:email"`

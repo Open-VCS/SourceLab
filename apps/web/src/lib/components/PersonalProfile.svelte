@@ -207,14 +207,14 @@
   .identity, .overview { display: grid; gap: var(--space-3); min-width: 0; overflow-wrap: anywhere; }
   .overview { gap: var(--space-5); }
   .initial, .repository-avatar { display: grid; place-items: center; background: var(--color-surface-selected); color: var(--color-signal-1); font-weight: 700; }
-  .initial { width: min(100%, 176px); aspect-ratio: 1; border: 1px solid var(--color-line-2); border-radius: 50%; font-size: clamp(24px, 6vw, 68px); }
+  .initial { width: min(100%, 176px); aspect-ratio: 1; border: var(--border-width) solid var(--color-line-2); border-radius: 50%; font-size: clamp(24px, 6vw, 68px); }
   h1 { margin: 0; color: var(--color-ink-1); font: 700 var(--type-title) var(--font-ui); letter-spacing: -.025em; overflow-wrap: anywhere; }
   .eyebrow, .handle, .muted, .bio { margin: 0; }
   .eyebrow, .handle, .muted { color: var(--color-ink-2); font: var(--type-meta) var(--font-ui); }
   .eyebrow { font-weight: 650; }
   .bio, .repository-card p { white-space: pre-line; overflow-wrap: anywhere; }
   .identity-actions { display: flex; flex-flow: column wrap; align-items: start; gap: var(--space-2); }
-  .button { display: inline-flex; align-items: center; justify-content: center; min-height: 40px; padding: var(--space-2) var(--space-3); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); background: var(--color-surface-2); color: var(--color-ink-1); font: 650 var(--type-meta) var(--font-ui); cursor: pointer; }
+  .button { display: inline-flex; align-items: center; justify-content: center; min-height: 40px; padding: var(--space-2) var(--space-3); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); background: var(--color-surface-2); color: var(--color-ink-1); font: 650 var(--type-meta) var(--font-ui); cursor: pointer; }
   .button:not(:disabled):hover { background: var(--color-surface-3); }
   .button:disabled { cursor: not-allowed; opacity: .65; }
   .primary { color: var(--color-signal-1); background: var(--color-surface-selected); border-color: var(--color-signal-1); }
@@ -224,18 +224,18 @@
   h2 { margin: 0; font: 650 var(--type-subheading) var(--font-ui); }
   .profile a { color: var(--color-signal-1); font-weight: 650; overflow-wrap: anywhere; }
   .profile a:hover { text-decoration: underline; }
-  .panel, .notice { border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); background: var(--color-surface-1); }
+  .panel, .notice { border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-panel); background: var(--color-surface-1); }
   .repository-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr)); gap: var(--space-3); padding: 0; margin: 0; list-style: none; }
   .repository-card { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: var(--space-3); min-width: 0; padding: var(--space-4); }
   .repository-avatar { width: 32px; aspect-ratio: 1; border-radius: var(--radius-control); font-size: 11px; }
   .repository-card p { margin: var(--space-1) 0 0; color: var(--color-ink-2); }
   .badges { display: flex; flex-wrap: wrap; gap: var(--space-1); margin-block-start: var(--space-2); }
-  .badge { color: var(--color-ink-2); padding: 2px var(--space-2); border: 1px solid var(--color-line-1); border-radius: var(--radius-pill); font: var(--type-caption) var(--font-ui); text-transform: capitalize; }
+  .badge { color: var(--color-ink-2); padding: 2px var(--space-2); border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-pill); font: var(--type-caption) var(--font-ui); text-transform: capitalize; }
   .notice, .editor { min-width: 0; margin: 0; padding: var(--space-4); }
-  .readme h2 { padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--color-line-1); }
+  .readme h2 { padding: var(--space-3) var(--space-4); border-bottom: var(--border-width) solid var(--color-line-1); }
   .editor { display: grid; gap: var(--space-3); }
   .editor label { display: grid; gap: var(--space-1); font: 650 var(--type-meta) var(--font-ui); }
-  .editor :is(input:not([type="checkbox"]), textarea) { width: 100%; min-width: 0; padding: var(--space-2); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); background: var(--color-surface-2); color: var(--color-ink-1); font: var(--type-body) var(--font-ui); }
+  .editor :is(input:not([type="checkbox"]), textarea) { width: 100%; min-width: 0; padding: var(--space-2); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); background: var(--color-surface-2); color: var(--color-ink-1); font: var(--type-body) var(--font-ui); }
   .editor textarea { resize: vertical; }
   .editor .visibility { display: flex; align-items: center; gap: var(--space-2); min-height: 32px; }
   @media (max-width: 690px) {

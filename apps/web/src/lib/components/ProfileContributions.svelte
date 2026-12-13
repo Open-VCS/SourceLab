@@ -176,9 +176,9 @@
   [data-level='4'] { --contribution-color: var(--color-signal-1); }
   .legend, .month-nav { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
   .month-nav h3 { margin-inline-end: auto; }
-  button:not(.day) { padding: var(--space-1) var(--space-2); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); background: var(--color-surface-2); color: var(--color-ink-1); font: inherit; }
+  button:not(.day) { padding: var(--space-1) var(--space-2); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); background: var(--color-surface-2); color: var(--color-ink-1); font: inherit; }
   ol { padding-inline-start: 0; list-style: none; display: grid; min-width: 0; }
-  li { display: grid; grid-template-columns: 4.15rem minmax(0, 1fr); gap: var(--space-2); border-block-start: 1px solid var(--color-line-1); padding-block: var(--space-2); overflow-wrap: anywhere; }
+  li { display: grid; grid-template-columns: 4.15rem minmax(0, 1fr); gap: var(--space-2); border-block-start: var(--border-width) solid var(--color-line-1); padding-block: var(--space-2); overflow-wrap: anywhere; }
   li small { display: block; }
   a { color: var(--color-signal-1); }
 </style>

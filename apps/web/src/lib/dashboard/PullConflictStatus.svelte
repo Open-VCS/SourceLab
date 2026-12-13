@@ -77,13 +77,13 @@
 {/if}
 
 <style>
-  .merge-conflicts { margin-block: var(--space-3); padding: var(--space-3); border: 1px solid var(--color-line-1); border-radius: var(--radius-control); background: var(--color-surface-2); overflow-wrap: anywhere; }
+  .merge-conflicts { margin-block: var(--space-3); padding: var(--space-3); border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-control); background: var(--color-surface-2); overflow-wrap: anywhere; }
   .top { display: flex; align-items: start; flex-wrap: wrap; justify-content: space-between; gap: var(--space-2) var(--space-3); }
   strong { display: block; }
   .has-conflicts { border-color: var(--color-status-error); }
   .has-conflicts strong { color: var(--color-status-error); }
   p { margin: var(--space-1) 0 0; color: var(--color-ink-2); font: var(--type-meta) var(--font-ui); }
-  button { padding: var(--space-1) var(--space-2); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); background: var(--color-surface-1); color: var(--color-ink-1); cursor: pointer; }
+  button { padding: var(--space-1) var(--space-2); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); background: var(--color-surface-1); color: var(--color-ink-1); cursor: pointer; }
   button:disabled { opacity: .65; cursor: wait; }
   ul { margin: var(--space-2) 0 0; padding-inline-start: var(--space-4); }
   code { overflow-wrap: anywhere; }

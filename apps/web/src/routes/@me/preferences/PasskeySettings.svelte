@@ -111,6 +111,6 @@
 
 <style>
   ul { display: grid; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
-  li { display: grid; gap: var(--space-2); padding-block: var(--space-2); border-block-end: 1px solid var(--color-line-1); }
+  li { display: grid; gap: var(--space-2); padding-block: var(--space-2); border-block-end: var(--border-width) solid var(--color-line-1); }
   li span { color: var(--color-ink-2); font: var(--type-meta) var(--font-ui); }
 </style>

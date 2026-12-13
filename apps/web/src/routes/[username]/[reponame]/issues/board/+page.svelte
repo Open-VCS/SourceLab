@@ -229,15 +229,15 @@
   p { color: var(--color-ink-2); }
   p[role='alert'] { color: var(--color-status-error); }
   .lanes { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: var(--space-3); align-items: start; }
-  .lane, .add { padding: var(--space-3); border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); background: var(--color-surface-2); }
+  .lane, .add { padding: var(--space-3); border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-panel); background: var(--color-surface-2); }
   .lane h2 { display: flex; justify-content: space-between; gap: var(--space-2); }
   .lane h2 span, .state { color: var(--color-ink-2); font: var(--type-caption) var(--font-ui); }
   .lane ol { display: grid; gap: var(--space-2); padding: 0; list-style: none; }
-  .card { padding: var(--space-2); border: 1px solid var(--color-line-1); border-radius: var(--radius-control); background: var(--color-surface-1); overflow-wrap: anywhere; }
+  .card { padding: var(--space-2); border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-control); background: var(--color-surface-1); overflow-wrap: anywhere; }
   :where(.card, header) a { color: var(--color-signal-1); width: fit-content; max-width: 100%; }
   form, .actions { display: flex; flex-wrap: wrap; align-items: end; gap: var(--space-2); min-width: 0; }
   label { display: grid; gap: var(--space-1); min-width: 0; max-width: 100%; font: var(--type-caption) var(--font-ui); }
-  input, select, button { box-sizing: border-box; min-width: 0; min-height: 40px; max-width: 100%; padding: var(--space-1) var(--space-2); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); background: var(--color-surface-1); color: var(--color-ink-1); font: var(--type-meta) var(--font-ui); }
+  input, select, button { box-sizing: border-box; min-width: 0; min-height: 40px; max-width: 100%; padding: var(--space-1) var(--space-2); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); background: var(--color-surface-1); color: var(--color-ink-1); font: var(--type-meta) var(--font-ui); }
   button { width: fit-content; cursor: pointer; }
   button:disabled { opacity: .55; cursor: not-allowed; }
   :is(a, input, select, button):focus-visible { outline: 2px solid var(--color-signal-1); outline-offset: 2px; }

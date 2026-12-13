@@ -84,7 +84,7 @@
 <style>
   .current, .icon-actions { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; }
   .current { margin-bottom: var(--space-4); }
-  .avatar { width: 48px; height: 48px; display: grid; place-items: center; border: 1px solid var(--color-line-2); border-radius: var(--radius-control); background: var(--color-surface-selected); color: var(--color-signal-1); font: 650 var(--type-subheading) var(--font-ui); }
+  .avatar { width: 48px; height: 48px; display: grid; place-items: center; border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); background: var(--color-surface-selected); color: var(--color-signal-1); font: 650 var(--type-subheading) var(--font-ui); }
   input { width: 100%; min-width: 0; max-width: 100%; }
   .error { color: var(--color-status-error); }
 </style>

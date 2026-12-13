@@ -92,7 +92,7 @@
 
 <svelte:window onfocus={() => workspace.invalidateOpenCounts()} />
 
-<div class="repository-shell" class:repository-shell--ready={repository !== null} class:repository-shell--compact={sidebarCollapsed}>
+<div class="repository-shell" class:studio={repository !== null} class:repository-shell--ready={repository !== null} class:repository-shell--compact={sidebarCollapsed}>
   {#if repository}
     <aside class="repository-sidebar" aria-label="Project">
       <RepositoryNav owner={repository.owner} repo={repository.slug} {active} settingsPage={settingsPage?.slug} {issuesEnabled} {pullsEnabled}
@@ -102,9 +102,9 @@
         openPullsCount={visibleCounts?.open_pull_requests ?? undefined} />
     </aside>
   {/if}
-  <div class="repository-workspace">
+  <div class="repository-workspace studio-content">
     {#if repository}
-      <nav class="repository-breadcrumb" aria-label="Breadcrumb">
+      <nav class="repository-breadcrumb studio-path" aria-label="Breadcrumb">
         <a href={`/explore?owner=${encodeURIComponent(repository.owner)}`}>{repository.owner}</a>
         <span aria-hidden="true">/</span>
         <a href={repoHref} aria-current={active === 'code' ? 'page' : undefined}>{repository.slug}</a>
@@ -119,21 +119,15 @@
 </div>
 
 <style>
-  .repository-shell { --repo-border: var(--color-line-1); padding: var(--space-3); min-height: 82vh; }
-  .repository-shell--ready { display: grid; grid-template-columns: clamp(160px, 10vw, 218px) minmax(0, 1fr); gap: var(--space-3); }
-  .repository-shell--ready.repository-shell--compact { grid-template-columns: 44px minmax(0, 1fr); }
-  .repository-sidebar { align-self: start; position: sticky; top: var(--space-4); padding: var(--space-2) 0; min-width: 0; }
-  .repository-shell--compact .repository-sidebar { position: sticky; z-index: 2; }
-  .repository-workspace { min-width: 0; }
-  .repository-shell--ready > .repository-workspace { border: 1px solid var(--repo-border); border-radius: var(--radius-panel); background: var(--color-surface-1); padding: var(--space-3); }
-  .repository-breadcrumb { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; min-width: 0; font: var(--type-caption) var(--font-ui); color: var(--color-ink-3); overflow-wrap: anywhere; }
+  .repository-shell { --repo-border: var(--color-line-1); min-height: 82vh; }
+
+
+  @media (min-width:841px) { .repository-shell--compact .repository-sidebar { padding-inline:0; margin-inline:10px; } }
   .repository-breadcrumb a { color: var(--color-ink-2); }
   .repository-breadcrumb [aria-current] { color: var(--color-ink-1); }
   .repository-shell :global(:is(a, button, summary):focus-visible) { outline: 2px solid var(--color-signal-1); outline-offset: 2px; }
   @media (max-width: 840px) {
-    .repository-shell--ready { display: block; padding: var(--space-2); }
     .repository-sidebar { position: static; }
-    .repository-shell--compact .repository-sidebar { position: static; z-index: auto; }
-    .repository-shell--ready > .repository-workspace { padding: var(--space-2); }
+    .repository-shell--ready.studio { display: block; }
   }
 </style>

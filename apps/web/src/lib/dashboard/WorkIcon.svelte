@@ -4,7 +4,27 @@
 
 <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
   {#if kind === 'home'}
-    <path d="m3 11 9-8 9 8M5 10v10h14V10m-10 10v-6h6v6" />
+    <rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/>
+  {:else if kind === 'code'}
+    <path d="m7 6-6 6 6 6m10-12 6 6-6 6M14 3l-4 18"/>
+  {:else if kind === 'compare'}
+    <path d="M5 5v10a4 4 0 0 0 4 4h3m-3-3 3 3-3 3M19 19V9a4 4 0 0 0-4-4h-3m3 3-3-3 3-3"/>
+  {:else if kind === 'commits'}
+    <circle cx="12" cy="12" r="5"/><path d="M2 12h5m10 0h5"/>
+  {:else if kind === 'usage' || kind === 'Monitoring'}
+    <path d="M4 20v-7m5 7V4m6 16V9m5 11V6"/>
+  {:else if kind === 'wiki'}
+    <path d="M12 6q-5-3-10-1v14q5-2 10 1 5-3 10-1V5Q17 3 12 6v14"/>
+  {:else if kind === 'pipelines' || kind === 'CI/CD'}
+    <circle cx="12" cy="12" r="9"/><path d="M10 8l6 4-6 4z"/>
+  {:else if kind === 'Appearance'}
+    <circle cx="12" cy="12" r="9"/><path d="M12 3v18a9 9 0 0 0 0-18" fill="currentColor"/>
+  {:else if kind === 'Instance overview' || kind === 'admin'}
+    <path d="M12 2 3 6v5q0 7 9 11 9-4 9-11V6zM8 12l3 3 5-6"/>
+  {:else if kind === 'Settings'}
+    <path d="M3 6h9m5 0h4M3 17h4m5 0h9"/><circle cx="14" cy="6" r="2.5"/><circle cx="10" cy="17" r="2.5"/>
+  {:else if kind === 'activity'}
+    <path d="M2 12h5l3-8 4 16 3-8h5"/>
   {:else if kind === 'repository' || kind === 'repositories'}
     <path d="M5 4h14v15H7a2 2 0 0 0 0 4m12-4v4H7a2 2 0 0 1 0-4m-2 1V4m4 4h6" transform="translate(0 -1)" />
   {:else if kind.includes('comment')}

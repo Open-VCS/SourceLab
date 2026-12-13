@@ -90,8 +90,8 @@
 </section>
 
 <style>
-  .report { box-sizing: border-box; width: min(44rem, calc(100% - 2 * var(--space-4))); margin: var(--space-8) auto; padding: clamp(1rem, 3vw, 2rem); border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); background: var(--color-surface-2); overflow-wrap: anywhere; }
-  header { padding-bottom: var(--space-3); margin-bottom: var(--space-4); border-bottom: 1px solid var(--color-line-1); }
+  .report { box-sizing: border-box; width: min(44rem, calc(100% - 2 * var(--space-4))); margin: var(--space-8) auto; padding: clamp(1rem, 3vw, 2rem); border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-panel); background: var(--color-surface-2); overflow-wrap: anywhere; }
+  header { padding-bottom: var(--space-3); margin-bottom: var(--space-4); border-bottom: var(--border-width) solid var(--color-line-1); }
   h1 { margin: var(--space-2) 0; font: 700 var(--type-title) var(--font-ui); }
   h2 { margin: 0 0 var(--space-2); font: 650 var(--type-subheading) var(--font-ui); }
   p { color: var(--color-ink-2); font: var(--type-body) var(--font-ui); }
@@ -100,7 +100,7 @@
   form, label { display: grid; gap: var(--space-2); min-width: 0; }
   form { gap: var(--space-4); }
   label { color: var(--color-ink-1); font: 650 var(--type-body) var(--font-ui); }
-  textarea, select, .button { box-sizing: border-box; min-width: 0; min-height: 40px; padding: var(--space-2) var(--space-3); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-1); font: var(--type-body) var(--font-ui); }
+  textarea, select, .button { box-sizing: border-box; min-width: 0; min-height: 40px; padding: var(--space-2) var(--space-3); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-1); font: var(--type-body) var(--font-ui); }
   textarea { resize: vertical; }
   #report-help { margin: 0; font: var(--type-meta) var(--font-ui); }
   #report-help span { white-space: nowrap; }

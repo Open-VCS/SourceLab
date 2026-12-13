@@ -170,3 +170,18 @@ func TestSearchRepositoriesBoundsAndPagination(t *testing.T) {
 		t.Fatalf("wildcard search body = %s", rec.Body)
 	}
 }
+
+func TestPublicDirectoryScope(t *testing.T) {
+	db := newTestDB(t)
+	seed := seedBase(t, db)
+	mux := newTestMux(t, db, &fakeCLI{}, t.TempDir())
+	insertSearchRepository(t, db, seed, "aaa", "hidden", "private", "active")
+	insertSearchRepository(t, db, seed, "bbb", "failed", "public", "failed")
+	id, _ := insertSearchRepository(t, db, seed, "ccc", "published", "public", "active")
+	for _, user := range []string{"", seed.OwnerID} {
+		rows := decode[[]repositoryResponse](t, request(t, mux, http.MethodGet, "/api/v1/search/repositories?scope=public&limit=1", user, nil))
+		if len(rows) != 1 || rows[0].ID != id {
+			t.Fatalf("public scope: %+v", rows)
+		}
+	}
+}

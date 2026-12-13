@@ -111,12 +111,12 @@ async function mark(item: RepositoryNotification): Promise<void> {
   ul { display: grid; gap: var(--space-1); padding: 0; margin: 0 0 var(--space-4); list-style: none; }
   li {
     display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--space-3); align-items: start; padding: var(--space-3);
-    border: 1px solid var(--color-line-1); border-radius: var(--radius-control);
+    border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-control);
   }
   .unread { background: var(--color-surface-selected); border-inline-start: 3px solid var(--color-signal-1); }
   li a { color: var(--color-ink-1); font: 650 var(--type-meta) var(--font-ui); overflow-wrap: anywhere; }
   button {
-    min-height: 32px; padding: var(--space-1) var(--space-2); border: 1px solid var(--color-line-2); border-radius: var(--radius-control);
+    min-height: 32px; padding: var(--space-1) var(--space-2); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control);
     color: var(--color-ink-1); background: var(--color-surface-2); font: 650 var(--type-caption) var(--font-ui); cursor: pointer;
   }
   button:disabled { cursor: wait; opacity: .75; }

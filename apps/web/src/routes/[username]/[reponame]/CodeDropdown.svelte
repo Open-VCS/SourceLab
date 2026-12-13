@@ -204,7 +204,7 @@
           <button
             type="button"
             class="copy-button"
-            class:copy-button--copied={copied}
+            data-success={copied} class:copy-button--copied={copied}
             aria-label={copied ? 'Copied' : 'Copy to clipboard'}
             onclick={() => { void copyToClipboard(); }}
           >
@@ -241,7 +241,7 @@
     gap: var(--space-2);
     min-height: 40px;
     padding: var(--space-2) var(--space-3);
-    border: 1px solid var(--color-signal-1);
+    border: var(--border-width) solid var(--color-signal-1);
     border-radius: var(--radius-control);
     color: var(--color-canvas);
     background: var(--color-signal-1);
@@ -301,7 +301,7 @@
     display: flex;
     gap: 0;
     margin-bottom: var(--space-3);
-    border: 1px solid var(--color-line-1);
+    border: var(--border-width) solid var(--color-line-1);
     border-radius: var(--radius-control);
     overflow: hidden;
   }
@@ -339,7 +339,7 @@
     min-width: 0;
     min-height: 40px;
     padding: var(--space-2) var(--space-3);
-    border: 1px solid var(--color-line-1);
+    border: var(--border-width) solid var(--color-line-1);
     border-radius: var(--radius-control);
     color: var(--color-ink-2);
     background: var(--color-surface-1);
@@ -357,7 +357,7 @@
     flex: 0 0 40px;
     min-height: 40px;
     padding: 0;
-    border: 1px solid var(--color-line-1);
+    border: var(--border-width) solid var(--color-line-1);
     border-radius: var(--radius-control);
     color: var(--color-ink-2);
     background: var(--color-surface-1);

@@ -399,7 +399,7 @@
 {#if next !== null}<button type="button" disabled={loading} onclick={() => load(pullId, version, next ?? 0)}>Load more inline threads</button>{/if}
 
 <style>
-  button { padding: var(--space-1) var(--space-2); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-2); }
+  button { padding: var(--space-1) var(--space-2); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-2); }
   .layout-switch { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); border: 0; margin: 0 0 var(--space-3); padding: 0; }
   .layout-switch legend { margin-bottom: var(--space-1); font-weight: 600; }
   .layout-switch button[aria-pressed='true'] { color: var(--color-signal-1); background: var(--color-surface-selected); }
@@ -408,7 +408,7 @@
   .review-rail { min-width: 0; }
   .review-diff { min-width: 0; }
   .review-diff :global(.diff-files) { margin-top: 0; }
-  .review-file-nav { min-width: 0; max-height: 34vh; overflow: auto; border: 1px solid var(--color-line-1); border-radius: var(--radius-control); background: var(--color-surface-2); }
+  .review-file-nav { min-width: 0; max-height: 34vh; overflow: auto; border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-control); background: var(--color-surface-2); }
   @container (min-width: 48rem) {
     .review-workspace.has-files { grid-template-columns: minmax(9rem, 14rem) minmax(0, 1fr); }
     .review-workspace.has-review { grid-template-columns: minmax(0, 1fr) minmax(14rem, 17rem); }
@@ -430,7 +430,7 @@
   .review-mark { display: inline-flex; flex: none; gap: var(--space-1); align-items: center; justify-content: center; font: var(--type-caption) var(--font-ui); min-height: 2rem; }
   .review-mark[aria-pressed='true'] { color: var(--color-signal-1); background: var(--color-surface-selected); }
   .review-mark :global(.icon), .mark-empty { width: 0.9rem; height: 0.9rem; box-sizing: border-box; }
-  .mark-empty { border: 1px solid var(--color-line-2); border-radius: 3px; }
+  .mark-empty { border: var(--border-width) solid var(--color-line-2); border-radius: 3px; }
   .compact-mark { min-width: 2rem; }
   @media (max-width: 640px) { .compact-mark { min-width: 2.75rem; min-height: 2.75rem; } }
   .pending-shortcut { font: inherit; color: var(--color-signal-1); }
@@ -439,8 +439,8 @@
   .detached { margin-block: var(--space-3); }
   .detached h3, .detached p { margin: 0; }
   .review-composer, label { display: grid; gap: var(--space-2); min-width: 0; }
-  .review-composer { padding: var(--space-3); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); background: var(--color-surface-1); font: var(--type-body) var(--font-ui); }
+  .review-composer { padding: var(--space-3); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); background: var(--color-surface-1); font: var(--type-body) var(--font-ui); }
   .actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
-  textarea, input { box-sizing: border-box; max-width: 100%; color: var(--color-ink-1); background: var(--color-surface-2); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); font: inherit; }
+  textarea, input { box-sizing: border-box; max-width: 100%; color: var(--color-ink-1); background: var(--color-surface-2); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); font: inherit; }
   input { width: 9em; }
 </style>

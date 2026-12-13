@@ -54,6 +54,7 @@ const fetchUserRepos = vi.fn(
 const pageState = { url: new URL('http://localhost/explore') };
 
 vi.doMock('$app/navigation', () => ({ goto }));
+vi.doMock("$lib/instance-info.svelte", () => ({ instanceInfo: { ready: true, name: "SourceLab", landingMode: "sign_in", canCreateRepository: true } }));
 vi.doMock('$app/state', () => ({ page: pageState }));
 vi.doMock('$lib/auth.svelte', () => ({
   authState: {

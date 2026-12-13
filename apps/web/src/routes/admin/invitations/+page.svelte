@@ -177,13 +177,13 @@
 <style>
   .invitations { display: grid; gap: var(--space-4); width: min(100%, 62rem); margin-inline: auto; padding: var(--space-4); overflow-wrap: anywhere; }
   header, .card, label, ul { display: grid; gap: var(--space-2); min-width: 0; }
-  .card { padding: var(--space-4); border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); background: var(--color-surface-2); }
+  .card { padding: var(--space-4); border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-panel); background: var(--color-surface-2); }
   .summary, .actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
-  .badge { border: 1px solid var(--color-line-2); border-radius: var(--radius-pill); padding: var(--space-1) var(--space-2); text-transform: capitalize; }
+  .badge { border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-pill); padding: var(--space-1) var(--space-2); text-transform: capitalize; }
   h1, h2, p, ul { margin: 0; }
   ul { padding: 0; list-style: none; }
   a { color: var(--color-signal-1); }
-  input, button { min-width: 0; min-height: 44px; border: 1px solid var(--color-line-2); border-radius: var(--radius-control); background: var(--color-surface-1); color: var(--color-ink-1); padding: var(--space-2) var(--space-3); }
+  input, button { min-width: 0; min-height: 44px; border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); background: var(--color-surface-1); color: var(--color-ink-1); padding: var(--space-2) var(--space-3); }
   button { justify-self: start; }
   .error { color: var(--color-status-error); }
 </style>

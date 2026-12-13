@@ -210,7 +210,7 @@
     min-height: 40px;
     max-width: 220px;
     padding: var(--space-1) var(--space-2) var(--space-1) var(--space-1);
-    border: 1px solid transparent;
+    border: var(--border-width) solid transparent;
     border-radius: var(--radius-control);
     color: var(--color-ink-2);
     background: transparent;
@@ -254,7 +254,7 @@
     flex: none;
     align-items: center;
     color: var(--color-ink-3);
-    transition: transform 120ms ease;
+    transition: transform var(--motion-fast) var(--ease-out);
   }
 
   .user-menu__trigger--open .user-menu__chevron {

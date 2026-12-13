@@ -103,13 +103,13 @@
   h1, h2, p { margin: 0; }
   p { color: var(--color-ink-2); }
   header a { color: var(--color-signal-1); justify-self: start; }
-  .panel { min-width: 0; padding: var(--space-4); border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); background: var(--color-surface-1); }
+  .panel { min-width: 0; padding: var(--space-4); border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-panel); background: var(--color-surface-1); }
   .snapshot { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: var(--space-2); }
-  button { min-height: 44px; padding: var(--space-2) var(--space-3); border: 1px solid var(--color-line-1); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-2); }
+  button { min-height: 44px; padding: var(--space-2) var(--space-3); border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-2); }
   summary { cursor: pointer; font-weight: 600; }
   table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: .85rem; }
   caption { text-align: start; margin: var(--space-3) 0 var(--space-2); }
-  th, td { border-top: 1px solid var(--color-line-1); padding: var(--space-2) var(--space-1); text-align: right; overflow-wrap: anywhere; }
+  th, td { border-top: var(--border-width) solid var(--color-line-1); padding: var(--space-2) var(--space-1); text-align: right; overflow-wrap: anywhere; }
   th:first-child { text-align: left; width: 32%; }
   @media (max-width: 600px) { .usage-trends { padding: var(--space-3); } }
 </style>

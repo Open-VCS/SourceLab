@@ -164,10 +164,10 @@
 <style>
   .node-conflicts { color: var(--color-status-error); }
   .comparison { display: grid; gap: var(--space-2); padding: var(--space-3) var(--space-4); min-width: 0; overflow-wrap: anywhere; }
-  button { justify-self: start; padding: var(--space-2) var(--space-3); font: inherit; color: var(--color-ink-1); background: var(--color-surface-2); border: 1px solid var(--color-line-1); border-radius: var(--radius-control); }
+  button { justify-self: start; padding: var(--space-2) var(--space-3); font: inherit; color: var(--color-ink-1); background: var(--color-surface-2); border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-control); }
   h4, p, ul { margin: 0; }
   ul { list-style: none; padding: 0; max-height: 24rem; overflow: auto; }
-  li { display: grid; grid-template-columns: 5.2rem minmax(0, 1fr); gap: var(--space-1) var(--space-2); padding-block: var(--space-2); border-top: 1px solid var(--color-line-1); }
+  li { display: grid; grid-template-columns: 5.2rem minmax(0, 1fr); gap: var(--space-1) var(--space-2); padding-block: var(--space-2); border-top: var(--border-width) solid var(--color-line-1); }
   .pins, .kind, .detail { color: var(--color-ink-2); font-size: 0.875em; }
   .detail { grid-column: 2; }
 </style>

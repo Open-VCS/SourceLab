@@ -112,7 +112,7 @@
   .title { display: flex; justify-content: space-between; align-items: center; gap: var(--space-2); padding: var(--space-2); color: var(--color-ink-1); }
   .title span { font: var(--type-caption) var(--font-mono); color: var(--color-ink-2); }
   ul { list-style: none; margin: 0; padding: 0; }
-  details ul { margin-inline-start: var(--space-2); padding-inline-start: var(--space-1); border-inline-start: 1px solid var(--color-line-1); }
+  details ul { margin-inline-start: var(--space-2); padding-inline-start: var(--space-1); border-inline-start: var(--border-width) solid var(--color-line-1); }
   summary, a { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-1) var(--space-2); min-height: 32px; border-radius: var(--radius-control); color: var(--color-ink-1); font-size: .85rem; }
   summary { list-style: none; cursor: pointer; }
   summary::-webkit-details-marker { display: none; }

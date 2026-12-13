@@ -50,11 +50,11 @@
 </section>
 
 <style>
-  .smtp-test { display: grid; gap: var(--space-2); padding: var(--space-4); border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); background: var(--color-surface-2); overflow-wrap: anywhere; }
+  .smtp-test { display: grid; gap: var(--space-2); padding: var(--space-4); border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-panel); background: var(--color-surface-2); overflow-wrap: anywhere; }
   h3, p { margin: 0; }
   p { color: var(--color-ink-2); }
   .actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
-  button { justify-self: start; min-height: 44px; border-radius: var(--radius-control); border: 1px solid var(--color-line-2); color: var(--color-ink-1); background: var(--color-surface-1); padding: var(--space-1) var(--space-3); }
+  button { justify-self: start; min-height: 44px; border-radius: var(--radius-control); border: var(--border-width) solid var(--color-line-2); color: var(--color-ink-1); background: var(--color-surface-1); padding: var(--space-1) var(--space-3); }
   button:focus-visible { outline: 2px solid var(--color-signal-1); outline-offset: 2px; }
   .primary { border-color: var(--color-signal-1); color: var(--color-signal-1); }
   .error { color: var(--color-status-error); }

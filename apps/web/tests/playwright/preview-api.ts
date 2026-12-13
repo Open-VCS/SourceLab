@@ -8,12 +8,14 @@ export const previewCatalog = (enabled: readonly string[]) => ({
   })),
 });
 const shell = {
-  '/api/v1/instance': { name: 'SourceLab', default_repository_visibility: 'private', allow_public_registration: true },
+  '/api/v1/instance': { landing_mode: 'product_showcase', name: 'SourceLab', default_repository_visibility: 'private', allow_public_registration: true },
   '/api/v1/instance/announcements': [],
   '/api/v1/instance/registration-welcome': { markdown: '' },
   '/api/v1/auth/oidc': { enabled: false, linked: false },
   '/api/v1/auth/passkeys/status': { enabled: false },
   '/api/v1/auth/passkeys': { items: [] },
+  '/api/v1/auth/totp': { enabled: false, enrollment_available: false },
+  '/api/v1/auth/lore-tokens': [],
   '/api/v1/auth/credentials': { has_local_password: true, requires_factor: false },
   '/api/v1/teams': [],
   '/api/v1/user/work/notification-preferences': { enabled: { issues: true, pull_requests: true, reviews: true } },
