@@ -14,7 +14,9 @@ the latest values. The page is not a replacement for continuous monitoring.
   The browser refreshes resource readings every five seconds while the tab is
   visible. After 15 seconds without a newer sample it labels the readings
   delayed and keeps the last values and their timestamp. Repository and account
-  totals only refresh when requested.
+  totals only refresh when requested. If the first snapshot fails because the
+  server is temporarily unavailable, the page retries while visible, with a
+  retry backoff capped at one minute. It does not retry an access denial.
 - **Lore data volume:** Capacity, used space and available space come from the
   filesystem reporting usage for the configured Lore data directory. These
   values cover the whole backing filesystem (including unrelated files) and
