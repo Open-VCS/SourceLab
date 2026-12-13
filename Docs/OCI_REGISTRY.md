@@ -68,6 +68,21 @@ Anonymous pulls require a public, active native repository, and respect instance
 
 If authentication fails, compare the expected realm, service string and certificate, then check the credential expiry and the owner's current visibility, role and policy acceptance. If uploads fail, check the proxy's response to the registry's upload locations, timeouts and size limits.
 
+## Inspect a known image
+
+In **Repository settings → Access tokens → Inspect a container image**, enter
+an image name relative to this repository (for example `build/tools`) and
+a tag or manifest digest. SourceLab sends a HEAD request to its configured
+registry using a short-lived pull-only token for that image. The result
+includes the registry-reported manifest digest, media type and manifest or
+index byte size if supplied. It does not download layers, enumerate images,
+or show total image storage. Browser inspection requires repository
+administration and current registry pull access.
+
+The SourceLab service must be able to reach the registry's configured HTTPS
+origin and trust its TLS certificate. Inspection does not follow redirects
+or use an environment proxy.
+
 ## S3-compatible object storage
 
 Configure S3 in Distribution, not in SourceLab's package settings. Give the registry's own credentials access only to its bucket or prefix and keep them out of SourceLab's TOML. For a trusted custom S3 endpoint:

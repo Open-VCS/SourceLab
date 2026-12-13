@@ -4541,6 +4541,27 @@ const openAPISpecJSON = `{
         }
       }
     },
+    "/api/v1/repos/{repo_id}/registry-manifest": {
+      "get": {
+        "tags": ["repositories"],
+        "operationId": "inspectRepositoryRegistryManifest",
+        "summary": "Inspect one known container image reference",
+        "description": "Repository administrators can read manifest headers for one image in this repository's immutable registry namespace. SourceLab contacts the configured HTTPS registry without following redirects. No credentials, manifest content or layer data are returned.",
+        "parameters": [
+          {"name":"repo_id","in":"path","required":true,"schema":{"type":"string","format":"uuid"}},
+          {"name":"image","in":"query","required":true,"description":"Relative image name, such as build/tools.","schema":{"type":"string","maxLength":216}},
+          {"name":"reference","in":"query","required":true,"description":"Tag or an exact digest.","schema":{"type":"string","maxLength":140}}
+        ],
+        "responses": {
+          "200":{"description":"Registry-reported manifest metadata, not layer size.","content":{"application/json":{"schema":{"type":"object","required":["digest","media_type","size"],"properties":{"digest":{"type":"string"},"media_type":{"type":"string"},"size":{"type":["integer","null"],"format":"int64","minimum":0}}}}}},
+          "401":{"description":"Sign-in required."},
+          "403":{"description":"Repository administration and current registry pull access required."},
+          "404":{"description":"Registry, repository or image reference unavailable."},
+          "422":{"description":"Invalid image name or reference."},
+          "502":{"description":"Registry did not return usable manifest metadata."}
+        }
+      }
+    },
     "/api/v1/repos/{repo_id}/registry-credentials": {
       "get": {
         "tags": ["repositories"],

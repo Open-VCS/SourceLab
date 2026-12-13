@@ -45,6 +45,8 @@ func TestRegistryCredentialManagementAndExchange(t *testing.T) {
 	mux := http.NewServeMux()
 	RegisterWithOptions(mux, db, testUserID, nil, Options{RegistryIssuer: issuer})
 	path := "/api/v1/repos/" + repo + "/registry-credentials"
+	manifestPath := "/api/v1/repos/" + repo + "/registry-manifest?image=build%2Ftools&reference=latest"
+
 	call := func(method, route, actor string, body any, want int) *httptest.ResponseRecorder {
 		t.Helper()
 		reply := request(t, mux, method, route, actor, body)
@@ -53,6 +55,10 @@ func TestRegistryCredentialManagementAndExchange(t *testing.T) {
 		}
 		return reply
 	}
+	call(http.MethodGet, manifestPath, "", nil, http.StatusUnauthorized)
+	call(http.MethodGet, manifestPath, seed.OutsiderID, nil, http.StatusForbidden)
+	invalid := strings.Replace(manifestPath, "build%2Ftools", "https%3A%2F%2Fnot-registry.example", 1)
+	call(http.MethodGet, invalid, seed.OwnerID, nil, http.StatusUnprocessableEntity)
 	body := ociregistry.NewCredential{Name: "Container build", Days: 7, Push: true}
 	call(http.MethodGet, path, "", nil, http.StatusUnauthorized)
 	call(http.MethodPost, path, seed.OutsiderID, body, http.StatusForbidden)
