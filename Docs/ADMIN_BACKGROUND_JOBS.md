@@ -1,6 +1,6 @@
 # Instance administration: background jobs
 
-Under **Server settings → Instance runners → Background jobs**, instance administrators can inspect
+Under **Administration → CI/CD → Jobs**, instance administrators can inspect
 durable CI pipeline runs, revision checks, web merges, repository mirrors,
 and webhook delivery records. Choose the queue, find a repository by name or
 enter an exact job, repository, or runner ID, and optionally filter by status.
@@ -18,3 +18,9 @@ shown as **Queued** with no assigned runner, consistent with the repository
 pipeline list. State and runner filters use that same view. This does not
 change the stored attempt or establish whether the former worker process
 has stopped.
+
+A web merge whose preparation lease expired appears as **Queued** because
+another worker can reclaim preparation. If the merge already reached
+**Publishing**, that status is preserved: SourceLab must verify whether
+Lore accepted the publication before recording an outcome. Inspection
+never changes a lease or retries the merge.
