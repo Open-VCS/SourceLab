@@ -168,7 +168,7 @@
   // Ask the catalog for the exact native branch on immediate reload;
   // Lore's branch list may still report pre-mutation metadata.
   function rememberBranchCheck(branchId: string) {
-    const url = new URL(page.url);
+    const url = new URL(page.url.href);
     url.searchParams.delete('published');
     url.searchParams.set('check_branch', branchId);
     replaceState(url, page.state);

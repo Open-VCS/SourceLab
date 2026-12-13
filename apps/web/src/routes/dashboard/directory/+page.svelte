@@ -21,9 +21,9 @@
   const requestAccessGroup = $derived(view === 'team' && page.url.searchParams.get('access-group') === 'new');
   function finishAccessGroupRequest() {
     if (!requestAccessGroup) return;
-    const target = new URL(page.url);
+    const target = new URL(page.url.href);
     target.searchParams.delete('access-group');
-    void goto(target, { replaceState: true, keepFocus: true, noScroll: true });
+    void goto(target, { replaceState: true, reset: false });
   }
   const title = $derived(view === 'milestones' ? 'Milestones' : view === 'team' ? 'Team repositories' : 'Teams');
   const intro = 'Find teams you belong to, browse their repositories and manage membership.';
