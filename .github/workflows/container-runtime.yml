@@ -26,6 +26,8 @@ jobs:
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          lfs: true
       - name: Check default, version and digest image selection
         run: |
           expected=ghcr.io/open-vcs/sourcelab:latest
