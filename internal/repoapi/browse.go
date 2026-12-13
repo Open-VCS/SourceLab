@@ -150,6 +150,9 @@ type browseWorkspace struct {
 // to tree, history, README and compare. Handlers still own query validation,
 // response headers and when or how to synchronize the workspace.
 func (s *Server) resolveBrowseWorkspace(w http.ResponseWriter, r *http.Request) (browseWorkspace, bool) {
+	// Visibility and permissions can change even when the requested revision
+	// is immutable. Always check the current request, not a cached response.
+	w.Header().Set("Cache-Control", "private, no-store")
 	callerID, ok := s.caller(w, r, false)
 	if !ok {
 		return browseWorkspace{}, false
@@ -350,6 +353,9 @@ type browseFileTarget struct {
 // authorizeBrowseFile shares the existing repository and path checks between
 // file metadata, content inspection, and raw transfer.
 func (s *Server) authorizeBrowseFile(w http.ResponseWriter, r *http.Request) (browseFileTarget, bool) {
+	// Visibility and permissions can change even when the requested revision
+	// is immutable. Always check the current request, not a cached response.
+	w.Header().Set("Cache-Control", "private, no-store")
 	callerID, ok := s.caller(w, r, false)
 	if !ok {
 		return browseFileTarget{}, false
@@ -544,7 +550,6 @@ func (s *Server) getRawFile(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Security-Policy", "sandbox; default-src 'none'")
 		if preview == "markdown" {
 			w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
-			w.Header().Set("Cache-Control", "private, no-store")
 		}
 		w.Header().Set("Content-Type", media)
 		w.Header().Set("X-Content-Type-Options", "nosniff")
