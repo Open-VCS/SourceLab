@@ -16,8 +16,13 @@ const trendSchema = z.object({
 export type UsageTrendPoint = z.infer<typeof sampleSchema>;
 export type UsageTrend = z.infer<typeof trendSchema>;
 
+export class UsageTrendHTTPError extends Error {
+  constructor(message: string, readonly status: number) { super(message); }
+}
+
 export async function fetchUsageTrend(abort: AbortSignal): Promise<UsageTrend> {
   return trendSchema.parse(await readJsonWithDeadline('/api/v1/admin/usage-trends', {
     signal: abort, errorLabel: 'Usage trends API',
+    createError: (message, _code, status) => new UsageTrendHTTPError(message, status),
   }, 'SourceLab did not respond to the usage trends request.'));
 }
