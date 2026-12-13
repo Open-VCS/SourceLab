@@ -2,6 +2,7 @@
   import { untrack } from 'svelte';
 
   import {
+    ConfigurationHistoryAccessError,
     fetchConfigurationHistory,
     type ConfigurationHistory,
     type HistoryFilters,
@@ -53,6 +54,10 @@
       nextBefore = page.next_before;
     } catch (err) {
       if (seq !== requestSequence) return;
+      if (err instanceof ConfigurationHistoryAccessError) {
+        entries = undefined;
+        nextBefore = undefined;
+      }
       error = err instanceof Error ? err.message : 'Unable to load configuration history.';
     } finally {
       if (seq === requestSequence) loading = false;
