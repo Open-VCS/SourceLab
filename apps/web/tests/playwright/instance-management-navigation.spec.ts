@@ -30,6 +30,14 @@ async function fixture(page: Page, isAdmin: boolean) {
     issues: 25, open_issues: 5, pull_requests: 9, open_pull_requests: 2, active_package_versions: 2, package_payload_bytes: 150,
   } }));
   await page.route('**/api/v1/admin/configuration', (route) => route.fulfill({ json: { revision: 'fixture', settings: [] } }));
+  await page.route('**/api/v1/instance/announcements', (route) => route.fulfill({ json: [] }));
+  await page.route('**/api/v1/admin/teams**', (route) => route.fulfill({ json: {
+    items: [{
+      id: '00000000-0000-4000-8000-000000000002', name: 'Build Team', slug: 'build-team',
+      active_member_count: 2, active_owner_count: 1, repository_count: 4,
+    }],
+    next_after: null,
+  } }));
   await page.route('**/api/v1/admin/users?*', (route) => route.fulfill({ json: { users: [], total: 0, page: 1, per_page: 25 } }));
   await page.route('**/api/v1/admin/access-groups?*', (route) => route.fulfill({ json: { items: [], next_after: null } }));
   await page.route('**/api/v1/admin/repositories?*', (route) => route.fulfill({ json: { items: [], next_after: null } }));
@@ -195,5 +203,20 @@ for (const width of [1440, 390]) {
     await expect(dashboard.locator('a[href="/admin/stats"]')).toHaveCount(1);
     await dashboard.getByRole('link', { name: 'View stats and usage' }).click();
     await expect(page).toHaveURL(/\/admin\/stats$/);
+  });
+}
+
+for (const width of [1440, 390]) {
+  test(`production surface opens the Teams directory from its overview card at ${width}px`, async ({ page }) => {
+    await fixture(page, true);
+    await page.setViewportSize({ width, height: 850 });
+    await page.goto('/admin');
+    const dashboard = page.getByRole('region', { name: 'Instance overview' });
+    const teams = dashboard.getByRole('link', { name: 'View Teams', exact: true });
+    await expect(teams).toHaveAttribute('href', '/admin/teams');
+    await teams.click();
+    await expect(page).toHaveURL(/\/admin\/teams$/);
+    await expect(page.getByRole('heading', { name: 'Teams', level: 1 })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Build Team', level: 2 })).toBeVisible();
   });
 }
