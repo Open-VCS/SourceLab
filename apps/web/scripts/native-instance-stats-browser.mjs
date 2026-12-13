@@ -83,7 +83,7 @@ try {
     await nav.getByRole('link', { name: 'Jobs', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Background jobs', exact: true })).toBeVisible();
     await expect(page.getByText('fixture-pipeline', { exact: true })).toBeVisible();
-    await expect(page.getByText('queued', { exact: true })).toBeVisible();
+    await expect(page.getByRole('list', { name: 'CI pipelines' }).getByText('Queued', { exact: true })).toBeVisible();
     await expect(page.getByText('ranked-10', { exact: true })).toBeVisible();
     await page.getByRole('searchbox', { name: 'Find a job' }).fill('ranked-10');
     await page.getByLabel('Status', { exact: true }).selectOption('success');
@@ -97,7 +97,7 @@ try {
     assert.ok(!(await jobs.text()).includes('private-fixture-lease'));
     await page.getByLabel('Queue', { exact: true }).selectOption('merges');
     await expect(page.getByText('fixture-merge', { exact: true })).toBeVisible();
-    await expect(page.getByText('publishing', { exact: true })).toBeVisible();
+    await expect(page.getByRole('list', { name: 'Merge queue' }).getByText('Publishing', { exact: true })).toBeVisible();
     await page.getByLabel('Queue', { exact: true }).selectOption('mirrors');
     await expect(page.getByText('No jobs recorded in this queue.')).toBeVisible();
     const refreshed = page.waitForResponse((r) => r.url().includes('/admin/background-jobs?queue=mirrors'));
