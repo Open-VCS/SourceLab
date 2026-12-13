@@ -12,16 +12,17 @@ import (
 )
 
 type wikiHome struct {
-	State        string   `json:"state"`
-	CanCreate    bool     `json:"can_create"`
-	CanEdit      bool     `json:"can_edit"`
-	CanManage    bool     `json:"can_manage"`
-	Markdown     string   `json:"markdown"`
-	Revision     string   `json:"revision"`
-	LoreURL      string   `json:"lore_url"`
-	Path         string   `json:"path,omitempty"`
-	Pages        []string `json:"pages,omitempty"`
-	IndexLimited bool     `json:"index_limited,omitempty"`
+	State        string       `json:"state"`
+	CanCreate    bool         `json:"can_create"`
+	CanEdit      bool         `json:"can_edit"`
+	CanManage    bool         `json:"can_manage"`
+	Markdown     string       `json:"markdown"`
+	Revision     string       `json:"revision"`
+	LoreURL      string       `json:"lore_url"`
+	Path         string       `json:"path,omitempty"`
+	Pages        []string     `json:"pages,omitempty"`
+	IndexLimited bool         `json:"index_limited,omitempty"`
+	History      *wikiHistory `json:"history,omitempty"`
 }
 
 func (s *Server) getWikiHome(w http.ResponseWriter, r *http.Request) {
@@ -86,7 +87,7 @@ func (s *Server) getWikiHome(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, http.StatusServiceUnavailable, "native wiki credential is unavailable")
 		return
 	}
-	_, tip, err := s.wikiPosition(ctx, binding, workspace, token)
+	branch, tip, err := s.wikiPosition(ctx, binding, workspace, token)
 	if err != nil {
 		fail(w, r, http.StatusServiceUnavailable, "could not verify the native wiki revision")
 		return
@@ -124,6 +125,15 @@ func (s *Server) getWikiHome(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, http.StatusUnsupportedMediaType, "wiki page is not UTF-8 Markdown")
 		return
 	}
+	var history *wikiHistory
+	if r.URL.Query().Get("history") == "1" {
+		result, err := s.recentWikiHistory(ctx, workspace, token, binding.LoreID, branch, tip, page)
+		if err != nil {
+			fail(w, r, http.StatusServiceUnavailable, "could not verify recent wiki history; try again")
+			return
+		}
+		history = &result
+	}
 	pages, limited := s.wikiPages(ctx, workspace, token, binding.LoreID, tip)
 	liveParent, err := s.repositoryForView(ctx, parent.ID, actor)
 	if err != nil {
@@ -141,7 +151,7 @@ func (s *Server) getWikiHome(w http.ResponseWriter, r *http.Request) {
 	if actor != "" && !liveParent.Archived {
 		canEdit, _ = s.hasRepositoryPermission(ctx, liveParent, actor, permPushRepository)
 	}
-	writeJSON(w, http.StatusOK, wikiHome{State: repositorywiki.StateActive, CanManage: admin, CanEdit: canEdit, Markdown: string(data), Revision: tip, LoreURL: s.wikiCloneURL(binding.RemoteName), Path: page, Pages: pages, IndexLimited: limited})
+	writeJSON(w, http.StatusOK, wikiHome{State: repositorywiki.StateActive, CanManage: admin, CanEdit: canEdit, Markdown: string(data), Revision: tip, LoreURL: s.wikiCloneURL(binding.RemoteName), Path: page, Pages: pages, IndexLimited: limited, History: history})
 }
 
 func (s *Server) wikiCloneURL(nativeName string) string {

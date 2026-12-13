@@ -4457,9 +4457,9 @@ const openAPISpecJSON = `{
         "tags": ["repositories"],
         "summary": "Read a pinned Markdown page and bounded wiki index",
         "operationId": "getWikiHome",
-        "parameters": [{"name":"repo_id","in":"path","required":true,"schema":{"type":"string","format":"uuid"}}, {"name":"page","in":"query","required":false,"description":"A literal Markdown path within the wiki, default Home.md.","schema":{"type":"string","maxLength":240}}],
+        "parameters": [{"name":"repo_id","in":"path","required":true,"schema":{"type":"string","format":"uuid"}}, {"name":"page","in":"query","required":false,"description":"A literal Markdown path within the wiki, default Home.md.","schema":{"type":"string","maxLength":240}}, {"name":"history","in":"query","required":false,"description":"Set to 1 to include recent first-parent changes to this exact path.","schema":{"type":"string","enum":["1"]}}],
         "responses": {
-          "200":{"description":"Wiki state, whether the caller may create or edit it, and the visible pinned Markdown and page paths when active. Defaults to Home.md. An incomplete index is marked index_limited."},
+          "200":{"description":"Wiki state, whether the caller may create or edit it, and the visible pinned Markdown and page paths when active. Defaults to Home.md. An incomplete index is marked index_limited. Requested history reports entries, examined and complete for up to 16 verified revisions."},
           "404":{"description":"Repository or wiki page not visible."},
           "413":{"description":"The selected page exceeds the web preview limit."},
           "415":{"description":"The selected page is not UTF-8 Markdown."},
