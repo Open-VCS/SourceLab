@@ -328,21 +328,21 @@
   h2, h3 { font: 650 var(--type-subheading) var(--font-ui); }
   p, .description { color: var(--color-ink-2); }
   p[role='alert'], .danger { color: var(--color-status-error); }
-  .add-member { margin-block: var(--space-3); padding: var(--space-3); background: var(--color-surface-2); border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); }
+  .add-member { margin-block: var(--space-3); padding: var(--space-3); background: var(--color-surface-2); border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-panel); }
   .fields { align-items: end; }
   .fields label { display: grid; gap: var(--space-1); min-width: 0; }
   .fields label:first-child { flex: 1 1 12rem; }
   .add-member p { margin-block: var(--space-2) 0; }
-  .member-list { list-style-type: none; padding: 0; margin: 0; border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); }
+  .member-list { list-style-type: none; padding: 0; margin: 0; border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-panel); }
   li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); min-width: 0; padding: var(--space-3); overflow-wrap: anywhere; }
-  li + li { border-top: 1px solid var(--color-line-1); }
+  li + li { border-top: var(--border-width) solid var(--color-line-1); }
   .description { display: block; margin-block-start: var(--space-1); font: var(--type-meta) var(--font-ui); }
-  .you, .role { color: var(--color-ink-2); font: var(--type-caption) var(--font-ui); border: 1px solid var(--color-line-1); border-radius: var(--radius-pill); padding: var(--space-1) var(--space-2); }
+  .you, .role { color: var(--color-ink-2); font: var(--type-caption) var(--font-ui); border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-pill); padding: var(--space-1) var(--space-2); }
   .you { margin-inline-start: var(--space-2); }
   .confirm { margin: 0; }
-  .ownership { flex: 1 1 100%; min-width: 0; display: grid; gap: var(--space-2); background: var(--color-surface-2); border: 1px solid var(--color-line-1); border-radius: var(--radius-control); padding: var(--space-3); }
+  .ownership { flex: 1 1 100%; min-width: 0; display: grid; gap: var(--space-2); background: var(--color-surface-2); border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-control); padding: var(--space-3); }
   .ownership label { display: grid; gap: var(--space-1); }
-  button, select, input { max-width: 100%; min-width: 0; box-sizing: border-box; color: var(--color-ink-1); background: var(--color-surface-2); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); font: var(--type-body) var(--font-ui); padding: var(--space-2) var(--space-3); }
+  button, select, input { max-width: 100%; min-width: 0; box-sizing: border-box; color: var(--color-ink-1); background: var(--color-surface-2); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); font: var(--type-body) var(--font-ui); padding: var(--space-2) var(--space-3); }
   button { cursor: pointer; }
   button:disabled { opacity: .6; cursor: not-allowed; }
 </style>

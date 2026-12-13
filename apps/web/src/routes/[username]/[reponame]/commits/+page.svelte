@@ -119,18 +119,18 @@ $effect(() => {
   .commits-status--error { align-content: center; gap: var(--space-3); text-align: center; }
   .commits-status--error h1 { margin: 0; color: var(--color-ink-1); font: 650 var(--type-title) var(--font-ui); }
   .commits-status a { color: var(--color-signal-1); }
-  .commits-header { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); margin-top: var(--space-4); padding-bottom: var(--space-4); border-bottom: 1px solid var(--color-line-1); }
+  .commits-header { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); margin-top: var(--space-4); padding-bottom: var(--space-4); border-bottom: var(--border-width) solid var(--color-line-1); }
   .commits-header h1 { display: flex; align-items: center; gap: var(--space-2); margin: 0; color: var(--color-ink-1); font: 650 var(--type-title) var(--font-ui); }
-  .commits-summary { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-2); margin-top: var(--space-5); padding: var(--space-3) var(--space-4); border: 1px solid var(--color-line-1); border-bottom: 0; border-radius: var(--radius-panel) var(--radius-panel) 0 0; color: var(--color-ink-3); background: var(--color-surface-1); font: var(--type-caption) var(--font-ui); }
-  .commit-list { margin: 0; padding: 0; overflow: hidden; border: 1px solid var(--color-line-1); border-radius: 0 0 var(--radius-panel) var(--radius-panel); background: var(--color-surface-2); list-style: none; }
-  .commit-row { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: var(--space-4); padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--color-line-1); }
+  .commits-summary { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-2); margin-top: var(--space-5); padding: var(--space-3) var(--space-4); border: var(--border-width) solid var(--color-line-1); border-bottom: 0; border-radius: var(--radius-panel) var(--radius-panel) 0 0; color: var(--color-ink-3); background: var(--color-surface-1); font: var(--type-caption) var(--font-ui); }
+  .commit-list { margin: 0; padding: 0; overflow: hidden; border: var(--border-width) solid var(--color-line-1); border-radius: 0 0 var(--radius-panel) var(--radius-panel); background: var(--color-surface-2); list-style: none; }
+  .commit-row { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: var(--space-4); padding: var(--space-3) var(--space-4); border-bottom: var(--border-width) solid var(--color-line-1); }
   .commit-row:last-child { border-bottom: 0; }
   .commit-row--selected { background: var(--color-surface-selected); }
   .commit-revision { color: var(--color-signal-1); font: var(--type-caption) var(--font-mono); text-decoration: none; }
   .commit-revision:hover { text-decoration: underline; text-underline-offset: var(--space-1); }
   .commit-summary { text-decoration: none; overflow-wrap: anywhere; color: var(--color-ink-1); font: var(--type-body) var(--font-ui); }
   a.commit-summary:hover { text-decoration: underline; text-underline-offset: var(--space-1); }
-  .commits-empty { margin-top: var(--space-5); padding: var(--space-8); border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); color: var(--color-ink-2); background: var(--color-surface-2); font: var(--type-body) var(--font-ui); }
+  .commits-empty { margin-top: var(--space-5); padding: var(--space-8); border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-panel); color: var(--color-ink-2); background: var(--color-surface-2); font: var(--type-body) var(--font-ui); }
   a:focus-visible { outline: 2px solid var(--color-signal-1); outline-offset: 4px; }
   @media (max-width: 640px) { .commits-header { align-items: flex-start; flex-direction: column; } .commit-row { grid-template-columns: 1fr; gap: var(--space-1); } }
 </style>

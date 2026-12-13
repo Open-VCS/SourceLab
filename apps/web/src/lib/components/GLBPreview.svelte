@@ -155,7 +155,7 @@ async function start() {
 <style>
   .geometry-preview { display: grid; gap: .75rem; justify-items: start; min-width: 0; padding: 1rem; }
   .compact { padding: 0; }
-  iframe { display: block; width: min(100%, 48rem); height: clamp(16rem, 55vh, 35rem); border: 1px solid currentColor; border-radius: .5rem; }
+  iframe { display: block; width: min(100%, 48rem); height: clamp(16rem, 55vh, 35rem); border: var(--border-width) solid currentColor; border-radius: .5rem; }
   button { font: inherit; color: inherit; cursor: pointer; }
   p { margin: 0; overflow-wrap: anywhere; }
 </style>

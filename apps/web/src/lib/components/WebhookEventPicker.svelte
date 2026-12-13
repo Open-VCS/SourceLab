@@ -24,7 +24,7 @@
 </fieldset>
 
 <style>
-  fieldset { min-width: 0; display: grid; gap: var(--space-1); padding: var(--space-2); border: 1px solid var(--color-line-1); border-radius: var(--radius-control); }
+  fieldset { min-width: 0; display: grid; gap: var(--space-1); padding: var(--space-2); border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-control); }
   legend { color: var(--color-ink-1); padding-inline: var(--space-1); }
   label { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
   p { margin: 0; color: var(--color-ink-2); font-size: 0.875rem; overflow-wrap: anywhere; }

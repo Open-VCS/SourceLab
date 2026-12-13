@@ -43,9 +43,9 @@
   .page-index, .filter { display: grid; gap: var(--space-2); min-width: 0; }
   .filter { justify-self: start; width: min(100%, 22rem); }
   label { color: var(--color-ink-2); font: 600 var(--type-meta) var(--font-ui); }
-  input { box-sizing: border-box; width: 100%; min-height: 40px; padding: var(--space-2) var(--space-3); border: 1px solid var(--color-line-1); border-radius: var(--radius-control); background: var(--color-surface-2); color: var(--color-ink-1); }
+  input { box-sizing: border-box; width: 100%; min-height: 40px; padding: var(--space-2) var(--space-3); border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-control); background: var(--color-surface-2); color: var(--color-ink-1); }
   nav { display: flex; flex-wrap: wrap; gap: var(--space-2); }
-  nav a { padding: var(--space-2) var(--space-3); border: 1px solid var(--color-line-1); border-radius: var(--radius-control); overflow-wrap: anywhere; color: var(--color-ink-1); }
+  nav a { padding: var(--space-2) var(--space-3); border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-control); overflow-wrap: anywhere; color: var(--color-ink-1); }
   nav a[aria-current="page"] { border-color: var(--color-signal-1); }
   p { margin: 0; color: var(--color-ink-2); }
 </style>

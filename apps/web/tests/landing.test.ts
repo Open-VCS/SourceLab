@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { render, waitFor } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-const source = readFileSync('src/routes/+page.svelte', 'utf8');
+const source = readFileSync('src/routes/ProductShowcase.svelte', 'utf8');
 type LandingAuthState = {
   status: string;
   isAuthenticated: boolean;
@@ -33,7 +33,7 @@ describe('landing page contract', () => {
       initialiseAuth: vi.fn(),
     }));
 
-    const { default: LandingPage } = await import('../src/routes/+page.svelte');
+    const { default: LandingPage } = await import('../src/routes/ProductShowcase.svelte');
     const { container, getByText } = render(LandingPage);
 
     expect(container.querySelector('.landing')).toBeTruthy();
@@ -45,6 +45,8 @@ describe('landing page contract', () => {
   });
 
   it('redirects authenticated visitors to the dashboard', async () => {
+    vi.doMock("$app/navigation", () => ({ goto }));
+    vi.doMock("$lib/auth.svelte", () => ({ authState: landingAuthState, initialiseAuth: vi.fn() }));
     landingAuthState.status = 'authenticated';
     landingAuthState.isAuthenticated = true;
     landingAuthState.user = { username: 'alice' };
@@ -57,7 +59,7 @@ describe('landing page contract', () => {
     );
   });
 
-  it('keeps one centered proposition and real navigation CTAs', () => {
+  it('keeps one proposition and real navigation CTAs', () => {
     expect((source.match(/<h1\b/g) ?? []).length).toBe(1);
     expect(source).toContain('class="hero__content"');
     expect(source).toContain('href="/explore"');
@@ -65,15 +67,12 @@ describe('landing page contract', () => {
     expect(source).toContain('href="/register"');
   });
 
-  it('tells the truthful SourceLab story with capabilities and a closing CTA', () => {
+  it('tells the truthful SourceLab story with three specific capabilities', () => {
     expect(source).toContain('class="capability-band"');
-    expect(
-      (source.match(/class="feature feature--/g) ?? []).length,
-    ).toBeGreaterThanOrEqual(3);
-    expect(source).toContain('class="closing"');
-    expect(source).toContain('Begin where the record begins.');
-    expect(source).toContain('Lore-first forge');
-    expect(source).toContain('one SourceLab application');
+    expect(source.match(/<article>/g)).toHaveLength(3);
+    expect(source).toContain('Review in context');
+    expect(source).toContain('Native to Lore');
+    expect(source).toContain('Self-hosted by design');
   });
 
   it('does not present fake product data or operational checks', () => {

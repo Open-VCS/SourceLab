@@ -65,14 +65,14 @@
 
 <style>
   .create { margin-block-end: var(--space-4); min-width: 0; }
-  form { margin-block-start: var(--space-3); max-width: 38rem; padding: var(--space-3); background: var(--color-surface-2); border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); }
+  form { margin-block-start: var(--space-3); max-width: 38rem; padding: var(--space-3); background: var(--color-surface-2); border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-panel); }
   form:not([hidden]), label { display: grid; gap: var(--space-2); }
   h2, p { margin: 0; }
   h2 { font: 650 var(--type-subheading) var(--font-ui); }
   p { color: var(--color-ink-2); overflow-wrap: anywhere; }
   p[role='alert'] { color: var(--color-status-error); }
-  input { min-width: 0; color: var(--color-ink-1); box-sizing: border-box; background: var(--color-surface-2); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); padding: var(--space-2) var(--space-3); font: var(--type-body) var(--font-ui); }
-  button { justify-self: start; padding: var(--space-2) var(--space-3); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); cursor: pointer; }
+  input { min-width: 0; color: var(--color-ink-1); box-sizing: border-box; background: var(--color-surface-2); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); padding: var(--space-2) var(--space-3); font: var(--type-body) var(--font-ui); }
+  button { justify-self: start; padding: var(--space-2) var(--space-3); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); cursor: pointer; }
   button:disabled { opacity: .6; cursor: not-allowed; }
   .primary { color: var(--color-signal-1); background: var(--color-surface-selected); }
 </style>

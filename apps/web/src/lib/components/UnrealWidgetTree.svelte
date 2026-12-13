@@ -41,7 +41,7 @@
 {/snippet}
 
 <style>
-  section { min-width: 0; border: 1px solid var(--color-line-1); border-radius: var(--radius-control); padding: var(--space-3); }
+  section { min-width: 0; border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-control); padding: var(--space-3); }
   summary { color: var(--color-ink-1); cursor: pointer; font-weight: 600; }
   p { margin: var(--space-2) 0; color: var(--color-ink-2); }
   ul { margin: 0; padding-inline-start: min(var(--space-4), 3vw); }

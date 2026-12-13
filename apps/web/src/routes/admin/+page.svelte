@@ -93,12 +93,12 @@
   .details { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .panel {
     align-content: start; display: grid; gap: var(--space-3); padding: var(--space-4); min-width: 0;
-    background: var(--color-surface-1); border: 1px solid var(--color-line-1); border-radius: var(--radius-control);
+    background: var(--color-surface-1); border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-control);
   }
   .panel h2 { font-size: 1.08rem; }
   .total { color: var(--color-ink-1); font-weight: 700; font-size: 1.75rem; }
   .panel a { color: var(--color-signal-1); justify-self: start; }
-  dl > div { display: flex; justify-content: space-between; flex-wrap: wrap; gap: var(--space-2); padding: var(--space-2) 0; border-bottom: 1px solid var(--color-line-1); }
+  dl > div { display: flex; justify-content: space-between; flex-wrap: wrap; gap: var(--space-2); padding: var(--space-2) 0; border-bottom: var(--border-width) solid var(--color-line-1); }
   .checked { font-size: .875rem; }
   @media (max-width: 1040px) { .cards { grid-template-columns: repeat(auto-fit, minmax(min(12rem, 100%), 1fr)); } }
   @media (max-width: 600px) { .overview { padding: var(--space-4); } .details { grid-template-columns: minmax(0, 1fr); } }

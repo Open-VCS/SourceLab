@@ -101,10 +101,10 @@
 <style>
   .metadata { display: grid; gap: var(--space-3); min-width: 0; overflow-wrap: anywhere; padding: var(--space-3) var(--space-4); }
   h4, h5, p, dl { margin: 0; }
-  .blueprint-preview { display: grid; gap: var(--space-3); padding: var(--space-3); border: 1px solid var(--color-line-1); border-radius: var(--radius-control); min-width: 0; }
+  .blueprint-preview { display: grid; gap: var(--space-3); padding: var(--space-3); border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-control); min-width: 0; }
   header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
   dl { display: grid; grid-template-columns: minmax(5rem, max-content) minmax(0, 1fr); gap: var(--space-2); }
   dd { margin: 0; color: var(--color-ink-2); }
-  button { justify-self: start; padding: var(--space-2) var(--space-3); font: inherit; color: var(--color-ink-1); background: var(--color-surface-2); border: 1px solid var(--color-line-1); border-radius: var(--radius-control); }
+  button { justify-self: start; padding: var(--space-2) var(--space-3); font: inherit; color: var(--color-ink-1); background: var(--color-surface-2); border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-control); }
   summary { cursor: pointer; color: var(--color-ink-1); }
 </style>

@@ -224,11 +224,11 @@
   header div, .forms { display: grid; gap: var(--space-2); }
   .eyebrow { color: var(--color-signal-1); text-transform: uppercase; font: var(--type-caption) var(--font-mono); }
   p, small { color: var(--color-ink-2); overflow-wrap: anywhere; }
-  .panel { border: 1px solid var(--color-line-1); border-radius: var(--radius-control); padding: var(--space-3); background: var(--color-surface-1); }
+  .panel { border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-control); padding: var(--space-3); background: var(--color-surface-1); }
   label { min-width: 0; display: grid; gap: var(--space-1); font-weight: 600; }
   .search label { flex: 1 1 12rem; }
   button, input, select {
-    min-height: 40px; min-width: 0; max-width: 100%; border: 1px solid var(--color-line-1);
+    min-height: 40px; min-width: 0; max-width: 100%; border: var(--border-width) solid var(--color-line-1);
     border-radius: var(--radius-control); padding: var(--space-2) var(--space-3); color: var(--color-ink-1);
     background: var(--color-surface-2); font: inherit;
   }
@@ -239,6 +239,6 @@
   [role='alert'] { color: var(--color-danger-1, var(--color-ink-1)); }
   .list { margin: 0; padding-block: 0; list-style: none; }
   li { padding-block: var(--space-3); display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-2); overflow-wrap: anywhere; }
-  li + li { border-top: 1px solid var(--color-line-1); }
+  li + li { border-top: var(--border-width) solid var(--color-line-1); }
   @media (max-width: 600px) { .accounts { padding-inline: var(--space-3); } }
 </style>

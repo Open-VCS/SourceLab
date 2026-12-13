@@ -247,11 +247,11 @@
   .main-fields { gap: var(--space-4); }
   .field { gap: var(--space-2); font: 600 var(--type-meta) var(--font-ui); }
   aside { min-width: 0; }
-  fieldset { min-width: 0; border: 0; margin: 0 0 var(--space-3); padding: 0 0 var(--space-3); border-bottom: 1px solid var(--color-line-1); }
+  fieldset { min-width: 0; border: 0; margin: 0 0 var(--space-3); padding: 0 0 var(--space-3); border-bottom: var(--border-width) solid var(--color-line-1); }
   fieldset:last-child { border-bottom: 0; margin-bottom: 0; }
   legend { padding: 0; margin: 0 0 var(--space-2); color: var(--color-ink-1); font: 650 var(--type-meta) var(--font-ui); }
   p { margin: var(--space-1) 0; color: var(--color-ink-3); font: var(--type-caption) var(--font-ui); }
-  input:not([type="checkbox"]), select, button { box-sizing: border-box; min-width: 0; max-width: 100%; min-height: 36px; padding: var(--space-1) var(--space-2); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-1); font: var(--type-body) var(--font-ui); }
+  input:not([type="checkbox"]), select, button { box-sizing: border-box; min-width: 0; max-width: 100%; min-height: 36px; padding: var(--space-1) var(--space-2); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-1); font: var(--type-body) var(--font-ui); }
   input:not([type="checkbox"]), select { width: 100%; }
   button { cursor: pointer; }
   button:hover:not(:disabled) { border-color: var(--color-signal-1); }
@@ -267,7 +267,7 @@
   .chips { display: flex; flex-wrap: wrap; gap: var(--space-1); margin: var(--space-1) 0; padding: 0; list-style: none; }
   .chips button { min-height: 28px; overflow-wrap: anywhere; font: var(--type-caption) var(--font-ui); }
   .error { color: var(--color-status-error); }
-  footer { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); padding-top: var(--space-3); border-top: 1px solid var(--color-line-1); }
+  footer { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); padding-top: var(--space-3); border-top: var(--border-width) solid var(--color-line-1); }
   .sticky { position: sticky; bottom: calc(-1 * var(--space-5)); z-index: 1; padding-bottom: var(--space-2); background: var(--color-surface-2); }
   .primary { border-color: var(--color-signal-1); color: var(--color-surface-1); background: var(--color-signal-1); font-weight: 650; }
   :is(button, input, select):focus-visible { outline: 2px solid var(--color-signal-1); outline-offset: 2px; }

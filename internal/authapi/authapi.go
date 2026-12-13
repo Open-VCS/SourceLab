@@ -67,11 +67,12 @@ type loginRequest struct {
 }
 
 type userResponse struct {
-	ID        string `json:"id"`
-	Username  string `json:"username"`
-	Email     string `json:"email"`
-	IsAdmin   bool   `json:"is_admin"`
-	CreatedAt string `json:"created_at"`
+	Appearance *appearance `json:"appearance,omitempty"`
+	ID         string      `json:"id"`
+	Username   string      `json:"username"`
+	Email      string      `json:"email"`
+	IsAdmin    bool        `json:"is_admin"`
+	CreatedAt  string      `json:"created_at"`
 }
 
 type authResponse struct {
@@ -80,11 +81,12 @@ type authResponse struct {
 
 func userResponseFrom(record userRecord) userResponse {
 	return userResponse{
-		ID:        record.id,
-		Username:  record.username,
-		Email:     record.email,
-		IsAdmin:   record.isAdmin,
-		CreatedAt: record.createdAt.UTC().Format(time.RFC3339Nano),
+		Appearance: parseAppearance(record.appearance),
+		ID:         record.id,
+		Username:   record.username,
+		Email:      record.email,
+		IsAdmin:    record.isAdmin,
+		CreatedAt:  record.createdAt.UTC().Format(time.RFC3339Nano),
 	}
 }
 
@@ -123,6 +125,7 @@ func (s *server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/auth/register", s.register)
 	mux.HandleFunc("POST /api/v1/auth/login", s.login)
 	mux.HandleFunc("GET /api/v1/auth/me", s.me)
+	mux.HandleFunc("PUT /api/v1/user/appearance", s.saveAppearance)
 	s.registerTOTP(mux)
 	s.registerPasskeys(mux)
 	s.registerAccountCredentials(mux)

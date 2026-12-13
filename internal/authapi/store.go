@@ -18,6 +18,7 @@ import (
 )
 
 type userRecord struct {
+	appearance   string
 	id           string
 	username     string
 	email        string
@@ -139,6 +140,7 @@ func (s *server) findUser(ctx context.Context, predicate string, args ...any) (u
 	}
 	return userRecord{
 		id:           row.ID,
+		appearance:   row.Appearance,
 		username:     row.Username,
 		email:        row.Email,
 		passwordHash: row.PasswordHash,

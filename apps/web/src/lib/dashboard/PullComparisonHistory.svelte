@@ -122,7 +122,7 @@
   .history-options:not([hidden]) { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-3); align-items: center; margin-block: var(--space-3); }
   .history-options p { flex-basis: 100%; margin: 0; }
   .historic { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); }
-  .secondary, select { min-height: 40px; max-width: 100%; padding: var(--space-2) var(--space-3); border: 1px solid var(--color-line-2);
+  .secondary, select { min-height: 40px; max-width: 100%; padding: var(--space-2) var(--space-3); border: var(--border-width) solid var(--color-line-2);
     border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-2); font: 600 var(--type-caption) var(--font-ui); }
   .secondary { cursor: pointer; }
   .secondary:disabled { cursor: default; opacity: .7; }

@@ -1,0 +1,107 @@
+:root {
+  --motion-fast: 120ms;
+  --motion-normal: 180ms;
+  --motion-panel: 240ms;
+  --ease-out: cubic-bezier(.2,.75,.25,1);
+  --ease-layout: cubic-bezier(.4,0,.2,1);
+  --enter-distance: 5px;
+}
+
+@keyframes enter {
+  from { opacity: 0; transform: translateY(var(--enter-distance)); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes reveal { from { opacity: 0; } }
+@keyframes page-in { from { opacity:.72; } }
+.page-enter { animation:page-in var(--motion-normal) var(--ease-out); }
+@keyframes breathe { 50% { opacity: .6; } }
+
+:where(a,button,summary,input,select,textarea,[role='tab'],tbody tr) {
+  transition: color var(--motion-fast), background-color var(--motion-fast),
+    border-color var(--motion-fast), box-shadow var(--motion-normal) var(--ease-out);
+}
+:where(.overlay-glass,[role='menu'],[role='alert'],[role='tabpanel'],dialog[open],details[open] > :not(summary)) {
+  animation: enter var(--motion-normal) var(--ease-out);
+}
+dialog[open]::backdrop { animation: reveal var(--motion-normal) var(--ease-out); }
+:where([aria-busy='true'][role='status'],.repo-loading,.auth-loading,.explore-loading) {
+  animation: breathe var(--motion-loading) ease-in-out infinite;
+}
+@media (min-width: 841px) {
+  .studio { transition: grid-template-columns var(--motion-panel) var(--ease-layout); }
+}
+:where(nav a[aria-current], [role='tab'][aria-selected='true']) { animation: reveal var(--motion-fast) var(--ease-out); }
+:root[data-motion='reduced'] {
+  --motion-fast: 75ms;
+  --motion-normal: 90ms;
+  --motion-panel: 0s;
+  --enter-distance: 0px;
+}
+@media (prefers-reduced-motion: reduce) {
+  :root { --motion-fast: 75ms; --motion-normal: 90ms; --motion-panel: 0s; --enter-distance: 0px; }
+  *, *::before, *::after, dialog::backdrop { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+}
+:root[data-motion='reduced'] :is(.repo-loading,.auth-loading,.explore-loading,[aria-busy='true'][role='status']) { animation: none; }
+:root[data-motion='disabled'] *, :root[data-motion='disabled'] *::before, :root[data-motion='disabled'] *::after, :root[data-motion='disabled'] dialog::backdrop {
+  animation: none !important;
+  transition: none !important;
+  scroll-behavior: auto !important;
+}
+
+:where(.banner,.mobile-open,.app-header__nav--open,.toast,[role='dialog']) {
+  animation: enter var(--motion-normal) var(--ease-out);
+}
+:root[data-motion="full"] :where(button:not(:disabled):active) { filter: brightness(.96); }
+
+/* Interaction feedback uses state changes, never a delayed mutation. */
+:root {
+  --motion-loading: 1.3s;
+  --motion-feedback: 300ms;
+}
+@keyframes count-up {
+  from { transform:translateY(.3em); opacity:.45; }
+}
+@keyframes count-down {
+  from { transform:translateY(-.3em); opacity:.45; }
+}
+@keyframes confirm {
+  0% { transform: scale(.86) rotate(-12deg); }
+  55% { transform: scale(1.22) rotate(6deg); }
+  100% { transform: scale(1) rotate(0); }
+}
+@keyframes clear {
+  45% { transform:scale(.82); }
+}
+@keyframes acknowledge {
+  from { box-shadow:0 0 0 0 var(--color-signal-1); }
+  to { box-shadow:0 0 0 5px transparent; }
+}
+
+:where(button,summary,[role='button'],a.button,input[type='checkbox'],input[type='radio']) {
+  transition: color var(--motion-fast), background-color var(--motion-fast),
+    border-color var(--motion-fast), box-shadow var(--motion-normal) var(--ease-out),
+    scale var(--motion-fast) var(--ease-out), filter var(--motion-fast);
+}
+:where(button,a,summary) svg {
+  transition: color var(--motion-fast), fill var(--motion-normal), scale var(--motion-normal) var(--ease-out);
+}
+:where([role='status']:not(:empty,[aria-busy='true'],.repo-loading,.auth-loading,.explore-loading), [aria-selected='true']) {
+  animation: reveal var(--motion-fast) var(--ease-out);
+}
+[data-counter] { display:inline-block; font-variant-numeric:tabular-nums; }
+button[data-success='true'],button[data-change='on'] { color:var(--color-signal-1); }
+.star[data-change='on'] svg { fill:currentColor; }
+@media (prefers-reduced-motion:no-preference) {
+  :root[data-motion='full'] :where(button:enabled,summary,a.button):active { scale:.975; }
+  :root[data-motion='full'] :where(button:enabled,summary,a.button):hover > svg { scale:1.07; }
+  :root[data-motion='full'] :where(input[type='checkbox'],input[type='radio']):active { scale:.88; }
+  :root[data-motion='full'] :is([data-change='on'],[data-success='true']) > svg {
+    animation:confirm var(--motion-feedback) var(--ease-out);
+  }
+  :root[data-motion='full'] [data-change='off'] > svg { animation:clear var(--motion-normal) var(--ease-out); }
+  :root[data-motion='full'] [data-change='increase'] { animation:count-up var(--motion-panel) var(--ease-out); }
+  :root[data-motion='full'] [data-change='decrease'] { animation:count-down var(--motion-panel) var(--ease-out); }
+  :root[data-motion='full'] :is(button[data-success='true'],input[type='checkbox']:focus:checked,[role='switch'][aria-checked='true']:focus) {
+    animation:acknowledge var(--motion-feedback) var(--ease-out);
+  }
+}

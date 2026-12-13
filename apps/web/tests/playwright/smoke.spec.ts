@@ -8,9 +8,9 @@ test('production surface has a cinematic landing story', async ({ page }) => {
   }
   await page.goto('/');
   await expect(page).toHaveTitle(/SourceLab/);
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Source work, with its context intact.');
-  await expect(page.getByText('The foundation')).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'The record is more than a list of files.' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Code together. Own the forge.');
+  await expect(page.getByText('Native to Lore')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Review in context' })).toBeVisible();
   await expect(page.getByRole('link', { name: /Explore repositories/ }).first()).toHaveAttribute('href', '/explore');
   await expect(page.getByRole('link', { name: /Create your account/ })).toHaveAttribute('href', '/register');
   await expect(page.getByRole('tab')).toHaveCount(0);

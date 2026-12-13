@@ -42,6 +42,7 @@ func newTestServer(t *testing.T) *server {
 			id TEXT PRIMARY KEY,
 			username TEXT NOT NULL,
 			email TEXT NOT NULL,
+			appearance TEXT NOT NULL DEFAULT '',
 			password_hash TEXT NOT NULL DEFAULT '',
 			is_admin BOOLEAN NOT NULL DEFAULT FALSE,
 			suspended BOOLEAN NOT NULL DEFAULT FALSE,

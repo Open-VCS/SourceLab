@@ -156,7 +156,7 @@ func (s *Server) listRepositoriesByProject(ctx context.Context, projectID string
 // username case-insensitively. LOWER is portable across SQLite, PostgreSQL,
 // MySQL, and MariaDB; LIKE wildcards in the caller's term are removed so the
 // value is treated as literal text.
-func (s *Server) searchRepositoriesByMetadata(ctx context.Context, query string, limit int) ([]repository, error) {
+func (s *Server) searchRepositoriesByMetadata(ctx context.Context, query string, limit int, publicOnly bool) ([]repository, error) {
 	term := strings.TrimSpace(strings.Map(func(char rune) rune {
 		switch char {
 		case '%', '_', '\\':
@@ -165,19 +165,22 @@ func (s *Server) searchRepositoriesByMetadata(ctx context.Context, query string,
 			return char
 		}
 	}, strings.ToLower(query)))
-	if term == "" {
+	if term == "" && query != "" {
 		return []repository{}, nil
 	}
 	pattern := "%" + term + "%"
 	var rows []repositoryRow
-	if err := s.orm.WithContext(ctx).
-		Model(&repositoryRow{}).
+	db := s.orm.WithContext(ctx)
+	if publicOnly {
+		db = db.Where("repositories.visibility = ?", "public")
+	}
+	if err := db.Model(&repositoryRow{}).
 		Select("repositories.*").
 		Joins("JOIN users ON users.id = repositories.owner_id").
 		Where("repositories.provisioning_state = ?", "active").
 		Where("LOWER(repositories.slug) LIKE ? OR LOWER(repositories.description) LIKE ? OR LOWER(users.username) LIKE ?",
 			pattern, pattern, pattern).
-		Order("LOWER(repositories.slug) ASC, repositories.created_at ASC").
+		Order("LOWER(repositories.slug) ASC, repositories.created_at ASC, repositories.id ASC").
 		Limit(limit).
 		Find(&rows).Error; err != nil {
 		return nil, err

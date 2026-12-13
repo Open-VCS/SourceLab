@@ -130,5 +130,5 @@
 </dialog>
 
 <style>
-  .error { border: 1px solid var(--color-status-error); border-radius: var(--radius-control); padding: var(--space-3); }
+  .error { border: var(--border-width) solid var(--color-status-error); border-radius: var(--radius-control); padding: var(--space-3); }
 </style>
