@@ -27,6 +27,7 @@ var (
 var (
 	ErrLoreCandidatePinned = errors.New("candidate pinned checkout failed")
 	ErrLoreCandidateStage  = errors.New("candidate staging failed")
+	ErrLoreCandidateFiles  = errors.New("candidate filesystem preparation failed")
 	ErrLoreCandidateCommit = errors.New("candidate commit failed")
 	ErrLoreCandidateVerify = errors.New("candidate verification failed")
 )
@@ -472,7 +473,7 @@ func loreCandidate(ctx context.Context, binary, dir, parent string, source Snaps
 	}
 	verification, err := os.MkdirTemp(verificationRoot, "lore-verify-")
 	if err != nil {
-		return result, err
+		return result, errors.Join(ErrLoreCandidateFiles, err)
 	}
 	if replay == nil {
 		defer os.RemoveAll(verification)
@@ -516,7 +517,7 @@ func loreCandidate(ctx context.Context, binary, dir, parent string, source Snaps
 	if before == digest {
 		return Result{parent, digest, false}, nil
 	}
-	phase = ErrLoreCandidateStage
+	phase = ErrLoreCandidateFiles
 	var dirs []string
 	dirSet := make(map[string]bool)
 	for _, d := range base.loreDirs {
@@ -576,6 +577,7 @@ func loreCandidate(ctx context.Context, binary, dir, parent string, source Snaps
 	// Each snapshot already rejects same-tree case collisions. An intended
 	// case-only rename across two clean snapshots must retain the spelling
 	// in the source instead of failing at Lore's default case check.
+	phase = ErrLoreCandidateStage
 	events, err := loreCLI(ctx, binary, dir, env, true, "stage", "--force", "--case", "rename", ".")
 	if err != nil {
 		return result, err
