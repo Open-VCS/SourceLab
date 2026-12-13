@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { readJsonWithDeadline } from './read-deadline';
+import { requestErrorWithStatus } from './request';
 
 const count = z.int().nonnegative();
 const teamSchema = z.object({
@@ -24,5 +25,6 @@ export async function listAdminTeams(q: string, after: string | null, lifecycle:
   return directorySchema.parse(await readJsonWithDeadline(`/api/v1/admin/teams?${query}`, {
     signal: lifecycle,
     errorLabel: 'Team directory API',
+    createError: requestErrorWithStatus,
   }, 'SourceLab did not respond to the Team directory request.'));
 }
