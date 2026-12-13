@@ -730,6 +730,19 @@ full_keep = 0
 # Sensitive: prefer an environment variable or a mounted secret file.
 restic_password_file = ''
 
+# Use an initialized encrypted restic repository in a private B2 bucket for this incremental schedule. Leave empty for local storage.
+# Default: ''. Restart required: yes.
+# Supported: s3:https://s3.<region>.backblazeb2.com/<private-bucket>[/prefix], or empty.
+# Environment: SOURCELAB_BACKUPS_RESTIC_B2_REPOSITORY.
+restic_b2_repository = ''
+
+# Operator-mounted owner-only JSON file containing the B2 key ID and application key. Never type the credentials into the UI.
+# Default: ''. Restart required: yes.
+# Supported: A canonical absolute file path, or empty for local storage.
+# Sensitive: prefer an environment variable or a mounted secret file.
+# Environment: SOURCELAB_BACKUPS_RESTIC_B2_KEY_FILE.
+restic_b2_key_file = ''
+
 # Choose how often to run the backup. A missed scheduled UTC date is not replayed.
 # Default: 'daily'. Restart required: no (live).
 # Supported: daily, weekly or monthly.

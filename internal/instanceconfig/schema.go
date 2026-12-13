@@ -436,5 +436,8 @@ func ValidateRuntime(values map[string]any) error {
 	if str("metrics.bind_address") != "" && str("metrics.bearer_token") == "" {
 		return errors.New("metrics.bind_address requires a dedicated metrics bearer token")
 	}
+	if err := validateBackupResticB2(values); err != nil {
+		return err
+	}
 	return validateDatabaseBackupSettings(values)
 }
