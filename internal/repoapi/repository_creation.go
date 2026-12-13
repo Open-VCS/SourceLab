@@ -214,11 +214,18 @@ func (s *Server) createRepositorySafely(ctx context.Context, repo repository, le
 			return nil, err
 		}
 		defer cleanup()
+		// Credentials are a preflight: if minting fails we never attempted
+		// a native write, so a fresh reservation must not block retries or
+		// pin team ownership. A prior ambiguous attempt remains retained.
+		token, err := s.remoteRepositoryCreationToken(ctx, repo.OwnerID)
+		if err != nil {
+			return nil, err
+		}
 		if err := s.markGovernedNativeAttempt(ctx, receipt, scope); err != nil {
 			return nil, err
 		}
 		retain = true
-		if err := s.provisionRemoteRepository(ctx, &repo, bind, loreID); err != nil {
+		if err := s.provisionRemoteRepositoryWithToken(ctx, &repo, bind, loreID, token); err != nil {
 			return nil, err
 		}
 	} else {
