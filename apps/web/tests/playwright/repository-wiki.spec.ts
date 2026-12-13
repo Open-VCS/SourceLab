@@ -26,10 +26,13 @@ for (const width of [1440, 390]) {
     } }));
     await page.route(`**/api/v1/repos/${id}/open-counts`, (route) => route.fulfill({ json: { open_issues: 0, open_pull_requests: 0 } }));
     let markdown = '';
+    let guide = '# Native setup guide';
+    const guidePath = 'Guides/Set up.md';
     let revision = initialRevision;
     let edits = 0;
     let enabled = true;
-    await page.route(`**/api/v1/repos/${id}/wiki`, (route) => {
+    await page.route((url) => url.pathname === `/api/v1/repos/${id}/wiki`, (route) => {
+      const selected = new URL(route.request().url()).searchParams.get('page') ?? 'Home.md';
       if (route.request().method() === 'POST') {
         expect(route.request().headers()['x-csrf-token']).toBe('wiki-test');
         expect(route.request().postDataJSON()).toEqual({ markdown: '# Studio handbook' });
@@ -39,6 +42,11 @@ for (const width of [1440, 390]) {
       if (route.request().method() === 'PUT') {
         expect(route.request().headers()['x-csrf-token']).toBe('wiki-test');
         const draft = route.request().postDataJSON();
+        if (selected === guidePath) {
+          expect(draft).toEqual({ markdown: '# Updated setup guide', expected_revision: savedRevision });
+          guide = draft.markdown;
+          return route.fulfill({ json: { revision } });
+        }
         edits += 1;
         expect(draft).toEqual({ markdown: '# Draft from browser', expected_revision: edits === 1 ? initialRevision : newerRevision });
         if (draft.expected_revision !== revision) return route.fulfill({status:409,json:{error:'The wiki changed; refresh it before applying your draft.'}});
@@ -53,7 +61,8 @@ for (const width of [1440, 390]) {
       }
       return route.fulfill({ json: {
         state: markdown ? enabled ? 'active' : 'disabled' : 'not_created', can_create: !markdown, can_manage: !!markdown, can_edit: !!markdown && enabled,
-        markdown: enabled ? markdown : '', revision: enabled && markdown ? revision : '', lore_url: enabled && markdown ? remote : '',
+        path: selected, pages: enabled && markdown ? [guidePath] : [],
+        markdown: enabled ? (selected === guidePath ? guide : markdown) : '', revision: enabled && markdown ? revision : '', lore_url: enabled && markdown ? remote : '',
       } });
     });
 
@@ -89,6 +98,16 @@ for (const width of [1440, 390]) {
     await page.getByRole('button', { name: 'Disable wiki', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Draft from browser', exact: true })).toHaveCount(0);
     await page.getByRole('button', { name: 'Enable wiki', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Draft from browser', exact: true })).toBeVisible();
+    const pages = page.getByRole('navigation', { name: 'Wiki pages' });
+    await pages.getByRole('link', { name: 'Guides/Set up' }).click();
+    await expect(page).toHaveURL(/page=Guides%2FSet\+up.md$/);
+    await expect(page.getByRole('heading', { name: 'Native setup guide' })).toBeVisible();
+    await page.getByRole('button', { name: 'Edit Guides/Set up', exact: true }).click();
+    await page.getByLabel('Guides/Set up page Markdown', { exact: true }).fill('# Updated setup guide');
+    await page.getByRole('button', { name: 'Save changes', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Updated setup guide' })).toBeVisible();
+    await pages.getByRole('link', { name: 'Home', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Draft from browser', exact: true })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
   });
