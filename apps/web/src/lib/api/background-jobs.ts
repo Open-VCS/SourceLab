@@ -14,6 +14,7 @@ const snapshotSchema = z.object({
   })).max(25),
   sampled_at: z.iso.datetime(),
   has_more: z.boolean(),
+  scheduling_paused: z.boolean().optional(),
   next_after: z.string().min(1).max(256).nullish(),
 });
 

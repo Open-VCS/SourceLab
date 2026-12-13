@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Open-VCS/SourceLab/internal/cijob"
+	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
 	"github.com/Open-VCS/SourceLab/internal/mergejob"
 	"github.com/Open-VCS/SourceLab/internal/mirrorjob"
 	"github.com/Open-VCS/SourceLab/internal/repositoryhook"
@@ -28,10 +29,11 @@ type backgroundJob struct {
 }
 
 type backgroundQueue struct {
-	Jobs      []backgroundJob `json:"jobs"`
-	SampledAt time.Time       `json:"sampled_at"`
-	HasMore   bool            `json:"has_more"`
-	NextAfter *string         `json:"next_after"`
+	Jobs             []backgroundJob `json:"jobs"`
+	SampledAt        time.Time       `json:"sampled_at"`
+	HasMore          bool            `json:"has_more"`
+	NextAfter        *string         `json:"next_after"`
+	SchedulingPaused bool            `json:"scheduling_paused,omitempty"`
 }
 
 type backgroundCursor struct {
@@ -124,5 +126,6 @@ func (s *server) getBackgroundJobs(w http.ResponseWriter, r *http.Request) {
 		next := base64.RawURLEncoding.EncodeToString(raw)
 		nextAfter = &next
 	}
-	writeJSON(w, http.StatusOK, backgroundQueue{Jobs: jobs, SampledAt: now, HasMore: hasMore, NextAfter: nextAfter})
+	writeJSON(w, http.StatusOK, backgroundQueue{Jobs: jobs, SampledAt: now, HasMore: hasMore, NextAfter: nextAfter,
+		SchedulingPaused: queue == "mirrors" && instanceconfig.ManagedMirrorsPaused(s.opts.Configuration)})
 }
