@@ -640,15 +640,8 @@ func Restore(ctx context.Context, opts RestoreOptions) (*Manifest, error) {
 		if dbPath == "" {
 			return nil, errors.New("backup: SQLite restore requires a file-backed database, not :memory:")
 		}
-		if info, err := os.Stat(dbPath); err == nil {
-			if info.IsDir() {
-				return nil, fmt.Errorf("backup: SQLite destination %q is a directory", dbPath)
-			}
-			if !opts.Overwrite {
-				return nil, fmt.Errorf("backup: SQLite database %q already exists (pass --overwrite to replace it)", dbPath)
-			}
-		} else if err != nil && !errors.Is(err, os.ErrNotExist) {
-			return nil, fmt.Errorf("backup: inspect SQLite database: %w", err)
+		if _, err := preflightSQLiteInstall(dbPath, opts.Overwrite); err != nil {
+			return nil, err
 		}
 	} else if separatePackageVolume || hasS3 {
 		if opts.Overwrite {
@@ -1421,64 +1414,6 @@ func extractArchive(ctx context.Context, archivePath, destination string) error 
 			return fmt.Errorf("backup: unsupported archive entry type %q for %q", header.Typeflag, clean)
 		}
 	}
-}
-
-func installSQLiteDatabase(source, destination string, overwrite bool) (string, error) {
-	parent := filepath.Dir(destination)
-	if err := os.MkdirAll(parent, 0o755); err != nil {
-		return "", fmt.Errorf("backup: create database directory: %w", err)
-	}
-	aside := ""
-	if info, err := os.Stat(destination); err == nil {
-		if info.IsDir() {
-			return "", fmt.Errorf("backup: SQLite destination %q is a directory", destination)
-		}
-		if !overwrite {
-			return "", fmt.Errorf("backup: SQLite database %q already exists", destination)
-		}
-		aside = destination + ".pre-restore-" + time.Now().UTC().Format("20060102T150405Z")
-		if err := os.Rename(destination, aside); err != nil {
-			return "", fmt.Errorf("backup: move existing database aside: %w", err)
-		}
-		for _, suffix := range []string{"-wal", "-shm"} {
-			if err := os.Rename(destination+suffix, aside+suffix); err != nil && !errors.Is(err, os.ErrNotExist) {
-				return "", fmt.Errorf("backup: move existing database sidecar aside: %w", err)
-			}
-		}
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return "", fmt.Errorf("backup: inspect SQLite destination: %w", err)
-	}
-
-	tmp, err := os.CreateTemp(parent, ".sourcelab-restore-*.db")
-	if err != nil {
-		return aside, fmt.Errorf("backup: create database staging file: %w", err)
-	}
-	tmpName := tmp.Name()
-	defer func() {
-		_ = tmp.Close()
-		_ = os.Remove(tmpName)
-	}()
-	src, err := os.Open(source)
-	if err != nil {
-		return aside, fmt.Errorf("backup: open staged database: %w", err)
-	}
-	defer func() { _ = src.Close() }()
-	if _, err := io.Copy(tmp, src); err != nil {
-		return aside, fmt.Errorf("backup: stage database: %w", err)
-	}
-	if err := tmp.Sync(); err != nil {
-		return aside, fmt.Errorf("backup: flush database: %w", err)
-	}
-	if err := tmp.Chmod(0o600); err != nil {
-		return aside, fmt.Errorf("backup: secure database: %w", err)
-	}
-	if err := tmp.Close(); err != nil {
-		return aside, fmt.Errorf("backup: close database: %w", err)
-	}
-	if err := os.Rename(tmpName, destination); err != nil {
-		return aside, fmt.Errorf("backup: install database: %w", err)
-	}
-	return aside, nil
 }
 
 func installTree(source, destination string, overwrite bool) error {
