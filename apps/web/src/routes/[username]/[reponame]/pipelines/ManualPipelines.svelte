@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { cancelManualPipeline, fetchManualPipelines, isPipelinePin, queueManualPipeline, type ManualPipeline } from '$lib/api/ci-pool';
+  import { cancelManualPipeline, fetchManualPipelineHistory, isPipelinePin, queueManualPipeline, type ManualPipeline } from '$lib/api/ci-pool';
   import { executorLabels, parseRunnerTags, type RunnerExecutor } from '$lib/api/shared-ci';
   import { fetchBranchCatalog, fetchBranchTip, type RepositoryBranch } from '$lib/api/lore';
   import { branchName } from '$lib/repositories/branches';
@@ -8,6 +8,9 @@
 
   let { repoId, repoPath, canRun }: { repoId: string; repoPath: string; canRun: boolean } = $props();
   let rows = $state<ManualPipeline[]>([]);
+  let historyCursors = $state(['']);
+  const before = $derived(historyCursors.at(-1) ?? '');
+  let older = $state<string>();
   let branches = $state<RepositoryBranch[]>([]);
   let selection = $state('');
   let tagsText = $state('');
@@ -35,12 +38,15 @@
   const states = { queued: 'Queued', running: 'Running', success: 'Passed', failure: 'Failed', cancelled: 'Cancelled' };
   const runnerHref = $derived(`${repoPath}/settings/runners`);
 
-  async function refreshRuns(id: string, signal: AbortSignal, quiet = false) {
+  async function refreshRuns(id: string, signal: AbortSignal, cursor: string, quiet = false) {
     const version = ++historyVersion;
     if (!quiet) { historyLoading = true; historyError = ''; }
     try {
-      const result = await fetchManualPipelines(id, signal);
-      if (!signal.aborted && historyVersion === version) rows = result;
+      const result = await fetchManualPipelineHistory(id, cursor, signal);
+      if (!signal.aborted && historyVersion === version) {
+        rows = result.items;
+        older = result.next_before;
+      }
     } catch (cause) {
       if (!signal.aborted && historyVersion === version && !quiet)
         historyError = cause instanceof Error ? cause.message : 'Could not load pipeline history.';
@@ -52,11 +58,13 @@
     const controller = new AbortController();
     lifetime = controller;
     rows = [];
+    historyCursors = [''];
+    older = undefined;
     confirming = '';
     cancelling = '';
     cancelError = '';
     cancelNotice = '';
-    void refreshRuns(id, controller.signal);
+    void refreshRuns(id, controller.signal, '');
     return () => controller.abort();
   });
 
@@ -96,17 +104,28 @@
   });
 
   $effect(() => {
-    if (!rows.some((row) => row.state === 'queued' || row.state === 'running')) return;
+    if (before || !rows.some((row) => row.state === 'queued' || row.state === 'running')) return;
     const controller = new AbortController();
     const id = repoId;
     const timer = window.setInterval(() => {
-      if (!document.hidden && !historyLoading && !submitting && !cancelling) void refreshRuns(id, controller.signal, true);
+      if (!document.hidden && !historyLoading && !submitting && !cancelling) void refreshRuns(id, controller.signal, '', true);
     }, 7000);
     return () => { window.clearInterval(timer); controller.abort(); };
   });
 
   function manualRefresh() {
-    if (lifetime) void refreshRuns(repoId, lifetime.signal);
+    if (lifetime) void refreshRuns(repoId, lifetime.signal, before);
+  }
+
+  function changeHistory(cursors: string[]) {
+    if (!lifetime || historyLoading || cancelling || submitting) return;
+    rows = [];
+    older = undefined;
+    confirming = '';
+    cancelError = '';
+    cancelNotice = '';
+    historyCursors = cursors;
+    void refreshRuns(repoId, lifetime.signal, cursors.at(-1) ?? '');
   }
 
   async function run(event: SubmitEvent) {
@@ -121,8 +140,15 @@
       if (current.signal.aborted) return;
       historyVersion++;
       historyLoading = false;
-      rows = [result, ...rows.filter((item) => item.id !== result.id)].slice(0, 30);
+      if (before) {
+        historyCursors = [''];
+        older = undefined;
+        rows = [result];
+      } else {
+        rows = [result, ...rows.filter((item) => item.id !== result.id)].slice(0, 30);
+      }
       notice = 'Pipeline queued.';
+      void refreshRuns(repoId, current.signal, '', true);
     } catch (cause) {
       if (!current.signal.aborted) runError = cause instanceof Error ? cause.message : 'Could not queue pipeline.';
     } finally { if (!current.signal.aborted) submitting = false; }
@@ -146,7 +172,7 @@
     } catch (cause) {
       if (!current.signal.aborted) {
         cancelError = cause instanceof Error ? cause.message : 'Could not cancel pipeline.';
-        void refreshRuns(repoId, current.signal, true);
+        void refreshRuns(repoId, current.signal, before, true);
       }
     } finally {
       if (!current.signal.aborted) {
@@ -200,7 +226,7 @@
 
 <SettingsSection id="pipeline-history" title="Pipeline history">
   <div class="pool-content">
-    <p>Showing the latest 30 runs. Queued and running states refresh while this page is open.</p>
+    <p>Showing up to 30 runs per page. The newest page refreshes while it has queued or running pipelines.</p>
     {#if historyError}<p role="alert">{historyError}</p>{/if}
     {#if cancelError}<p role="alert">{cancelError}</p>{/if}
     {#if cancelNotice}<p role="status">{cancelNotice}</p>{/if}
@@ -235,8 +261,17 @@
         {/each}
       </ul>
     {:else if !historyLoading && !historyError}
-      <p>No pipelines have run yet.</p>
+      <p>{before ? 'No older pipelines are retained.' : 'No pipelines have run yet.'}</p>
     {/if}
     <div class="pool-actions"><button type="button" disabled={historyLoading || Boolean(cancelling)} onclick={manualRefresh}>Refresh pipelines</button></div>
+    {#if before || older}
+      <nav class="pool-actions" aria-label="Pipeline history pages">
+        <button type="button" disabled={!before || historyLoading || Boolean(cancelling) || submitting}
+          onclick={() => changeHistory(historyCursors.slice(0, -1))}>Newer pipelines</button>
+        <span class="pool-detail">Page {historyCursors.length}</span>
+        <button type="button" disabled={!older || historyLoading || Boolean(cancelling) || submitting}
+          onclick={() => { if (older) changeHistory([...historyCursors, older]); }}>Older pipelines</button>
+      </nav>
+    {/if}
   </div>
 </SettingsSection>

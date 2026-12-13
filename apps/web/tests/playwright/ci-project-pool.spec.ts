@@ -68,12 +68,12 @@ for (const { width, theme } of [{ width: 390, theme: 'dark' }, { width: 1440, th
       active = true;
       return route.fulfill({ status: 201, json: { ...runner, token } });
     });
+    await page.route(`${api}/ci-pipeline-history`, (route) => route.fulfill({ json: { items: runState ? [{
+      ...run, state: runState, runner_id: runState === 'success' ? runner.id : undefined,
+      attempts: runState === 'success' ? 1 : 0, finished_at: runState === 'success' ? run.created_at + 30 : 0,
+    }] : [] } }));
     await page.route(`${api}/ci-pipelines`, (route) => {
       const req = route.request();
-      if (req.method() === 'GET') return route.fulfill({ json: runState ? [{
-        ...run, state: runState, runner_id: runState === 'success' ? runner.id : undefined,
-        attempts: runState === 'success' ? 1 : 0, finished_at: runState === 'success' ? run.created_at + 30 : 0,
-      }] : [] });
       expect(req.headers()['x-csrf-token']).toBe(csrf);
       expect(req.postDataJSON()).toEqual({ branch_id: b.id, revision: b.revision });
       if (failQueue) {
@@ -168,7 +168,7 @@ test('cancels queued and running pipelines from history', async ({ page, context
     { ...run, id: doneId, state: 'success', attempts: 1, finished_at: 1799990100 },
   ];
   let requests = 0;
-  await page.route(`${api}/ci-pipelines`, (route) => route.fulfill({ json: rows }));
+  await page.route(`${api}/ci-pipeline-history`, (route) => route.fulfill({ json: { items: rows } }));
   await page.route(`${api}/ci-pipelines/*/cancel`, (route) => {
     const request = route.request();
     expect(request.method()).toBe('POST');
@@ -204,4 +204,36 @@ test('cancels queued and running pipelines from history', async ({ page, context
   await page.reload();
   await expect(history.getByText('Cancelled', { exact: true })).toHaveCount(2);
   await expect(history.getByRole('button', { name: 'Cancel pipeline' })).toHaveCount(0);
+});
+
+test('pages pipeline history without losing the continuation after a refresh', async ({ page }) => {
+  await routeRepository(page, true);
+  let newest = 30;
+  await page.route(`${api}/ci-pipeline-history**`, (route) => {
+    const cursor = new URL(route.request().url()).searchParams.get('before');
+    const count = cursor ? 5 : 30;
+    const first = cursor ? 5 : newest;
+    const items = Array.from({ length: count }, (_, index) => {
+      const sequence = first - index;
+      return { ...run, id: `00000000-0000-4000-8000-${String(sequence).padStart(12, '0')}`,
+        revision: sequence.toString(16).padStart(64, '0'), state: 'success', finished_at: run.created_at + 1 };
+    });
+    if (cursor) expect(cursor).toBe('older-key');
+    return route.fulfill({ json: { items, ...(cursor ? {} : { next_before: 'older-key' }) } });
+  });
+  await page.goto(`${repoHref}/pipelines`);
+  const pagination = page.getByRole('navigation', { name: 'Pipeline history pages' });
+  const history = page.getByRole('list', { name: 'Recent pipelines' });
+  await expect(history.getByRole('listitem')).toHaveCount(30);
+  await expect(pagination.getByRole('button', { name: 'Newer pipelines' })).toBeDisabled();
+  await pagination.getByRole('button', { name: 'Older pipelines' }).click();
+  await expect(pagination.getByText('Page 2')).toBeVisible();
+  await expect(history.getByRole('listitem')).toHaveCount(5);
+  await expect(pagination.getByRole('button', { name: 'Older pipelines' })).toBeDisabled();
+  newest += 1;
+  await page.getByRole('button', { name: 'Refresh pipelines' }).click();
+  await expect(history.getByRole('listitem')).toHaveCount(5);
+  await pagination.getByRole('button', { name: 'Newer pipelines' }).click();
+  await expect(history.getByRole('listitem')).toHaveCount(30);
+  await expect(history.getByRole('link', { name: `Open revision ${'1f'.padStart(64, '0')}` })).toBeVisible();
 });
