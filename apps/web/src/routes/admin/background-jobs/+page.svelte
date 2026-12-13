@@ -2,6 +2,7 @@
   import RunnerDispatchNotice from '$lib/ci/RunnerDispatchNotice.svelte';
   import { resolve } from '$app/paths';
   import { fetchBackgroundJobs, type BackgroundJobs, type BackgroundQueue } from '$lib/api/background-jobs';
+  import { isRequestAccessDenied } from '$lib/api/request';
   import { mirrorStatusLabel, mirrorStatusOptions } from '$lib/mirror-status';
   import { authState, initialiseAuth } from '$lib/auth.svelte';
 
@@ -65,30 +66,39 @@
   let refresh = $state(0);
   let loading = $state(true);
   let failed = $state(false);
+  let accessDenied = $state(false);
 
-  async function load(selected: BackgroundQueue, query: string, status: string, cursor: string, disposed: () => boolean) {
+  async function load(selected: BackgroundQueue, query: string, status: string, cursor: string, actor: string, signal: AbortSignal) {
+    const mayDisplay = () => !signal.aborted && authState.status === 'authenticated' &&
+      authState.isAdmin && authState.user?.id === actor;
     snapshot = undefined;
     loading = true;
     failed = false;
+    accessDenied = false;
     try {
-      const result = await fetchBackgroundJobs(selected, query, status, cursor);
-      if (!disposed()) snapshot = result;
-    } catch {
-      if (!disposed()) failed = true;
+      const result = await fetchBackgroundJobs(selected, query, status, cursor, signal);
+      if (mayDisplay()) snapshot = result;
+    } catch (error) {
+      if (mayDisplay()) {
+        accessDenied = isRequestAccessDenied(error);
+        failed = !accessDenied;
+      }
     } finally {
-      if (!disposed()) loading = false;
+      if (mayDisplay()) loading = false;
     }
   }
 
   $effect(() => {
-    if (authState.status !== 'authenticated' || !authState.isAdmin) {
+    const actor = authState.status === 'authenticated' && authState.isAdmin ? authState.user?.id : undefined;
+    if (!actor) {
       snapshot = undefined;
+      accessDenied = false;
       return;
     }
-    let disposed = false;
+    const controller = new AbortController();
     void refresh;
-    void load(queue, search, statusFilter, after, () => disposed);
-    return () => { disposed = true; };
+    void load(queue, search, statusFilter, after, actor, controller.signal);
+    return () => controller.abort();
   });
 
   function applyFilters(event: SubmitEvent) {
@@ -127,7 +137,7 @@
 </svelte:head>
 
 <section class="background-jobs" aria-labelledby="jobs-heading">
-  {#if authState.isAdmin}
+  {#if authState.isAdmin && !accessDenied}
     <a class="runners-link" href={resolve('/admin/runners')}>Back to instance runners</a>
   {/if}
   <header>
@@ -138,6 +148,9 @@
     <p role="status">Checking your session…</p>
   {:else if !authState.isAdmin}
     <p role="alert">Only an instance administrator can inspect background jobs.</p>
+    <a href={resolve('/dashboard')}>Back to dashboard</a>
+  {:else if accessDenied}
+    <p role="alert">Access to background jobs was denied. Check your session or administrator access.</p>
     <a href={resolve('/dashboard')}>Back to dashboard</a>
   {:else}
     <div class="toolbar">

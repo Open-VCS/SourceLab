@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { readJsonWithDeadline } from './read-deadline';
+import { requestErrorWithStatus } from './request';
 
 export type BackgroundQueue = 'ci' | 'revision_checks' | 'merges' | 'mirrors' | 'webhooks';
 
@@ -20,12 +21,14 @@ const snapshotSchema = z.object({
 
 export type BackgroundJobs = z.infer<typeof snapshotSchema>;
 
-export async function fetchBackgroundJobs(queue: BackgroundQueue, search = '', state = '', after = ''): Promise<BackgroundJobs> {
+export async function fetchBackgroundJobs(queue: BackgroundQueue, search = '', state = '', after = '', signal?: AbortSignal): Promise<BackgroundJobs> {
   const query = new URLSearchParams({ queue });
   if (search) query.set('q', search);
   if (state) query.set('state', state);
   if (after) query.set('after', after);
   return snapshotSchema.parse(await readJsonWithDeadline(`/api/v1/admin/background-jobs?${query}`, {
     errorLabel: 'Background jobs API',
+    createError: requestErrorWithStatus,
+    signal,
   }, 'SourceLab did not respond to the background jobs request.'));
 }
