@@ -1,6 +1,6 @@
 <script lang="ts">
   import { resolve } from '$app/paths';
-  import { fetchInstanceResourceStats, fetchInstanceStats, type InstanceStats } from '$lib/api/instance-stats';
+  import { canRetryInstanceStats, fetchInstanceResourceStats, fetchInstanceStats, type InstanceStats } from '$lib/api/instance-stats';
   import { authState, initialiseAuth } from '$lib/auth.svelte';
   import { formatBinaryBytes } from '$lib/format-bytes';
   import { untrack } from 'svelte';
@@ -15,6 +15,7 @@
   let requestFullRefresh = () => {};
   const resourceRefreshMs = 5000;
   const resourceDelayMs = 3 * resourceRefreshMs;
+  const maximumInitialRetryMs = 60_000;
   const number = new Intl.NumberFormat();
   const percentage = new Intl.NumberFormat(undefined, { style: 'percent', maximumFractionDigits: 1 });
   const date = new Intl.DateTimeFormat(undefined, {
@@ -33,6 +34,8 @@
     const lifecycle = new AbortController();
     let current: 'full' | 'resources' | undefined;
     let fullQueued = false;
+    let initialRetryAfter = Infinity;
+    let initialRetryDelayMs = resourceRefreshMs;
     let lastSampleTime = -Infinity;
     let sampleObservedAt = 0;
 
@@ -72,10 +75,18 @@
           const result = await fetchInstanceResourceStats(lifecycle.signal);
           if (!lifecycle.signal.aborted) updateResources(result.resource_usage);
         }
-      } catch {
-        // Retain the previous timestamp and all data on a transient failure.
-        // Automatic samples are quiet; a requested full refresh shows an error.
-        if (!lifecycle.signal.aborted && kind === 'full') failed = true;
+      } catch (error) {
+        // Retain previous data on failure. Only retry initial, transient failures
+        // with the heavier request; after a snapshot, poll resources as usual.
+        if (!lifecycle.signal.aborted && kind === 'full') {
+          failed = true;
+          if (!stats && canRetryInstanceStats(error)) {
+            initialRetryAfter = performance.now() + initialRetryDelayMs;
+            initialRetryDelayMs = Math.min(2 * initialRetryDelayMs, maximumInitialRetryMs);
+          } else {
+            initialRetryAfter = Infinity;
+          }
+        }
       } finally {
         current = undefined;
         if (!lifecycle.signal.aborted) {
@@ -88,10 +99,13 @@
       }
     }
 
-    function refreshResources() {
-      if (document.visibilityState === 'visible' && stats) {
+    function refreshVisibleStats() {
+      if (document.visibilityState !== 'visible') return;
+      if (stats) {
         checkResourceFreshness();
         void load('resources');
+      } else if (performance.now() >= initialRetryAfter) {
+        void load('full');
       }
     }
 
@@ -104,12 +118,12 @@
       }
     };
     untrack(() => void load('full'));
-    const timer = window.setInterval(refreshResources, resourceRefreshMs);
-    document.addEventListener('visibilitychange', refreshResources);
+    const timer = window.setInterval(refreshVisibleStats, resourceRefreshMs);
+    document.addEventListener('visibilitychange', refreshVisibleStats);
     return () => {
       lifecycle.abort();
       window.clearInterval(timer);
-      document.removeEventListener('visibilitychange', refreshResources);
+      document.removeEventListener('visibilitychange', refreshVisibleStats);
       requestFullRefresh = () => {};
     };
   });

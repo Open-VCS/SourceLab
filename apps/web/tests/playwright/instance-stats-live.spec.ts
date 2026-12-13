@@ -1,9 +1,28 @@
-import { expect, test } from '@playwright/test';
+import { expect, type Page, test } from '@playwright/test';
 
 const resource = (sample: number, sampled_at: string) => ({
   sampled_at, scope: 'sourcelab_process',
   cpu_percent: sample, memory_bytes: 1024, memory_limit_bytes: null,
   http_response_bytes_per_second: null, storage: null,
+});
+
+async function mockAdmin(page: Page) {
+  await page.route('**/api/v1/auth/me', (route) => route.fulfill({ json: {
+    user: { id: '00000000-0000-4000-8000-000000000001', username: 'operator', email: 'operator@example.test', is_admin: true },
+  } }));
+  await page.route('**/api/v1/instance', (route) => route.fulfill({ json: {
+    name: 'SourceLab', allow_public_registration: true, default_repository_visibility: 'private',
+  } }));
+  await page.route('**/api/v1/instance/announcements', (route) => route.fulfill({ json: { announcements: [] } }));
+}
+
+const statistics = (sameTime: string) => ({
+  sampled_at: sameTime, version: 'test', database: { backend: 'sqlite' },
+  lore: { status: 'not_configured', version: '' }, resource_usage: resource(10, sameTime),
+  repository_usage: { eligible_count: 0, measured_count: 0, stale_count: 0, top_repositories: [] },
+  users: 5, admins: 2, active_admins: 1, suspended_users: 1, teams: 1, access_groups: 4,
+  repositories: 10, public_repositories: 3, private_repositories: 7, archived_repositories: 2,
+  issues: 25, open_issues: 5, pull_requests: 9, open_pull_requests: 2, active_package_versions: 2, package_payload_bytes: 150,
 });
 
 for (const outage of ['failed request', 'unchanged sample']) {
@@ -16,23 +35,10 @@ for (const outage of ['failed request', 'unchanged sample']) {
     let recovered = false;
 
     await page.clock.install();
-    await page.route('**/api/v1/auth/me', (route) => route.fulfill({ json: {
-      user: { id: '00000000-0000-4000-8000-000000000001', username: 'operator', email: 'operator@example.test', is_admin: true },
-    } }));
-    await page.route('**/api/v1/instance', (route) => route.fulfill({ json: {
-      name: 'SourceLab', allow_public_registration: true, default_repository_visibility: 'private',
-    } }));
-    await page.route('**/api/v1/instance/announcements', (route) => route.fulfill({ json: { announcements: [] } }));
+    await mockAdmin(page);
     await page.route('**/api/v1/admin/stats', (route) => {
       fullReads += 1;
-      return route.fulfill({ json: {
-        sampled_at: sameTime, version: 'test', database: { backend: 'sqlite' },
-        lore: { status: 'not_configured', version: '' }, resource_usage: resource(10, sameTime),
-        repository_usage: { eligible_count: 0, measured_count: 0, stale_count: 0, top_repositories: [] },
-        users: 5, admins: 2, active_admins: 1, suspended_users: 1, teams: 1, access_groups: 4,
-        repositories: 10, public_repositories: 3, private_repositories: 7, archived_repositories: 2,
-        issues: 25, open_issues: 5, pull_requests: 9, open_pull_requests: 2, active_package_versions: 2, package_payload_bytes: 150,
-      } });
+      return route.fulfill({ json: statistics(sameTime) });
     });
     await page.route('**/api/v1/admin/stats/resources', async (route) => {
       resourceReads += 1;
@@ -93,3 +99,65 @@ for (const outage of ['failed request', 'unchanged sample']) {
     await expect(cpu).toContainText('30%');
   });
 }
+
+test('recovers initial statistics through bounded foreground retries', async ({ page }) => {
+  const now = '2026-12-11T17:04:00Z';
+  let fullReads = 0;
+  let resourceReads = 0;
+
+  await page.clock.install();
+  await mockAdmin(page);
+  await page.route('**/api/v1/admin/stats', (route) => {
+    fullReads += 1;
+    return fullReads < 3
+      ? route.fulfill({ status: 503 })
+      : route.fulfill({ json: statistics(now) });
+  });
+  await page.route('**/api/v1/admin/stats/resources', (route) => {
+    resourceReads += 1;
+    return route.fulfill({ json: { resource_usage: resource(20, '2026-12-11T17:04:05Z') } });
+  });
+
+  await page.goto('/admin/stats');
+  await expect(page.getByRole('alert')).toContainText('Could not load instance statistics');
+  expect(fullReads).toBe(1);
+  await page.clock.runFor(10000);
+  await expect.poll(() => fullReads).toBe(2);
+  await expect(page.getByRole('button', { name: 'Try again' })).toBeEnabled();
+
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await page.clock.runFor(30000);
+  expect(fullReads).toBe(2);
+  expect(resourceReads).toBe(0);
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+
+  const resources = page.getByRole('region', { name: 'Server resources' });
+  const cpu = resources.getByText('CPU usage', { exact: true }).locator('..').locator('dd');
+  await expect(cpu).toContainText('10%');
+  expect(fullReads).toBe(3);
+  await page.clock.runFor(5000);
+  await expect(cpu).toContainText('20%');
+  expect(fullReads).toBe(3);
+  expect(resourceReads).toBe(1);
+});
+
+test('does not automatically retry a denied statistics request', async ({ page }) => {
+  let fullReads = 0;
+  await page.clock.install();
+  await mockAdmin(page);
+  await page.route('**/api/v1/admin/stats', (route) => {
+    fullReads += 1;
+    return route.fulfill({ status: 403 });
+  });
+  await page.goto('/admin/stats');
+  await expect(page.getByRole('alert')).toContainText('Could not load instance statistics');
+  await page.clock.runFor(90000);
+  expect(fullReads).toBe(1);
+  await expect(page.getByRole('button', { name: 'Try again' })).toBeEnabled();
+});
