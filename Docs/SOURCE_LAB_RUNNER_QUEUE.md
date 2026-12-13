@@ -129,7 +129,7 @@ steps:
 ```
 
 Use a digest-pinned **operator-built Linux image**, not a mutable tag. It must
-provide `/bin/sh`, `cp`, Go **1.27.4**, Node **24**, npm, and offline dependency
+provide `/bin/sh`, `cp`, Go **1.27.5**, Node **24**, npm, and offline dependency
 caches for this exact `go.sum` and `apps/web/package-lock.json` (including
 platform-specific packages such as esbuild). Prepare the caches without
 credentials in the final image. Set `GOTOOLCHAIN=local` and `GOPROXY=off` in
