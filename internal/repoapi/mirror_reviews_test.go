@@ -270,9 +270,9 @@ for arg do
       break
     fi
     ` + mkdir + ` .lore/immutable-cold-test
-    # Keep the pinned revision itself. A dry-run can recreate a shard
-    # after it is moved, so leave moved shards aside in this disposable
-    # checkout. Stop as soon as a real dry-run reports the missing object.
+    # Keep the pinned revision itself and test one shard at a time. Lore
+    # can recreate a moved shard during a dry-run, so set that temporary
+    # replacement aside before restoring the original after a miss.
     found=no
     for shard in .lore/immutable/index/??; do
       [ -d "$shard" ] || continue
@@ -283,6 +283,10 @@ for arg do
         printf '%s\n' 'removed cached shard; stock Lore confirmed missing fragment' >> "$proof"
         break
       fi
+      if [ -d "$shard" ]; then
+        ` + mv + ` "$shard" ".lore/immutable-cold-test/recreated-${shard##*/}"
+      fi
+      ` + mv + ` ".lore/immutable-cold-test/${shard##*/}" "$shard"
     done
     if [ "$found" != yes ]; then
       printf '%s\n' 'could not induce a missing fragment without removing the pinned revision shard' >> "$proof"
