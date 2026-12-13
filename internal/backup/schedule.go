@@ -17,6 +17,8 @@ type Policy struct {
 	Mode               Mode
 	FullKeep           int
 	ResticPasswordFile string
+	ResticB2Repository string
+	ResticB2KeyFile    string
 	Frequency          string
 	Weekday            string
 	MonthDay           int
@@ -248,12 +250,16 @@ func (s Schedule) destination() (string, error) {
 // Preflight checks paths and native dump tools before a host runner stops the
 // service. It does not write an archive or reserve the scheduled slot.
 func (s Schedule) Preflight(ctx context.Context, runner Scope) error {
-	dest, err := s.destination()
+	dest, err := s.selectedDestination()
 	if err != nil {
 		return err
 	}
 	opts := s.CreateOptions
-	opts.Scope, opts.OutputPath, opts.DryRun = runner, filepath.Join(dest, ".sourcelab-backup-preflight"+opts.CompressionFormat.Extension()), true
+	preflightDir := dest
+	if s.Policy.ResticB2Repository != "" {
+		preflightDir = filepath.Dir(s.StateFile)
+	}
+	opts.Scope, opts.OutputPath, opts.DryRun = runner, filepath.Join(preflightDir, ".sourcelab-backup-preflight"+opts.CompressionFormat.Extension()), true
 	if runner == ScopeDatabase {
 		opts.Roots = nil
 	}
@@ -311,7 +317,7 @@ func (s Schedule) Try(ctx context.Context, now time.Time, runner Scope) (bool, e
 				return err
 			}
 		}
-		dest, err := s.destination()
+		dest, err := s.selectedDestination()
 		if err != nil {
 			return err
 		}
