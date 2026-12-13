@@ -455,21 +455,21 @@ func loreStatus(ctx context.Context, binary, dir string, env []string) (status, 
 // caller must discard that checkout if it fails and must never reuse a live
 // repository workspace. This function does not publish the candidate.
 func LoreCandidate(ctx context.Context, binary, dir, parent string, source Snapshot) (Result, error) {
-	return loreCandidate(ctx, binary, dir, parent, source, nil, nil, nil)
+	return loreCandidate(ctx, binary, dir, parent, source, nil, LoreCandidateEnvironment{}, nil)
 }
 
 // LoreCandidateFromSnapshot uses an independently verified canonical snapshot
 // for the pinned parent. Stock Lore can materialize a complete clone without
 // retaining all source fragments locally for subsequent offline file reads.
 // The clone's exact revision and working files are rechecked before staging.
-func LoreCandidateFromSnapshot(ctx context.Context, binary, dir, parent string, source, base Snapshot, env []string) (Result, error) {
+func LoreCandidateFromSnapshot(ctx context.Context, binary, dir, parent string, source, base Snapshot, environment LoreCandidateEnvironment) (Result, error) {
 	if base.VCS != "lore" || base.Revision != parent {
 		return Result{}, errors.New("Lore candidate base must match exact parent revision")
 	}
 	if _, err := base.DigestContext(ctx); err != nil {
 		return Result{}, err
 	}
-	return loreCandidate(ctx, binary, dir, parent, source, &base, env, nil)
+	return loreCandidate(ctx, binary, dir, parent, source, &base, environment, nil)
 }
 
 var ErrLoreReplayEmpty = errors.New("Lore cannot replay a Git commit with no projected file changes")
@@ -488,16 +488,25 @@ func LoreReplayCandidate(ctx context.Context, binary, dir, parent string, source
 		!filepath.IsAbs(scratch) || !validRevision(parent, 64) || len(message) > 64<<10 || strings.ContainsRune(message, 0) || strings.TrimSpace(message) == "" {
 		return Result{}, current, errors.New("invalid Lore replay pin or message")
 	}
-	result, err := loreCandidate(ctx, binary, dir, parent, source, &base, nil, &loreReplayOptions{message, scratch, &current})
+	result, err := loreCandidate(ctx, binary, dir, parent, source, &base, LoreCandidateEnvironment{}, &loreReplayOptions{message, scratch, &current})
 	if err == nil && !result.Changed {
 		return Result{}, Snapshot{}, ErrLoreReplayEmpty
 	}
 	return result, current, err
 }
 
-func loreCandidate(ctx context.Context, binary, dir, parent string, source Snapshot, preflight *Snapshot, env []string, replay *loreReplayOptions) (result Result, failure error) {
+// LoreCandidateEnvironment separates credentials for reading the approved
+// remote during staging from the private local commit and verification.
+type LoreCandidateEnvironment struct {
+	Local []string
+	// StageRead is for a verified disposable clone. Nil keeps staging offline.
+	StageRead []string
+}
+
+func loreCandidate(ctx context.Context, binary, dir, parent string, source Snapshot, preflight *Snapshot, environment LoreCandidateEnvironment, replay *loreReplayOptions) (result Result, failure error) {
 	// Only fixed stage markers leave the job as status codes. Raw native
 	// output and local paths must not enter job records or logs.
+	env := environment.Local
 	var phase error
 	defer func() {
 		if failure != nil && phase != nil {
@@ -621,13 +630,24 @@ func loreCandidate(ctx context.Context, binary, dir, parent string, source Snaps
 	// This private checkout was checked against the full parent and now
 	// contains only validated snapshot files and preserved directories.
 	// An ignore rule controls discovery of local work, not which files are
-	// mirrored from an already tracked source revision. Force only the
-	// offline stage; remote publication remains unforced and verified.
+	// mirrored from an already tracked source revision. Force only local
+	// staging; remote publication remains unforced and verified.
 	// Each snapshot already rejects same-tree case collisions. An intended
 	// case-only rename across two clean snapshots must retain the spelling
 	// in the source instead of failing at Lore's default case check.
 	phase = ErrLoreCandidateStage
-	events, err := loreCLI(ctx, binary, dir, env, true, "stage", "--force", "--case", "rename", ".")
+	stageEnv, offline := env, true
+	stageArgs := []string{"stage", "--force", "--case", "rename", "."}
+	if environment.StageRead != nil {
+		// A clone can materialize every file yet lack a content object the
+		// stage needs to read. Let stock Lore fetch and verify that object
+		// from this checkout's approved origin rather than requiring it
+		// to be present in the local cache. Stage still changes only
+		// private checkout state; it never updates a server branch.
+		stageEnv, offline = environment.StageRead, false
+		stageArgs = append([]string{"--cache"}, stageArgs...)
+	}
+	events, err := loreCLI(ctx, binary, dir, stageEnv, offline, stageArgs...)
 	if err := stageCompletionError(events, err); err != nil {
 		return result, err
 	}

@@ -174,14 +174,39 @@ func TestOfficialMirrorResolveKeepsIndependentChanges(t *testing.T) {
 	if tip := f.get(untouched, "main", false).Latest; tip != merged {
 		t.Fatalf("failed push changed the branch: got %s, want %s", tip, merged)
 	}
+	wrapper := coldMirrorStageBinary(t, f.bin, merged)
+	repo, _, token, err := endpoint.access(ctx, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old, err := endpoint.pinnedRead(ctx, repo, merged)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir, cleanup, err := endpoint.pinnedClone(ctx, repo, token, endpoint.branch, merged)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanup()
+	localEnv := cli.MirrorReadEnvironment(filepath.Dir(dir), "")
+	_, err = mirrorbridge.LoreCandidateFromSnapshot(ctx, wrapper, dir, merged, peer, old, mirrorbridge.LoreCandidateEnvironment{Local: localEnv})
+	if !errors.Is(err, mirrorbridge.ErrLoreCandidateStage) || mirrorbridge.StageDiagnostic(err).Code != 80 {
+		t.Fatalf("cold offline stage did not reproduce native error 80: %v, %+v", err, mirrorbridge.StageDiagnostic(err))
+	}
+	if tip := f.get(untouched, "main", false).Latest; tip != merged {
+		t.Fatalf("stage failure changed the branch: got %s, want %s", tip, merged)
+	}
+	t.Log("stock Lore reproduced error 80 with the branch unchanged")
 	probe.apply = true
-	published, err := endpoint.Publish(ctx, merged, peer)
+	recoveryEndpoint := endpoint
+	recoveryEndpoint.binary = wrapper
+	published, err := recoveryEndpoint.Publish(ctx, merged, peer)
 	server.lore = &cli
+	if err != nil || published == merged {
+		t.Fatalf("cold checkout did not recover: %s: %v (%+v)", published, err, mirrorbridge.StageDiagnostic(err))
+	}
 	if probe.attempts != 2 {
 		t.Fatalf("expected exactly one push attempt per publication, got %d", probe.attempts)
-	}
-	if err != nil || published == merged {
-		t.Fatal(published, err)
 	}
 	verified, err := endpoint.Read(ctx)
 	if err != nil {
@@ -195,8 +220,48 @@ func TestOfficialMirrorResolveKeepsIndependentChanges(t *testing.T) {
 	if !strings.Contains(dump, `"name":"empty/nested/"`) {
 		t.Fatal("publishing the Git snapshot removed a native empty directory")
 	}
+	t.Log("stock Lore recovered the stage from the approved remote and published the verified candidate once")
 	checkScheduledGitLoreMirror(t, f, endpoint, db, seed.OutsiderID, "")
 
+}
+
+func coldMirrorStageBinary(t *testing.T, native, revision string) string {
+	t.Helper()
+	// Simulate a checkout whose immutable cache became cold after its
+	// working files and pin were verified. The wrapper changes only this
+	// test's disposable clone, then runs the actual Epic binary.
+	quotedNative := "'" + strings.ReplaceAll(native, "'", "'\"'\"'") + "'"
+	wrapper := filepath.Join(t.TempDir(), "cold-stage-lore")
+	script := `#!/bin/sh
+set -eu
+for arg do
+  if [ "$arg" = stage ]; then
+    test -d .lore/immutable/index
+    test -d .lore/immutable/index/` + revision[:2] + `
+    mkdir .lore/immutable-cold-test
+    # Keep the pinned revision itself. A dry-run identifies one missing
+    # child object without staging or modifying the other shards.
+    found=no
+    for shard in .lore/immutable/index/??; do
+      [ "${shard##*/}" != "` + revision[:2] + `" ] || continue
+      mv "$shard" .lore/immutable-cold-test/
+      ` + quotedNative + ` --json --offline --dry-run --no-gc --non-interactive stage --force --case rename . > .lore/cold-test.json 2>&1 || :
+      if grep -q '"errorCode":80' .lore/cold-test.json; then
+        found=yes
+        break
+      fi
+      mv ".lore/immutable-cold-test/${shard##*/}" .lore/immutable/index/
+    done
+    [ "$found" = yes ]
+    break
+  fi
+done
+exec ` + quotedNative + ` "$@"
+`
+	if err := os.WriteFile(wrapper, []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	return wrapper
 }
 
 type mirrorPushReceiptFixture struct {

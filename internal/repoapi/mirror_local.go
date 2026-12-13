@@ -10,6 +10,10 @@ import (
 	"github.com/Open-VCS/SourceLab/internal/mirrorjob"
 )
 
+type mirrorReadEnvironmentProvider interface {
+	MirrorReadEnvironment(string, string) []string
+}
+
 // localMirrorEndpoint never uses the shared browse workspace for a write. The
 // actor is an explicitly configured principal, not a remotely supplied ID.
 type localMirrorEndpoint struct {
@@ -107,9 +111,7 @@ func (e localMirrorEndpoint) pinnedReadWithCleanup(ctx context.Context, repo *re
 	if !filepath.IsAbs(e.workspace) {
 		return mirrorbridge.Snapshot{}, nil, errors.New("local mirror has no job-private snapshot spool")
 	}
-	cli, ok := e.server.lore.(interface {
-		MirrorReadEnvironment(string, string) []string
-	})
+	cli, ok := e.server.lore.(mirrorReadEnvironmentProvider)
 	if !ok {
 		return mirrorbridge.Snapshot{}, nil, errors.New("native mirror streaming reads unavailable")
 	}
@@ -182,7 +184,18 @@ func (e localMirrorEndpoint) Publish(ctx context.Context, expected string, sourc
 	if err != nil || !hasMergeBranch(rows, e.branch, expected) {
 		return "", errors.Join(mirrorjob.ErrLocalCandidateFailed, mirrorbridge.ErrLoreCandidatePinned)
 	}
-	candidate, err := mirrorbridge.LoreCandidateFromSnapshot(ctx, e.binary, dir, expected, source, old, nil)
+	cli, ok := e.server.lore.(mirrorReadEnvironmentProvider)
+	if !ok {
+		return "", errors.New("native mirror staging environment unavailable")
+	}
+	token, err = e.server.accessToken(ctx, e.actor)
+	if err != nil {
+		return "", errors.New("local mirror credential unavailable")
+	}
+	scratch := filepath.Dir(dir)
+	candidate, err := mirrorbridge.LoreCandidateFromSnapshot(ctx, e.binary, dir, expected, source, old, mirrorbridge.LoreCandidateEnvironment{
+		Local: cli.MirrorReadEnvironment(scratch, ""), StageRead: cli.MirrorReadEnvironment(scratch, token),
+	})
 	if err != nil {
 		return "", errors.Join(mirrorjob.ErrLocalCandidateFailed, err)
 	}
