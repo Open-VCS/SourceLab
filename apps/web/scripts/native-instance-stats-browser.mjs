@@ -99,7 +99,17 @@ try {
     await expect(page.getByText('fixture-merge', { exact: true })).toBeVisible();
     await expect(page.getByRole('list', { name: 'Merge queue' }).getByText('Publishing', { exact: true })).toBeVisible();
     await page.getByLabel('Queue', { exact: true }).selectOption('mirrors');
-    await expect(page.getByText('No jobs recorded in this queue.')).toBeVisible();
+    await expect(page.getByText('fixture-mirror', { exact: true })).toBeVisible();
+    const mirrorStatus = page.getByLabel('Status', { exact: true });
+    const apply = page.getByRole('button', { name: 'Apply filters' });
+    await mirrorStatus.selectOption({ label: 'In sync' });
+    await apply.click();
+    await expect(page.getByText('No jobs match these filters.')).toBeVisible();
+    await mirrorStatus.selectOption({
+      label: 'The files were prepared, but native Lore could not stage them. No branch update was attempted.',
+    });
+    await apply.click();
+    await expect(page.getByText('fixture-mirror', { exact: true })).toBeVisible();
     const refreshed = page.waitForResponse((r) => r.url().includes('/admin/background-jobs?queue=mirrors'));
     await page.getByRole('button', { name: 'Refresh jobs' }).click();
     assert.equal((await refreshed).status(), 200);

@@ -321,3 +321,31 @@ func TestBackgroundMergeJobsFilterByExactOutcome(t *testing.T) {
 		}
 	}
 }
+
+func TestBackgroundMirrorJobsFilterByDisplayedOutcome(t *testing.T) {
+	e := newTestEnv(t)
+	admin := e.register("administrator", "admin@example.test", "password-long-enough")
+	orm, err := store.OpenGORMFromDB(e.db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const failed = "local_publish_candidate_lore_stage_failed"
+	for _, row := range []mirrorjob.Job{
+		{ID: "failed", RepositoryID: "repo1", Status: failed, Enabled: true},
+		{ID: "running", RepositoryID: "repo2", Status: failed, Enabled: true, LeaseUntil: time.Now().Add(time.Hour).Unix()},
+		{ID: "disabled", RepositoryID: "repo3", Status: failed},
+		{ID: "legacy", RepositoryID: "repo4", Status: "older_status", Enabled: true},
+	} {
+		if err := orm.Create(&row).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	for state, id := range map[string]string{failed: "failed", "running": "running", "disabled": "disabled", "older_status": "legacy"} {
+		got := e.request(http.MethodGet, "/api/v1/admin/background-jobs?queue=mirrors&state="+state, admin, nil)
+		var q backgroundQueue
+		if got.Code != http.StatusOK || json.Unmarshal(got.Body.Bytes(), &q) != nil ||
+			len(q.Jobs) != 1 || q.Jobs[0].ID != id || q.Jobs[0].State != state {
+			t.Fatalf("filter %s: %d %s", state, got.Code, got.Body)
+		}
+	}
+}
