@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 /**
- * Run all tests: Go, frontend, and preview.
+ * Run all tests: Go, Tear, frontend, and preview.
  * Collects per-test results and prints a summary with failure details at the end.
  */
 
@@ -103,19 +103,16 @@ function plural(n, singular) {
 const suites = [];
 let exitCode = 0;
 
-// Go tests (output tracked as opaque; go test already summarizes failures)
-log('Running Go tests...');
-{
-  const { code } = await runCapture('go', ['test', './...']);
-  suites.push({
-    label: 'Go',
-    code,
-    passed: code === 0 ? 'ok' : 'FAIL',
-    failed: '—',
-    failedTests: [],
-  });
+// These runners already report their own trial or test counts.
+for (const [label, cmd, args] of [
+  ['Go', 'go', ['test', './...']],
+  ['Tear', 'bash', ['scripts/test-tear-mirror.sh']],
+]) {
+  log(`Running ${label} tests...`);
+  const { code } = await runCapture(cmd, args);
+  suites.push({ label, code, passed: code === 0 ? 'ok' : 'FAIL' });
   if (code !== 0) {
-    error(`Go tests failed (exit ${code})`);
+    error(`${label} tests failed (exit ${code})`);
     exitCode = 1;
   }
 }
