@@ -83,6 +83,12 @@
   text-rendering: optimizeLegibility;
 }
 
+.repository-avatar-surface {
+  background: var(--color-surface-3);
+  border: var(--border-width) solid var(--color-line-2);
+  color: var(--color-signal-1);
+}
+
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--color-canvas); }
 button, a { font: inherit; }

@@ -1,4 +1,5 @@
 import { expect, test } from './fixture';
+import { themeToken } from './theme-token';
 
 const repoId = '00000000-0000-4000-8000-000000000040';
 const userId = '00000000-0000-4000-8000-000000000042';
@@ -198,6 +199,15 @@ test('production surface sets and clears the icon in repository General settings
     'src',
     `${iconPath}?v=${hash}`,
   );
+
+  const sidebarIcon = sidebar.locator('.stamp');
+  const headerIcon = page.locator('.project-avatar');
+  for (const colorScheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme });
+    const background = await themeToken(page, 'background-color', '--color-surface-3');
+    await expect(headerIcon).toHaveCSS('background-color', background);
+    await expect(sidebarIcon).toHaveCSS('background-color', background);
+  }
 
   await expect(
     page.getByRole('link', { name: 'source.example.test' }),
