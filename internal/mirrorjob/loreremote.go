@@ -380,7 +380,7 @@ func (e *loreEndpoint) Publish(ctx context.Context, expected string, source mirr
 	if !loreOne(events, "repositoryStatusRevision", &checked) || checked.Revision != expected || checked.Branch != e.remote.Branch {
 		return "", ErrLoreRemoteConflict
 	}
-	result, err := mirrorbridge.LoreCandidateFromSnapshot(ctx, e.binary, dest, expected, source, *base, e.env)
+	result, err := mirrorbridge.LoreCandidateFromSnapshot(ctx, e.binary, dest, expected, source, *base, mirrorbridge.LoreCandidateEnvironment{Local: e.env})
 	if err != nil {
 		return "", err
 	}
