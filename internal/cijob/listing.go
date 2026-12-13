@@ -18,7 +18,7 @@ func RevisionCheckListing(db *gorm.DB, nowUnix int64) *gorm.DB {
 // without exposing the lease or changing the stored attempt.
 func PoolRunListing(db *gorm.DB, nowUnix int64) *gorm.DB {
 	return db.Model(&PoolRun{}).Select(
-		"id, repository_id, branch, revision, attempts, created, finished, executor, os, arch, "+
+		"id, repository_id, branch, revision, attempts, created, finished, executor, os, arch, retry_of, "+
 			listedAttemptState+", "+
 			"CASE WHEN "+expiredAttempt+" THEN '' ELSE runner_id END AS runner_id",
 		nowUnix, nowUnix)

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { cancelManualPipeline, fetchManualPipelineHistory, isPipelinePin, queueManualPipeline, type ManualPipeline } from '$lib/api/ci-pool';
+  import { cancelManualPipeline, fetchManualPipelineHistory, isPipelinePin, queueManualPipeline, retryManualPipeline, type ManualPipeline } from '$lib/api/ci-pool';
   import { executorLabels, parseRunnerTags, type RunnerExecutor } from '$lib/api/shared-ci';
   import { fetchBranchCatalog, fetchBranchTip, type RepositoryBranch } from '$lib/api/lore';
   import { branchName } from '$lib/repositories/branches';
@@ -24,11 +24,13 @@
   let cancelNotice = $state('');
   let confirming = $state('');
   let cancelling = $state('');
+  let retrying = $state('');
   let notice = $state('');
   let historyLoading = $state(true);
   let branchLoading = $state(true);
   let pinLoading = $state(false);
   let submitting = $state(false);
+  const mutating = $derived(submitting || Boolean(cancelling || retrying));
   let reloadBranches = $state(0);
   let lifetime: AbortController | undefined;
   let historyVersion = 0;
@@ -62,6 +64,8 @@
     older = undefined;
     confirming = '';
     cancelling = '';
+    retrying = '';
+    submitting = false;
     cancelError = '';
     cancelNotice = '';
     void refreshRuns(id, controller.signal, '');
@@ -108,17 +112,17 @@
     const controller = new AbortController();
     const id = repoId;
     const timer = window.setInterval(() => {
-      if (!document.hidden && !historyLoading && !submitting && !cancelling) void refreshRuns(id, controller.signal, '', true);
+      if (!document.hidden && !historyLoading && !mutating) void refreshRuns(id, controller.signal, '', true);
     }, 7000);
     return () => { window.clearInterval(timer); controller.abort(); };
   });
 
   function manualRefresh() {
-    if (lifetime) void refreshRuns(repoId, lifetime.signal, before);
+    if (lifetime && !mutating) void refreshRuns(repoId, lifetime.signal, before);
   }
 
   function changeHistory(cursors: string[]) {
-    if (!lifetime || historyLoading || cancelling || submitting) return;
+    if (!lifetime || historyLoading || mutating) return;
     rows = [];
     older = undefined;
     confirming = '';
@@ -131,32 +135,55 @@
   async function run(event: SubmitEvent) {
     event.preventDefault();
     const current = lifetime;
-    if (!current || !ready || !canRun || submitting || branchLoading) return;
+    if (!current || !ready || !canRun || mutating || branchLoading) return;
     submitting = true;
     runError = '';
     notice = '';
     try {
       const result = await queueManualPipeline({ repositoryId: repoId, branchId: ready.branchId, pin: ready.revision, signal: current.signal, tags: parseRunnerTags(tagsText), executor: executor || undefined });
       if (current.signal.aborted) return;
-      historyVersion++;
-      historyLoading = false;
-      if (before) {
-        historyCursors = [''];
-        older = undefined;
-        rows = [result];
-      } else {
-        rows = [result, ...rows.filter((item) => item.id !== result.id)].slice(0, 30);
-      }
-      notice = 'Pipeline queued.';
-      void refreshRuns(repoId, current.signal, '', true);
+      showQueuedRun(result, current, 'Pipeline queued.');
     } catch (cause) {
       if (!current.signal.aborted) runError = cause instanceof Error ? cause.message : 'Could not queue pipeline.';
     } finally { if (!current.signal.aborted) submitting = false; }
   }
 
+  function showQueuedRun(result: ManualPipeline, controller: AbortController, message: string) {
+    historyVersion++;
+    historyLoading = false;
+    if (before) {
+      historyCursors = [''];
+      older = undefined;
+      rows = [result];
+    } else {
+      rows = [result, ...rows.filter((item) => item.id !== result.id)].slice(0, 30);
+    }
+    notice = message;
+    void refreshRuns(repoId, controller.signal, '', true);
+  }
+
+  async function retry(item: ManualPipeline) {
+    const current = lifetime;
+    if (!current || !canRun || mutating || item.repository_id !== repoId ||
+        (item.state !== 'failure' && item.state !== 'cancelled')) return;
+    retrying = item.id;
+    notice = '';
+    cancelNotice = '';
+    cancelError = '';
+    confirming = '';
+    try {
+      const result = await retryManualPipeline(item, current.signal);
+      if (!current.signal.aborted) showQueuedRun(result, current, 'Retry queued at the original Lore revision.');
+    } catch (cause) {
+      if (!current.signal.aborted) cancelError = cause instanceof Error ? cause.message : 'Could not retry pipeline.';
+    } finally {
+      if (!current.signal.aborted) retrying = '';
+    }
+  }
+
   async function cancel(item: ManualPipeline) {
     const current = lifetime;
-    if (!current || cancelling || submitting || confirming !== item.id) return;
+    if (!current || mutating || confirming !== item.id) return;
     cancelling = item.id;
     cancelError = '';
     cancelNotice = '';
@@ -196,7 +223,6 @@
     {#if branchError}<p role="alert">{branchError}</p>{/if}
     {#if pinError}<p role="alert">{pinError}</p>{/if}
     {#if runError}<p role="alert">{runError}</p>{/if}
-    {#if notice}<p role="status">{notice}</p>{/if}
     {#if !canRun}
       <p>Running a pipeline requires an active, managed Lore repository.</p>
     {:else if branchLoading}
@@ -214,7 +240,7 @@
           </select></label>
           <label>Runner tags (optional) <input bind:value={tagsText} aria-describedby="pipeline-runner-tags-help" disabled={submitting} /></label>
           <p class="pool-help" id="pipeline-runner-tags-help">Separate tags with commas. Tags are case-sensitive, and a runner must match all requested tags. Legacy runners cannot take tagged jobs or jobs with an executor filter.</p>
-          <button type="submit" disabled={!ready || submitting || Boolean(cancelling) || Boolean(branchError)}>{submitting ? 'Queuing…' : 'Run pipeline'}</button>
+          <button type="submit" disabled={!ready || mutating || Boolean(branchError)}>{submitting ? 'Queuing…' : 'Run pipeline'}</button>
         </form>
         {#if pinLoading}<p role="status">Verifying the selected Lore revision…</p>{/if}
         {#if ready}<p>Exact revision: <code>{ready.revision}</code></p>{/if}
@@ -227,6 +253,7 @@
 <SettingsSection id="pipeline-history" title="Pipeline history">
   <div class="pool-content">
     <p>Showing up to 30 runs per page. The newest page refreshes while it has queued or running pipelines.</p>
+    {#if notice}<p role="status">{notice}</p>{/if}
     {#if historyError}<p role="alert">{historyError}</p>{/if}
     {#if cancelError}<p role="alert">{cancelError}</p>{/if}
     {#if cancelNotice}<p role="status">{cancelNotice}</p>{/if}
@@ -240,21 +267,26 @@
               <a href={revisionHref(item)} aria-label={`Open revision ${item.revision}`}><code>{item.revision.slice(0, 12)}</code></a>
               <span class="pool-detail">Queued {date.format(new Date(item.created_at * 1000))} · Attempts {item.attempts}</span>
               {#if item.executor}<span class="pool-detail">Executor: {executorLabels[item.executor]}</span>{/if}
+              {#if item.retry_of}<span class="pool-detail">Retry of <code title={item.retry_of}>{item.retry_of.slice(0, 8)}</code></span>{/if}
               {#if item.finished_at}<span class="pool-detail">Finished {date.format(new Date(item.finished_at * 1000))}</span>{/if}
             </div>
             <div class="pool-actions">
               <span class={`pool-state pool-state--${item.state}`}>{states[item.state]}</span>
               {#if item.state === 'queued' || item.state === 'running'}
                 {#if confirming === item.id}
-                  <button type="button" disabled={Boolean(cancelling) || submitting} onclick={() => void cancel(item)}>
+                  <button type="button" disabled={mutating} onclick={() => void cancel(item)}>
                     {cancelling === item.id ? 'Cancelling…' : 'Confirm cancellation'}
                   </button>
                   <button type="button" disabled={Boolean(cancelling)} onclick={() => { confirming = ''; }}>Keep pipeline</button>
                 {:else}
-                  <button type="button" disabled={Boolean(cancelling) || submitting} onclick={() => { confirming = item.id; }}>
+                  <button type="button" disabled={mutating} onclick={() => { confirming = item.id; }}>
                     Cancel pipeline
                   </button>
                 {/if}
+              {:else if canRun && (item.state === 'failure' || item.state === 'cancelled')}
+                <button type="button" disabled={mutating} onclick={() => void retry(item)}>
+                  {retrying === item.id ? 'Retrying…' : 'Retry pipeline'}
+                </button>
               {/if}
             </div>
           </li>
@@ -263,13 +295,13 @@
     {:else if !historyLoading && !historyError}
       <p>{before ? 'No older pipelines are retained.' : 'No pipelines have run yet.'}</p>
     {/if}
-    <div class="pool-actions"><button type="button" disabled={historyLoading || Boolean(cancelling)} onclick={manualRefresh}>Refresh pipelines</button></div>
+    <div class="pool-actions"><button type="button" disabled={historyLoading || mutating} onclick={manualRefresh}>Refresh pipelines</button></div>
     {#if before || older}
       <nav class="pool-actions" aria-label="Pipeline history pages">
-        <button type="button" disabled={!before || historyLoading || Boolean(cancelling) || submitting}
+        <button type="button" disabled={!before || historyLoading || mutating}
           onclick={() => changeHistory(historyCursors.slice(0, -1))}>Newer pipelines</button>
         <span class="pool-detail">Page {historyCursors.length}</span>
-        <button type="button" disabled={!older || historyLoading || Boolean(cancelling) || submitting}
+        <button type="button" disabled={!older || historyLoading || mutating}
           onclick={() => { if (older) changeHistory([...historyCursors, older]); }}>Older pipelines</button>
       </nav>
     {/if}
