@@ -656,9 +656,12 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 	if err != nil {
 		return err
 	}
-	sharedConfig, err := instanceconfig.LoreSharedPort(cfg.configuration.Values())
-	if err != nil {
-		return err
+	var sharedConfig *instanceconfig.LoreSharedPortConfig
+	if cfg.configuration != nil {
+		sharedConfig, err = instanceconfig.LoreSharedPort(cfg.configuration.Values())
+		if err != nil {
+			return err
+		}
 	}
 	internalAuth, err := startInternalAuthWithSharedPort(loreConfig.DataRoot, endpoints, authService, cfg.configuration, sharedConfig)
 	if err != nil {
