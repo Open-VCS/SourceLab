@@ -22,7 +22,11 @@ const wikiPageLimit = 200
 var wikiPathSegment = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9 _.-]{0,95}$`)
 
 func validWikiPageName(name string) bool {
-	if len(name) > 240 || path.Ext(name) != ".md" {
+	return path.Ext(name) == ".md" && validWikiLiteralPath(name)
+}
+
+func validWikiLiteralPath(name string) bool {
+	if len(name) > 240 {
 		return false
 	}
 	for _, segment := range strings.Split(name, "/") {

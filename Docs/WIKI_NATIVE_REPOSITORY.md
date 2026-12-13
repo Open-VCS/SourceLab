@@ -15,6 +15,16 @@ but prevents pushes; disabling a binding denies access without deleting data.
 A parent with a bound wiki cannot be deleted through the repository UI, and
 native deletion of a bound wiki is denied.
 
+## Wiki attachment downloads
+
+Keep attachments in the native wiki repository. After pushing them with Lore,
+link to them from Markdown with a regular link such as
+`[Reference PDF](assets/Reference%20Guide.pdf)`. Downloads inherit the parent's
+read permissions and are served as files, not embedded previews. The browser
+supports regular visible files up to 16 MiB; use a native clone for larger
+files. If the wiki changed after opening the page, refresh it before retrying
+the download.
+
 ## Creating and editing wiki pages
 
 An administrator can open the parent repository's **Wiki** tab and publish
@@ -41,10 +51,9 @@ If the index is incomplete, a known page still has a direct link, such as
 `/studio/game/wiki?page=Guides%2FSet+up.md`. Paths accepted by the browser use
 letters, numbers, spaces, underscores, dots and hyphens. Use ordinary relative
 Markdown links, such as `[Setup](Guides/Set%20up.md#linux)` from Home or
-`[Home](../Home.md)` from inside `Guides/`. These open the latest wiki pages;
-relative links to non-page attachments are not supported. Hidden paths are
-not listed. Create additional pages in stock Lore; browser creation beyond
-Home and wiki history are not available yet.
+`[Home](../Home.md)` from inside `Guides/`. These open the latest wiki pages.
+Hidden paths are not listed. Additional page paths are native Lore Markdown
+files.
 
 The disposable integration tests use official Lore, verify exact first-page
 bytes and live native edits, reject adoption on a name collision, and exercise

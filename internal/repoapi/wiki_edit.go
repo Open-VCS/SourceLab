@@ -8,7 +8,6 @@ import (
 	"log"
 	"net/http"
 	"os"
-	"path"
 	"path/filepath"
 	"strings"
 	"unicode/utf8"
@@ -107,47 +106,8 @@ func (s *Server) wikiPosition(ctx context.Context, binding repositorywiki.Bindin
 }
 
 func (s *Server) checkWikiPageFile(ctx context.Context, workspace, token, loreID, revision, page string) error {
-	events, err := s.runMirrorLore(ctx, workspace, token, false, "--remote", "repository", "dump", "--max-depth", "1", "--path", page, "--revision", revision)
-	if err != nil {
-		return &apiError{http.StatusNotFound, "wiki page not found at this revision"}
-	}
-	var found, verified, ended bool
-	missing := &apiError{http.StatusNotFound, "wiki page not found at this revision"}
-	for _, event := range events {
-		switch event.TagName {
-		case "repositoryDumpBegin":
-			var pin struct{ Repository, Revision string }
-			if verified || json.Unmarshal(event.Data, &pin) != nil || pin.Repository != loreID || pin.Revision != revision {
-				return missing
-			}
-			verified = true
-		case "repositoryStateDumpNode":
-			var item struct {
-				loreDumpNode
-				Size *uint64
-			}
-			// Stock Lore reports just the basename when --path selects
-			// one file. Only accept a single node from that exact query.
-			if !verified || ended || found || json.Unmarshal(event.Data, &item) != nil ||
-				strings.TrimSuffix(item.Name, "/") != path.Base(page) {
-				return missing
-			}
-			if !strings.HasPrefix(item.TypeData, "addr ") || item.Name != path.Base(page) ||
-				item.Size == nil || item.Flags&^uint32(0x5) != 0 || item.Mode > 0x1fff {
-				return &apiError{http.StatusUnsupportedMediaType, "wiki page is not a regular file"}
-			}
-			if *item.Size > maxWikiHomeBytes {
-				return &apiError{http.StatusRequestEntityTooLarge, "wiki page exceeds the 256 KiB web limit"}
-			}
-			found = true
-		case "repositoryDumpEnd":
-			ended = verified
-		}
-	}
-	if found && ended {
-		return nil
-	}
-	return missing
+	_, err := s.checkWikiFile(ctx, workspace, token, loreID, revision, page, "page", maxWikiHomeBytes, "256 KiB")
+	return err
 }
 
 func (s *Server) publishWikiPage(ctx context.Context, id, actor, expected, page, markdown string) (string, error) {
