@@ -24,6 +24,8 @@ func configFromManager(manager *instanceconfig.Manager, path string) config {
 		signingKeyPath = filepath.Join(str("security.signing_key_directory"), "lore-signing-key.pem")
 	}
 	return config{
+		databaseMigrationTimeout: time.Duration(manager.Value("database.migration_timeout_seconds").(int64)) * time.Second,
+
 		configuration:      manager,
 		configurationPath:  path,
 		bindAddress:        str("server.bind_address"),
