@@ -110,6 +110,21 @@ expected_version = ''
 # Environment: SOURCELAB_LORE_SHUTDOWN_GRACE_SECONDS.
 shutdown_grace_seconds = 0
 
+# Route TLS by hostname on the native TCP port. Native QUIC stays on UDP. Requires distinct native and authentication hostnames and certificates.
+# Default: false. Restart required: yes.
+# Environment: SOURCELAB_LORE_SHARED_PORT_ENABLED.
+shared_port_enabled = false
+
+# Loopback TCP port for the official Lore server when port sharing is enabled. Never publish this port.
+# Default: 41338. Restart required: yes.
+# Environment: SOURCELAB_LORE_SHARED_PORT_GRPC_PORT.
+shared_port_grpc_port = 41338
+
+# Local HTTPS backend for the shared-port router. Zero lets the OS allocate a loopback port. Never publish this port.
+# Default: 0. Restart required: yes.
+# Environment: SOURCELAB_LORE_SHARED_PORT_AUTH_PORT.
+shared_port_auth_port = 0
+
 [security]
 # Origins permitted for state-changing browser requests. Empty uses the public web URL. Keep this list restricted to trusted SourceLab frontends.
 # Default: []. Restart required: yes.
@@ -224,6 +239,17 @@ internal_tls_ca_file = ''
 # Default: '/etc/ssl/certs/ca-certificates.crt'. Restart required: yes.
 # Environment: SSL_CERT_FILE.
 system_ca_file = '/etc/ssl/certs/ca-certificates.crt'
+
+# Mounted PEM containing the HTTPS authentication hostname's certificate and intermediates.
+# Default: ''. Restart required: yes.
+# Environment: SOURCELAB_LORE_SHARED_AUTH_CERT_FILE.
+lore_shared_auth_cert_file = ''
+
+# Mounted private key matching the authentication certificate.
+# Default: ''. Restart required: yes.
+# Sensitive: prefer an environment variable or a mounted secret file.
+# Environment: SOURCELAB_LORE_SHARED_AUTH_KEY_FILE.
+lore_shared_auth_key_file = ''
 
 [authentication]
 # Allow self-service accounts to register. Keep enabled until the first administrator account is created.

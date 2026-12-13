@@ -227,6 +227,9 @@ type Config struct {
 	BindHost string
 	// PublicPort is the TCP gRPC and UDP QUIC port.
 	PublicPort uint16
+	// LoopbackGRPCPort moves TCP gRPC off the public port while leaving
+	// QUIC on the existing public host and UDP port. Zero keeps the default.
+	LoopbackGRPCPort uint16
 	// HealthPort is the TCP HTTP health port.
 	HealthPort uint16
 	// PublicURL is the externally advertised native Lore endpoint. Its scheme
@@ -431,7 +434,18 @@ func (c Config) ClientHost() string {
 
 // GRPCAddress returns host:port for the public gRPC listener.
 func (c Config) GRPCAddress() string {
-	return net.JoinHostPort(c.ClientHost(), strconv.Itoa(int(c.PublicPort)))
+	host, port := c.grpcHostPort()
+	if c.LoopbackGRPCPort == 0 {
+		host = c.ClientHost()
+	}
+	return net.JoinHostPort(host, strconv.Itoa(int(port)))
+}
+
+func (c Config) grpcHostPort() (string, uint16) {
+	if c.LoopbackGRPCPort != 0 {
+		return "127.0.0.1", c.LoopbackGRPCPort
+	}
+	return c.BindHost, c.PublicPort
 }
 
 // QUICAddress returns host:port for the public QUIC listener.
