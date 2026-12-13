@@ -228,3 +228,45 @@ test('production surface keeps the selected issue when an earlier detail respons
     releaseFirst();
   }
 });
+
+for (const width of [390, 1440]) {
+  test(`uses a pinned native issue template without replacing a draft at ${width}px`, async ({ page }, info) => {
+    test.skip(info.project.name !== 'preview', 'The browser test intercepts API responses.');
+    await page.setViewportSize({ width, height: 850 });
+    await page.emulateMedia({ colorScheme: width === 390 ? 'dark' : 'light' });
+    const payloads = await mockIssueApi(page, false);
+    const pin = 'a'.repeat(64);
+    const source = '## Repro steps\n\n- \n\n## Expected behaviour';
+    await page.route(`${api}/branch-catalog`, (route) => route.fulfill({
+      json: { default_id: 'native-default', can_publish: false, branches: [
+        { id: 'other', name: 'elsewhere', category: '', current: true, revision: 'b'.repeat(64) },
+        { id: 'native-default', name: 'main', category: '', current: false, revision: pin },
+      ] },
+    }));
+    await page.route(`${api}/file?*`, (route) => {
+      const params = new URL(route.request().url()).searchParams;
+      expect(params.get('path')).toBe('ISSUE_TEMPLATE.md');
+      expect(params.get('revision')).toBe(pin);
+      return route.fulfill({ json: { path: 'ISSUE_TEMPLATE.md', revision: pin, content: source, is_binary: false } });
+    });
+    const modal = width === 390;
+    await page.goto(`${repositoryPath}/issues${modal ? '' : '/new'}`);
+    if (modal) await page.getByRole('link', { name: 'New issue' }).click();
+    const composer = modal ? page.getByRole('dialog', { name: 'New issue' }) : page.getByRole('region', { name: 'Issue composer' });
+    const description = composer.getByRole('textbox', { name: 'Description' });
+    const action = composer.getByRole('button', { name: 'Use issue template' });
+    await expect(action).toBeEnabled();
+    await expect(description).toHaveValue('');
+    await description.fill('My existing draft');
+    await expect(action).toBeDisabled();
+    await expect(description).toHaveValue('My existing draft');
+    await description.fill('');
+    await action.click();
+    await expect(description).toHaveValue(source);
+    await composer.getByRole('textbox', { name: 'Title' }).fill('Template test');
+    await composer.getByRole('button', { name: 'Create issue' }).click();
+    await expect(composer.getByRole('alert')).toHaveText('Try again shortly');
+    await expect(description).toHaveValue(source);
+    expect(payloads).toEqual([{ title: 'Template test', body: source }]);
+  });
+}
