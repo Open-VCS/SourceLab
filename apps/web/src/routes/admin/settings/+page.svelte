@@ -69,6 +69,7 @@
   function title(text: string): string {
     if (text === 'preview_plugins') return 'Plugins';
     if (text === 'teams') return 'Teams';
+    if (text === 'ci') return 'Runner dispatch';
     if (text === 'smtp') return 'SMTP';
     if (text === 'lore_storage') return 'Lore repository storage';
     if (text === 'registry') return 'Container registry';
