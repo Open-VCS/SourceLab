@@ -60,10 +60,10 @@ let currentAuthState: AuthSnapshot = {
 let mocksInstalled = false;
 
 const loadPage = async (
-  fetchRepositoryByOwnerAndSlug: ReturnType<typeof vi.fn>,
-  fetchHistory: ReturnType<typeof vi.fn>,
-  fetchReadme: ReturnType<typeof vi.fn>,
-  fetchTree: ReturnType<typeof vi.fn>,
+  fetchRepositoryByOwnerAndSlug: typeof fetchRepositoryMock,
+  fetchHistory: typeof fetchHistoryMock,
+  fetchReadme: typeof fetchReadmeMock,
+  fetchTree: typeof fetchTreeMock,
   auth: AuthSnapshot = { status: 'authenticated', isAuthenticated: true },
   query = '',
 ) => {
