@@ -159,6 +159,13 @@ jobs:
           export SOURCELAB_TEST_ISSUE_PAGINATION_BROWSER="$PWD/apps/web/scripts/native-repository-issue-pagination-browser.mjs"
           go test -count=1 -v -run '^TestRepositoryIssuePaginationBrowser$' ./cmd/sourcelab
 
+      - name: Real SourceLab administration browser tests
+        working-directory: .
+        run: |
+          export SOURCELAB_TEST_INSTANCE_STATS_WEB="$PWD/apps/web/build"
+          export SOURCELAB_TEST_INSTANCE_STATS_BROWSER="$PWD/apps/web/scripts/native-instance-stats-browser.mjs"
+          go test -count=1 -v -run '^TestInstanceStatsBrowser$' ./cmd/sourcelab
+
   lore-integration:
     name: Official Lore integration
     runs-on: ubuntu-24.04
