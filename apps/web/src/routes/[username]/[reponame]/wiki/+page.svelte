@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
   import { createWikiHome, getWikiPage, setWikiEnabled, updateWikiPage, type WikiHome } from '$lib/api/repository-wiki';
@@ -6,7 +7,7 @@
   import MarkdownComposer from '$lib/components/MarkdownComposer.svelte';
   import MarkdownView from '$lib/components/MarkdownView.svelte';
   import SettingsPanel from '$lib/components/SettingsPanel.svelte';
-  import { wikiMarkdownLink } from '$lib/repositories/wiki-markdown';
+  import { validWikiPagePath, wikiMarkdownLink } from '$lib/repositories/wiki-markdown';
   import { useRepositoryWorkspace } from '$lib/repositories/workspace.svelte';
 
   initialiseAuth();
@@ -15,6 +16,9 @@
   let id = $state('');
   let markdown = $state('');
   let editingRevision = $state('');
+  let creatingPage = $state(false);
+  let newPage = $state('');
+  const newPageValid = $derived(validWikiPagePath(newPage) && newPage.toLowerCase() !== 'home.md');
   const draftIsStale = $derived(Boolean(editingRevision && home?.revision !== editingRevision));
   let error = $state('');
   let notice = $state('');
@@ -34,7 +38,7 @@
   }
 
   const relativeLink = $derived.by(() => {
-    const file = selected;
+    const file = creatingPage && newPageValid ? newPage : selected;
     const route = wikiRoute;
     return (href: string) => wikiMarkdownLink(href, file, (target) => wikiLink(target, route));
   });
@@ -46,6 +50,8 @@
     id = '';
     markdown = '';
     editingRevision = '';
+    creatingPage = false;
+    newPage = '';
     error = '';
     notice = '';
     saving = false;
@@ -109,10 +115,22 @@
     notice = '';
   }
 
+  function beginCreatePage() {
+    if (!home?.can_edit || home.state !== 'active' || saving) return;
+    creatingPage = true;
+    newPage = '';
+    markdown = '';
+    editingRevision = home.revision;
+    error = '';
+    notice = '';
+  }
+
   function discardEdit() {
     if (saving) return;
     markdown = '';
     editingRevision = '';
+    creatingPage = false;
+    newPage = '';
     error = '';
   }
 
@@ -121,6 +139,12 @@
     const expected = editingRevision;
     if (saving || !id || !markdown.trim() ||
       (expected ? !home?.can_edit || draftIsStale : !home?.can_create)) return;
+    const create = creatingPage;
+    const target = create ? newPage : selected;
+    if (create && !newPageValid) {
+      error = 'Enter an unused Markdown path such as Guides/Build.md.';
+      return;
+    }
     if (new TextEncoder().encode(markdown).length > 256 * 1024) {
       error = 'Your wiki page must be at most 256 KiB.';
       return;
@@ -130,11 +154,17 @@
     saving = true;
     error = '';
     try {
-      if (expected) await updateWikiPage(repo, selected, markdown, expected);
+      if (expected) await updateWikiPage(repo, target, markdown, expected, create);
       else await createWikiHome(repo, markdown);
       if (context !== who) return;
       markdown = '';
       editingRevision = '';
+      creatingPage = false;
+      newPage = '';
+      if (create) {
+        await goto(wikiLink(target));
+        return;
+      }
       await refresh(repo);
       if (context === who && home?.state === 'active') notice = expected ? (selected === 'Home.md' ? 'Wiki home updated.' : 'Wiki page updated.') : 'Wiki home published.';
     } catch (cause) {
@@ -169,7 +199,11 @@
     <SettingsPanel heading="wiki-home-heading" title={pageTitle}>
       {#if editingRevision}
         <form onsubmit={save}>
-          <MarkdownComposer bind:value={markdown} label={`${pageTitle} page Markdown`} disabled={saving} {relativeLink} />
+          {#if creatingPage}
+            <label>Page path <input bind:value={newPage} placeholder="Guides/Build.md" maxlength="240" required spellcheck={false} disabled={saving} /></label>
+            <p>Use a relative path ending in .md. Folders are created as needed.</p>
+          {/if}
+          <MarkdownComposer bind:value={markdown} label={creatingPage ? 'New page Markdown' : `${pageTitle} page Markdown`} disabled={saving} {relativeLink} />
           {#if draftIsStale}
             <p role="status">A newer revision is available. Review it before applying your draft.</p>
             <details>
@@ -183,8 +217,8 @@
             </details>
           {/if}
           <div class="wiki-actions">
-            <button type="submit" disabled={saving || draftIsStale || !home.can_edit || !markdown.trim()}>{saving ? 'Saving…' : 'Save changes'}</button>
-            <button type="button" disabled={saving} onclick={discardEdit}>Cancel editing</button>
+            <button type="submit" disabled={saving || draftIsStale || !home.can_edit || !markdown.trim() || (creatingPage && !newPageValid)}>{saving ? 'Saving…' : creatingPage ? 'Create page' : 'Save changes'}</button>
+            <button type="button" disabled={saving} onclick={discardEdit}>{creatingPage ? 'Cancel new page' : 'Cancel editing'}</button>
           </div>
         </form>
       {:else}
@@ -193,7 +227,10 @@
       <div class="wiki-actions">
         <span title={home.revision}>Revision <code>{home.revision.slice(0, 12)}</code></span>
         <button type="button" disabled={saving} onclick={() => refresh(id)}>Refresh wiki</button>
-        {#if home.can_edit && !editingRevision}<button type="button" disabled={saving} onclick={beginEdit}>Edit {pageTitle}</button>{/if}
+        {#if home.can_edit && !editingRevision}
+          <button type="button" disabled={saving} onclick={beginEdit}>Edit {pageTitle}</button>
+          <button type="button" disabled={saving} onclick={beginCreatePage}>New page</button>
+        {/if}
         {#if home.can_manage && !editingRevision}<button type="button" disabled={saving} onclick={() => changeWikiAccess(false)}>Disable wiki</button>{/if}
       </div>
       {#if home.lore_url}

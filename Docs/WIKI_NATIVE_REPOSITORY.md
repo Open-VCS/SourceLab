@@ -43,8 +43,12 @@ letters, numbers, spaces, underscores, dots and hyphens. Use ordinary relative
 Markdown links, such as `[Setup](Guides/Set%20up.md#linux)` from Home or
 `[Home](../Home.md)` from inside `Guides/`. These open the latest wiki pages;
 relative links to non-page attachments are not supported. Hidden paths are
-not listed. Create additional pages in stock Lore; browser creation beyond
-Home and wiki history are not available yet.
+not listed. Repository writers can use **New page** and enter a path such as
+`Guides/Build/Windows.md`. The browser saves only if the exact native revision
+has not changed and the path is unused, including alternate letter case. A tree
+with more than 4,096 entries is too large to prove path availability through
+this web flow; add the page using stock Lore in that case. Wiki history is not
+yet available in the browser.
 
 The disposable integration tests use official Lore, verify exact first-page
 bytes and live native edits, reject adoption on a name collision, and exercise
