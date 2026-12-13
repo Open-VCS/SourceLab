@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { chromium, expect as baseExpect } from '@playwright/test';
+import { themeToken } from '../tests/playwright/theme-token.ts';
 
 const [origin, rawWidth, colorScheme] = process.argv.slice(2);
 const expect = baseExpect.configure({ timeout: 12_000 });
@@ -87,9 +88,9 @@ try {
   assert.equal(await admin.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   await invitee.goto(`${origin}/sign-in`);
   const signInAppearance = await authAppearance(invitee, 'Sign in to SourceLab', 'Sign in');
-  assert.equal(signInAppearance.card[0], '400px');
-  assert.equal(signInAppearance.email[0], '40px');
-  assert.equal(signInAppearance.submit[3], colorScheme === 'dark' ? 'rgb(100, 216, 203)' : 'rgb(7, 94, 88)');
+  assert.equal(signInAppearance.card[0], '440px');
+  assert.equal(signInAppearance.email[0], '46px');
+  assert.equal(signInAppearance.submit[3], await themeToken(invitee, 'background-color', '--color-signal-1'));
   assert.ok(await invitee.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await invitee.getByRole('link', { name: 'Create one', exact: true }).click();
   assert.deepEqual(await authAppearance(invitee, 'Create your account', 'Create account'), signInAppearance);

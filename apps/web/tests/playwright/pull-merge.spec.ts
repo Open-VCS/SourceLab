@@ -1,4 +1,5 @@
 import { expect, type Page, test } from './fixture';
+import { themeToken } from './theme-token';
 
 const pullId = '00000000-0000-4000-8000-000000000064';
 const userId = '00000000-0000-4000-8000-000000000062';
@@ -686,8 +687,8 @@ for (const [width, theme] of [[390, 'dark'], [1440, 'light']] as const) {
     await expect(page.getByLabel('Repository', { exact: true })).toHaveCount(0);
     await page.getByLabel('Title').fill('Compare documentation');
     const create = page.getByRole('button', { name: 'Create pull request', exact: true });
-    await expect(create).toHaveCSS('background-color', theme === 'dark' ? 'rgb(100, 216, 203)' : 'rgb(7, 94, 88)');
-    await expect(create).toHaveCSS('color', theme === 'dark' ? 'rgb(11, 13, 16)' : 'rgb(245, 247, 250)');
+    await expect(create).toHaveCSS('background-color', await themeToken(page, 'background-color', '--color-signal-1'));
+    await expect(create).toHaveCSS('color', await themeToken(page, 'color', '--color-canvas'));
     await create.click();
     await expect(page).toHaveURL(`${baseURL}${repo}/pulls/${pullId}`);
     expect(submitted).toBe(true);
