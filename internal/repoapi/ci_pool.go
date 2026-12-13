@@ -81,6 +81,7 @@ func (s *Server) registerCIPool(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE "+runner+"/{runner_id}", s.revokeCIPoolRunner)
 	const run = "/api/v1/repos/{repo_id}/ci-pipelines"
 	mux.HandleFunc("GET "+run, s.listCIPoolRuns)
+	mux.HandleFunc("GET "+run+"/history", s.listCIPoolRunHistory)
 	mux.HandleFunc("POST "+run, s.createCIPoolRun)
 	mux.HandleFunc("POST "+run+"/{run_id}/cancel", s.cancelCIPoolRun)
 }
@@ -202,26 +203,6 @@ func (s *Server) revokeCIPoolRunner(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
-}
-
-func (s *Server) listCIPoolRuns(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Cache-Control", "private, no-store")
-	repo, _, ok := s.loadAdminRepository(w, r)
-	if !ok {
-		return
-	}
-	rows := make([]cijob.PoolRun, 0)
-	query := cijob.PoolRunListing(statusDB(s.orm, r.Context()), time.Now().Unix())
-	if err := query.Where("repository_id=?", repo.ID).
-		Order("created DESC,id DESC").Find(&rows).Error; err != nil {
-		fail(w, r, http.StatusServiceUnavailable, "could not list manual pipelines")
-		return
-	}
-	views := make([]ciPoolRunView, len(rows))
-	for i, row := range rows {
-		views[i] = ciPoolRunFrom(row)
-	}
-	writeJSON(w, http.StatusOK, views)
 }
 
 // Cancel the queue entry and revoke its lease in the same transaction. A
