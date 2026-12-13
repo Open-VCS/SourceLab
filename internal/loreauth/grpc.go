@@ -149,6 +149,9 @@ func (s *Service) handleRebac(ctx context.Context, r *http.Request, method strin
 	}
 	switch method {
 	case "CreateResource", "DeleteResource":
+		if s.readOnly {
+			return nil, rpcErrorf(grpcPermissionDenied, "this instance is read-only")
+		}
 		if identity.ResourceID != "" || identity.Scopes != ScopeReadWrite {
 			return nil, rpcErrorf(grpcPermissionDenied, "repository mutation requires lore:write")
 		}
@@ -264,7 +267,7 @@ func (s *Service) handleCheckUserPermission(ctx context.Context, r *http.Request
 		if err != nil {
 			return nil, rpcErrorf(grpcInternal, "repository authorization failed")
 		}
-		permissions = effectivePermissions(identity, permissions)
+		permissions = s.effectivePermissions(identity, permissions)
 		if len(permissions) == 0 {
 			continue
 		}
@@ -294,7 +297,7 @@ func (s *Service) handleLookupUserPermissions(ctx context.Context, r *http.Reque
 	}
 	var response []byte
 	for _, grant := range grants {
-		if permissions := effectivePermissions(identity, grant.Permissions); len(permissions) != 0 {
+		if permissions := s.effectivePermissions(identity, grant.Permissions); len(permissions) != 0 {
 			response = appendProtoBytes(response, 1, encodeResourcePermission(grant.ResourceID, permissions))
 		}
 	}
@@ -405,13 +408,14 @@ func (s *Service) handleGetProviderUserID(ctx context.Context, r *http.Request, 
 	return response, nil
 }
 
-// effectivePermissions returns the Lore actions the caller may actually use:
-// the intersection of the repository grant with the token's persisted scope
-// set. A read-only scope can only ever preserve "read"; the full write scope
-// preserves the grant verbatim. For the write scope the returned slice aliases
-// permissions (it is borrowed, not copied), so callers must not mutate it. An
-// empty result means every grant was filtered out.
-func effectivePermissions(identity Identity, permissions []string) []string {
+// effectivePermissions intersects the verified repository grant with the
+// token's persisted scope and the instance policy. A read-only scope can only
+// preserve "read". Unrestricted write scope borrows the grant verbatim;
+// callers must not modify it. An empty result denies the resource.
+func (s *Service) effectivePermissions(identity Identity, permissions []string) []string {
+	if s.readOnly && identity.Scopes == ScopeReadWrite {
+		identity.Scopes = ScopeRead
+	}
 	switch identity.Scopes {
 	case ScopeReadWrite:
 		return permissions
@@ -430,7 +434,7 @@ func (s *Service) requireRead(ctx context.Context, identity Identity, resourceID
 	if err != nil {
 		return rpcErrorf(grpcInternal, "repository authorization failed")
 	}
-	for _, permission := range effectivePermissions(identity, permissions) {
+	for _, permission := range s.effectivePermissions(identity, permissions) {
 		if permission == "read" {
 			return nil
 		}

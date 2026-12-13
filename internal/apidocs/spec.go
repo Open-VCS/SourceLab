@@ -1163,6 +1163,7 @@ const openAPISpecJSON = `{
         "properties": {
           "minimum_password_length": { "type": "integer", "minimum": 8, "maximum": 128, "description": "Minimum Unicode code points for newly written local passwords." },
           "name": { "type": "string", "description": "Public name of this SourceLab instance." },
+          "read_only": { "type": "boolean", "description": "Whether the running instance permits browsing and sign-in but blocks repository and collaboration writes." },
           "allow_public_registration": { "type": "boolean" },
           "allow_invitation_registration": { "type": "boolean" },
           "allow_user_public_visibility": { "type": "boolean", "description": "Whether non-instance-administrators may create a public repository or change a private repository to public, subject to existing project and repository permissions." },

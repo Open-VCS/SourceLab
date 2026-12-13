@@ -75,6 +75,9 @@ type Options struct {
 	// CanCreateRepository applies the instance-wide restriction to stock Lore repository creation.
 	// It cannot grant any native right that the token or resource type lacks.
 	CanCreateRepository func(context.Context, string) (bool, error)
+	// ReadOnly limits native repository access to already-authorized reads.
+	// It is set at startup; restart the native server to discard old sessions.
+	ReadOnly bool
 	// Devices persists RFC 8628 device authorizations. It is required for the
 	// device login endpoints; the gRPC and JWKS surfaces work without it.
 	Devices DeviceStore
@@ -115,6 +118,7 @@ type Service struct {
 	users                    UserDirectory
 	repos                    RepositoryAccess
 	canCreateRepository      func(context.Context, string) (bool, error)
+	readOnly                 bool
 	devices                  DeviceStore
 	deviceApprovalAllowed    func() bool
 	deviceCredentialLifetime func() time.Duration
@@ -170,6 +174,7 @@ func New(opts Options) (*Service, error) {
 		users:                    opts.Users,
 		repos:                    opts.Repositories,
 		canCreateRepository:      opts.CanCreateRepository,
+		readOnly:                 opts.ReadOnly,
 		devices:                  opts.Devices,
 		deviceApprovalAllowed:    opts.DeviceApprovalAllowed,
 		deviceCredentialLifetime: opts.DeviceCredentialLifetime,

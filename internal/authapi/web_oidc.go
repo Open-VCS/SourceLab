@@ -241,6 +241,10 @@ func (s *server) webOIDCStart(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, newError(http.StatusBadRequest, "Invalid external authentication request."))
 		return
 	}
+	if in.Action == oidcLink && s.instanceManager.ReadOnlyMode() {
+		WriteError(w, newError(http.StatusForbidden, "This SourceLab instance is read-only."))
+		return
+	}
 	if in.Action == oidcSignIn {
 		if _, err := s.authenticatedSession(r); err == nil {
 			WriteError(w, newError(http.StatusConflict, "Sign out of SourceLab before starting another sign-in."))
@@ -335,6 +339,10 @@ func (s *server) webOIDCCallback(w http.ResponseWriter, r *http.Request) {
 		deny()
 		return
 	}
+	if f.Action == oidcLink && s.instanceManager.ReadOnlyMode() {
+		deny()
+		return
+	}
 	claimed := db.Where("id=? AND binding=? AND pending=FALSE AND expires_unix>?", id, binding, time.Now().Unix()).Delete(&store.WebOIDCFlow{})
 	if claimed.Error != nil || claimed.RowsAffected != 1 {
 		deny()
@@ -416,6 +424,10 @@ func (s *server) webOIDCComplete(w http.ResponseWriter, r *http.Request) {
 	f, err := s.oidcPending(r.Context(), cfg, r)
 	if err != nil {
 		writeTOTPError(w, err)
+		return
+	}
+	if f.Action == oidcLink && s.instanceManager.ReadOnlyMode() {
+		WriteError(w, newError(http.StatusForbidden, "This SourceLab instance is read-only."))
 		return
 	}
 	in, err := oidcRequestBody(w, r)

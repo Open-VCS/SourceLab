@@ -58,6 +58,9 @@ func registryTokenRealm(issuer *ociregistry.Issuer, db *sql.DB, manager *instanc
 		if err != nil {
 			return principal, err
 		}
+		if manager.ReadOnlyMode() {
+			principal.MayPush = false
+		}
 		policy := manager.WebPolicy()
 		if policy.Required {
 			accepted, err := authapi.HasWebPolicyAcceptance(ctx, orm, principal.UserID, policy.Revision)

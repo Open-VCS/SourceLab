@@ -3,6 +3,11 @@
 config_version = 2
 
 [instance]
+# Block repository and collaboration writes and pause their workers. Authorized reads and sign-in remain available. Restart to close existing native sessions and apply the change.
+# Default: false. Restart required: yes.
+# Environment: SOURCELAB_READ_ONLY.
+read_only = false
+
 # Display name for the SourceLab instance.
 # Default: 'SourceLab'. Restart required: no (live).
 # Supported: 1–120 UTF-8 bytes
