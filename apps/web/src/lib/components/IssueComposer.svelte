@@ -9,6 +9,7 @@
     type Milestone,
     searchAssigneeCandidates,
   } from '$lib/api/labels';
+  import { fetchRepositoryMarkdownTemplate } from '$lib/repositories/markdown-template';
   import { authState } from '$lib/auth.svelte';
   import MarkdownComposer from './MarkdownComposer.svelte';
 
@@ -25,6 +26,7 @@
 
   let title = $state('');
   let body = $state('');
+  let template = $state<string>();
   let formError = $state('');
   let createdHref = $state('');
   let labels = $state<Label[]>([]);
@@ -47,6 +49,22 @@
   const currentUser = $derived(authState.user?.id && authState.user?.username
     ? { id: authState.user.id, username: authState.user.username }
     : null);
+
+  $effect(() => {
+    const id = repositoryId;
+    const abort = new AbortController();
+    template = undefined;
+    void fetchRepositoryMarkdownTemplate(id, 'issue', abort.signal).then((content) => {
+      if (!abort.signal.aborted && id === repositoryId) template = content;
+    }).catch(() => {
+      // Templates are optional. Native storage outages must not prevent issues.
+    });
+    return () => abort.abort();
+  });
+
+  function applyTemplate() {
+    if (template && !body && !submitting && !createdHref) body = template;
+  }
 
   $effect(() => {
     if (!canManage) return;
@@ -136,6 +154,10 @@
         <input type="text" bind:value={title} data-issue-title maxlength="255" required
           disabled={submitting} placeholder="Summarise the problem" />
       </label>
+      {#if template}
+        <button class="text-button template-action" type="button" disabled={submitting || !!body || !!createdHref} onclick={applyTemplate}
+          title={body ? 'Clear the description before applying the template' : undefined}>Use issue template</button>
+      {/if}
       <MarkdownComposer bind:value={body} label="Description"
         placeholder="Add context, steps to reproduce, or expected behaviour" disabled={submitting} />
     </div>
@@ -234,6 +256,7 @@
   button { cursor: pointer; }
   button:hover:not(:disabled) { border-color: var(--color-signal-1); }
   button:disabled { cursor: not-allowed; opacity: .55; }
+  .template-action { justify-self: start; }
   .text-button { padding: 0; margin-bottom: var(--space-1); min-height: 28px; border: 0; background: transparent; color: var(--color-signal-1); font: var(--type-caption) var(--font-ui); }
   .text-button:hover { text-decoration: underline; }
   .search { display: flex; align-items: stretch; gap: var(--space-1); }
