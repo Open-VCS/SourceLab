@@ -8,6 +8,7 @@
   import SettingsPanel from '$lib/components/SettingsPanel.svelte';
   import { wikiMarkdownLink } from '$lib/repositories/wiki-markdown';
   import { useRepositoryWorkspace } from '$lib/repositories/workspace.svelte';
+  import WikiPageNavigation from '$lib/components/WikiPageNavigation.svelte';
 
   initialiseAuth();
   const workspace = useRepositoryWorkspace();
@@ -153,13 +154,7 @@
     <p>Documentation in this repository’s native Lore wiki.</p>
   </header>
   {#if !editingRevision && (home?.state === 'active' || selected !== 'Home.md')}
-    <nav aria-label="Wiki pages" class="wiki-pages">
-      <a href={wikiLink('Home.md')} aria-current={selected === 'Home.md' ? 'page' : undefined}>Home</a>
-      {#each home?.pages ?? [] as file (file)}
-        <a href={wikiLink(file)} aria-current={selected === file ? 'page' : undefined}>{file.slice(0, -3)}</a>
-      {/each}
-    </nav>
-    {#if home?.index_limited}<p>The page list is incomplete. You can still open pages by their direct links.</p>{/if}
+    <WikiPageNavigation pages={home?.pages ?? []} {selected} href={wikiLink} limited={home?.index_limited ?? false} />
   {/if}
   {#if notice}<p role="status">{notice}</p>{/if}
   {#if error}<p role="alert">{error}</p>{/if}
@@ -226,7 +221,4 @@
   form, label { display: grid; gap: var(--space-2); min-width: 0; }
   .wiki-actions { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: var(--space-2); }
   button { justify-self: start; }
-  .wiki-pages { display: flex; flex-wrap: wrap; gap: var(--space-2); }
-  .wiki-pages a { padding: var(--space-2) var(--space-3); border: 1px solid var(--color-line-1); border-radius: var(--radius-control); overflow-wrap: anywhere; color: var(--color-ink-1); }
-  .wiki-pages a[aria-current="page"] { border-color: var(--color-signal-1); }
 </style>

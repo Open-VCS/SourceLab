@@ -68,12 +68,22 @@ for (const width of [1440, 390]) {
 
     await page.goto('/river/studio/wiki');
     await expect(page.getByRole('heading', { name: 'Wiki', exact: true })).toBeVisible();
+    await expect(page.getByRole('searchbox', { name: 'Filter wiki pages' })).toHaveCount(0);
     if (width === 1440) await expect(page.getByRole('link', { name: 'Wiki', exact: true })).toHaveAttribute('aria-current', 'page');
     await page.getByLabel('Home page Markdown', { exact: true }).fill('# Studio handbook');
     await page.getByRole('button', { name: 'Preview', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Studio handbook', exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Publish wiki home', exact: true }).click();
     await expect(page.getByLabel('Native clone URL')).toHaveValue(remote);
+    const filter = page.getByRole('searchbox', { name: 'Filter wiki pages' });
+    const indexedPages = page.getByRole('navigation', { name: 'Wiki pages' });
+    await filter.fill('guides  SET');
+    await expect(indexedPages.getByRole('link', { name: 'Guides/Set up' })).toBeVisible();
+    await expect(indexedPages.getByRole('link', { name: 'Home', exact: true })).toHaveCount(0);
+    await filter.fill('not indexed');
+    await expect(page.getByText('No indexed page paths match.')).toBeVisible();
+    await filter.fill('');
+    await expect(indexedPages.getByRole('link', { name: 'Home', exact: true })).toHaveAttribute('aria-current', 'page');
     await expect(page.getByRole('heading', { name: 'Studio handbook', exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Publish wiki home', exact: true })).toHaveCount(0);
     markdown = '# Updated in Lore\n\n[Open the setup guide](Guides/Set%20up.md#native-setup-guide)';
