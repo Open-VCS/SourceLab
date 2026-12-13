@@ -31,8 +31,10 @@ for (const width of [1440, 390]) {
     let revision = initialRevision;
     let edits = 0;
     let enabled = true;
+    let historyReads = 0;
     await page.route((url) => url.pathname === `/api/v1/repos/${id}/wiki`, (route) => {
-      const selected = new URL(route.request().url()).searchParams.get('page') ?? 'Home.md';
+      const params = new URL(route.request().url()).searchParams;
+      const selected = params.get('page') ?? 'Home.md';
       if (route.request().method() === 'POST') {
         expect(route.request().headers()['x-csrf-token']).toBe('wiki-test');
         expect(route.request().postDataJSON()).toEqual({ markdown: '# Studio handbook' });
@@ -53,6 +55,15 @@ for (const width of [1440, 390]) {
         markdown = draft.markdown;
         revision = savedRevision;
         return route.fulfill({ json: { revision } });
+      }
+      if (params.get('history') === '1') {
+        expect(selected).toBe('Home.md');
+        historyReads += 1;
+        if (historyReads === 1) return route.fulfill({ status: 503, json: { error: 'Busy' } });
+        return route.fulfill({ json: { revision, history: {
+          entries: [{ revision, summary: 'Add handbook', committed_at: '2026-12-12T00:00:00Z' }],
+          examined: 16, complete: false,
+        } } });
       }
       if (route.request().method() === 'PATCH') {
         expect(route.request().headers()['x-csrf-token']).toBe('wiki-test');
@@ -76,6 +87,16 @@ for (const width of [1440, 390]) {
     await expect(page.getByLabel('Native clone URL')).toHaveValue(remote);
     await expect(page.getByRole('heading', { name: 'Studio handbook', exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Publish wiki home', exact: true })).toHaveCount(0);
+    expect(historyReads).toBe(0);
+    const historyToggle = page.getByRole('button', { name: 'History', exact: true });
+    await historyToggle.click();
+    const history = page.getByRole('region', { name: 'Recent page history' });
+    await expect(history.getByRole('alert')).toHaveText('Could not verify wiki history. Try again.');
+    await history.getByRole('button', { name: 'Retry history' }).click();
+    await expect(history.getByText('Add handbook')).toBeVisible();
+    await expect(history.getByText(/16 verified revisions; older changes are not shown/)).toBeVisible();
+    await historyToggle.click();
+    await expect(history).toHaveCount(0);
     markdown = '# Updated in Lore\n\n[Open the setup guide](Guides/Set%20up.md#native-setup-guide)';
     await page.getByRole('button', { name: 'Refresh wiki', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Updated in Lore', exact: true })).toBeVisible();

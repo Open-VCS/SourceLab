@@ -1,10 +1,11 @@
 <script lang="ts">
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
-  import { createWikiHome, getWikiPage, setWikiEnabled, updateWikiPage, type WikiHome } from '$lib/api/repository-wiki';
+  import { createWikiHome, getWikiHistory, getWikiPage, setWikiEnabled, updateWikiPage, type WikiHome } from '$lib/api/repository-wiki';
   import { authState, initialiseAuth } from '$lib/auth.svelte';
   import MarkdownComposer from '$lib/components/MarkdownComposer.svelte';
   import MarkdownView from '$lib/components/MarkdownView.svelte';
+  import WikiHistoryPanel from '$lib/components/WikiHistoryPanel.svelte';
   import SettingsPanel from '$lib/components/SettingsPanel.svelte';
   import { wikiMarkdownLink } from '$lib/repositories/wiki-markdown';
   import { useRepositoryWorkspace } from '$lib/repositories/workspace.svelte';
@@ -20,6 +21,7 @@
   let notice = $state('');
   let loading = $state(true);
   let saving = $state(false);
+  let showingHistory = $state(false);
   let requestSequence = 0;
   const owner = $derived(page.params.username ?? '');
   const slug = $derived(page.params.reponame ?? '');
@@ -49,6 +51,7 @@
     error = '';
     notice = '';
     saving = false;
+    showingHistory = false;
     loading = true;
     requestSequence += 1;
     if (authState.status !== 'loading' && owner && slug) {
@@ -143,6 +146,10 @@
       if (context === who) saving = false;
     }
   }
+  function loadHistory(signal: AbortSignal) {
+    return getWikiHistory(id, selected, signal);
+  }
+
 </script>
 
 <svelte:head><title>Wiki · {slug} · SourceLab</title></svelte:head>
@@ -200,6 +207,17 @@
         <label>Native clone URL <input readonly value={home.lore_url} spellcheck={false} /></label>
       {/if}
     </SettingsPanel>
+    {#if !editingRevision}
+      <div class="wiki-actions">
+        <button type="button" disabled={saving} aria-expanded={showingHistory}
+          onclick={() => { showingHistory = !showingHistory; }}>History</button>
+      </div>
+      {#if showingHistory}
+        {#key home.revision}
+          <WikiHistoryPanel revision={home.revision} load={loadHistory} />
+        {/key}
+      {/if}
+    {/if}
   {:else if home?.can_create}
     <SettingsPanel heading="wiki-create-heading" title="Create the wiki home">
       {#if home.state === 'preparing'}

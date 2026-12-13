@@ -43,9 +43,16 @@ letters, numbers, spaces, underscores, dots and hyphens. Use ordinary relative
 Markdown links, such as `[Setup](Guides/Set%20up.md#linux)` from Home or
 `[Home](../Home.md)` from inside `Guides/`. These open the latest wiki pages;
 relative links to non-page attachments are not supported. Hidden paths are
-not listed. Create additional pages in stock Lore; browser creation beyond
-Home and wiki history are not available yet.
+not listed. Additional page paths are native Lore Markdown files.
 
 The disposable integration tests use official Lore, verify exact first-page
 bytes and live native edits, reject adoption on a name collision, and exercise
 parent collaborator permissions, archival, disablement and deletion guards.
+
+
+## Recent page history
+
+**History** checks up to 16 first-parent revisions at the current native
+branch pin and lists only commits that changed the selected page path.
+It does not follow previous filenames. If earlier changes are outside the
+verified window, the panel says so. Ordinary page reads do not open history.
