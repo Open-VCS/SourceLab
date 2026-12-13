@@ -344,7 +344,7 @@ async function toggleStar(): Promise<void> {
   <section aria-labelledby="repo-title">
       <header class="repo-header">
         <div class="project-title">
-          <div class="project-avatar" aria-hidden="true"><RepositoryAvatar slug={repository.slug} repositoryId={repository.id} version={repository.icon_version} /></div>
+          <div class="project-avatar repository-avatar-surface" aria-hidden="true"><RepositoryAvatar slug={repository.slug} repositoryId={repository.id} version={repository.icon_version} /></div>
           <div class="project-title-text">
             <h1 id="repo-title">{repository.slug}</h1>
             <span class="visibility">{repository.visibility}</span>
@@ -480,7 +480,7 @@ async function toggleStar(): Promise<void> {
   .repo-header, .project-title, .project-title-text { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
   .repo-header { justify-content: space-between; flex-wrap: wrap; margin: var(--space-5) 0; }
   .project-title-text { flex-wrap: wrap; gap: var(--space-2); }
-  .project-avatar { display: grid; place-items: center; flex: none; width: 46px; height: 46px; border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-signal-1); background: var(--color-surface-selected); font: 750 var(--type-subheading) var(--font-ui); }
+  .project-avatar { display: grid; place-items: center; flex: none; width: 46px; height: 46px; border-radius: var(--radius-control); font: 750 var(--type-subheading) var(--font-ui); }
   .repo-header h1 { margin: 0; color: var(--color-ink-1); font: 700 var(--type-title) var(--font-ui); overflow-wrap: anywhere; }
   .visibility { padding: 1px var(--space-2); border: var(--border-width) solid var(--repo-border); border-radius: var(--radius-pill); color: var(--color-ink-3); font: 600 var(--type-caption) var(--font-ui); text-transform: capitalize; }
   .repo-layout { display: grid; grid-template-columns: minmax(0, 1fr) clamp(200px, 16vw, 300px); gap: var(--space-5); }

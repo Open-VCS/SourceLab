@@ -186,7 +186,7 @@
 
 <div class="repository-nav" class:collapsed={compact} class:mobile-expanded={mobileOpen} bind:this={navRoot}>
   <div class="project-context">
-    <RailContext caption={owner} title={repo} {compact} href={repositoryHref}>
+    <RailContext caption={owner} title={repo} {compact} href={repositoryHref} repositoryIcon>
       {#snippet icon()}<RepositoryAvatar slug={repo} {repositoryId} version={iconVersion}/>{/snippet}
     </RailContext>
   </div>

@@ -1,12 +1,12 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
-  let { caption, title, compact, icon, href }: {
-    caption: string; title: string; compact: boolean; icon: Snippet; href?: string;
+  let { caption, title, compact, icon, href, repositoryIcon = false }: {
+    caption: string; title: string; compact: boolean; icon: Snippet; href?: string; repositoryIcon?: boolean;
   } = $props();
 </script>
 
 {#snippet identity()}
-  <span class="stamp" aria-hidden="true">{@render icon()}</span>
+  <span class="stamp" class:branded={!repositoryIcon} class:repository-avatar-surface={repositoryIcon} aria-hidden="true">{@render icon()}</span>
   <span class="identity"><small>{caption}</small><strong>{title}</strong></span>
 {/snippet}
 {#if href}
@@ -30,8 +30,8 @@
   .stamp {
     display: grid; place-items: center; flex: none; width: 34px; height: 34px;
     font: 800 var(--type-meta) var(--font-ui); border-radius: var(--radius-control);
-    color: var(--brand-ink); background: var(--brand);
   }
+  .stamp.branded { color: var(--brand-ink); background: var(--brand); }
   .stamp :global(svg) { width: 19px; height: 19px; }
   .identity { display: grid; min-width: 0; gap: 2px; transition: opacity var(--motion-fast); }
   strong,small { white-space: nowrap; text-overflow: ellipsis; overflow:hidden; }
