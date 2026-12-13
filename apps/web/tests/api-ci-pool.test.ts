@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fetchManualPipelines, fetchProjectRunners, queueManualPipeline, registerProjectRunner } from '../src/lib/api/ci-pool';
+import { fetchManualPipelineHistory, fetchProjectRunners, queueManualPipeline, registerProjectRunner } from '../src/lib/api/ci-pool';
 
 const id = '00000000-0000-4000-8000-000000000051';
 const rowId = '00000000-0000-4000-8000-000000000052';
@@ -29,10 +29,18 @@ describe('repository CI pool API', () => {
   });
 
   it('fails closed on another repository or unsupported state', async () => {
-    mocked([{ ...run, repository_id: rowId }]);
-    await expect(fetchManualPipelines(id)).rejects.toThrow('did not match this repository');
-    mocked([{ ...run, state: 'unknown' }]);
-    await expect(fetchManualPipelines(id)).rejects.toThrow();
+    mocked({ items: [{ ...run, repository_id: rowId }] });
+    await expect(fetchManualPipelineHistory(id, '')).rejects.toThrow('did not match this repository');
+    mocked({ items: [{ ...run, state: 'unknown' }] });
+    await expect(fetchManualPipelineHistory(id, '')).rejects.toThrow();
+  });
+
+  it('accepts an opaque continuation and scopes every paged result', async () => {
+    const send = mocked({ items: [run], next_before: 'next-page' });
+    await expect(fetchManualPipelineHistory(id, 'cursor')).resolves.toEqual({ items: [run], next_before: 'next-page' });
+    expect(send).toHaveBeenCalledWith(`/api/v1/repos/${id}/ci-pipelines/history?before=cursor`, expect.objectContaining({ cache: 'no-store' }));
+    mocked({ items: Array.from({ length: 31 }, () => run) });
+    await expect(fetchManualPipelineHistory(id, '')).rejects.toThrow();
   });
 
   it('sends only an exact source pin and rejects shifted or zero revisions', async () => {

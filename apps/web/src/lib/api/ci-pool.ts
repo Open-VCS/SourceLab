@@ -75,9 +75,15 @@ export async function revokeProjectRunner({ repositoryId, runnerId, signal }: Re
   });
 }
 
-export async function fetchManualPipelines(repositoryId: string, signal?: AbortSignal) {
-  const result = z.array(pipeline).max(30).parse(await requestJson(pipelines(repositoryId), { cache: 'no-store', signal }));
-  return result.map((row) => assertRepository(repositoryId, row));
+export async function fetchManualPipelineHistory(repositoryId: string, before: string, signal?: AbortSignal) {
+  const params = new URLSearchParams();
+  if (before) params.set('before', before);
+  const query = params.size ? `?${params}` : '';
+  const result = z.object({
+    items: z.array(pipeline).max(30),
+    next_before: z.string().min(1).max(72).optional(),
+  }).parse(await requestJson(`${pipelines(repositoryId)}/history${query}`, { cache: 'no-store', signal }));
+  return { ...result, items: result.items.map((row) => assertRepository(repositoryId, row)) };
 }
 
 export async function queueManualPipeline({ repositoryId, branchId, pin, signal, tags = [], executor }: QueueManualPipelineOptions) {
