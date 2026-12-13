@@ -73,6 +73,15 @@ jobs:
       - name: Test
         run: go test -count=1 ./...
 
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: tools/tear/package-lock.json
+
+      - name: Check mirror queue with Tear
+        run: bash scripts/test-tear-mirror.sh
+
   web:
     name: Frontend checks, tests, and browser smoke
     runs-on: ubuntu-24.04
