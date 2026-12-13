@@ -127,8 +127,7 @@ func callGRPC(t *testing.T, service *Service, path, token string, message []byte
 	recorder := httptest.NewRecorder()
 	service.ServeHTTP(recorder, request)
 
-	status := recorder.Header().Get("Grpc-Status")
-	if status != "0" {
+	if grpcStatus(t, recorder) != grpcOK {
 		return recorder, nil
 	}
 	body := recorder.Body.Bytes()
@@ -144,7 +143,12 @@ func callGRPC(t *testing.T, service *Service, path, token string, message []byte
 
 func grpcStatus(t *testing.T, recorder *httptest.ResponseRecorder) int {
 	t.Helper()
-	value := recorder.Header().Get("Grpc-Status")
+	response := recorder.Result()
+	defer response.Body.Close()
+	value := response.Trailer.Get("Grpc-Status")
+	if value == "" {
+		value = response.Header.Get("Grpc-Status")
+	}
 	status, err := strconv.Atoi(value)
 	if err != nil {
 		t.Fatalf("invalid Grpc-Status %q", value)
