@@ -129,7 +129,7 @@ func (s *Server) publishWikiPage(ctx context.Context, id, actor, expected, page,
 	if err != nil {
 		return "", err
 	}
-	workspace, err := s.workspacePath(binding.StorageID)
+	workspace, err := s.managedWorkspace(binding.StorageID, binding.LoreID)
 	if err != nil {
 		return unavailable("wiki workspace is unavailable")
 	}

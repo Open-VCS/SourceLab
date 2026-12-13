@@ -19,7 +19,7 @@ func NativeActivityReader(db *gorm.DB, cli LoreCLI, opts Options) workfeed.Remot
 	if db == nil || cli == nil || opts.Tokens == nil || strings.TrimSpace(opts.RemoteBaseURL) == "" {
 		return nil
 	}
-	s := &Server{orm: db, lore: cli, root: opts.Root, remote: opts.RemoteBaseURL, tokens: opts.Tokens}
+	s := &Server{orm: db, lore: cli, root: opts.Root, remote: opts.RemoteBaseURL, tokens: opts.Tokens, managedWorkspaceRemote: opts.ManagedWorkspaceRemote}
 	return func(ctx context.Context, callerID, repoID string) ([]workfeed.RemoteHead, error) {
 		if callerID == "" || !isUUID(repoID) {
 			return nil, errNativeHeads
