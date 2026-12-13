@@ -80,9 +80,7 @@ jobs:
           cache-dependency-path: tools/tear/package-lock.json
 
       - name: Check mirror queue with Tear
-        run: |
-          npm ci --prefix tools/tear --no-audit --no-fund
-          bash scripts/test-tear-mirror.sh --runs 100 --seed 31415
+        run: bash scripts/test-tear-mirror.sh
 
   web:
     name: Frontend checks, tests, and browser smoke
