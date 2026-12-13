@@ -16,7 +16,7 @@ const pageSchema = z.object({ items: z.array(rowSchema), next_after: z.string().
 
 export type AdminRepository = z.infer<typeof rowSchema>;
 export type InventoryFilters = {
-  q: string; visibility: '' | 'public' | 'private'; state: '' | 'active' | 'archived' | 'unavailable';
+  q: string; team_id?: string; visibility: '' | 'public' | 'private'; state: '' | 'active' | 'archived' | 'unavailable';
 };
 
 export async function repositoryInventory(filters: InventoryFilters, after?: string, signal?: AbortSignal) {

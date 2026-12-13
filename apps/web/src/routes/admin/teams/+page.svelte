@@ -1,6 +1,7 @@
 <script lang="ts">
   import { listAdminTeams, type DirectoryTeam } from '$lib/api/admin-team-directory';
   import { authState } from '$lib/auth.svelte';
+  import { resolve } from '$app/paths';
 
   const counts = new Intl.NumberFormat();
   let query = $state('');
@@ -88,7 +89,9 @@
             <dl>
               <div><dt>Active members</dt><dd>{counts.format(team.active_member_count)}</dd></div>
               <div><dt>Active owners</dt><dd>{counts.format(team.active_owner_count)}</dd></div>
-              <div><dt>Repositories</dt><dd>{counts.format(team.repository_count)}</dd></div>
+              <div><dt>Repositories</dt><dd><a
+                href={`${resolve('/admin/repositories')}?${new URLSearchParams({ team_id: team.id })}`}
+                aria-label={`View repositories for ${team.name} (${team.slug})`}>{counts.format(team.repository_count)}</a></dd></div>
             </dl>
           </li>
         {/each}
