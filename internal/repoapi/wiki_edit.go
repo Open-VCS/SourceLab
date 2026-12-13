@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"log"
 	"net/http"
 	"os"
@@ -43,6 +44,7 @@ func (s *Server) updateWikiHome(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Markdown         string `json:"markdown"`
 		ExpectedRevision string `json:"expected_revision"`
+		CreateOnly       bool   `json:"create_only"`
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 6*maxWikiHomeBytes+1024)
 	if err := decodeJSON(r, &body); err != nil {
@@ -53,14 +55,22 @@ func (s *Server) updateWikiHome(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, http.StatusUnprocessableEntity, "enter a wiki page of at most 256 KiB and provide its exact revision")
 		return
 	}
-	revision, err := s.publishWikiPage(r.Context(), id, actor, strings.ToLower(body.ExpectedRevision), page, body.Markdown)
+	if body.CreateOnly && strings.EqualFold(page, wikiHomeFile) {
+		fail(w, r, http.StatusUnprocessableEntity, "choose a new page path other than Home.md")
+		return
+	}
+	revision, err := s.publishWikiPage(r.Context(), id, actor, strings.ToLower(body.ExpectedRevision), page, body.Markdown, body.CreateOnly)
 	if err != nil {
 		api := normalizeError(err)
 		fail(w, r, api.status, api.message)
 		return
 	}
 	w.Header().Set("Cache-Control", "private, no-store")
-	writeJSON(w, http.StatusOK, struct {
+	status := http.StatusOK
+	if body.CreateOnly {
+		status = http.StatusCreated
+	}
+	writeJSON(w, status, struct {
 		Revision string `json:"revision"`
 	}{revision})
 }
@@ -150,7 +160,7 @@ func (s *Server) checkWikiPageFile(ctx context.Context, workspace, token, loreID
 	return missing
 }
 
-func (s *Server) publishWikiPage(ctx context.Context, id, actor, expected, page, markdown string) (string, error) {
+func (s *Server) publishWikiPage(ctx context.Context, id, actor, expected, page, markdown string, create bool) (string, error) {
 	unavailable := func(message string) (string, error) { return "", &apiError{http.StatusBadGateway, message} }
 	stale := func() (string, error) {
 		return "", &apiError{http.StatusConflict, "the wiki changed; refresh it before applying your draft"}
@@ -174,7 +184,11 @@ func (s *Server) publishWikiPage(ctx context.Context, id, actor, expected, page,
 	if tip != expected {
 		return stale()
 	}
-	if err := s.checkWikiPageFile(ctx, workspace, token, binding.LoreID, expected, page); err != nil {
+	if create {
+		if err := s.checkWikiPageVacancy(ctx, workspace, token, binding.LoreID, expected, page); err != nil {
+			return "", err
+		}
+	} else if err := s.checkWikiPageFile(ctx, workspace, token, binding.LoreID, expected, page); err != nil {
 		return "", err
 	}
 
@@ -199,33 +213,21 @@ func (s *Server) publishWikiPage(ctx context.Context, id, actor, expected, page,
 	if err != nil || !mergeCloneMatches(checkout, child) || !hasMergeBranch(before, branch, tip) {
 		return unavailable("the isolated checkout does not match the pinned wiki")
 	}
-	path := checkout
-	parts := strings.Split(page, "/")
-	for _, segment := range parts[:len(parts)-1] {
-		path = filepath.Join(path, segment)
-		if stat, err := os.Lstat(path); err != nil || !stat.IsDir() {
-			return unavailable("could not verify the wiki page directory in the isolated checkout")
-		}
+	changed, err := writeWikiDraft(checkout, page, markdown, create)
+	if err != nil {
+		return "", err
 	}
-	path = filepath.Join(path, parts[len(parts)-1])
-	stat, err := os.Lstat(path)
-	if err != nil || !stat.Mode().IsRegular() || stat.Size() > maxWikiHomeBytes {
-		return unavailable("could not verify the wiki page in the isolated checkout")
-	}
-	previous, err := os.ReadFile(path)
-	if err != nil || !utf8.Valid(previous) || bytes.IndexByte(previous, 0) >= 0 {
-		return unavailable("could not read the existing UTF-8 wiki page")
-	}
-	if string(previous) == markdown {
+	if !changed {
 		return tip, nil
 	}
-	if err := persistfile.Replace(path, []byte(markdown), stat.Mode().Perm()); err != nil {
-		return unavailable("could not write the draft")
+	title := "Update wiki "
+	if create {
+		title = "Create wiki "
 	}
 	if err := s.stageWebCommitPaths(ctx, checkout, []string{page}); err != nil {
 		return unavailable("could not stage the wiki page")
 	}
-	events, err := s.runLore(ctx, checkout, true, "commit", "Update wiki "+page)
+	events, err := s.runLore(ctx, checkout, true, "commit", title+page)
 	if err != nil {
 		return unavailable("could not commit the wiki page")
 	}
@@ -277,11 +279,62 @@ func (s *Server) publishWikiPage(ctx context.Context, id, actor, expected, page,
 		return unavailable("Lore did not accept the wiki update; check native branch protection")
 	}
 	action := "edit_wiki_page"
-	if page == wikiHomeFile {
+	if create {
+		action = "create_wiki_page"
+	} else if page == wikiHomeFile {
 		action = "edit_wiki_home"
 	}
 	if err := appendRepositoryAudit(s.orm.WithContext(ctx), actor, id, action); err != nil {
-		log.Print("sourcelab: unable to record a published wiki edit in repository audit")
+		log.Print("sourcelab: unable to record a published wiki change in repository audit")
 	}
 	return candidate, nil
+}
+
+// writeWikiDraft resolves only the checked literal path inside a newly
+// allocated sparse checkout. Do not follow existing filesystem links.
+func writeWikiDraft(checkout, page, markdown string, create bool) (bool, error) {
+	unavailable := func(message string) (bool, error) { return false, &apiError{http.StatusBadGateway, message} }
+	target := checkout
+	parts := strings.Split(page, "/")
+	for _, segment := range parts[:len(parts)-1] {
+		target = filepath.Join(target, segment)
+		if create {
+			if err := os.Mkdir(target, 0o755); err != nil && !errors.Is(err, os.ErrExist) {
+				return unavailable("could not create the directory for the new wiki page")
+			}
+		}
+		if stat, err := os.Lstat(target); err != nil || !stat.IsDir() {
+			return unavailable("could not verify the wiki page directory in the isolated checkout")
+		}
+	}
+	target = filepath.Join(target, parts[len(parts)-1])
+	if create {
+		file, err := os.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+		if errors.Is(err, os.ErrExist) {
+			return false, occupiedWikiPage()
+		}
+		if err != nil {
+			return unavailable("could not create the wiki draft")
+		}
+		_, err = io.WriteString(file, markdown)
+		if errors.Join(err, file.Close()) != nil {
+			return unavailable("could not write the new wiki draft")
+		}
+		return true, nil
+	}
+	stat, err := os.Lstat(target)
+	if err != nil || !stat.Mode().IsRegular() || stat.Size() > maxWikiHomeBytes {
+		return unavailable("could not verify the wiki page in the isolated checkout")
+	}
+	previous, err := os.ReadFile(target)
+	if err != nil || !utf8.Valid(previous) || bytes.IndexByte(previous, 0) >= 0 {
+		return unavailable("could not read the existing UTF-8 wiki page")
+	}
+	if string(previous) == markdown {
+		return false, nil
+	}
+	if err := persistfile.Replace(target, []byte(markdown), stat.Mode().Perm()); err != nil {
+		return unavailable("could not write the draft")
+	}
+	return true, nil
 }
