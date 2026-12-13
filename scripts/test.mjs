@@ -168,17 +168,15 @@ for (const s of suites) {
 
 log('───────────────────────────────────────────────────────────');
 log(
-  `${'Total'.padEnd(30)} ${String(totalPassed).padStart(6)}    ${String(totalFailed).padStart(6)}`,
+  `${'Counted tests'.padEnd(30)} ${String(totalPassed).padStart(6)}    ${String(totalFailed).padStart(6)}`,
 );
 log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
 
-const grandTotal = totalPassed + totalFailed;
 if (exitCode === 0) {
-  log(`All ${grandTotal} ${plural(grandTotal, 'test')} passed ✓`);
+  log('All test suites passed ✓');
 } else {
-  log(
-    `${totalFailed} ${plural(totalFailed, 'test')} failed out of ${grandTotal} total`,
-  );
+  const failedSuites = suites.filter((suite) => suite.code !== 0 || suite.failed > 0);
+  log(`Failed suites: ${failedSuites.map((suite) => suite.label).join(', ')}`);
 }
 
 process.exit(exitCode);
