@@ -34,12 +34,12 @@ func TestBrowseWorkspacePreservesRouteChecks(t *testing.T) {
 	const missing = "11111111-2222-4333-8444-555555555555"
 
 	for _, route := range []struct {
-		name, query, badQuery, invalidMessage, cacheControl string
+		name, query, badQuery, invalidMessage string
 	}{
 		{name: "tree", badQuery: "?revision=bad-revision", invalidMessage: "invalid revision"},
 		{name: "history", badQuery: "?limit=0", invalidMessage: "invalid history limit"},
 		{name: "readme", badQuery: "?revision=bad-revision", invalidMessage: "invalid revision"},
-		{name: "compare", query: "?base=" + revision + "&head=" + revision, badQuery: "?base=bad-revision", invalidMessage: "invalid base revision", cacheControl: "private, no-store"},
+		{name: "compare", query: "?base=" + revision + "&head=" + revision, badQuery: "?base=bad-revision", invalidMessage: "invalid base revision"},
 	} {
 		t.Run(route.name, func(t *testing.T) {
 			for _, c := range []struct {
@@ -70,8 +70,8 @@ func TestBrowseWorkspacePreservesRouteChecks(t *testing.T) {
 					if res.Code != c.status {
 						t.Fatalf("response = %d (%s); want %d", res.Code, res.Body, c.status)
 					}
-					if got := res.Header().Get("Cache-Control"); got != route.cacheControl {
-						t.Fatalf("Cache-Control = %q; want %q", got, route.cacheControl)
+					if got := res.Header().Get("Cache-Control"); got != "private, no-store" {
+						t.Fatalf("Cache-Control = %q; want private, no-store", got)
 					}
 					if c.message != "" {
 						err := decode[map[string]string](t, res)
