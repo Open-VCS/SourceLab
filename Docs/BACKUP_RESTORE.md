@@ -141,9 +141,14 @@ Without `--overwrite`, restore refuses to replace an existing SQLite database
 or to merge into a non-empty repository or Lore data directory. With
 `--overwrite`:
 
-- an existing SQLite database is renamed to
-  `<database>.pre-restore-<UTC timestamp>`, together with its `-wal` and `-shm`
-  sidecars, before the restored file is installed atomically;
+- the restored SQLite file is staged and flushed before the existing database
+  is moved. Each restore keeps the previous database and its `-wal` and `-shm`
+  sidecars in a unique directory named
+  `<database>.pre-restore-<UTC timestamp>-<suffix>/`. The successful restore
+  reports the path to the previous database within that directory. If the new
+  file cannot be installed, SourceLab attempts to put the original files back.
+  A database path with orphaned sidecars is not a safe destination; preserve
+  the files and use a clean path;
 - an existing PostgreSQL, MySQL, or MariaDB database may be restored into;
   PostgreSQL runs the dump in a single transaction with `ON_ERROR_STOP`, while
   MySQL/MariaDB DDL is not transactional, so a failed MySQL restore may need a
