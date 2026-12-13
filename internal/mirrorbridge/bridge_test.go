@@ -63,6 +63,7 @@ func TestLocalStockGitLoreRoundTrip(t *testing.T) {
 	write("obsolete/path", []byte("delete me\n"), 0o644)
 	write("-dash", []byte("literal name\n"), 0o644)
 	write("empty", nil, 0o644)
+	write("CaseFolder/ReadMe.md", []byte("same body\n"), 0o644)
 	write(".loreignore", []byte("excluded/\n"), 0o644)
 	write("excluded/already-tracked-in-git.txt", []byte("Git deliberately tracks this file\n"), 0o644)
 	localgit(sourceGit, "add", "--all")
@@ -78,6 +79,10 @@ func TestLocalStockGitLoreRoundTrip(t *testing.T) {
 	var priorLore, priorGit string
 	for i := range 2 {
 		if i == 1 {
+			if err := os.RemoveAll(filepath.Join(sourceGit, "CaseFolder")); err != nil {
+				t.Fatal(err)
+			}
+			write("casefolder/readme.md", []byte("same body\n"), 0o644)
 			if err := os.Remove(filepath.Join(sourceGit, "excluded/already-tracked-in-git.txt")); err != nil {
 				t.Fatal(err)
 			}
