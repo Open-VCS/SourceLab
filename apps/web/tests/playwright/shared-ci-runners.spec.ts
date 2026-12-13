@@ -1,4 +1,4 @@
-import { expect, type Page, test } from '@playwright/test';
+import { expect, type Page, test } from './fixture';
 
 const uuid = (suffix: string) => `00000000-0000-4000-8000-0000000000${suffix}`;
 const org = { id: uuid('91'), slug: 'studio', name: 'Studio', created_at: '2026-12-01T00:00:00Z' };
@@ -18,7 +18,7 @@ const token = 'sl_shared_runner_browser-fixture';
 const branch = { id: 'a'.repeat(32), name: 'main', category: '', revision: 'c'.repeat(64), current: true };
 
 async function routeCommon(page: Page, admin = true) {
-  await page.route('**/api/v1/**', (route) => route.fulfill({ status: 404, json: { error: 'Not found' } }));
+
   await page.route('**/api/v1/auth/me', (route) => route.fulfill({ json: { user: { ...user, is_admin: admin } } }));
   await page.route('**/api/v1/instance', (route) => route.fulfill({ json: { name: 'SourceLab', allow_public_registration: true } }));
   await page.route('**/api/v1/user/work/recent', (route) => route.fulfill({ status: 204 }));

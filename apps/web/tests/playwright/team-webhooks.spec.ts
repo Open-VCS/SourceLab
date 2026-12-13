@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixture';
 
 const org = '00000000-0000-4000-8000-000000000090';
 const owner = '00000000-0000-4000-8000-000000000091';

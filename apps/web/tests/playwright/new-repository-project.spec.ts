@@ -1,4 +1,4 @@
-import { expect, test, type BrowserContext } from '@playwright/test';
+import { expect, test, type BrowserContext } from './fixture';
 
 for (const [width, colorScheme] of [[1280, 'light'], [390, 'dark']] as const) {
   test(`create a Lore repository in a selected project at ${width}px`, async ({ browser, baseURL }, info) => {

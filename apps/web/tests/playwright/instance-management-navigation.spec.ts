@@ -1,4 +1,4 @@
-import { expect, type Page, test } from '@playwright/test';
+import { expect, type Page, test } from './fixture';
 
 const destinations = [
   ['Instance overview', 'Dashboard', '/admin', 'Instance overview'],

@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixture';
 
 for (const width of [1440, 390]) {
   test(`service account details clear when pagination is denied at ${width}px`, async ({ page }) => {

@@ -1,4 +1,4 @@
-import { expect, type Page, test } from '@playwright/test';
+import { expect, type Page, test } from './fixture';
 import type { WorkDirectoryEntry } from '../../src/lib/api/work';
 
 const repositoryId = '00000000-0000-4000-8000-000000000042';

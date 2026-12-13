@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixture';
 
 test('real server: sole admin rename preserves historic private links and native clone address', async ({ page, context, browser, baseURL }, info) => {
   test.skip(info.project.name !== 'api', 'Requires an isolated SourceLab API and stock Lore.');

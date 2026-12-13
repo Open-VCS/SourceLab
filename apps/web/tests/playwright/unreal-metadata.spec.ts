@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixture';
 
 const fixtures = process.env.SOURCELAB_TEST_UNREAL_FIXTURES;
 const repo = '00000000-0000-4000-8000-000000000052';
@@ -25,11 +25,11 @@ for (const sample of [
   { file: 'NewWorld.umap', width: 1440, theme: 'light', editor: 'Unreal Engine 5.8.2', name: '/GRT/Maps/NewWorld', version: 1018 },
 ] as const) {
   test(`production surface: inspect real Unreal ${sample.file} inline at ${sample.width}px`, async ({ page }) => {
-    test.skip(!fixtures, 'Download the pinned Unreal fixtures with scripts/fetch-unreal-metadata-fixtures.sh');
-    if (!fixtures) return;
+    test.skip(!fixtures && process.env.SOURCELAB_TEST_REQUIRE_UNREAL !== '1', 'Requires pinned Unreal editor fixtures');
+    if (!fixtures) throw new Error('The preview setup did not provide the pinned Unreal browser fixtures.');
     const fixture = await readFile(join(fixtures, sample.file));
     const broken = 'Unsupported.uasset';
-    await page.route('**/api/v1/**', (req) => req.fulfill({ status: 404, json: { error: 'Not available in this fixture' } }));
+
     await page.route('**/api/v1/auth/me', (req) => req.fulfill({ status: 401, json: { error: 'Not signed in' } }));
     await page.route('**/api/v1/instance', (req) => req.fulfill({ json: { name: 'SourceLab', default_repository_visibility: 'public', allow_public_registration: true } }));
     await page.route('**/api/v1/repos/by-path/river/game', (req) => req.fulfill({ json: {
