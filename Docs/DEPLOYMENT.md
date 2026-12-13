@@ -156,6 +156,13 @@ The database file and Lore data must live on persistent storage.
 
 ### Non-root containers and persistent storage
 
+The supplied Compose file drops all Linux capabilities and sets
+`no-new-privileges` for SourceLab and its official Lore subprocess.
+For a separately maintained stack, these are runtime settings, not image
+settings: pulling a newer image alone does not apply them. The equivalent
+flags on Linux container engines are `--cap-drop=ALL` and
+`--security-opt=no-new-privileges`.
+
 The standard image starts SourceLab and its official Lore child as
 `1000:1000` with a private `HOME=/home/sourcelab`. It refuses to start as
 root and never changes ownership on the host. Use a local Docker-managed
@@ -164,6 +171,7 @@ volume for a fresh installation if you do not need a specific host path:
 ```sh
 docker volume create sourcelab-data
 docker run -d --name sourcelab \
+  --cap-drop=ALL --security-opt=no-new-privileges \
   -p 8080:8080 -p 41337:41337/tcp -p 41337:41337/udp \
   --mount type=volume,src=sourcelab-data,dst=/data \
   ghcr.io/open-vcs/sourcelab:latest
