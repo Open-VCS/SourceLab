@@ -251,7 +251,7 @@ func readLoreTree(ctx context.Context, binary, dir, revision string, env []strin
 // LoreSnapshotTo leaves all blob bytes under caller-owned scratch until the
 // caller releases that job workspace. The checkout can be removed separately.
 func LoreSnapshotTo(ctx context.Context, binary, dir, revision, scratch string) (Snapshot, error) {
-	return loreSnapshot(ctx, binary, dir, revision, scratch, nil, true)
+	return loreSnapshot(ctx, binary, dir, revision, scratch, nil)
 }
 
 // VerifyRemoteLoreTree checks an immutable regular-file manifest without
@@ -261,18 +261,11 @@ func VerifyRemoteLoreTree(ctx context.Context, binary, dir, revision string, env
 	return err
 }
 
-// ReadRemoteLoreSnapshot materializes regular files at an immutable pin
-// without checking untrusted repository paths out. Scratch must be job-owned
-// and quota-backed; the caller removes it after all consumers have finished.
-func ReadRemoteLoreSnapshot(ctx context.Context, binary, dir, revision, scratch string, env []string) (Snapshot, error) {
-	return loreSnapshot(ctx, binary, dir, revision, scratch, env, false)
-}
-
-func loreSnapshot(ctx context.Context, binary, dir, revision, parent string, env []string, offline bool, reuse ...Snapshot) (Snapshot, error) {
+func loreSnapshot(ctx context.Context, binary, dir, revision, parent string, env []string, reuse ...Snapshot) (Snapshot, error) {
 	if !filepath.IsAbs(parent) {
 		return Snapshot{}, errors.New("Lore snapshot scratch path must be absolute")
 	}
-	tree, err := readLoreTree(ctx, binary, dir, revision, env, offline)
+	tree, err := readLoreTree(ctx, binary, dir, revision, env, true)
 	if err != nil {
 		return Snapshot{}, err
 	}
@@ -323,7 +316,7 @@ func loreSnapshot(ctx context.Context, binary, dir, revision, parent string, env
 			return Snapshot{}, err
 		}
 		out := filepath.Join(slot, "content")
-		events, err := loreCLI(ctx, binary, dir, env, offline, "file", "write", "--path="+n.Name, "--revision", revision, "--output", out)
+		events, err := loreCLI(ctx, binary, dir, env, true, "file", "write", "--path="+n.Name, "--revision", revision, "--output", out)
 		if err != nil {
 			return Snapshot{}, err
 		}
@@ -555,7 +548,7 @@ func loreCandidate(ctx context.Context, binary, dir, parent string, source Snaps
 	if preflight != nil {
 		base = *preflight
 	} else if parent != "" {
-		base, err = loreSnapshot(ctx, binary, dir, parent, verification, env, true)
+		base, err = loreSnapshot(ctx, binary, dir, parent, verification, env)
 		if err != nil {
 			return result, err
 		}
@@ -672,7 +665,7 @@ func loreCandidate(ctx context.Context, binary, dir, parent string, source Snaps
 		revision = c.Revision
 	}
 	phase = ErrLoreCandidateVerify
-	candidate, err := loreSnapshot(ctx, binary, dir, revision, verification, env, true, base)
+	candidate, err := loreSnapshot(ctx, binary, dir, revision, verification, env, base)
 	if err != nil {
 		return result, err
 	}
