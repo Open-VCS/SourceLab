@@ -632,6 +632,10 @@ func (s *Server) deleteRepository(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, http.StatusForbidden, "insufficient permissions to delete repository")
 		return
 	}
+	if !s.configuration.AllowManagedRepositoryDeletion() {
+		fail(w, r, http.StatusForbidden, "instance policy pauses repository deletion through SourceLab; you can still archive it")
+		return
+	}
 	var body deleteRepositoryRequest
 	if err := decodeJSON(r, &body); err != nil && !errors.Is(err, io.EOF) {
 		fail(w, r, http.StatusBadRequest, "invalid request body")
