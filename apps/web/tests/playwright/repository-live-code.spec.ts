@@ -20,6 +20,12 @@ async function codeFixture(page: Page) {
   let feature = otherBase;
   let checks = 0;
   let failed = false;
+  let readmeFailed = false;
+  let readmeFailInitial = false;
+  const readmePins: Array<string | null> = [];
+  let historyFailed = false;
+  let readmeMissing = false;
+  const sidebarRequests: string[] = [];
   const treeRequests: string[] = [];
   const branches = () => [
     { id: 'main', name: 'main', category: '', revision: main, current: true },
@@ -53,10 +59,17 @@ async function codeFixture(page: Page) {
   });
   await page.route(`${api}/history**`, (route) => {
     const revision = new URL(route.request().url()).searchParams.get('revision') ?? main;
+    sidebarRequests.push(`history:${revision}`);
+    if (historyFailed && revision === otherHead) return route.fulfill({ status: 503, json: { error: 'History unavailable' } });
     return route.fulfill({ json: { entries: [{ revision, summary: commits[revision] }], has_more: false, total: 1 } });
   });
   await page.route(`${api}/readme**`, (route) => {
-    const revision = new URL(route.request().url()).searchParams.get('revision') ?? main;
+    const pin = new URL(route.request().url()).searchParams.get('revision');
+    readmePins.push(pin);
+    const revision = pin ?? main;
+    sidebarRequests.push(`readme:${revision}`);
+    if (readmeMissing && revision === otherHead) return route.fulfill({ status: 404, json: { error: 'README not found' } });
+    if (readmeFailed && (revision === mainHead || readmeFailInitial)) return route.fulfill({ status: 503, json: { error: 'README unavailable' } });
     return route.fulfill({ json: { path: 'README.md', content: `# README ${commits[revision]}`, revision } });
   });
   await page.route(`${api}/file**`, (route) => {
@@ -70,6 +83,11 @@ async function codeFixture(page: Page) {
     failTree: (next: boolean) => { failed = next; },
     checks: () => checks,
     treeRequests,
+    sidebarRequests,
+    failReadme: (next: boolean, includeInitial = false) => { readmeFailed = next; readmeFailInitial = includeInitial; },
+    readmePins,
+    failHistory: (next: boolean) => { historyFailed = next; },
+    omitFeatureReadme: () => { readmeMissing = true; },
   };
 }
 
@@ -131,4 +149,72 @@ test('production surface follows a selected branch but keeps an opened file and 
   await page.clock.fastForward(30_100);
   expect(fixture.checks()).toBe(checksWithFileOpen);
   await expect(page.getByText('Initial feature snapshot', { exact: true })).toBeVisible();
+});
+
+test('production surface retries only unavailable sidebar content after a push', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.clock.install();
+  const fixture = await codeFixture(page);
+  await page.goto(`${path}?path=src`);
+  await expect(page.getByRole('button', { name: 'before.txt', exact: true })).toBeVisible();
+  await expect(page.getByText('README Initial main snapshot', { exact: true })).toBeVisible();
+
+  fixture.failReadme(true);
+  fixture.advanceMain();
+  await page.clock.fastForward(15_100);
+  await expect(page.getByRole('button', { name: 'after.txt', exact: true })).toBeVisible();
+  await expect(page.getByText('New main push', { exact: true })).toBeVisible();
+  await expect(page.getByText('README could not be loaded.', { exact: true })).toBeVisible();
+  await expect(page.getByText('README Initial main snapshot', { exact: true })).toBeVisible();
+  const treeCount = fixture.treeRequests.length;
+  const requestCount = fixture.sidebarRequests.length;
+
+  fixture.failReadme(false);
+  await page.clock.fastForward(15_100);
+  await expect(page.getByText('README New main push', { exact: true })).toBeVisible();
+  await expect(page.getByText('README could not be loaded.', { exact: true })).toHaveCount(0);
+  expect(fixture.sidebarRequests.slice(requestCount)).toEqual([`readme:${mainHead}`]);
+  expect(fixture.treeRequests).toHaveLength(treeCount);
+
+  await page.clock.fastForward(15_100);
+  await expect.poll(fixture.checks).toBe(3);
+  expect(fixture.sidebarRequests).toHaveLength(requestCount + 1);
+});
+
+test('production surface retries branch history without retrying an absent README', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.clock.install();
+  const fixture = await codeFixture(page);
+  await page.goto(`${path}?branch=feature&path=src`);
+  await expect(page.getByText('README Initial feature snapshot', { exact: true })).toBeVisible();
+
+  fixture.failHistory(true);
+  fixture.omitFeatureReadme();
+  fixture.advanceFeature();
+  await page.clock.fastForward(15_100);
+  await expect(page.getByRole('button', { name: 'after.txt', exact: true })).toBeVisible();
+  await expect(page.getByText('Repository history could not be loaded.', { exact: true })).toBeVisible();
+  await expect(page.getByText('README Initial feature snapshot', { exact: true })).toHaveCount(0);
+  const requestCount = fixture.sidebarRequests.length;
+
+  fixture.failHistory(false);
+  await page.clock.fastForward(15_100);
+  await expect(page.getByText('New feature push', { exact: true })).toBeVisible();
+  await expect(page.getByText('Repository history could not be loaded.', { exact: true })).toHaveCount(0);
+  expect(fixture.sidebarRequests.slice(requestCount)).toEqual([`history:${otherHead}`]);
+});
+
+test('production surface pins a first-load sidebar retry to the observed branch tip', async ({ page }) => {
+  await page.clock.install();
+  const fixture = await codeFixture(page);
+  fixture.failReadme(true, true);
+  await page.goto(`${path}?path=src`);
+  await expect(page.getByRole('button', { name: 'before.txt', exact: true })).toBeVisible();
+  await expect(page.getByText('README could not be loaded.', { exact: true })).toBeVisible();
+  expect(fixture.readmePins).toEqual([null]);
+  fixture.failReadme(false);
+  await page.clock.fastForward(15_100);
+  await expect(page.getByText('README Initial main snapshot', { exact: true })).toBeVisible();
+  expect(fixture.readmePins).toEqual([null, mainBase]);
 });
