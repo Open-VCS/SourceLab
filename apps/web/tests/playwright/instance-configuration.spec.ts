@@ -357,6 +357,55 @@ for (const colorScheme of ['dark', 'light'] as const) {
         expect(cursors).toEqual([null, '2']);
         expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
       });
+      test('production surface clears change history only when access is lost', async ({
+        page,
+      }) => {
+        await mockSignedInInstance(page);
+        let status = 200;
+        await page.route(`${endpoint}/history*`, (route) => {
+          if (status !== 200) {
+            const error = status === 503 ? 'History temporarily unavailable'
+              : status === 401 ? 'Sign in required' : 'Administrator access required';
+            return route.fulfill({ status, json: { error } });
+          }
+          return route.fulfill({
+            json: {
+              entries: [{
+                id: '2',
+                actor_id: 'admin-fixture',
+                actor_username: 'fixture-admin',
+                source: 'configuration_api',
+                outcome: 'saved',
+                setting_keys: ['repositories.default_visibility'],
+                occurred_at: '2026-12-11T17:02:00Z',
+              }],
+              next_before: '2',
+            },
+          });
+        });
+        await page.goto('/admin/settings');
+        await page.getByText('Configuration change history', { exact: true }).click();
+        const list = page.getByRole('list', { name: 'Configuration changes', exact: true });
+        const refresh = page.getByRole('button', { name: 'Refresh history' });
+        const older = page.getByRole('button', { name: 'Load older changes' });
+        await expect(list).toBeVisible();
+        status = 503;
+        await refresh.click();
+        await expect(page.getByText('History temporarily unavailable')).toBeVisible();
+        await expect(list).toBeVisible();
+        await expect(older).toBeVisible();
+        for (const denied of [403, 401]) {
+          status = denied;
+          await refresh.click();
+          await expect(page.getByText(denied === 401
+            ? 'Sign in required' : 'Administrator access required', { exact: true })).toBeVisible();
+          await expect(list).toHaveCount(0);
+          await expect(older).toHaveCount(0);
+          status = 200;
+          await refresh.click();
+          await expect(list).toBeVisible();
+        }
+      });
       test('production surface displays SourceLab server controls without overflow', async ({
         page,
       }) => {
