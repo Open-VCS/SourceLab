@@ -573,7 +573,10 @@ func loreCandidate(ctx context.Context, binary, dir, parent string, source Snaps
 	// An ignore rule controls discovery of local work, not which files are
 	// mirrored from an already tracked source revision. Force only the
 	// offline stage; remote publication remains unforced and verified.
-	events, err := loreCLI(ctx, binary, dir, env, true, "stage", "--force", ".")
+	// Each snapshot already rejects same-tree case collisions. An intended
+	// case-only rename across two clean snapshots must retain the spelling
+	// in the source instead of failing at Lore's default case check.
+	events, err := loreCLI(ctx, binary, dir, env, true, "stage", "--force", "--case", "rename", ".")
 	if err != nil {
 		return result, err
 	}
