@@ -37,14 +37,13 @@ export async function createWikiHome(id: string, markdown: string) {
   }));
 }
 
-export async function updateWikiPage(id: string, page: string, markdown: string, expectedRevision: string) {
+export async function updateWikiPage(id: string, page: string, markdown: string, expectedRevision: string, createOnly = false) {
   return createdSchema.pick({ revision: true }).parse(await requestJson(pagePath(id, page), {
     method: 'PUT',
     headers: mutationHeaders(),
-    body: JSON.stringify({ markdown, expected_revision: expectedRevision }),
+    body: JSON.stringify({ markdown, expected_revision: expectedRevision, ...(createOnly ? { create_only: true } : {}) }),
   }));
 }
-
 
 export async function setWikiEnabled(id: string, enabled: boolean) {
   await requestJson(path(id), {

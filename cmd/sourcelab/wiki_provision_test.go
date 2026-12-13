@@ -97,6 +97,36 @@ func TestOfficialWikiHomePublishesExactNativeContent(t *testing.T) {
 		t.Fatalf("cannot edit nested page: HTTP %d %s", code, data)
 	}
 	read(d.owner, http.StatusOK, edited, saved.Revision)
+	const createdPage = "Guides/Build/Windows.md"
+	const createdMarkdown = "# Build on Windows\n"
+	newPageURL := path + "?page=" + url.QueryEscape(createdPage)
+	createPage := func(client *sessionClient, url, pin string) (int, []byte) {
+		return client.request(t, http.MethodPut, url,
+			map[string]any{"expected_revision": pin, "markdown": createdMarkdown, "create_only": true})
+	}
+	for _, collision := range []string{guide, "guides/Different.md", "Guides/SET UP.md", "attachment.bin/Windows.md", "Guides.md/../Windows.md"} {
+		expect := http.StatusConflict
+		if strings.Contains(collision, "../") {
+			expect = http.StatusUnprocessableEntity
+		}
+		if status, raw := createPage(d.owner, path+"?page="+url.QueryEscape(collision), saved.Revision); status != expect {
+			t.Fatalf("creation accepted occupied or invalid path %q: HTTP %d %s", collision, status, raw)
+		}
+	}
+	if status, raw := createPage(d.owner, newPageURL, created.Revision); status != http.StatusConflict {
+		t.Fatalf("creation did not reject the stale native pin: HTTP %d %s", status, raw)
+	}
+	if status, raw := createPage(d.owner, newPageURL, saved.Revision); status != http.StatusCreated ||
+		json.Unmarshal(raw, &saved) != nil || len(saved.Revision) != 64 {
+		t.Fatalf("cannot create a nested native wiki page: HTTP %d %s", status, raw)
+	}
+	if status, raw := createPage(d.owner, newPageURL, saved.Revision); status != http.StatusConflict {
+		t.Fatalf("creation was allowed to replace the newly published page: HTTP %d %s", status, raw)
+	}
+	if status, raw := d.owner.request(t, http.MethodGet, newPageURL, nil); status != http.StatusOK ||
+		!strings.Contains(string(raw), "Build on Windows") {
+		t.Fatalf("new native page is unavailable in the browser: HTTP %d %s", status, raw)
+	}
 	retained := filepath.Join(t.TempDir(), "wiki-after-edit")
 	mirrorCLI(t, binary, t.TempDir(), home, d.ca, "clone", created.LoreURL, retained)
 	if data, err := os.ReadFile(filepath.Join(retained, "attachment.bin")); err != nil || string(data) != "native attachment\x00\xff" {
@@ -107,6 +137,9 @@ func TestOfficialWikiHomePublishesExactNativeContent(t *testing.T) {
 	}
 	if data, err := os.ReadFile(filepath.Join(retained, "Home.md")); err != nil || string(data) != edited {
 		t.Fatal("native clone does not have the exact edited Markdown")
+	}
+	if data, err := os.ReadFile(filepath.Join(retained, filepath.FromSlash(createdPage))); err != nil || string(data) != createdMarkdown {
+		t.Fatalf("native clone does not contain the newly created page: %v", err)
 	}
 	if code, body := d.owner.request(t, http.MethodPut, path, map[string]string{"expected_revision": saved.Revision, "markdown": edited}); code != http.StatusOK || !strings.Contains(string(body), saved.Revision) {
 		t.Fatalf("no-op edit made a new revision: HTTP %d %s", code, body)
@@ -125,6 +158,9 @@ func TestOfficialWikiHomePublishesExactNativeContent(t *testing.T) {
 	}
 	if code, body := reader.request(t, http.MethodPut, guideURL, map[string]string{"expected_revision": saved.Revision, "markdown": "# Forbidden"}); code != http.StatusForbidden {
 		t.Fatalf("reader edited the nested wiki page: %d %s", code, body)
+	}
+	if status, raw := createPage(reader, path+"?page=Private.md", saved.Revision); status != http.StatusForbidden {
+		t.Fatalf("read-only contributor could add a wiki page: HTTP %d %s", status, raw)
 	}
 	if code, body := d.owner.request(t, http.MethodPut, path+"?page=missing.md", map[string]string{"expected_revision": saved.Revision, "markdown": "# Not created implicitly"}); code != http.StatusNotFound {
 		t.Fatalf("editing silently created a missing page: %d %s", code, body)

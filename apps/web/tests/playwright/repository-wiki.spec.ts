@@ -5,6 +5,7 @@ const user = { id: '10000000-0000-4000-8000-000000000053', username: 'river', em
 const initialRevision = 'a'.repeat(64);
 const newerRevision = 'b'.repeat(64);
 const savedRevision = 'c'.repeat(64);
+const createRevision = 'd'.repeat(64);
 const remote = 'lores://forge.example.test/river/studio.wiki';
 
 for (const width of [1440, 390]) {
@@ -28,6 +29,8 @@ for (const width of [1440, 390]) {
     let markdown = '';
     let guide = '# Native setup guide\n\n[Return to handbook](../Home.md)';
     const guidePath = 'Guides/Set up.md';
+    const newPath = 'Guides/Build/Windows.md';
+    let additional = '';
     let revision = initialRevision;
     let edits = 0;
     let enabled = true;
@@ -42,6 +45,14 @@ for (const width of [1440, 390]) {
       if (route.request().method() === 'PUT') {
         expect(route.request().headers()['x-csrf-token']).toBe('wiki-test');
         const draft = route.request().postDataJSON();
+        if (draft.create_only) {
+          expect(draft).toEqual({ markdown: '# Windows builds', expected_revision: savedRevision, create_only: true });
+          if (selected === guidePath) return route.fulfill({ status: 409, json: { error: 'That wiki path is already used.' } });
+          expect(selected).toBe(newPath);
+          additional = draft.markdown;
+          revision = createRevision;
+          return route.fulfill({ status: 201, json: { revision } });
+        }
         if (selected === guidePath) {
           expect(draft).toEqual({ markdown: '# Updated setup guide', expected_revision: savedRevision });
           guide = draft.markdown;
@@ -61,8 +72,8 @@ for (const width of [1440, 390]) {
       }
       return route.fulfill({ json: {
         state: markdown ? enabled ? 'active' : 'disabled' : 'not_created', can_create: !markdown, can_manage: !!markdown, can_edit: !!markdown && enabled,
-        path: selected, pages: enabled && markdown ? [guidePath] : [],
-        markdown: enabled ? (selected === guidePath ? guide : markdown) : '', revision: enabled && markdown ? revision : '', lore_url: enabled && markdown ? remote : '',
+        path: selected, pages: enabled && markdown ? (additional ? [guidePath, newPath] : [guidePath]) : [],
+        markdown: enabled ? (selected === guidePath ? guide : selected === newPath ? additional : markdown) : '', revision: enabled && markdown ? revision : '', lore_url: enabled && markdown ? remote : '',
       } });
     });
 
@@ -114,6 +125,22 @@ for (const width of [1440, 390]) {
     await page.getByLabel('Guides/Set up page Markdown', { exact: true }).fill('# Updated setup guide');
     await page.getByRole('button', { name: 'Save changes', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Updated setup guide' })).toBeVisible();
+    await page.getByRole('button', { name: 'New page', exact: true }).click();
+    const path = page.getByLabel('Page path', { exact: true });
+    const createPage = page.getByRole('button', { name: 'Create page', exact: true });
+    const newDraft = page.getByLabel('New page Markdown', { exact: true });
+    await newDraft.fill('# Windows builds');
+    await path.fill('../Escape.md');
+    await expect(createPage).toBeDisabled();
+    await path.fill(guidePath);
+    await createPage.click();
+    await expect(page.getByRole('alert')).toHaveText('That wiki path is already used.');
+    await expect(newDraft).toHaveValue('# Windows builds');
+    await path.fill(newPath);
+    await createPage.click();
+    await expect(page).toHaveURL(/page=Guides%2FBuild%2FWindows.md$/);
+    await expect(page.getByRole('heading', { name: 'Windows builds' })).toBeVisible();
+    await expect(pages.getByRole('link', { name: 'Guides/Build/Windows', exact: true })).toHaveAttribute('aria-current', 'page');
     await pages.getByRole('link', { name: 'Home', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Draft from browser', exact: true })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);

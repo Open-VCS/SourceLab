@@ -4489,20 +4489,21 @@ const openAPISpecJSON = `{
       },
       "put": {
         "tags": ["repositories"],
-        "summary": "Edit a pinned Markdown page without overwriting newer native changes",
+        "summary": "Edit or explicitly create a pinned Markdown page",
         "operationId": "updateWikiHome",
         "parameters": [
           {"name":"repo_id","in":"path","required":true,"schema":{"type":"string","format":"uuid"}},
           {"name":"page","in":"query","required":false,"description":"A literal Markdown path within the wiki, default Home.md.","schema":{"type":"string","maxLength":240}},
           {"$ref":"#/components/parameters/CSRFToken"}
         ],
-        "requestBody": {"required":true,"content":{"application/json":{"schema":{"type":"object","required":["markdown","expected_revision"],"properties":{"markdown":{"type":"string","minLength":1,"maxLength":262144},"expected_revision":{"type":"string","pattern":"^[0-9a-fA-F]{64}$"}}}}}},
+        "requestBody": {"required":true,"content":{"application/json":{"schema":{"type":"object","required":["markdown","expected_revision"],"properties":{"markdown":{"type":"string","minLength":1,"maxLength":262144},"expected_revision":{"type":"string","pattern":"^[0-9a-fA-F]{64}$"},"create_only":{"type":"boolean","default":false,"description":"Create a new non-Home page only if its literal path is unused at the expected revision."}}}}}},
         "responses": {
           "200":{"description":"Verified Lore revision. An unchanged edit returns the current revision."},
+          "201":{"description":"New page published; returns the verified Lore revision."},
           "401":{"description":"Authentication required."},
           "403":{"description":"Repository write access and CSRF proof required."},
           "404":{"description":"Wiki or Markdown page not found."},
-          "409":{"description":"The wiki is archived or the current revision no longer matches."},
+          "409":{"description":"The wiki is archived, the revision changed, the path is occupied, or the tree is too large to verify absence."},
           "422":{"description":"Invalid Markdown, page path or revision."},
           "502":{"description":"The exact native result could not be verified."}
         }
