@@ -71,12 +71,13 @@ RUN --network=none --mount=from=lore-archives,source=/archives,target=/archives 
     scripts/lore-release-archives.sh install "${TARGETARCH:-$(dpkg --print-architecture)}" /archives /out
 
 # ---- Runtime --------------------------------------------------------------
-FROM ubuntu:24.04
+FROM ubuntu:24.04 AS runtime
 ARG SOURCELAB_BUILD_VERSION
 ARG SOURCELAB_BUILD_REVISION
 LABEL org.opencontainers.image.version="$SOURCELAB_BUILD_VERSION" \
       org.opencontainers.image.revision="$SOURCELAB_BUILD_REVISION"
 RUN apt-get update \
+    && apt-get upgrade -y --with-new-pkgs --no-install-recommends \
     && apt-get install -y --no-install-recommends ca-certificates curl git libgcc-s1 \
     && rm -rf /var/lib/apt/lists/*
 
