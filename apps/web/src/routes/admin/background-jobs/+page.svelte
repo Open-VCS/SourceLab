@@ -1,4 +1,5 @@
 <script lang="ts">
+  import RunnerDispatchNotice from '$lib/ci/RunnerDispatchNotice.svelte';
   import { resolve } from '$app/paths';
   import { fetchBackgroundJobs, type BackgroundJobs, type BackgroundQueue } from '$lib/api/background-jobs';
   import { mirrorStatusLabel } from '$lib/mirror-status';
@@ -175,7 +176,11 @@
       <button class="retry" type="button" onclick={() => { refresh += 1; }}>Try again</button>
     {:else if snapshot}
       {#if snapshot.scheduling_paused}
-        <p>New mirror runs are paused by instance policy. Existing runs may still be finishing.</p>
+        {#if queue === 'mirrors'}
+          <p>New mirror runs are paused by instance policy. Existing runs may still be finishing.</p>
+        {:else}
+          <RunnerDispatchNotice />
+        {/if}
       {/if}
       <p role="status">Collected <time datetime={snapshot.sampled_at}>{date.format(new Date(snapshot.sampled_at))} UTC</time>.</p>
       {#if snapshot.jobs.length === 0}
@@ -192,7 +197,7 @@
                 {#if queue === 'ci' || queue === 'revision_checks'}
                   <div><dt>Runner</dt><dd>{#if job.runner_id}<code>{job.runner_id}</code>{:else}Not assigned{/if}</dd></div>
                 {/if}
-                <div><dt>{queue === 'mirrors' ? 'Next scheduled time' : 'Created'}</dt><dd>{queue === 'mirrors' && job.state === 'disabled' ? 'Not scheduled' : snapshot.scheduling_paused ? 'Paused' : timeLabel(job.time_unix)}</dd></div>
+                <div><dt>{queue === 'mirrors' ? 'Next scheduled time' : 'Created'}</dt><dd>{queue === 'mirrors' && job.state === 'disabled' ? 'Not scheduled' : queue === 'mirrors' && snapshot.scheduling_paused ? 'Paused' : timeLabel(job.time_unix)}</dd></div>
               </dl>
             </li>
           {/each}

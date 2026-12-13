@@ -45,6 +45,26 @@ func TestInstanceCanPauseNewCIClaimsWithoutInterruptingLeases(t *testing.T) {
 					t.Fatalf("admin settings update: %d, want %d: %s", res.Code, want, res.Body)
 				}
 			}
+			checkPauseViews := func(paused bool) {
+				t.Helper()
+				for _, sample := range []struct {
+					path, actor, field string
+					affected           bool
+				}{
+					{"/api/v1/repos/" + f.repoID + "/ci-pipeline-history", f.seed.OwnerID, "dispatch_paused", true},
+					{"/api/v1/admin/background-jobs?queue=ci", f.seed.OutsiderID, "scheduling_paused", true},
+					{"/api/v1/admin/background-jobs?queue=revision_checks", f.seed.OutsiderID, "scheduling_paused", true},
+					{"/api/v1/admin/background-jobs?queue=mirrors", f.seed.OutsiderID, "scheduling_paused", false},
+				} {
+					res := request(t, f.mux, "GET", sample.path, sample.actor, nil)
+					var body map[string]json.RawMessage
+					if res.Code != 200 || json.Unmarshal(res.Body.Bytes(), &body) != nil ||
+						(string(body[sample.field]) == "true") != (paused && sample.affected) {
+						t.Fatalf("dispatch view %s incorrect: %d %s", sample.path, res.Code, res.Body)
+					}
+				}
+			}
+			checkPauseViews(false)
 			endpoint := CIPoolWorkerPath
 			claim := map[string]string{"action": "claim"}
 			now := time.Now().Unix()
@@ -114,6 +134,7 @@ func TestInstanceCanPauseNewCIClaimsWithoutInterruptingLeases(t *testing.T) {
 				t.Fatal("repository owner changed instance policy")
 			}
 			updatePolicy(f.seed.OutsiderID, false, 200)
+			checkPauseViews(true)
 			reopened, err := instanceconfig.Open(configFile, instanceconfig.Options{ReadOnly: true})
 			if err != nil || reopened.Value(instanceconfig.CIRunnerClaimsEnabledKey) != false {
 				t.Fatalf("CI pause did not persist: %v", err)
@@ -127,6 +148,7 @@ func TestInstanceCanPauseNewCIClaimsWithoutInterruptingLeases(t *testing.T) {
 			worker(token, map[string]string{"action": "finish", "id": first, "lease": assignment.Lease, "result": "success"}, 204)
 			worker(token, claim, 204)
 			updatePolicy(f.seed.OutsiderID, true, 200)
+			checkPauseViews(false)
 			var resumed struct{ ID, Lease string }
 			if err := json.Unmarshal(worker(token, claim, 200), &resumed); err != nil || resumed.ID != second || resumed.Lease == "" || resumed.Lease == assignment.Lease {
 				t.Fatalf("wrong resumed assignment: %v", err)

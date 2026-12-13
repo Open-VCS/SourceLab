@@ -21,11 +21,7 @@ const ciLeaseSeconds = 90
 // Check the current instance policy at the authenticated claim boundary.
 // Existing leases can still check out, report progress, and complete.
 func (s *Server) ciRunnerClaimsPaused() bool {
-	if s.configuration == nil {
-		return false
-	}
-	enabled, ok := s.configuration.Value(instanceconfig.CIRunnerClaimsEnabledKey).(bool)
-	return ok && !enabled
+	return instanceconfig.CIRunnerClaimsPaused(s.configuration)
 }
 
 func (s *Server) registerCIQueue(mux *http.ServeMux) {

@@ -10,6 +10,7 @@ for (const width of [1440, 390]) {
     }));
     const requests: string[] = [];
     let schedulingPaused = false;
+    let dispatchPaused = true;
     await page.route('**/api/v1/admin/background-jobs?*', (route) => {
       const params = new URL(route.request().url()).searchParams;
       requests.push(params.toString());
@@ -19,11 +20,18 @@ for (const width of [1440, 390]) {
       return route.fulfill({ json: {
         jobs: [{ id, repository_id: '', repository: '', runner_id: '', state: params.get('state') ?? 'queued', time_unix: 1700000000 }],
         sampled_at: '2026-12-12T03:00:00Z', has_more: hasNext, next_after: hasNext ? 'second-ci-page' : null,
-        ...(params.get('queue') === 'mirrors' && schedulingPaused ? { scheduling_paused: true } : {}),
+        ...((params.get('queue') === 'mirrors' && schedulingPaused ||
+           (params.get('queue') === 'ci' || params.get('queue') === 'revision_checks') && dispatchPaused) ? { scheduling_paused: true } : {}),
       } });
     });
     await page.goto('/admin/background-jobs');
     await expect(page.getByText('first-page-job')).toBeVisible();
+    const dispatchNotice = page.getByText('New runner assignments are paused by instance policy.', { exact: false });
+    await expect(dispatchNotice).toBeVisible();
+    await expect(page.getByRole('list', { name: 'CI pipelines' }).locator('dd').last()).toHaveText(/UTC$/);
+    dispatchPaused = false;
+    await page.getByRole('button', { name: 'Refresh jobs' }).click();
+    await expect(dispatchNotice).toHaveCount(0);
     await page.getByRole('button', { name: 'Next page' }).click();
     await expect(page.getByText('older-ci-job')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Next page' })).toBeDisabled();

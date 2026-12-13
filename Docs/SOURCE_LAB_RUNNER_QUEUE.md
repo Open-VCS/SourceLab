@@ -48,6 +48,10 @@ complete as usual; pausing does not revoke a lease, block checkout for a live
 lease, or prevent cancellation. Re-enable dispatch to let runners pick up
 queued work again. External CI, status reports and native Lore are unaffected.
 
+Repository **Pipelines** and the instance **Background jobs** CI queues
+show the pause when active. Queued items stay queued and creation times
+remain visible; refresh either page to see a changed policy.
+
 The default is enabled. Set `[ci] runner_claims_enabled` in `sourcelab.toml` or
 use `SOURCELAB_CI_RUNNER_CLAIMS_ENABLED` to pin the setting at deployment.
 
