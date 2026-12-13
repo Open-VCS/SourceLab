@@ -9,6 +9,7 @@ import (
 	"os"
 
 	"github.com/Open-VCS/SourceLab/internal/loreserver"
+	"github.com/Open-VCS/SourceLab/internal/mirrorbridge"
 )
 
 type operationalLog struct {
@@ -95,7 +96,7 @@ func operationalFailure(err error) string {
 	}
 }
 
-func (l operationalLog) mirrorFailed(status string) {
+func (l operationalLog) mirrorFailed(status string, stage mirrorbridge.LoreStageDiagnostic) {
 	// Only statuses defined by the runner are emitted. Unknown future
 	// statuses get a generic value rather than leaking arbitrary text.
 	switch status {
@@ -107,13 +108,25 @@ func (l operationalLog) mirrorFailed(status string) {
 		"local_manifest_unsupported_node", "local_manifest_path_conflict",
 		"local_manifest_failed", "local_snapshot_failed", "local_publish_failed",
 		"local_publish_candidate_failed", "local_publish_candidate_pin_failed", "local_publish_candidate_stage_failed",
+		"local_publish_candidate_fs_full", "local_publish_candidate_fs_denied",
+		"local_publish_candidate_fs_failed", "local_publish_candidate_lore_stage_failed",
 		"local_publish_candidate_commit_failed", "local_publish_candidate_verify_failed",
 		"local_publish_push_unconfirmed", "local_publish_unverified":
 	default:
 		status = "sync_failed"
 	}
-	l.emit(slog.LevelWarn, "mirror.run_failed", "mirror run failed ("+status+")",
-		slog.String("reason", status))
+	message := "mirror run failed (" + status + ")"
+	if status == "local_publish_candidate_lore_stage_failed" && stage.Code != 0 {
+		attrs := []slog.Attr{slog.String("reason", status), slog.Int64("lore_error_code", int64(stage.Code))}
+		message = fmt.Sprintf("%s [Lore error %d]", message, stage.Code)
+		if stage.CaseRename {
+			attrs = append(attrs, slog.String("lore_stage_reason", "case_rename"))
+			message += " [case rename rejected]"
+		}
+		l.emit(slog.LevelWarn, "mirror.run_failed", message, attrs...)
+		return
+	}
+	l.emit(slog.LevelWarn, "mirror.run_failed", message, slog.String("reason", status))
 }
 
 func (l operationalLog) workerUnavailable(mirror bool) {

@@ -344,7 +344,7 @@ func TestMirrorFailureReportsSafeStage(t *testing.T) {
 				Open: func(context.Context, Job) (Session, func(), error) {
 					return Session{Local: &endpoint{tip: snap("local", "before"), err: tc.local, publishErr: tc.publish}, Peer: &endpoint{tip: snap("peer", "after"), err: tc.remote}}, nil, tc.open
 				},
-				ReportFailure: func(jobID, status string) {
+				ReportFailure: func(jobID, status string, _ mirrorbridge.LoreStageDiagnostic) {
 					if jobID != job.ID || status != tc.want {
 						t.Errorf("unexpected diagnostic: id %q status %q", jobID, status)
 					}
@@ -431,7 +431,7 @@ func TestInstancePausePreservesDueJobAndInterruptedLease(t *testing.T) {
 			failures := 0
 			src := &endpoint{tip: snap("same", "already equal")}
 			runner := Runner{DB: db, clock: func() time.Time { return now }, Paused: func() bool { return paused },
-				ReportFailure: func(string, string) { failures++ }, Open: func(context.Context, Job) (Session, func(), error) {
+				ReportFailure: func(string, string, mirrorbridge.LoreStageDiagnostic) { failures++ }, Open: func(context.Context, Job) (Session, func(), error) {
 					openCalls++
 					if openCalls == 1 {
 						paused = true // Pause races with the already claimed job.
