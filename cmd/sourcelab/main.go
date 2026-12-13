@@ -638,6 +638,7 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 			return instance.CanCreate(ctx, policyDB, cfg.configuration, instanceconfig.AllowUserRepositoryCreationKey, user)
 		},
 		Devices:                  loreauth.SQLDeviceStore{DB: db},
+		ReadOnly:                 cfg.configuration.ReadOnlyMode(),
 		DeviceApprovalAllowed:    cfg.configuration.LoreDeviceApprovalAllowed,
 		DeviceCredentialLifetime: cfg.configuration.LoreDeviceCredentialLifetime,
 		OIDCClientID:             cfg.loreOIDCClientID,
@@ -822,8 +823,11 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 		events.usageTrendUnavailable()
 	}
 
-	stopPackageCleanup := startPackageCleanup(ctx, cleanPackages, opts.stderr)
-	defer stopPackageCleanup()
+	readOnly := cfg.configuration.ReadOnlyMode()
+	if !readOnly {
+		stopPackageCleanup := startPackageCleanup(ctx, cleanPackages, opts.stderr)
+		defer stopPackageCleanup()
+	}
 	stopBackupScheduler := startScheduledBackups(ctx, cfg, opts.stderr)
 	defer stopBackupScheduler()
 	stopDatabaseBackupScheduler := startIndependentDatabaseBackups(ctx, cfg, opts.stderr)
@@ -831,7 +835,7 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 
 	mirrorCtx, cancelMirror := context.WithCancel(ctx)
 	mirrorDone := make(chan struct{})
-	if mirrorRunner.DB != nil {
+	if !readOnly && mirrorRunner.DB != nil {
 		mirrorRunner.ReportFailure = func(_, status string, stage mirrorbridge.LoreStageDiagnostic) {
 			events.mirrorFailed(status, stage)
 		}
@@ -847,31 +851,34 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 	stopMirror := func() { cancelMirror(); <-mirrorDone }
 	defer stopMirror()
 	webhookCtx, cancelWebhook := context.WithCancel(ctx)
-	webhookDone := make(chan struct{})
-	go func() {
-		defer close(webhookDone)
-		hookWorker.Run(webhookCtx, func() {
-			events.workerUnavailable(false)
-		})
-	}()
-	defer func() { cancelWebhook(); <-webhookDone }()
-	branchHookDone := make(chan struct{})
-	go func() {
-		defer close(branchHookDone)
-		hookWorker.RunBranchObserver(webhookCtx, events.branchObservationUnavailable)
-	}()
-	defer func() { cancelWebhook(); <-branchHookDone }()
-	if runCI != nil {
-		ciDone := make(chan struct{})
-		go func() { defer close(ciDone); runCI(webhookCtx) }()
-		defer func() { cancelWebhook(); <-ciDone }()
+	defer cancelWebhook()
+	if !readOnly {
+		webhookDone := make(chan struct{})
+		go func() {
+			defer close(webhookDone)
+			hookWorker.Run(webhookCtx, func() {
+				events.workerUnavailable(false)
+			})
+		}()
+		defer func() { cancelWebhook(); <-webhookDone }()
+		branchHookDone := make(chan struct{})
+		go func() {
+			defer close(branchHookDone)
+			hookWorker.RunBranchObserver(webhookCtx, events.branchObservationUnavailable)
+		}()
+		defer func() { cancelWebhook(); <-branchHookDone }()
+		if runCI != nil {
+			ciDone := make(chan struct{})
+			go func() { defer close(ciDone); runCI(webhookCtx) }()
+			defer func() { cancelWebhook(); <-ciDone }()
+		}
 	}
 	if runRepositoryUsage != nil {
 		usageDone := make(chan struct{})
 		go func() { defer close(usageDone); runRepositoryUsage(webhookCtx) }()
 		defer func() { cancelWebhook(); <-usageDone }()
 	}
-	if runMerges != nil {
+	if !readOnly && runMerges != nil {
 		mergeDone := make(chan struct{})
 		go func() { defer close(mergeDone); runMerges(webhookCtx, events.mergeQueueUnavailable) }()
 		defer func() { cancelWebhook(); <-mergeDone }()
@@ -1159,7 +1166,11 @@ func applicationWithRepoOptions(
 		}
 		mux.ServeHTTP(w, r)
 	})
-	return authenticationGate(db, manager)(app)
+	handler := authenticationGate(db, manager)(app)
+	if manager.ReadOnlyMode() {
+		handler = readOnlyWebPolicy(handler)
+	}
+	return handler
 }
 
 // authenticationGate enforces the instance-wide require_authentication policy.

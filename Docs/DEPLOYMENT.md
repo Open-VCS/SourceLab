@@ -1481,3 +1481,31 @@ func migrationState(ctx context.Context, db *sql.DB) string {
 	}
 	return fmt.Sprintf("%d/%d tables", present, total)
 }
+
+### Read-only showcase mode
+
+Use a separate instance and seed example public repositories before
+exposing it. Set `SOURCELAB_READ_ONLY=true` in the deployment, or save
+`[instance] read_only = true` through **Administration → Settings** and
+restart. The environment variable takes precedence over TOML. If it
+pins the value, change it in the deployment to make the instance writable
+again. Saving through the UI shows a pending restart and does not change
+the running policy.
+
+The mode blocks repository and collaboration writes, new registrations,
+and native write permissions even for administrators. It pauses mirror,
+webhook, CI, merge, and package cleanup workers. The UI identifies the
+mode and hides incompatible creation controls. The existing account,
+repository and Team visibility rules are still in effect: it does not
+make private data public or add anonymous access to a native operation
+that normally requires credentials. Keep public registration and
+invitation registration disabled in a demo even when you briefly turn
+the mode off to update sample data.
+
+This is an application write lock, not a read-only filesystem or database.
+Sign-in and approvals, session state, local read caches, administrative
+configuration, and existing backup schedules still operate. The restart
+replaces the managed Lore server and closes its previous native connections.
+A separate OCI registry may still accept a previously issued push token
+until its existing two-minute expiry; new tokens are pull-only in read-only
+mode. Do not expose a demo's storage or database to the public.
