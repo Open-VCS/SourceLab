@@ -19,7 +19,7 @@ func TestCIRunnerClaimsPolicyEnvironmentOverride(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Value(CIRunnerClaimsEnabledKey) != false {
+	if !CIRunnerClaimsPaused(cfg) {
 		t.Fatal("environment override did not pause claims")
 	}
 	for _, setting := range cfg.Snapshot().Settings {
@@ -28,7 +28,7 @@ func TestCIRunnerClaimsPolicyEnvironmentOverride(t *testing.T) {
 				t.Fatalf("wrong override metadata: %+v", setting)
 			}
 			_, err := cfg.Update(cfg.Snapshot().Revision, map[string]json.RawMessage{CIRunnerClaimsEnabledKey: json.RawMessage("true")})
-			if !errors.Is(err, ErrInvalid) || cfg.Value(CIRunnerClaimsEnabledKey) != false {
+			if !errors.Is(err, ErrInvalid) || !CIRunnerClaimsPaused(cfg) {
 				t.Fatalf("web edit bypassed the environment override: %v", err)
 			}
 			return

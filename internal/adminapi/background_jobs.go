@@ -127,5 +127,6 @@ func (s *server) getBackgroundJobs(w http.ResponseWriter, r *http.Request) {
 		nextAfter = &next
 	}
 	writeJSON(w, http.StatusOK, backgroundQueue{Jobs: jobs, SampledAt: now, HasMore: hasMore, NextAfter: nextAfter,
-		SchedulingPaused: queue == "mirrors" && instanceconfig.ManagedMirrorsPaused(s.opts.Configuration)})
+		SchedulingPaused: queue == "mirrors" && instanceconfig.ManagedMirrorsPaused(s.opts.Configuration) ||
+			(queue == "ci" || queue == "revision_checks") && instanceconfig.CIRunnerClaimsPaused(s.opts.Configuration)})
 }
