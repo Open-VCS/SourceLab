@@ -51,6 +51,10 @@ func (l operationalLog) loreReady(tls bool) {
 		slog.String("transport", transport))
 }
 
+func (l operationalLog) sharedLoreReady(port uint16) {
+	l.emit(slog.LevelInfo, "lore.shared_port.ready", "Shared Lore TCP and authentication routes passed readiness", slog.Int("port", int(port)))
+}
+
 func (l operationalLog) loreStartFailed(err error) {
 	l.emit(slog.LevelError, "lore.start_failed", "Lore startup failed",
 		slog.String("reason", operationalFailure(err)))

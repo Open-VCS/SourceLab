@@ -497,7 +497,9 @@ login does not verify this path.
 routing](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/use-cases/grpc/),
 not public hostnames. A public Tunnel can still serve the normal website,
 but do not advertise it as the only native gRPC auth endpoint. Use a
-reachable, trusted HTTPS auth endpoint on a gRPC-capable path instead.
+reachable, trusted HTTPS auth endpoint on a gRPC-capable path instead. To use the
+existing native TCP port for that endpoint, see [shared-port Lore and
+authentication](LORE_SHARED_PORT.md).
 
 ### Authentication
 
