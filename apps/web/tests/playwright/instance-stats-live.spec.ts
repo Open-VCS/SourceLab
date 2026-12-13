@@ -156,8 +156,53 @@ test('does not automatically retry a denied statistics request', async ({ page }
     return route.fulfill({ status: 403 });
   });
   await page.goto('/admin/stats');
-  await expect(page.getByRole('alert')).toContainText('Could not load instance statistics');
+  await expect(page.getByRole('alert')).toContainText('Access to instance statistics was denied.');
   await page.clock.runFor(90000);
   expect(fullReads).toBe(1);
   await expect(page.getByRole('button', { name: 'Try again' })).toBeEnabled();
 });
+
+for (const [source, status, width] of [['resource poll', 403, 1440], ['manual refresh', 401, 390]] as const) {
+  test(`clears privileged statistics after denied ${source} at ${width}px`, async ({ page }) => {
+    const now = '2026-12-11T17:04:00Z';
+    const privateRepository = 'private-fixture-repository';
+    let denied = false;
+    let polls = 0;
+    let reads = 0;
+    await page.clock.install();
+    await page.setViewportSize({ width, height: 850 });
+    await mockAdmin(page);
+    await page.route('**/api/v1/admin/stats', (route) => {
+      reads += 1;
+      if (denied && source === 'manual refresh') return route.fulfill({ status });
+      return route.fulfill({ json: { ...statistics(now), repository_usage: {
+        eligible_count: 1, measured_count: 1, stale_count: 0,
+        top_repositories: [{ id: 'private-fixture', slug: privateRepository, logical_bytes: 3072, measured_at: now, archived: false }],
+      } } });
+    });
+    await page.route('**/api/v1/admin/stats/resources', (route) => {
+      polls += 1;
+      return denied && source === 'resource poll'
+        ? route.fulfill({ status })
+        : route.fulfill({ json: { resource_usage: resource(20, '2026-12-11T17:04:05Z') } });
+    });
+    await page.goto('/admin/stats');
+    await expect(page.getByText(privateRepository, { exact: true })).toBeVisible();
+    const resources = page.getByRole('region', { name: 'Server resources' });
+    await expect(resources).toBeVisible();
+    denied = true;
+    if (source === 'resource poll') await page.clock.runFor(5000);
+    else await page.getByRole('button', { name: 'Refresh statistics' }).click();
+    await expect(page.getByRole('alert')).toContainText('Access to instance statistics was denied.');
+    await expect(page.getByText(privateRepository, { exact: true })).toHaveCount(0);
+    await expect(resources).toHaveCount(0);
+    const previous = [polls, reads];
+    await page.clock.runFor(30000);
+    expect([polls, reads]).toEqual(previous);
+    denied = false;
+    await page.getByRole('button', { name: 'Try again' }).click();
+    await expect(page.getByText(privateRepository, { exact: true })).toBeVisible();
+    await expect(resources).toBeVisible();
+    await expect(page.getByRole('alert')).toHaveCount(0);
+  });
+}
