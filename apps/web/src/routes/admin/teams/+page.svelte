@@ -3,12 +3,14 @@
   import { authState } from '$lib/auth.svelte';
 
   const counts = new Intl.NumberFormat();
+  const searchLimit = 128;
   let query = $state('');
   let criteria = $state('');
   let teams = $state<DirectoryTeam[]>([]);
   let next = $state<string | null>(null);
   let loading = $state(true);
   let error = $state('');
+  let searchError = $state('');
   let request: AbortController | undefined;
 
   $effect(() => {
@@ -45,7 +47,13 @@
 
   function search(event: SubmitEvent) {
     event.preventDefault();
-    criteria = query.trim();
+    const value = query.trim();
+    if (Array.from(value).length > searchLimit) {
+      searchError = `Enter at most ${searchLimit} characters to search Teams.`;
+      return;
+    }
+    searchError = '';
+    criteria = value;
     void load(criteria, null);
   }
 </script>
@@ -65,10 +73,13 @@
   {:else}
     <form onsubmit={search}>
       <label>Find a Team
-        <input type="search" bind:value={query} maxlength="128" placeholder="Name or slug" />
+        <input type="search" bind:value={query} oninput={() => { searchError = ''; }}
+          aria-invalid={searchError ? true : undefined} aria-describedby={searchError ? 'team-search-error' : undefined}
+          placeholder="Name or slug" />
       </label>
       <button type="submit">Search</button>
     </form>
+    {#if searchError}<p id="team-search-error" role="alert">{searchError}</p>{/if}
     {#if error}
       <p role="alert">{error}</p>
       <button type="button" onclick={() => void load(criteria, next)}>Try again</button>

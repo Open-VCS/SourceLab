@@ -16,6 +16,7 @@ for (const width of [1440, 390]) {
     } }));
     await page.route('**/api/v1/admin/teams**', (route) => {
       const query = new URL(route.request().url()).searchParams;
+      if (query.get('q') === '🖌'.repeat(128)) return route.fulfill({ json: { items: [team('ink', 'Ink Team')], next_after: null } });
       if (query.get('q') === 'render') return route.fulfill({ json: { items: [team('render', 'Render Team')], next_after: null } });
       if (query.get('after') === 'art') return route.fulfill({ json: { items: [team('render', 'Render Team')], next_after: null } });
       return route.fulfill({ json: { items: [team('art', 'Art Team')], next_after: 'art' } });
@@ -33,6 +34,16 @@ for (const width of [1440, 390]) {
     await page.getByRole('button', { name: 'Search', exact: true }).click();
     await expect(directory.getByRole('listitem')).toHaveCount(1);
     await expect(directory.getByRole('heading', { name: 'Render Team' })).toBeVisible();
+    const search = page.getByRole('searchbox', { name: 'Find a Team' });
+    const submitSearch = page.getByRole('button', { name: 'Search', exact: true });
+    await search.fill('🖌'.repeat(129));
+    await submitSearch.click();
+    await expect(page.getByRole('alert')).toContainText('Enter at most 128 characters');
+    await expect(directory.getByRole('heading', { name: 'Render Team' })).toBeVisible();
+    await search.fill('🖌'.repeat(128));
+    await submitSearch.click();
+    await expect(directory.getByRole('heading', { name: 'Ink Team' })).toBeVisible();
+    await expect(page.getByRole('alert')).toHaveCount(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
   });
 }

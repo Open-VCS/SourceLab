@@ -24,7 +24,10 @@ func sharedTeamArguments() []any {
 	return []any{len(prefix), prefix, len(prefix) + 1}
 }
 
-const teamDirectoryPageSize = 25
+const (
+	teamDirectoryPageSize    = 25
+	teamDirectorySearchLimit = 128 // Unicode code points, as documented in the API.
+)
 
 type teamDirectoryEntry struct {
 	ID                string `json:"id"`
@@ -58,7 +61,7 @@ func (s *server) listTeamDirectory(w http.ResponseWriter, r *http.Request) {
 	}
 	args := r.URL.Query()
 	search, after := strings.TrimSpace(args.Get("q")), args.Get("after")
-	if len(search) > 128 || len(after) > 255 || !utf8.ValidString(search) || !utf8.ValidString(after) {
+	if !utf8.ValidString(search) || utf8.RuneCountInString(search) > teamDirectorySearchLimit || len(after) > 255 || !utf8.ValidString(after) {
 		writeError(w, http.StatusBadRequest, "invalid Team search or page cursor")
 		return
 	}
