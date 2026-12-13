@@ -230,29 +230,64 @@ func coldMirrorStageBinary(t *testing.T, native, revision string) string {
 	// Simulate a checkout whose immutable cache became cold after its
 	// working files and pin were verified. The wrapper changes only this
 	// test's disposable clone, then runs the actual Epic binary.
-	quotedNative := "'" + strings.ReplaceAll(native, "'", "'\"'\"'") + "'"
+	shellQuote := func(value string) string {
+		return "'" + strings.ReplaceAll(value, "'", "'\"'\"'") + "'"
+	}
+	quotedCommand := func(name string) string {
+		t.Helper()
+		path, err := exec.LookPath(name)
+		if err != nil {
+			t.Fatalf("cold stage fixture requires %s: %v", name, err)
+		}
+		return shellQuote(path)
+	}
+	quotedNative := shellQuote(native)
+	grep, mkdir, mv := quotedCommand("grep"), quotedCommand("mkdir"), quotedCommand("mv")
 	wrapper := filepath.Join(t.TempDir(), "cold-stage-lore")
+	proof := wrapper + ".proof"
+	t.Cleanup(func() {
+		if t.Failed() {
+			if data, err := os.ReadFile(proof); err == nil {
+				t.Logf("cold stage fixture: %s", data)
+			}
+		}
+	})
 	script := `#!/bin/sh
 set -eu
+proof=` + shellQuote(proof) + `
+offline_stage_lacks_fragment() {
+  ` + quotedNative + ` --json --offline --dry-run --no-gc --non-interactive stage --force --case rename . > .lore/cold-test.json 2>&1 || :
+  ` + grep + ` -q '"tagName":"complete".*"errorCode":80[,}]' .lore/cold-test.json
+}
 for arg do
   if [ "$arg" = stage ]; then
-    test -d .lore/immutable/index
-    test -d .lore/immutable/index/` + revision[:2] + `
-    mkdir .lore/immutable-cold-test
-    # Keep the pinned revision itself. A dry-run identifies one missing
-    # child object without staging or modifying the other shards.
+    printf '%s\n' 'inspecting stock Lore stage' >> "$proof"
+    exec 2>> "$proof"
+    # Either clone may already be missing the required fragment. Inspect
+    # actual stock Lore output before changing anything, not its cache layout.
+    if offline_stage_lacks_fragment; then
+      printf '%s\n' 'offline cold checkout confirmed by stock Lore' >> "$proof"
+      break
+    fi
+    ` + mkdir + ` .lore/immutable-cold-test
+    # Keep the pinned revision itself. A dry-run can recreate a shard
+    # after it is moved, so leave moved shards aside in this disposable
+    # checkout. Stop as soon as a real dry-run reports the missing object.
     found=no
     for shard in .lore/immutable/index/??; do
+      [ -d "$shard" ] || continue
       [ "${shard##*/}" != "` + revision[:2] + `" ] || continue
-      mv "$shard" .lore/immutable-cold-test/
-      ` + quotedNative + ` --json --offline --dry-run --no-gc --non-interactive stage --force --case rename . > .lore/cold-test.json 2>&1 || :
-      if grep -q '"errorCode":80' .lore/cold-test.json; then
+      ` + mv + ` "$shard" .lore/immutable-cold-test/
+      if offline_stage_lacks_fragment; then
         found=yes
+        printf '%s\n' 'removed cached shard; stock Lore confirmed missing fragment' >> "$proof"
         break
       fi
-      mv ".lore/immutable-cold-test/${shard##*/}" .lore/immutable/index/
     done
-    [ "$found" = yes ]
+    if [ "$found" != yes ]; then
+      printf '%s\n' 'could not induce a missing fragment without removing the pinned revision shard' >> "$proof"
+      exit 1
+    fi
     break
   fi
 done
