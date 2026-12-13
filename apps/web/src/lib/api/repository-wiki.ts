@@ -2,6 +2,16 @@ import { z } from 'zod';
 import { mutationHeaders } from './csrf';
 import { requestJson } from './request';
 
+const historySchema = z.object({
+  entries: z.array(z.object({
+    revision: z.string().regex(/^[0-9a-f]{64}$/),
+    summary: z.string(),
+    committed_at: z.string().optional(),
+  })).max(16),
+  examined: z.number().int().min(0).max(16),
+  complete: z.boolean(),
+});
+
 const wikiSchema = z.object({
   state: z.enum(['not_created', 'preparing', 'active', 'disabled']),
   can_create: z.boolean(),
@@ -13,6 +23,7 @@ const wikiSchema = z.object({
   path: z.string().default('Home.md'),
   pages: z.array(z.string()).max(200).default([]),
   index_limited: z.boolean().default(false),
+  history: historySchema.optional(),
 });
 const createdSchema = z.object({
   path: z.literal('Home.md'),
@@ -21,6 +32,7 @@ const createdSchema = z.object({
 });
 
 export type WikiHome = z.infer<typeof wikiSchema>;
+export type WikiHistory = z.infer<typeof historySchema>;
 const path = (id: string) => `/api/v1/repos/${encodeURIComponent(id)}/wiki`;
 
 function pagePath(id: string, page: string) {
@@ -29,6 +41,12 @@ function pagePath(id: string, page: string) {
 
 export async function getWikiPage(id: string, page: string, signal?: AbortSignal) {
   return wikiSchema.parse(await requestJson(pagePath(id, page), { signal, cache: 'no-store' }));
+}
+
+export async function getWikiHistory(id: string, page: string, signal?: AbortSignal) {
+  const params = new URLSearchParams({ page, history: '1' });
+  const result = await requestJson(`${path(id)}?${params}`, { signal, cache: 'no-store' });
+  return wikiSchema.pick({ history: true, revision: true }).required().parse(result);
 }
 
 export async function createWikiHome(id: string, markdown: string) {
