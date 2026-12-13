@@ -1,4 +1,5 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixture';
+import { previewCatalog } from './preview-api';
 
 const publicURL = 'https://publisher.example.test/preview-package.json';
 const catalog = '**/api/v1/admin/preview-catalog';
@@ -31,7 +32,7 @@ for (const [width, theme] of [[390, 'dark'], [1440, 'light']] as const) {
     await page.route('**/api/v1/instance', (route) => route.fulfill({ json: {
       name: 'SourceLab', allow_public_registration: false, default_repository_visibility: 'private',
     } }));
-    await page.route('**/api/v1/preview-plugins', (route) => route.fulfill({ json: { png: false, wav: false, webm: false, glb: false, markdown_extensions: [] } }));
+    await page.route('**/api/v1/preview-plugins', (route) => route.fulfill({ json: previewCatalog([]) }));
     await page.route(catalog, (route) => route.fulfill({ json: { publishers: [publisher, revoked], bundles: imported ? [bundle] : [] } }));
     await page.route(`${catalog}/packages/import-url`, (route) => {
       requests++;

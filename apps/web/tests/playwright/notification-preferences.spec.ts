@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixture';
 
 const settings = '/api/v1/user/work/notification-preferences';
 const inbox = '/dashboard/notifications';

@@ -1,4 +1,4 @@
-import { expect, type Page, test } from '@playwright/test';
+import { expect, type Page, test } from './fixture';
 
 const repoId = '00000000-0000-4000-8000-000000000042';
 const revision = 'abcdef0123456789';
@@ -33,6 +33,12 @@ const mockSourceFile = async (page: Page, syntax = false): Promise<void> => {
         created_at: '2026-07-23T00:00:00Z',
       },
     }),
+  );
+  await page.route(`**/api/v1/repos/${repoId}/tree**`, (route) =>
+    route.fulfill({ json: {
+      revision,
+      entries: [{ path: 'guide.md', kind: 'file' }, ...(syntax ? [{ path: 'main.js', kind: 'file' }] : [])],
+    } }),
   );
   await page.route(`**/api/v1/repos/${repoId}/history**`, (route) =>
     route.fulfill({

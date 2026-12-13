@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixture';
 
 test('production surface has a cinematic landing story', async ({ page }) => {
   if (test.info().project.name === 'actix') {

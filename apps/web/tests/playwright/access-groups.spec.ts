@@ -1,4 +1,4 @@
-import { expect, test, type BrowserContext } from '@playwright/test';
+import { expect, test, type BrowserContext } from './fixture';
 
 const password = 'disposable-access-groups-passphrase';
 

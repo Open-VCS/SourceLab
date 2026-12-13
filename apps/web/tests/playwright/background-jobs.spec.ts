@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixture';
 
 for (const width of [1440, 390]) {
   test(`production surface: jobs can be paged and filters reset the cursor at ${width}px`, async ({ page }) => {

@@ -1,182 +1,91 @@
 #!/usr/bin/env node
 
-/**
- * Run all tests: Go, Tear, frontend, and preview.
- * Collects per-test results and prints a summary with failure details at the end.
- */
-
+/** Run test suites and summarize their structured runner reports. */
 import { spawn } from 'node:child_process';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
-import { dirname, join } from 'node:path';
-import { parseVitest } from './vitest-report.mjs';
+import { goTestReport, parsePlaywrightReport, parseTearReport, parseVitestReport } from './test-report.mjs';
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
+const root = fileURLToPath(new URL('../', import.meta.url));
+const web = join(root, 'apps', 'web');
+const log = (message) => process.stdout.write(`[test] ${message}\n`);
+const error = (message) => process.stderr.write(`[test] ${message}\n`);
 
-function log(msg) { process.stdout.write(`[test] ${msg}\n`); }
-function error(msg) { process.stderr.write(`[test] ${msg}\n`); }
-
-function runCapture(cmd, args, opts = {}) {
+function run(command, args, { cwd = root, env = {}, readLine } = {}) {
   return new Promise((resolve) => {
-    const proc = spawn(cmd, args, {
-      stdio: ['inherit', 'pipe', 'pipe'],
-      env: { ...process.env, FORCE_COLOR: '1', ...opts.env },
-      cwd: opts.cwd,
+    const child = spawn(command, args, {
+      cwd, env: { ...process.env, FORCE_COLOR: '1', ...env },
+      stdio: ['inherit', readLine ? 'pipe' : 'inherit', 'inherit'],
     });
-    let stdout = '';
-    proc.stdout.setEncoding('utf8');
-    proc.stdout.on('data', (d) => { stdout += d; process.stdout.write(d); });
-    proc.stderr.on('data', (d) => process.stderr.write(d));
-    proc.on('close', (code) => resolve({ code: code ?? 1, stdout }));
-    proc.on('error', () => resolve({ code: 1, stdout }));
+    if (readLine) {
+      const output = createInterface({ input: child.stdout, crlfDelay: Infinity });
+      output.on('line', (line) => process.stdout.write(readLine(line)));
+    }
+    child.on('error', (cause) => error(`${command} could not start: ${cause.message}`));
+    child.on('close', (code) => resolve(code ?? 1));
   });
 }
 
-/**
- * Parse Playwright output for per-test failures and counts.
- *
- *   Running 3 tests using 1 worker
- *     ✓ 1 [chromium] › test.spec.ts:3:5 › name (123ms)
- *     ✗ 2 [chromium] › test.spec.ts:8:5 › failing (456ms)
- *     1 failed, 2 passed (3 tests)
- */
-function parsePlaywright(stdout) {
-  const failedTests = [];
-  let passed = 0;
-  let failed = 0;
+async function readReport(path, parse) {
+  return parse(JSON.parse(await readFile(path, 'utf8')));
+}
 
-  for (const line of stdout.split('\n')) {
-    const fm = line.match(/^\s*[✗×✘]\s+\d+(?:\s+\[.*?\])?\s+›\s+(.+?)(?:\s+\([\d.]+ms\))?$/);
-    if (fm) {
-      failedTests.push(fm[1].trim());
-    } else {
-      const fm2 = line.match(/^\s*[✗×✘]\s+\d+\s+(.+?)(?:\s+\([\d.]+ms\))?$/);
-      if (fm2) {
-        failedTests.push(fm2[1].trim());
-      }
+async function main() {
+  const dir = await mkdtemp(join(tmpdir(), 'sourcelab-test-reports-'));
+  try {
+    const go = goTestReport();
+    const tear = join(dir, 'tear.json');
+    const vitest = join(dir, 'vitest.json');
+    const browser = join(dir, 'playwright.json');
+    const suites = [
+      ['Go', 'go', ['test', '-json', './...'], { readLine: go.line }, go.result],
+      ['Tear (trials)', 'bash', ['scripts/test-tear-mirror.sh'], { env: { SOURCELAB_TEAR_REPORT: tear } },
+        () => readReport(tear, parseTearReport)],
+      ['Vitest', 'npm', ['run', 'test', '--', '--reporter=verbose', '--reporter=json', `--outputFile.json=${vitest}`],
+        { cwd: web }, () => readReport(vitest, parseVitestReport)],
+      ['Playwright', 'npx', ['playwright', 'test', '--project=preview', '--grep', 'landing|production surface', '--reporter=list,json'],
+        { cwd: web, env: { PLAYWRIGHT_JSON_OUTPUT_FILE: browser, SOURCELAB_TEST_REQUIRE_UNREAL: '1' } }, () => readReport(browser, parsePlaywrightReport)],
+    ];
+
+    const results = [];
+    for (const [label, command, args, options, report] of suites) {
+      log(`Running ${label} tests...`);
+      const code = await run(command, args, options);
+      let counts;
+      try { counts = await report(); } catch { /* Report unavailable; the suite still ran. */ }
+      if (!counts) error(`${label}: test counts unavailable`);
+      if (counts?.partial) error(`${label}: counts include completed cases only`);
+      if (code !== 0) error(`${label} tests failed (exit ${code})`);
+      results.push({ label, counts, failed: code !== 0 || !counts || counts.failed > 0 || counts.partial });
     }
 
-    const pm = line.match(/(\d+)\s+passed/);
-    if (pm) passed = Math.max(passed, parseInt(pm[1], 10));
-    const fm3 = line.match(/(\d+)\s+failed/);
-    if (fm3) failed = Math.max(failed, parseInt(fm3[1], 10));
-  }
-
-  return { passed, failed, failedTests };
-}
-
-function plural(n, singular) {
-  return n === 1 ? singular : `${singular}s`;
-}
-
-// ------------- Run all test suites -------------
-
-const suites = [];
-let exitCode = 0;
-
-// These runners already report their own trial or test counts.
-for (const [label, cmd, args] of [
-  ['Go', 'go', ['test', './...']],
-  ['Tear', 'bash', ['scripts/test-tear-mirror.sh']],
-]) {
-  log(`Running ${label} tests...`);
-  const { code } = await runCapture(cmd, args);
-  suites.push({ label, code, passed: code === 0 ? 'ok' : 'FAIL' });
-  if (code !== 0) {
-    error(`${label} tests failed (exit ${code})`);
-    exitCode = 1;
-  }
-}
-
-// Frontend tests (vitest with verbose reporter for per-test output)
-log('Running frontend tests...');
-{
-  const { code, stdout } = await runCapture(
-    'npm', ['run', 'test', '--', '--reporter=verbose'],
-    { cwd: join(__dirname, '..', 'apps', 'web') },
-  );
-  const r = parseVitest(stdout);
-  suites.push({ label: 'Frontend', code, ...r });
-  if (r.failed > 0) {
-    error(`Frontend: ${r.failed} ${plural(r.failed, 'test')} failed`);
-    exitCode = 1;
-  } else if (code !== 0) {
-    error(`Frontend process failed (exit ${code})`);
-    exitCode = 1;
-  }
-}
-
-// Playwright e2e tests (preview smoke)
-log('Running Playwright e2e tests (preview smoke)...');
-{
-  const { code, stdout } = await runCapture(
-    'npx', ['playwright', 'test', '--project=preview', '--grep', 'landing|production surface'],
-    { cwd: join(__dirname, '..', 'apps', 'web') },
-  );
-  const r = parsePlaywright(stdout);
-  suites.push({ label: 'Playwright', code, ...r });
-  if (r.failed > 0) {
-    error(`Playwright: ${r.failed} ${plural(r.failed, 'test')} failed`);
-    exitCode = 1;
-  } else if (code !== 0) {
-    error(`Playwright process failed (exit ${code})`);
-    exitCode = 1;
-  }
-}
-
-// ------------- Summary -------------
-
-const anyFailures = suites.some(
-  (s) => Array.isArray(s.failedTests) && s.failedTests.length > 0,
-);
-
-if (anyFailures) {
-  log('');
-  log('━━━ Failed Tests ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
-  for (const s of suites) {
-    const ft = s.failedTests;
-    if (Array.isArray(ft) && ft.length > 0) {
-      log(`\n  ${s.label}:`);
-      for (const t of ft) {
-        log(`    ✗ ${t}`);
+    if (results.some(({ counts }) => counts?.failedTests.length)) {
+      log('━━━ Failed Tests ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
+      for (const { label, counts } of results) {
+        if (!counts?.failedTests.length) continue;
+        log(`  ${label}:`);
+        for (const name of counts.failedTests) log(`    ✗ ${name}`);
       }
     }
+    const row = (label, ...values) => log(`${label.padEnd(20)}${values.map((value) => String(value).padStart(9)).join('')}`);
+    log('━━━ Summary ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
+    row('Suite', 'Passed', 'Failed', 'Skipped');
+    const totals = { passed: 0, failed: 0, skipped: 0 };
+    for (const { label, counts } of results) {
+      row(counts?.partial ? `${label} (partial)` : label, counts?.passed ?? '—', counts?.failed ?? '—', counts?.skipped ?? '—');
+      for (const key of Object.keys(totals)) totals[key] += counts?.[key] ?? 0;
+    }
+    row('Counted results', totals.passed, totals.failed, totals.skipped);
+    const failed = results.filter((suite) => suite.failed);
+    if (!failed.length) log('All test suites passed ✓');
+    else log(`Failed suites: ${failed.map((suite) => suite.label).join(', ')}`);
+    return Number(failed.length > 0);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
   }
-  log('');
 }
 
-log('━━━ Summary ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
-log('                           Passed    Failed');
-log('───────────────────────────────────────────────────────────');
-
-let totalPassed = 0;
-let totalFailed = 0;
-
-for (const s of suites) {
-  let passedStr;
-  let failedStr;
-  if (s.passed === 'ok' || s.passed === 'FAIL') {
-    passedStr = String(s.passed).padStart(6);
-    failedStr = '  —';
-  } else {
-    passedStr = String(s.passed).padStart(6);
-    failedStr = String(s.failed).padStart(6);
-    totalPassed += s.passed;
-    totalFailed += s.failed;
-  }
-  log(`${s.label.padEnd(30)} ${passedStr}    ${failedStr}`);
-}
-
-log('───────────────────────────────────────────────────────────');
-log(
-  `${'Counted tests'.padEnd(30)} ${String(totalPassed).padStart(6)}    ${String(totalFailed).padStart(6)}`,
-);
-log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
-
-if (exitCode === 0) {
-  log('All test suites passed ✓');
-} else {
-  const failedSuites = suites.filter((suite) => suite.code !== 0 || suite.failed > 0);
-  log(`Failed suites: ${failedSuites.map((suite) => suite.label).join(', ')}`);
-}
-
-process.exit(exitCode);
+process.exitCode = await main();
