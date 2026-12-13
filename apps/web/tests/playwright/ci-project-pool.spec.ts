@@ -68,7 +68,7 @@ for (const { width, theme } of [{ width: 390, theme: 'dark' }, { width: 1440, th
       active = true;
       return route.fulfill({ status: 201, json: { ...runner, token } });
     });
-    await page.route(`${api}/ci-pipelines/history`, (route) => route.fulfill({ json: { items: runState ? [{
+    await page.route(`${api}/ci-pipeline-history`, (route) => route.fulfill({ json: { items: runState ? [{
       ...run, state: runState, runner_id: runState === 'success' ? runner.id : undefined,
       attempts: runState === 'success' ? 1 : 0, finished_at: runState === 'success' ? run.created_at + 30 : 0,
     }] : [] } }));
@@ -168,7 +168,7 @@ test('cancels queued and running pipelines from history', async ({ page, context
     { ...run, id: doneId, state: 'success', attempts: 1, finished_at: 1799990100 },
   ];
   let requests = 0;
-  await page.route(`${api}/ci-pipelines/history`, (route) => route.fulfill({ json: { items: rows } }));
+  await page.route(`${api}/ci-pipeline-history`, (route) => route.fulfill({ json: { items: rows } }));
   await page.route(`${api}/ci-pipelines/*/cancel`, (route) => {
     const request = route.request();
     expect(request.method()).toBe('POST');
@@ -209,7 +209,7 @@ test('cancels queued and running pipelines from history', async ({ page, context
 test('pages pipeline history without losing the continuation after a refresh', async ({ page }) => {
   await routeRepository(page, true);
   let newest = 30;
-  await page.route(`${api}/ci-pipelines/history**`, (route) => {
+  await page.route(`${api}/ci-pipeline-history**`, (route) => {
     const cursor = new URL(route.request().url()).searchParams.get('before');
     const count = cursor ? 5 : 30;
     const first = cursor ? 5 : newest;

@@ -38,7 +38,7 @@ describe('repository CI pool API', () => {
   it('accepts an opaque continuation and scopes every paged result', async () => {
     const send = mocked({ items: [run], next_before: 'next-page' });
     await expect(fetchManualPipelineHistory(id, 'cursor')).resolves.toEqual({ items: [run], next_before: 'next-page' });
-    expect(send).toHaveBeenCalledWith(`/api/v1/repos/${id}/ci-pipelines/history?before=cursor`, expect.objectContaining({ cache: 'no-store' }));
+    expect(send).toHaveBeenCalledWith(`/api/v1/repos/${id}/ci-pipeline-history?before=cursor`, expect.objectContaining({ cache: 'no-store' }));
     mocked({ items: Array.from({ length: 31 }, () => run) });
     await expect(fetchManualPipelineHistory(id, '')).rejects.toThrow();
   });

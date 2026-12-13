@@ -34,7 +34,7 @@ automatically while a run is queued or running. Historical pages can be
 refreshed manually; the existing retention limit still applies.
 
 For API clients, `GET /api/v1/repos/{repo_id}/ci-pipelines` returns the
-latest 30 as an array. Use `GET /api/v1/repos/{repo_id}/ci-pipelines/history`
+latest 30 as an array. Use `GET /api/v1/repos/{repo_id}/ci-pipeline-history`
 for a page with an `items` array and an optional `next_before` cursor.
 Pass that cursor as `before` to retrieve the next older page. These reads
 require repository administration access and do not change runner behaviour.
