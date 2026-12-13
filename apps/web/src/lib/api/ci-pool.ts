@@ -25,6 +25,7 @@ const pipeline = z.object({
   created_at: epochSeconds,
   finished_at: epochSeconds,
   runner_id: z.uuid().optional(),
+  retry_of: z.uuid().optional(),
   executor: runnerExecutor.optional(),
 });
 export type ProjectRunner = z.infer<typeof runner>;
@@ -105,4 +106,17 @@ export async function cancelManualPipeline({ repositoryId, runId, signal }: Canc
     throw new Error('The CI response did not confirm cancellation of this pipeline.');
   }
   return assertRepository(repositoryId, result);
+}
+
+export async function retryManualPipeline(original: ManualPipeline, signal?: AbortSignal) {
+  const repo = original.repository_id;
+  const result = pipeline.parse(await requestJson(`${pipelines(repo)}/${encodeURIComponent(original.id)}/retry`, {
+    method: 'POST', cache: 'no-store', signal, headers: mutationHeaders(),
+  }));
+  if (result.retry_of !== original.id || result.id === original.id || result.branch_id !== original.branch_id ||
+      result.revision !== original.revision || result.executor !== original.executor ||
+      (result.state !== 'queued' && result.state !== 'running')) {
+    throw new Error('The retry did not match the original pipeline revision and executor.');
+  }
+  return assertRepository(repo, result);
 }

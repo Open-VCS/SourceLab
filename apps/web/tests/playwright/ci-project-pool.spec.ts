@@ -237,3 +237,43 @@ test('pages pipeline history without losing the continuation after a refresh', a
   await expect(history.getByRole('listitem')).toHaveCount(30);
   await expect(history.getByRole('link', { name: `Open revision ${'1f'.padStart(64, '0')}` })).toBeVisible();
 });
+
+for (const [width, state] of [[390, 'failure'], [1440, 'cancelled']] as const) {
+  test(`production surface: retry keeps the original pipeline pin at ${width}px`, async ({ page, context, baseURL }) => {
+    if (!baseURL) throw Error('Preview URL is required');
+    await page.setViewportSize({ width, height: 850 });
+    await page.emulateMedia({ colorScheme: width === 390 ? 'dark' : 'light' });
+    await context.addCookies([{ name: 'sourcelab_csrf', value: csrf, url: baseURL }]);
+    await routeRepository(page, true);
+
+    const original = { ...run, state, finished_at: run.created_at + 1, attempts: 1, revision: 'a'.repeat(64), executor: 'docker' };
+    const retry = { ...run, id: '00000000-0000-4000-8000-000000000058', revision: original.revision, executor: 'docker', retry_of: original.id };
+    let rows: Array<typeof original | typeof retry> = [original];
+    let requests = 0;
+    await page.route(`${api}/ci-pipeline-history`, (route) => route.fulfill({ json: { items: rows } }));
+    await page.route(`${api}/ci-pipelines/${run.id}/retry`, (route) => {
+      expect(route.request().method()).toBe('POST');
+      expect(route.request().headers()['x-csrf-token']).toBe(csrf);
+      expect(route.request().postData()).toBeNull();
+      requests++;
+      if (requests === 1) return route.fulfill({ status: 422, json: { error: 'Could not verify original revision' } });
+      rows = [retry, original];
+      return route.fulfill({ status: 201, json: retry });
+    });
+
+    await page.goto(`${repoHref}/pipelines`);
+    const history = page.getByRole('region', { name: 'Pipeline history' });
+    const retryButton = history.getByRole('button', { name: 'Retry pipeline' });
+    await retryButton.click();
+    await expect(history.getByRole('alert')).toHaveText('Could not verify original revision');
+    await expect(history.getByRole('listitem')).toHaveCount(1);
+    await retryButton.click();
+    await expect(history.getByRole('status')).toHaveText('Retry queued at the original Lore revision.');
+    await expect(history.getByRole('listitem')).toHaveCount(2);
+    await expect(history.getByRole('link', { name: `Open revision ${original.revision}` })).toHaveCount(2);
+    await expect(history.getByText('Retry of')).toBeVisible();
+    await expect(retryButton).toHaveCount(1);
+    expect(requests).toBe(2);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+  });
+}
