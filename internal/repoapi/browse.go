@@ -148,7 +148,7 @@ type browseWorkspace struct {
 
 // resolveBrowseWorkspace preserves the validation and visibility order common
 // to tree, history, README and compare. Handlers still own query validation,
-// response headers and when or how to synchronize the workspace.
+// other response headers, and when or how to synchronize the workspace.
 func (s *Server) resolveBrowseWorkspace(w http.ResponseWriter, r *http.Request) (browseWorkspace, bool) {
 	// Visibility and permissions can change even when the requested revision
 	// is immutable. Always check the current request, not a cached response.

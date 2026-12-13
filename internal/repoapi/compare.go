@@ -53,7 +53,6 @@ type limitedRunner interface {
 }
 
 func (s *Server) getCompare(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Cache-Control", "private, no-store")
 	target, ok := s.resolveBrowseWorkspace(w, r)
 	if !ok {
 		return
