@@ -53,6 +53,25 @@ func TestOfficialWikiHomePublishesExactNativeContent(t *testing.T) {
 			t.Fatalf("wiki home HTTP %d: %s", status, raw)
 		}
 	}
+	checkRevision := func(client *sessionClient, code int, wantState, pin string, canEdit bool) {
+		t.Helper()
+		status, raw := client.request(t, http.MethodGet, path+"?revision_only=1", nil)
+		if status != code {
+			t.Fatalf("wiki revision check HTTP %d, want %d: %s", status, code, raw)
+		}
+		if code != http.StatusOK {
+			return
+		}
+		var view struct {
+			State, Revision string
+			CanEdit         bool `json:"can_edit"`
+		}
+		if json.Unmarshal(raw, &view) != nil || view.State != wantState || view.Revision != pin ||
+			view.CanEdit != canEdit || strings.Contains(string(raw), `"markdown"`) || strings.Contains(string(raw), `"pages"`) {
+			t.Fatalf("unexpected lightweight wiki result: %s", raw)
+		}
+	}
+	checkRevision(d.owner, http.StatusOK, "active", created.Revision, true)
 	read(d.owner, http.StatusOK, page, created.Revision)
 	visitor := newSessionClient(t, d.webURL)
 	read(visitor, http.StatusNotFound, "", "")
@@ -77,6 +96,7 @@ func TestOfficialWikiHomePublishesExactNativeContent(t *testing.T) {
 		t.Fatalf("the old browser draft should not overwrite a native edit: HTTP %d", status)
 	}
 	nativeTip := mirrorField(t, mirrorCLI(t, binary, clone, home, d.ca, "--remote", "branch", "info", "main"), "branchInfo", "latestRemote")
+	checkRevision(d.owner, http.StatusOK, "active", nativeTip, true)
 	attachmentURL := func(file, revision string) string {
 		return "/api/v1/repos/" + parent.ID + "/wiki-attachment?" + url.Values{"path": {file}, "revision": {revision}}.Encode()
 	}
@@ -247,6 +267,7 @@ func TestOfficialWikiHomePublishesExactNativeContent(t *testing.T) {
 	if code, body := d.owner.request(t, http.MethodDelete, collaborators+"/"+readerID, nil); code != http.StatusNoContent {
 		t.Fatalf("revoke collaborator access: HTTP %d %s", code, body)
 	}
+	checkRevision(reader, http.StatusNotFound, "", "", false)
 	verifyDownload(reader, http.MethodGet, "attachment.bin", saved.Revision, http.StatusNotFound)
 
 	if got, _ := d.owner.request(t, http.MethodPost, path, map[string]string{"markdown": "# Must not overwrite"}); got != http.StatusConflict {
