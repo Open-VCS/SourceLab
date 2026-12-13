@@ -19,6 +19,8 @@ const configurationHistorySchema = z.object({
   next_before: cursorSchema.optional(),
 });
 
+export class ConfigurationHistoryAccessError extends Error {}
+
 export type ConfigurationHistory = z.infer<typeof configurationHistorySchema>;
 
 export type HistoryFilters = { outcome: string; from: string; through: string };
@@ -37,6 +39,10 @@ export async function fetchConfigurationHistory(
     await requestJson(`/api/v1/admin/configuration/history${query}`, {
       cache: 'no-store',
       errorLabel: 'Configuration history API',
+      createError: (message, _code, status) =>
+        status === 401 || status === 403
+          ? new ConfigurationHistoryAccessError(message)
+          : new Error(message),
     }),
   );
 }
