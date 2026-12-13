@@ -1,4 +1,5 @@
 <script lang="ts">
+  import FilePicker from '$lib/components/FilePicker.svelte';
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import { fetchRepositoryPackages, repositoryPackageDownloadHref, publishRepositoryPackage, removeRepositoryPackage, type RepositoryPackage, type RepositoryPackageList } from '$lib/api/packages';
@@ -164,10 +165,11 @@
           <label>Package name<input required maxlength="64" placeholder="build-tools" bind:value={name} disabled={busy} /></label>
           <label>Version<input required maxlength="64" placeholder="1.0.0" bind:value={version} disabled={busy} /></label>
         </div>
-        <label>Package file
-          <input required type="file" disabled={busy} onchange={(event) => { selectedFile = event.currentTarget.files?.[0]; }} />
-        </label>
-        <p>Maximum file size: {formatBinaryBytes(listing.max_file_bytes)}.</p>
+        <div>
+          <FilePicker label="Choose package file" describedBy="package-file-limit" disabled={busy} onselect={(file) => { selectedFile = file; }} />
+          {#if selectedFile}<p role="status">{selectedFile.name}</p>{/if}
+        </div>
+        <p id="package-file-limit">Maximum file size: {formatBinaryBytes(listing.max_file_bytes)}.</p>
         <div class="actions">
           <button class="button primary" type="submit" disabled={busy || !selectedFile}>{busy ? 'Uploading…' : 'Publish package'}</button>
           <button class="button" type="button" disabled={busy} onclick={closeUpload}>Cancel</button>
