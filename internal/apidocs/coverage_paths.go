@@ -5,6 +5,27 @@ package apidocs
 // same way as the team namespace and service-account path fragments. Each entry
 // is derived from the handler's request and response contract.
 const coverageSpecPaths = `
+    "/api/v1/repos/{repo_id}/wiki-attachment": {
+      "get": {
+        "tags": ["repositories"],
+        "summary": "Download an attachment from the current native wiki revision",
+        "operationId": "downloadWikiAttachment",
+        "parameters": [
+          {"name": "repo_id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}},
+          {"name": "path", "in": "query", "required": true, "schema": {"type": "string", "maxLength": 240}},
+          {"name": "revision", "in": "query", "required": true, "schema": {"type": "string", "pattern": "^[a-fA-F0-9]{64}$"}}
+        ],
+        "responses": {
+          "200": {"description": "A private, non-cacheable download of up to 16 MiB, never rendered inline.", "content": {"application/octet-stream": {"schema": {"type": "string", "format": "binary"}}}},
+          "404": {"description": "The repository, active wiki or attachment cannot be read."},
+          "409": {"description": "The displayed wiki revision is stale; refresh the wiki before retrying."},
+          "413": {"description": "The attachment exceeds the web download limit."},
+          "415": {"description": "The attachment was not verified as a regular file."},
+          "422": {"description": "Invalid path or revision."},
+          "503": {"description": "Native wiki storage is temporarily unavailable."}
+        }
+      }
+    },
     "/api/v1/admin/preview-catalog": {
       "get": {"tags": ["admin"], "summary": "List trusted preview publishers and imported packages", "operationId": "listPreviewCatalog", "responses": {"200": {"description": "Preview catalog publishers and package versions."}, "401": {"description": "Authentication required."}, "403": {"description": "Administrator access required."}, "503": {"description": "Preview catalog temporarily unavailable."}}}
     },
