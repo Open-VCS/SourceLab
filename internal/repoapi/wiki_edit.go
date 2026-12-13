@@ -8,6 +8,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"unicode/utf8"
@@ -34,6 +35,11 @@ func (s *Server) updateWikiHome(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, http.StatusUnprocessableEntity, "invalid repository ID")
 		return
 	}
+	page := wikiSelectedPage(r.URL.Query().Get("page"))
+	if !validWikiPageName(page) {
+		fail(w, r, http.StatusUnprocessableEntity, "invalid wiki page path")
+		return
+	}
 	var body struct {
 		Markdown         string `json:"markdown"`
 		ExpectedRevision string `json:"expected_revision"`
@@ -47,7 +53,7 @@ func (s *Server) updateWikiHome(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, http.StatusUnprocessableEntity, "enter a wiki page of at most 256 KiB and provide its exact revision")
 		return
 	}
-	revision, err := s.publishWikiHome(r.Context(), id, actor, strings.ToLower(body.ExpectedRevision), body.Markdown)
+	revision, err := s.publishWikiPage(r.Context(), id, actor, strings.ToLower(body.ExpectedRevision), page, body.Markdown)
 	if err != nil {
 		api := normalizeError(err)
 		fail(w, r, api.status, api.message)
@@ -100,38 +106,51 @@ func (s *Server) wikiPosition(ctx context.Context, binding repositorywiki.Bindin
 	return branch, tip, err
 }
 
-func (s *Server) checkWikiHomeFile(ctx context.Context, workspace, token, loreID, revision string) error {
-	events, err := s.runMirrorLore(ctx, workspace, token, false, "--remote", "repository", "dump", "--max-depth", "1", "--path", wikiHomeFile, "--revision", revision)
+func (s *Server) checkWikiPageFile(ctx context.Context, workspace, token, loreID, revision, page string) error {
+	events, err := s.runMirrorLore(ctx, workspace, token, false, "--remote", "repository", "dump", "--max-depth", "1", "--path", page, "--revision", revision)
 	if err != nil {
-		return &apiError{http.StatusNotFound, "wiki home page not found at this revision"}
+		return &apiError{http.StatusNotFound, "wiki page not found at this revision"}
 	}
-	verified := false
+	var found, verified, ended bool
+	missing := &apiError{http.StatusNotFound, "wiki page not found at this revision"}
 	for _, event := range events {
 		switch event.TagName {
 		case "repositoryDumpBegin":
 			var pin struct{ Repository, Revision string }
-			verified = json.Unmarshal(event.Data, &pin) == nil && pin.Repository == loreID && pin.Revision == revision
+			if verified || json.Unmarshal(event.Data, &pin) != nil || pin.Repository != loreID || pin.Revision != revision {
+				return missing
+			}
+			verified = true
 		case "repositoryStateDumpNode":
 			var item struct {
 				loreDumpNode
 				Size *uint64
 			}
-			if !verified || json.Unmarshal(event.Data, &item) != nil || strings.TrimSuffix(item.Name, "/") != wikiHomeFile {
-				continue
+			// Stock Lore reports just the basename when --path selects
+			// one file. Only accept a single node from that exact query.
+			if !verified || ended || found || json.Unmarshal(event.Data, &item) != nil ||
+				strings.TrimSuffix(item.Name, "/") != path.Base(page) {
+				return missing
 			}
-			if !strings.HasPrefix(item.TypeData, "addr ") || item.Name != wikiHomeFile || item.Size == nil {
-				return &apiError{http.StatusUnsupportedMediaType, "wiki home page is not a regular file"}
+			if !strings.HasPrefix(item.TypeData, "addr ") || item.Name != path.Base(page) ||
+				item.Size == nil || item.Flags&^uint32(0x5) != 0 || item.Mode > 0x1fff {
+				return &apiError{http.StatusUnsupportedMediaType, "wiki page is not a regular file"}
 			}
 			if *item.Size > maxWikiHomeBytes {
-				return &apiError{http.StatusRequestEntityTooLarge, "wiki home page exceeds the 256 KiB web limit"}
+				return &apiError{http.StatusRequestEntityTooLarge, "wiki page exceeds the 256 KiB web limit"}
 			}
-			return nil
+			found = true
+		case "repositoryDumpEnd":
+			ended = verified
 		}
 	}
-	return &apiError{http.StatusNotFound, "wiki home page not found at this revision"}
+	if found && ended {
+		return nil
+	}
+	return missing
 }
 
-func (s *Server) publishWikiHome(ctx context.Context, id, actor, expected, markdown string) (string, error) {
+func (s *Server) publishWikiPage(ctx context.Context, id, actor, expected, page, markdown string) (string, error) {
 	unavailable := func(message string) (string, error) { return "", &apiError{http.StatusBadGateway, message} }
 	stale := func() (string, error) {
 		return "", &apiError{http.StatusConflict, "the wiki changed; refresh it before applying your draft"}
@@ -155,7 +174,7 @@ func (s *Server) publishWikiHome(ctx context.Context, id, actor, expected, markd
 	if tip != expected {
 		return stale()
 	}
-	if err := s.checkWikiHomeFile(ctx, workspace, token, binding.LoreID, expected); err != nil {
+	if err := s.checkWikiPageFile(ctx, workspace, token, binding.LoreID, expected, page); err != nil {
 		return "", err
 	}
 
@@ -164,10 +183,10 @@ func (s *Server) publishWikiHome(ctx context.Context, id, actor, expected, markd
 		return unavailable("could not open a private wiki checkout")
 	}
 	defer os.RemoveAll(scratch)
-	view := filepath.Join(scratch, "home.view")
+	view := filepath.Join(scratch, "page.view")
 	// Keep attachments and other pages out of the working tree. The stock
 	// native client preserves excluded tracked paths on an explicit stage.
-	if err := os.WriteFile(view, []byte("**\n!/Home.md\n"), 0o600); err != nil {
+	if err := os.WriteFile(view, []byte("**\n!/"+page+"\n"), 0o600); err != nil {
 		return unavailable("could not prepare the wiki checkout")
 	}
 	checkout := filepath.Join(scratch, "checkout")
@@ -180,7 +199,15 @@ func (s *Server) publishWikiHome(ctx context.Context, id, actor, expected, markd
 	if err != nil || !mergeCloneMatches(checkout, child) || !hasMergeBranch(before, branch, tip) {
 		return unavailable("the isolated checkout does not match the pinned wiki")
 	}
-	path := filepath.Join(checkout, wikiHomeFile)
+	path := checkout
+	parts := strings.Split(page, "/")
+	for _, segment := range parts[:len(parts)-1] {
+		path = filepath.Join(path, segment)
+		if stat, err := os.Lstat(path); err != nil || !stat.IsDir() {
+			return unavailable("could not verify the wiki page directory in the isolated checkout")
+		}
+	}
+	path = filepath.Join(path, parts[len(parts)-1])
 	stat, err := os.Lstat(path)
 	if err != nil || !stat.Mode().IsRegular() || stat.Size() > maxWikiHomeBytes {
 		return unavailable("could not verify the wiki page in the isolated checkout")
@@ -195,10 +222,10 @@ func (s *Server) publishWikiHome(ctx context.Context, id, actor, expected, markd
 	if err := persistfile.Replace(path, []byte(markdown), stat.Mode().Perm()); err != nil {
 		return unavailable("could not write the draft")
 	}
-	if err := s.stageWebCommitPaths(ctx, checkout, []string{wikiHomeFile}); err != nil {
+	if err := s.stageWebCommitPaths(ctx, checkout, []string{page}); err != nil {
 		return unavailable("could not stage the wiki page")
 	}
-	events, err := s.runLore(ctx, checkout, true, "commit", "Update wiki Home")
+	events, err := s.runLore(ctx, checkout, true, "commit", "Update wiki "+page)
 	if err != nil {
 		return unavailable("could not commit the wiki page")
 	}
@@ -249,7 +276,11 @@ func (s *Server) publishWikiHome(ctx context.Context, id, actor, expected, markd
 		}
 		return unavailable("Lore did not accept the wiki update; check native branch protection")
 	}
-	if err := appendRepositoryAudit(s.orm.WithContext(ctx), actor, id, "edit_wiki_home"); err != nil {
+	action := "edit_wiki_page"
+	if page == wikiHomeFile {
+		action = "edit_wiki_home"
+	}
+	if err := appendRepositoryAudit(s.orm.WithContext(ctx), actor, id, action); err != nil {
 		log.Print("sourcelab: unable to record a published wiki edit in repository audit")
 	}
 	return candidate, nil

@@ -12,13 +12,16 @@ import (
 )
 
 type wikiHome struct {
-	State     string `json:"state"`
-	CanCreate bool   `json:"can_create"`
-	CanEdit   bool   `json:"can_edit"`
-	CanManage bool   `json:"can_manage"`
-	Markdown  string `json:"markdown"`
-	Revision  string `json:"revision"`
-	LoreURL   string `json:"lore_url"`
+	State        string   `json:"state"`
+	CanCreate    bool     `json:"can_create"`
+	CanEdit      bool     `json:"can_edit"`
+	CanManage    bool     `json:"can_manage"`
+	Markdown     string   `json:"markdown"`
+	Revision     string   `json:"revision"`
+	LoreURL      string   `json:"lore_url"`
+	Path         string   `json:"path,omitempty"`
+	Pages        []string `json:"pages,omitempty"`
+	IndexLimited bool     `json:"index_limited,omitempty"`
 }
 
 func (s *Server) getWikiHome(w http.ResponseWriter, r *http.Request) {
@@ -29,6 +32,11 @@ func (s *Server) getWikiHome(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("repo_id")
 	if !isUUID(id) {
 		fail(w, r, http.StatusUnprocessableEntity, "invalid repository ID")
+		return
+	}
+	page := wikiSelectedPage(r.URL.Query().Get("page"))
+	if !validWikiPageName(page) {
+		fail(w, r, http.StatusUnprocessableEntity, "invalid wiki page path")
 		return
 	}
 	ctx := r.Context()
@@ -83,24 +91,24 @@ func (s *Server) getWikiHome(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, http.StatusServiceUnavailable, "could not verify the native wiki revision")
 		return
 	}
-	if err := s.checkWikiHomeFile(ctx, workspace, token, binding.LoreID, tip); err != nil {
+	if err := s.checkWikiPageFile(ctx, workspace, token, binding.LoreID, tip, page); err != nil {
 		problem := normalizeError(err)
 		fail(w, r, problem.status, problem.message)
 		return
 	}
-	temp, err := s.fetchFileTemp(ctx, workspace, reader, wikiHomeFile, tip)
+	temp, err := s.fetchFileTemp(ctx, workspace, reader, page, tip)
 	if err != nil {
-		fail(w, r, http.StatusNotFound, "wiki home page not found at this revision")
+		fail(w, r, http.StatusNotFound, "wiki page not found at this revision")
 		return
 	}
 	defer temp.cleanup()
 	stat, err := os.Lstat(temp.path)
 	if err != nil || !stat.Mode().IsRegular() {
-		fail(w, r, http.StatusUnsupportedMediaType, "wiki home page is not a regular file")
+		fail(w, r, http.StatusUnsupportedMediaType, "wiki page is not a regular file")
 		return
 	}
 	if stat.Size() > maxWikiHomeBytes {
-		fail(w, r, http.StatusRequestEntityTooLarge, "wiki home page exceeds the 256 KiB web limit")
+		fail(w, r, http.StatusRequestEntityTooLarge, "wiki page exceeds the 256 KiB web limit")
 		return
 	}
 	data, size, truncated, err := readFilePreview(temp.path)
@@ -109,13 +117,14 @@ func (s *Server) getWikiHome(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if truncated || size > maxWikiHomeBytes {
-		fail(w, r, http.StatusRequestEntityTooLarge, "wiki home page exceeds the 256 KiB web limit")
+		fail(w, r, http.StatusRequestEntityTooLarge, "wiki page exceeds the 256 KiB web limit")
 		return
 	}
 	if !utf8.Valid(data) || bytes.IndexByte(data, 0) >= 0 {
-		fail(w, r, http.StatusUnsupportedMediaType, "wiki home page is not UTF-8 Markdown")
+		fail(w, r, http.StatusUnsupportedMediaType, "wiki page is not UTF-8 Markdown")
 		return
 	}
+	pages, limited := s.wikiPages(ctx, workspace, token, binding.LoreID, tip)
 	liveParent, err := s.repositoryForView(ctx, parent.ID, actor)
 	if err != nil {
 		problem := normalizeError(err)
@@ -132,7 +141,7 @@ func (s *Server) getWikiHome(w http.ResponseWriter, r *http.Request) {
 	if actor != "" && !liveParent.Archived {
 		canEdit, _ = s.hasRepositoryPermission(ctx, liveParent, actor, permPushRepository)
 	}
-	writeJSON(w, http.StatusOK, wikiHome{State: repositorywiki.StateActive, CanManage: admin, CanEdit: canEdit, Markdown: string(data), Revision: tip, LoreURL: s.wikiCloneURL(binding.RemoteName)})
+	writeJSON(w, http.StatusOK, wikiHome{State: repositorywiki.StateActive, CanManage: admin, CanEdit: canEdit, Markdown: string(data), Revision: tip, LoreURL: s.wikiCloneURL(binding.RemoteName), Path: page, Pages: pages, IndexLimited: limited})
 }
 
 func (s *Server) wikiCloneURL(nativeName string) string {

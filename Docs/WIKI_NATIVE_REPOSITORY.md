@@ -15,7 +15,7 @@ but prevents pushes; disabling a binding denies access without deleting data.
 A parent with a bound wiki cannot be deleted through the repository UI, and
 native deletion of a bound wiki is denied.
 
-## Creating and editing the Home page
+## Creating and editing wiki pages
 
 An administrator can open the parent repository's **Wiki** tab and publish
 the first Markdown page. SourceLab reserves the name and ID, uses the same
@@ -25,16 +25,23 @@ interrupted, retry with the identical Markdown. SourceLab never adopts an
 unrelated repository already using the native name. Web repository creation
 and renaming cannot claim a new name ending in `.wiki`.
 
-The Home page displays the latest verified revision of the native default
-branch. After cloning the URL in the Wiki tab, edit `Home.md` and push with
-stock Lore. **Refresh wiki** reads the new revision. Repository writers can
-also choose **Edit Home** in the browser. The edit is committed against the
+The Wiki tab displays the latest verified revision of the native default
+branch. After cloning its URL, add Markdown files with stock Lore and push.
+For example, `Guides/Set up.md` appears alongside Home in the page list.
+**Refresh wiki** reads the new revision. Repository writers can edit existing
+pages in the browser. The edit is committed against the
 exact revision they opened, in a private sparse checkout that leaves other
 pages and attachments untouched. If the native branch advances, SourceLab
 keeps the draft and asks the writer to review the newer revision. It never
-force-pushes. Nested navigation and wiki history are not offered in this
-version. Administrators can disable and reenable access without changing
+force-pushes. Administrators can disable and reenable access without changing
 the underlying native data.
+
+The browser lists up to 200 regular Markdown pages of at most 256 KiB each.
+If the index is incomplete, a known page still has a direct link, such as
+`/studio/game/wiki?page=Guides%2FSet+up.md`. Paths accepted by the browser use
+letters, numbers, spaces, underscores, dots and hyphens. Hidden paths are
+not listed. Create additional pages in stock Lore; browser creation beyond
+Home and wiki history are not available yet.
 
 The disposable integration tests use official Lore, verify exact first-page
 bytes and live native edits, reject adoption on a name collision, and exercise
