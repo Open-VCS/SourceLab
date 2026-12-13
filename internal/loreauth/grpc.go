@@ -514,9 +514,9 @@ func readGRPCMessage(r *http.Request) ([]byte, error) {
 func writeGRPCResponse(w http.ResponseWriter, message []byte) {
 	header := w.Header()
 	header.Set("Content-Type", "application/grpc")
-	header.Set("Trailer", "Grpc-Status, Grpc-Message")
-	header.Set("Grpc-Status", "0")
-	header.Set("Grpc-Message", "")
+	// A status in the initial headers denotes a trailers-only response.
+	// For a response with a message, send the status only after its frame.
+	header.Set("Trailer", "Grpc-Status")
 	w.WriteHeader(http.StatusOK)
 
 	frame := make([]byte, 5+len(message))
@@ -527,7 +527,6 @@ func writeGRPCResponse(w http.ResponseWriter, message []byte) {
 		return
 	}
 	header.Set("Grpc-Status", strconv.Itoa(grpcOK))
-	header.Set("Grpc-Message", "")
 }
 
 func writeGRPCStatus(w http.ResponseWriter, code int, message string) {
