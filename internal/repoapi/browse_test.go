@@ -331,8 +331,12 @@ func TestPublicRepositoryBrowsingAllowsAnonymous(t *testing.T) {
 		"/compare?base=" + olderRevision + "&head=" + latestRevision,
 	}
 	for _, endpoint := range endpoints {
-		if rec := request(t, mux, http.MethodGet, "/api/v1/repos/"+repoID+endpoint, "", nil); rec.Code != http.StatusOK {
+		rec := request(t, mux, http.MethodGet, "/api/v1/repos/"+repoID+endpoint, "", nil)
+		if rec.Code != http.StatusOK {
 			t.Fatalf("anonymous public %s = %d: %s", endpoint, rec.Code, rec.Body.String())
+		}
+		if got := rec.Header().Get("Cache-Control"); got != "private, no-store" {
+			t.Fatalf("public %s Cache-Control = %q", endpoint, got)
 		}
 	}
 }
@@ -370,8 +374,12 @@ func TestPrivateRepositoryBrowsingRequiresReadAccess(t *testing.T) {
 			if rec := request(t, mux, http.MethodGet, "/api/v1/repos/"+repoID+endpoint, seed.OutsiderID, nil); rec.Code != http.StatusNotFound {
 				t.Fatalf("outsider %s = %d", endpoint, rec.Code)
 			}
-			if rec := request(t, mux, http.MethodGet, "/api/v1/repos/"+repoID+endpoint, seed.OwnerID, nil); rec.Code != http.StatusOK {
+			rec := request(t, mux, http.MethodGet, "/api/v1/repos/"+repoID+endpoint, seed.OwnerID, nil)
+			if rec.Code != http.StatusOK {
 				t.Fatalf("owner %s = %d: %s", endpoint, rec.Code, rec.Body.String())
+			}
+			if got := rec.Header().Get("Cache-Control"); got != "private, no-store" {
+				t.Fatalf("owner %s Cache-Control = %q", endpoint, got)
 			}
 		})
 	}
