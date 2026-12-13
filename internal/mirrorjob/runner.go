@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
+	"syscall"
 	"time"
 
 	"github.com/Open-VCS/SourceLab/internal/mirrorbridge"
@@ -203,8 +205,17 @@ func (r Runner) ProcessDue(ctx context.Context) (bool, error) {
 		switch {
 		case errors.Is(runErr, mirrorbridge.ErrLoreCandidatePinned):
 			state.status = "local_publish_candidate_pin_failed"
+		case errors.Is(runErr, mirrorbridge.ErrLoreCandidateFiles):
+			switch {
+			case errors.Is(runErr, syscall.ENOSPC), errors.Is(runErr, syscall.EDQUOT):
+				state.status = "local_publish_candidate_fs_full"
+			case errors.Is(runErr, fs.ErrPermission), errors.Is(runErr, syscall.EROFS):
+				state.status = "local_publish_candidate_fs_denied"
+			default:
+				state.status = "local_publish_candidate_fs_failed"
+			}
 		case errors.Is(runErr, mirrorbridge.ErrLoreCandidateStage):
-			state.status = "local_publish_candidate_stage_failed"
+			state.status = "local_publish_candidate_lore_stage_failed"
 		case errors.Is(runErr, mirrorbridge.ErrLoreCandidateCommit):
 			state.status = "local_publish_candidate_commit_failed"
 		case errors.Is(runErr, mirrorbridge.ErrLoreCandidateVerify):

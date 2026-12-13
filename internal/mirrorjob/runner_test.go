@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"path/filepath"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -322,7 +324,12 @@ func TestMirrorFailureReportsSafeStage(t *testing.T) {
 		{name: "LFS", remote: mirrorbridge.ErrLFSOrigin, want: "lfs_origin_required"},
 		{name: "prepare failed", publish: errors.Join(ErrLocalCandidateFailed, errors.New("private fixture path")), want: "local_publish_candidate_failed"},
 		{name: "candidate pin", publish: errors.Join(ErrLocalCandidateFailed, mirrorbridge.ErrLoreCandidatePinned, errors.New("private fixture path")), want: "local_publish_candidate_pin_failed"},
-		{name: "candidate stage", publish: errors.Join(ErrLocalCandidateFailed, mirrorbridge.ErrLoreCandidateStage, errors.New("private fixture path")), want: "local_publish_candidate_stage_failed"},
+		{name: "candidate filesystem", publish: errors.Join(ErrLocalCandidateFailed, mirrorbridge.ErrLoreCandidateFiles, errors.New("private fixture path")), want: "local_publish_candidate_fs_failed"},
+		{name: "candidate filesystem full", publish: errors.Join(ErrLocalCandidateFailed, mirrorbridge.ErrLoreCandidateFiles, &fs.PathError{Op: "write", Path: "private fixture path", Err: syscall.ENOSPC}), want: "local_publish_candidate_fs_full"},
+		{name: "candidate filesystem quota", publish: errors.Join(ErrLocalCandidateFailed, mirrorbridge.ErrLoreCandidateFiles, syscall.EDQUOT), want: "local_publish_candidate_fs_full"},
+		{name: "candidate filesystem read-only", publish: errors.Join(ErrLocalCandidateFailed, mirrorbridge.ErrLoreCandidateFiles, syscall.EROFS), want: "local_publish_candidate_fs_denied"},
+		{name: "candidate filesystem permissions", publish: errors.Join(ErrLocalCandidateFailed, mirrorbridge.ErrLoreCandidateFiles, &fs.PathError{Op: "mkdir", Path: "private fixture path", Err: fs.ErrPermission}), want: "local_publish_candidate_fs_denied"},
+		{name: "candidate stage", publish: errors.Join(ErrLocalCandidateFailed, mirrorbridge.ErrLoreCandidateStage, errors.New("private fixture path")), want: "local_publish_candidate_lore_stage_failed"},
 		{name: "candidate commit", publish: errors.Join(ErrLocalCandidateFailed, mirrorbridge.ErrLoreCandidateCommit, errors.New("private fixture path")), want: "local_publish_candidate_commit_failed"},
 		{name: "candidate verify", publish: errors.Join(ErrLocalCandidateFailed, mirrorbridge.ErrLoreCandidateVerify, errors.New("private fixture path")), want: "local_publish_candidate_verify_failed"},
 		{name: "push unconfirmed", publish: ErrLocalPushUnconfirmed, want: "local_publish_push_unconfirmed"},
