@@ -67,7 +67,14 @@ const branchLoading = $derived(!revision && selectedBranch !== null && !selected
 let lastContentScope: string | undefined;
 const tipIntervalMs = 15_000;
 let directoryRefresh = $state(0);
-let contentWarning = $state<string | null>(null);
+let sidebarFailures = $state({ history: false, readme: false });
+let sidebarRetry = $state<{ revision: string } | null>(null);
+let sidebarPending = false;
+let lastSidebarPin: string | undefined;
+const contentWarning = $derived([
+  sidebarFailures.history ? 'Repository history could not be loaded.' : '',
+  sidebarFailures.readme ? 'README could not be loaded.' : '',
+].filter(Boolean).join(' '));
 let star = $state<Awaited<ReturnType<typeof fetchRepositoryStar>> | null>(null);
 let starPending = $state(false);
 let starError = $state(false);
@@ -140,15 +147,21 @@ $effect(() => {
 $effect(() => {
   if (repository?.provisioning_state !== 'active' || showingPulls || branchUnavailable || branchLoading) {
     languageSource = null;
+    lastSidebarPin = undefined;
     return;
   }
   const repoId = repository.id;
   const ref = contentRevision;
   const scope = codeViewKey;
+  const retry = sidebarRetry;
+  const pin = JSON.stringify([scope, ref]);
+  const newPin = pin !== lastSidebarPin;
+  lastSidebarPin = pin;
+  const failures = newPin ? { history: false, readme: false } : untrack(() => sidebarFailures);
+  if (newPin) sidebarFailures = failures;
   let current = true;
   if (scope !== lastContentScope) {
     lastContentScope = scope;
-    contentWarning = null;
     latestCommit = null;
     historyTotal = null;
     recentContributors = [];
@@ -156,7 +169,7 @@ $effect(() => {
     license = undefined;
     fileSelected = false;
   }
-  void fetchTree(repoId, undefined, ref).then((tree) => {
+  if (newPin) void fetchTree(repoId, undefined, ref).then((tree) => {
     if (!current) return;
     license = undefined;
     const order = ['license', 'licence', 'copying', 'unlicense'];
@@ -170,26 +183,35 @@ $effect(() => {
       }
     }
   }).catch(() => { if (current) license = undefined; });
-  const historyRequest = ref ? fetchHistory(repoId, 20, ref) : fetchHistory(repoId, 20);
-  const readmeRequest = ref ? fetchReadme(repoId, ref) : fetchReadme(repoId);
+  const loadHistory = newPin || failures.history;
+  const loadReadme = newPin || failures.readme;
+  if (!loadHistory && !loadReadme) return;
+  sidebarPending = true;
+  const requestPin = newPin ? ref : retry?.revision ?? ref;
+  const historyRequest = loadHistory ? fetchHistory(repoId, 20, requestPin) : undefined;
+  const readmeRequest = loadReadme ? fetchReadme(repoId, requestPin) : undefined;
   void Promise.allSettled([historyRequest, readmeRequest]).then(([historyResult, readmeResult]) => {
     if (!current) return;
-    const warnings: string[] = [];
-    if (historyResult.status === 'fulfilled') {
+    sidebarPending = false;
+    if (historyResult.status === 'fulfilled' && historyResult.value) {
       latestCommit = historyResult.value.entries[0] ?? null;
       historyTotal = historyResult.value.total ?? historyResult.value.entries.length;
       const authors = historyResult.value.entries.slice(0, 20)
         .map((entry) => entry.author?.trim()).filter((name): name is string => Boolean(name));
       recentContributors = [...new Set(authors)].slice(0, 5);
-    } else {
-      warnings.push('Repository history could not be loaded.');
     }
-    if (readmeResult.status === 'fulfilled') readme = readmeResult.value;
-    else if (isExpectedReadmeAbsence(readmeResult.reason)) readme = null;
-    else warnings.push('README could not be loaded.');
-    contentWarning = warnings.length > 0 ? warnings.join(' ') : null;
+    const missingReadme = readmeResult.status === 'rejected' && isExpectedReadmeAbsence(readmeResult.reason);
+    if (readmeResult.status === 'fulfilled' && readmeResult.value) readme = readmeResult.value;
+    else if (missingReadme) readme = null;
+    sidebarFailures = {
+      history: historyResult.status === 'rejected',
+      readme: readmeResult.status === 'rejected' && !missingReadme,
+    };
   });
-  return () => { current = false; };
+  return () => {
+    current = false;
+    sidebarPending = false;
+  };
 });
 
 // Compare only native tips while a live directory is in view. Keep the
@@ -222,10 +244,15 @@ $effect(() => {
       branches = catalog.branches;
       branchStatus = 'ready';
       if (!tip) return;
-      if (!branchId && tip.revision !== (oldTip ?? visibleTip ?? untrack(() => latestCommit?.revision))) {
+      const previousTip = oldTip ?? visibleTip ?? untrack(() => latestCommit?.revision);
+      if (!branchId && tip.revision !== previousTip) {
         defaultTip = { repositoryId: repoId, revision: tip.revision };
       }
       if (oldTip === tip.revision && visibleTip !== tip.revision) directoryRefresh++;
+      // The tree may already be current even though a sidebar read failed.
+      // Retry only those reads, using the same verified branch tip.
+      if (tip.revision === previousTip && !sidebarPending &&
+          untrack(() => sidebarFailures.history || sidebarFailures.readme)) sidebarRetry = { revision: tip.revision };
 
     } catch { /* A failed check must not replace successfully loaded content. */ }
     finally { running = false; schedule(); }
