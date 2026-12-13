@@ -67,7 +67,7 @@ done
 cp -- "$root/scripts/build-unreal-metadata-wasm.sh" "$work/scripts/"
 mkdir "$work/tools/unreal-metadata"
 cp -a -- "$root/tools/unreal-metadata/"{Cargo.toml,Cargo.lock,src} "$work/tools/unreal-metadata/"
-cp -a -- "$root/apps/web/"{package.json,package-lock.json,svelte.config.js,tsconfig.json,vite.config.ts,vite-glb-frame.ts,src,static} "$work/apps/web/"
+cp -a -- "$root/apps/web/"{package.json,package-lock.json,sveltekit-options.ts,tsconfig.json,vite.config.ts,vite-glb-frame.ts,src,static} "$work/apps/web/"
 CARGO_TARGET_DIR="$work/cargo-target" bash "$work/scripts/build-unreal-metadata-wasm.sh"
 (
     cd "$work/apps/web"

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { page } from '$app/state';
-  import { browser } from '$app/environment';
+  import { browser } from '$app/env';
   import { tick } from 'svelte';
   import { ExternalAuthError, finishWebOIDC, startWebOIDC, webOIDCStatus, type WebOIDCStatus } from '$lib/api/web-oidc';
 

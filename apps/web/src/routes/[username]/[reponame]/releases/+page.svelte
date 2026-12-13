@@ -126,7 +126,7 @@
   async function closeForm() {
     opened = false;
     formError = '';
-    if (showNew) await goto(releasesUrl, { replaceState: true, noScroll: true });
+    if (showNew) await goto(releasesUrl, { replaceState: true, reset: false });
   }
 
   async function save(event: SubmitEvent) {

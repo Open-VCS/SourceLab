@@ -47,7 +47,7 @@ export function describeInstanceSection(section: string): string {
   return descriptions[section] ?? 'Review the configuration options in this section.';
 }
 
-export function currentInstanceSection(state: App.PageState, url: URL): string | null {
+export function currentInstanceSection(state: App.PageState, url: { searchParams: Pick<URLSearchParams, 'get'> }): string | null {
   return state.instanceSettingsSection === undefined
     ? url.searchParams.get('section')
     : state.instanceSettingsSection;
