@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { mutationHeaders } from './csrf';
-import { requestJson } from './request';
+import { requestErrorWithStatus, requestJson } from './request';
 
 const rowSchema = z.object({
   id: z.uuid(),
@@ -23,11 +23,11 @@ export async function repositoryInventory(filters: InventoryFilters, after?: str
   const query = new URLSearchParams();
   for (const [key, value] of Object.entries(filters)) if (value) query.set(key, value);
   if (after) query.set('after', after);
-  return pageSchema.parse(await requestJson(`/api/v1/admin/repositories?${query}`, { cache: 'no-store', signal }));
+  return pageSchema.parse(await requestJson(`/api/v1/admin/repositories?${query}`, { cache: 'no-store', signal, createError: requestErrorWithStatus }));
 }
 
 export async function setInventoryRepositoryArchived(id: string, archived: boolean) {
   await requestJson(`/api/v1/admin/repositories/${encodeURIComponent(id)}/archived`, {
-    method: 'PUT', headers: mutationHeaders(), cache: 'no-store', body: JSON.stringify({ archived }),
+    method: 'PUT', headers: mutationHeaders(), cache: 'no-store', createError: requestErrorWithStatus, body: JSON.stringify({ archived }),
   });
 }
