@@ -90,6 +90,15 @@ The database layer configures connection pooling, backend detection, and dialect
 
 GORM's additive `AutoMigrate` builds a fresh schema from the current models. `migrate` is safe to repeat and does not start Lore.
 
+After connecting, SourceLab allows up to 120 seconds by default for schema
+changes and the administrator bootstrap check. Set
+`database.migration_timeout_seconds` (1–1800 seconds) in
+**Administration → Backups and recovery → Database** or in `sourcelab.toml`.
+`SOURCELAB_DATABASE_MIGRATION_TIMEOUT_SECONDS` overrides TOML. Changes take
+effect on the next startup or manual `migrate`; connection setup has a
+separate 30-second budget. If schema changes time out, check database
+health and blocking operations before raising the limit.
+
 ## Web sign-in throttling
 
 See [Web sign-in throttling](LOGIN_THROTTLING.md) for the built-in limits and safe reverse proxy configuration.
