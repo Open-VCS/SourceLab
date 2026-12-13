@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Open-VCS/SourceLab/internal/cijob"
+	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
 	"github.com/Open-VCS/SourceLab/internal/revisionstatus"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -16,6 +17,16 @@ import (
 
 const CIWorkerPath = "/api/v1/ci/runner-job"
 const ciLeaseSeconds = 90
+
+// Check the current instance policy at the authenticated claim boundary.
+// Existing leases can still check out, report progress, and complete.
+func (s *Server) ciRunnerClaimsPaused() bool {
+	if s.configuration == nil {
+		return false
+	}
+	enabled, ok := s.configuration.Value(instanceconfig.CIRunnerClaimsEnabledKey).(bool)
+	return ok && !enabled
+}
 
 func (s *Server) registerCIQueue(mux *http.ServeMux) {
 	s.registerCIPool(mux)
@@ -323,6 +334,9 @@ func (s *Server) ciWorker(w http.ResponseWriter, r *http.Request) {
 			return errStatusScope
 		}
 		if in.Action == "claim" {
+			if s.ciRunnerClaimsPaused() {
+				return nil
+			}
 			var running int64
 			if err := tx.Model(&cijob.Job{}).Where("runner_id=? AND finished=0 AND lease_until>?", id, now).Count(&running).Error; err != nil {
 				return err

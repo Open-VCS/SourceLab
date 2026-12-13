@@ -32,6 +32,16 @@ const base = {
 const exampleSettings: ConfigurationSetting[] = [
   {
     ...base,
+    key: 'ci.runner_claims_enabled',
+    section: 'ci',
+    label: 'Allow runners to claim new CI work',
+    type: 'boolean',
+    description: 'Pause new assignments for SourceLab-managed pipelines and revision checks.',
+    value: true,
+    default: true,
+  },
+  {
+    ...base,
     key: 'instance.name',
     section: 'instance',
     label: 'Instance name',
@@ -753,3 +763,23 @@ test('settings links restore the active section and keep edits when switching se
   await expect(page.getByRole('checkbox', { name: 'Public registration' })).toBeVisible();
   await expect(page.getByRole('textbox', { name: 'Public web URL' })).toHaveCount(0);
 });
+
+for (const width of [390, 1440]) {
+  test(`production surface saves CI runner dispatch as a live policy at ${width}px`, async ({ page, context, baseURL }) => {
+    const instance = await mockSignedInInstance(page);
+    if (!baseURL) throw new Error('Preview server URL is required');
+    await context.addCookies([{ name: 'sourcelab_csrf', value: 'example-csrf', url: baseURL }]);
+    await page.setViewportSize({ width, height: 860 });
+    await page.goto('/admin/settings');
+    await openSection(page, 'CI/CD policies', 'Runner dispatch');
+    const control = page.getByRole('checkbox', { name: 'Allow runners to claim new CI work' });
+    await expect(control).toBeChecked();
+    await control.uncheck();
+    await page.getByRole('button', { name: 'Save changes' }).click();
+    await expect(page.getByText('Configuration saved and applied.', { exact: true })).toBeVisible();
+    expect(instance.patches.at(-1)?.changes).toEqual({ 'ci.runner_claims_enabled': false });
+    await page.reload();
+    await openSection(page, 'CI/CD policies', 'Runner dispatch');
+    await expect(control).not.toBeChecked();
+  });
+}
