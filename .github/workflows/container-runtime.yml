@@ -52,7 +52,11 @@ jobs:
           EXPECTED_BUILD_VERSION: 0.0.0-ci.1
           EXPECTED_BUILD_REVISION: ${{ github.sha }}
         run: |
-          docker compose config --quiet
+          docker compose config --format json | jq -e '
+            .services.sourcelab |
+            (.cap_drop == ["ALL"]) and
+            any(.security_opt[]; test("^no-new-privileges[:=]true$"))
+          ' >/dev/null
           shellcheck -x scripts/{container-entrypoint,test-container-nonroot,test-container-rootless-docker}.sh
           bash scripts/test-container-nonroot.sh sourcelab:nonroot-smoke docker
       - name: Prepare rootless Podman on the disposable runner
