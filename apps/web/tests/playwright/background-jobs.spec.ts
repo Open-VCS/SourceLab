@@ -11,9 +11,13 @@ for (const width of [1440, 390]) {
     const requests: string[] = [];
     let schedulingPaused = false;
     let dispatchPaused = true;
+    let responseStatus = 200;
     await page.route('**/api/v1/admin/background-jobs?*', (route) => {
       const params = new URL(route.request().url()).searchParams;
       requests.push(params.toString());
+      if (responseStatus !== 200) {
+        return route.fulfill({ status: responseStatus, json: { error: 'request rejected' } });
+      }
       const pageTwo = params.get('after') === 'second-ci-page';
       const hasNext = !pageTwo && params.get('queue') === 'ci' && !params.has('q');
       const id = pageTwo ? 'older-ci-job' : 'first-page-job';
@@ -105,5 +109,24 @@ for (const width of [1440, 390]) {
     await expect.poll(() => requests.at(-1)).toBe('queue=ci');
     await expect(status).toHaveValue('');
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+
+    await page.getByRole('button', { name: 'Next page' }).click();
+    await expect(page.getByText('older-ci-job')).toBeVisible();
+    responseStatus = 503;
+    await refreshJobs.click();
+    await expect(page.getByRole('alert')).toHaveText('Could not load the selected queue page.');
+    responseStatus = 200;
+    await page.getByRole('button', { name: 'Try again' }).click();
+    await expect(page.getByText('first-page-job')).toBeVisible();
+    await page.getByRole('button', { name: 'Next page' }).click();
+    await expect(page.getByText('older-ci-job')).toBeVisible();
+
+    responseStatus = width === 390 ? 401 : 403;
+    await refreshJobs.click();
+    await expect(page.getByRole('alert')).toHaveText('Access to background jobs was denied. Check your session or administrator access.');
+    await expect(page.getByText('older-ci-job')).toHaveCount(0);
+    await expect(page.getByRole('navigation', { name: 'Background jobs pages' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0);
+    await expect(page.getByLabel('Queue', { exact: true })).toHaveCount(0);
   });
 }
