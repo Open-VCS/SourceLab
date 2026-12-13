@@ -1,4 +1,5 @@
 <script lang="ts">
+  import FilePicker from '$lib/components/FilePicker.svelte';
   import { goto } from '$app/navigation';
   import { fetchInstanceConfiguration, updateInstanceConfiguration } from '$lib/api/instance-configuration';
   import { catalogSchema, themeSchema, type Theme, type Catalog } from '$lib/api/themes';
@@ -19,7 +20,6 @@
   let error = $state('');
   let notice = $state('');
   let loaded = $state(false);
-  let importInput: HTMLInputElement;
   const all = $derived([...builtins,...(draft?.custom ?? [])]);
   let custom = $derived(draft?.custom.find(t => t.id === selected));
   const current = $derived(all.find(t => t.id === selected) ?? sourceLab);
@@ -61,10 +61,7 @@
     selected = draft.default;
   }
 
-  async function readFile(input: HTMLInputElement) {
-    const file = input.files?.[0];
-    input.value = '';
-    if (!file) return;
+  async function readFile(file: File) {
     try {
       if (file.size > 8192) throw new Error();
       const theme = themeSchema.parse(JSON.parse(await file.text()));
@@ -140,8 +137,7 @@
           {/each}
           <div class="tools">
             <button type="button" onclick={() => add(sourceLab,'New theme')}>New theme</button>
-            <button type="button" onclick={() => importInput.click()}>Import JSON</button>
-            <input hidden bind:this={importInput} type="file" accept=".json,application/json" onchange={event => readFile(event.currentTarget)} />
+            <FilePicker label="Import JSON" accept=".json,application/json" disabled={busy} onselect={readFile} />
           </div>
         </aside>
         <div class="detail">

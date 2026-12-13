@@ -1,4 +1,5 @@
 <script lang="ts">
+  import FilePicker from '$lib/components/FilePicker.svelte';
   import MarkdownView from '$lib/components/MarkdownView.svelte';
   import { IconUploadValidationError, readIconUpload } from '$lib/icon-upload';
   import BackupStatusPanel from './BackupStatusPanel.svelte';
@@ -44,10 +45,7 @@
     iconError = '';
   }
 
-  async function chooseIcon(input: HTMLInputElement): Promise<void> {
-    const file = input.files?.[0];
-    input.value = '';
-    if (!file) return;
+  async function chooseIcon(file: File): Promise<void> {
     const sequence = ++iconSequence;
     iconError = '';
     iconPending = true;
@@ -321,7 +319,7 @@
                   {@const readOnly = !canEdit(setting)}
                   <div class="setting">
                     <div class="setting-header">
-                      {#if readOnly}<strong class="setting-label">{setting.label}</strong>
+                      {#if readOnly || setting.key === iconKey}<strong class="setting-label">{setting.label}</strong>
                       {:else}<label class="setting-label" for={inputId}>{setting.label}</label>{/if}
                       <div class="badges">
                         {#if readOnly}<span class="badge">Read-only</span>{/if}
@@ -357,8 +355,7 @@
                         <span>{setting.value ? 'Custom icon saved' : 'Using the default SourceLab icon'}</span>
                       </div>
                       {#if !readOnly}
-                        <input id={inputId} type="file" accept="image/png,image/jpeg,.png,.jpg,.jpeg" aria-describedby={helpIds}
-                          disabled={busy} onchange={(event) => void chooseIcon(event.currentTarget)} />
+                        <FilePicker label="Choose instance icon" accept="image/png,image/jpeg,.png,.jpg,.jpeg" describedBy={helpIds} disabled={busy} onselect={chooseIcon} />
                         {#if iconSelection}<p class="description" role="status">Selected {iconSelection}. Save changes to apply it.</p>
                         {:else if setting.value && drafts[iconKey] === ''}<p class="description" role="status">Save changes to restore the default icon.</p>{/if}
                         {#if iconError}<p class="status-message status-message--error" role="alert">{iconError}</p>{/if}
