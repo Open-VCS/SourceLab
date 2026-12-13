@@ -521,6 +521,12 @@ figma_enabled = false
 # Environment: SOURCELAB_LABS_MIRROR_COMMIT_REPLAY.
 mirror_commit_replay = false
 
+[ci]
+# Pause new assignments for SourceLab-managed pipelines and revision checks. Queued work is retained and existing leases can finish or be cancelled. External integrations and native Lore are unaffected.
+# Default: true. Restart required: no (live).
+# Environment: SOURCELAB_CI_RUNNER_CLAIMS_ENABLED.
+runner_claims_enabled = true
+
 [mirroring]
 # Allow SourceLab to schedule and run managed Git and Lore mirrors in either direction. Turning this off pauses schedules without deleting mappings, credentials or pending work. Native pushes and external mirror services are unaffected.
 # Default: true. Restart required: no (live).

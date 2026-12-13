@@ -29,6 +29,8 @@ const (
 
 const DefaultDatabaseMigrationTimeoutSeconds = 120
 
+const CIRunnerClaimsEnabledKey = "ci.runner_claims_enabled"
+
 const ManagedMirrorsEnabledKey = "mirroring.enabled"
 const AllowInvitationRegistrationKey = "authentication.allow_invitation_registration"
 
@@ -153,6 +155,8 @@ var Schema = slices.Concat([]Setting{
 	{Key: MirrorCommitReplayKey, Label: "Mirror commit replay",
 		Description: "Experimental. Allow repository admins to replay up to 64 pending linear commits on one-way Git mappings. Replay is slower and uses more network, CPU and temporary disk than snapshot sync. Start with matching files in Git and Lore; Lore-to-Git can also start from an empty Git branch.",
 		Default:     false, Editable: true, Env: []string{"SOURCELAB_LABS_MIRROR_COMMIT_REPLAY"}},
+
+	{Key: CIRunnerClaimsEnabledKey, Label: "Allow runners to claim new CI work", Description: "Pause new assignments for SourceLab-managed pipelines and revision checks. Queued work is retained and existing leases can finish or be cancelled. External integrations and native Lore are unaffected.", Default: true, Editable: true, Env: []string{"SOURCELAB_CI_RUNNER_CLAIMS_ENABLED"}},
 
 	{Key: ManagedMirrorsEnabledKey, Label: "Allow managed repository mirroring", Description: "Allow SourceLab to schedule and run managed Git and Lore mirrors in either direction. Turning this off pauses schedules without deleting mappings, credentials or pending work. Native pushes and external mirror services are unaffected.", Default: true, Editable: true, Env: []string{"SOURCELAB_MANAGED_MIRRORS_ENABLED"}},
 	{Key: "mirroring.peer_manifest", Label: "Repository mirror peer manifest",
