@@ -15,6 +15,16 @@ but prevents pushes; disabling a binding denies access without deleting data.
 A parent with a bound wiki cannot be deleted through the repository UI, and
 native deletion of a bound wiki is denied.
 
+## Wiki attachment downloads
+
+Keep attachments in the native wiki repository. After pushing them with Lore,
+link to them from Markdown with a regular link such as
+`[Reference PDF](assets/Reference%20Guide.pdf)`. Downloads inherit the parent's
+read permissions and are served as files, not embedded previews. The browser
+supports regular visible files up to 16 MiB; use a native clone for larger
+files. If the wiki changed after opening the page, refresh it before retrying
+the download.
+
 ## Creating and editing wiki pages
 
 An administrator can open the parent repository's **Wiki** tab and publish

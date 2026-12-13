@@ -68,3 +68,7 @@ export async function setWikiEnabled(id: string, enabled: boolean) {
     method: 'PATCH', headers: mutationHeaders(), body: JSON.stringify({ enabled }),
   });
 }
+
+export function wikiAttachmentHref(repository: string, path: string, revision: string): string {
+  return `/api/v1/repos/${encodeURIComponent(repository)}/wiki-attachment?${new URLSearchParams({ path, revision })}`;
+}

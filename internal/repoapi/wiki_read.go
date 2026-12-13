@@ -2,6 +2,7 @@ package repoapi
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"net/http"
 	"os"
@@ -135,16 +136,10 @@ func (s *Server) getWikiHome(w http.ResponseWriter, r *http.Request) {
 		history = &result
 	}
 	pages, limited := s.wikiPages(ctx, workspace, token, binding.LoreID, tip)
-	liveParent, err := s.repositoryForView(ctx, parent.ID, actor)
+	liveParent, err := s.recheckWikiRead(ctx, actor, binding)
 	if err != nil {
 		problem := normalizeError(err)
 		fail(w, r, problem.status, problem.message)
-		return
-	}
-	var stillActive bool
-	if err := s.orm.WithContext(ctx).Raw("SELECT EXISTS(SELECT 1 FROM repository_wikis WHERE repository_id=? AND lore_id=? AND state=?)",
-		parent.ID, binding.LoreID, repositorywiki.StateActive).Row().Scan(&stillActive); err != nil || !stillActive {
-		fail(w, r, http.StatusNotFound, "wiki is no longer active")
 		return
 	}
 	canEdit := false
@@ -152,6 +147,22 @@ func (s *Server) getWikiHome(w http.ResponseWriter, r *http.Request) {
 		canEdit, _ = s.hasRepositoryPermission(ctx, liveParent, actor, permPushRepository)
 	}
 	writeJSON(w, http.StatusOK, wikiHome{State: repositorywiki.StateActive, CanManage: admin, CanEdit: canEdit, Markdown: string(data), Revision: tip, LoreURL: s.wikiCloneURL(binding.RemoteName), Path: page, Pages: pages, IndexLimited: limited, History: history})
+}
+
+// Confirm the parent and attachment binding after native work, before
+// returning any bytes from a potentially revoked wiki.
+func (s *Server) recheckWikiRead(ctx context.Context, actor string, binding repositorywiki.Binding) (*repository, error) {
+	parent, err := s.repositoryForView(ctx, binding.RepositoryID, actor)
+	if err != nil {
+		return nil, err
+	}
+	var active bool
+	err = s.orm.WithContext(ctx).Raw("SELECT EXISTS(SELECT 1 FROM repository_wikis WHERE repository_id=? AND lore_id=? AND state=?)",
+		binding.RepositoryID, binding.LoreID, repositorywiki.StateActive).Row().Scan(&active)
+	if err != nil || !active {
+		return nil, &apiError{http.StatusNotFound, "wiki is no longer active"}
+	}
+	return parent, nil
 }
 
 func (s *Server) wikiCloneURL(nativeName string) string {

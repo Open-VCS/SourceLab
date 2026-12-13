@@ -4,6 +4,8 @@
   import { page } from '$app/state';
   import { createWikiHome, getWikiHistory, getWikiPage, setWikiEnabled, updateWikiPage, type WikiHome } from '$lib/api/repository-wiki';
   import { authState, initialiseAuth } from '$lib/auth.svelte';
+  import { wikiAttachmentHref } from '$lib/api/repository-wiki';
+  import { wikiAttachmentLink } from '$lib/repositories/wiki-attachments';
   import MarkdownComposer from '$lib/components/MarkdownComposer.svelte';
   import MarkdownView from '$lib/components/MarkdownView.svelte';
   import WikiHistoryPanel from '$lib/components/WikiHistoryPanel.svelte';
@@ -43,7 +45,12 @@
   const relativeLink = $derived.by(() => {
     const file = creatingPage && newPageValid ? newPage : selected;
     const route = wikiRoute;
-    return (href: string) => wikiMarkdownLink(href, file, (target) => wikiLink(target, route));
+    const repository = id;
+    const revision = home?.state === 'active' ? home.revision : '';
+    const attachment = repository && revision
+      ? (target: string) => wikiAttachmentHref(repository, target, revision) : undefined;
+    return (href: string) => wikiMarkdownLink(href, file, (target) => wikiLink(target, route)) ??
+      (attachment ? wikiAttachmentLink(href, file, attachment) : null);
   });
 
   $effect(() => {
