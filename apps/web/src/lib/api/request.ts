@@ -26,6 +26,11 @@ export class RequestStatusError extends Error {
   }
 }
 
+/** A denied authenticated request must not leave protected data on screen. */
+export function isRequestAccessDenied(cause: unknown): boolean {
+  return cause instanceof RequestStatusError && (cause.status === 401 || cause.status === 403);
+}
+
 export const requestErrorWithStatus: RequestErrorFactory = (message, _code, status) =>
   new RequestStatusError(message, status);
 

@@ -8,7 +8,7 @@
     type RegistrationInvite,
     type RegistrationInviteList,
   } from '$lib/api/registration-invitations';
-  import { RequestStatusError } from '$lib/api/request';
+  import { isRequestAccessDenied } from '$lib/api/request';
   import { authState, initialiseAuth } from '$lib/auth.svelte';
 
   initialiseAuth();
@@ -39,7 +39,7 @@
   }
 
   function reportError(cause: unknown, fallback: string) {
-    if (cause instanceof RequestStatusError && (cause.status === 401 || cause.status === 403))
+    if (isRequestAccessDenied(cause))
       clearInvitations();
     error = cause instanceof Error ? cause.message : fallback;
   }

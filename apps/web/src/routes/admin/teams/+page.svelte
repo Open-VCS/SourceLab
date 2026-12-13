@@ -1,6 +1,6 @@
 <script lang="ts">
   import { listAdminTeams, type DirectoryTeam } from '$lib/api/admin-team-directory';
-  import { RequestStatusError } from '$lib/api/request';
+  import { isRequestAccessDenied } from '$lib/api/request';
   import { authState } from '$lib/auth.svelte';
   import { resolve } from '$app/paths';
 
@@ -42,7 +42,7 @@
       next = page.next_after;
     } catch (cause) {
       if (current.signal.aborted) return;
-      if (cause instanceof RequestStatusError && (cause.status === 401 || cause.status === 403)) {
+      if (isRequestAccessDenied(cause)) {
         // A failed later page must not leave already displayed admin-only data.
         teams = [];
         next = null;
