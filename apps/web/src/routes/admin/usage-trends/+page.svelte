@@ -1,6 +1,6 @@
 <script lang="ts">
   import { resolve } from '$app/paths';
-  import { fetchUsageTrend, type UsageTrend } from '$lib/api/usage-trends';
+  import { fetchUsageTrend, type UsageTrend, UsageTrendHTTPError } from '$lib/api/usage-trends';
   import { authState, initialiseAuth } from '$lib/auth.svelte';
   import UsageTrendChart from '$lib/components/UsageTrendChart.svelte';
 
@@ -9,19 +9,28 @@
   const number = new Intl.NumberFormat();
   let trend = $state<UsageTrend>();
   let error = $state('');
+  let refreshing = $state(false);
   let generation = $state(0);
   const descending = $derived(trend ? [...trend.samples].reverse() : []);
 
   $effect(() => {
     const request = generation;
-    if (!authState.isAdmin) return;
-    trend = undefined;
+    if (!authState.isAdmin || authState.status !== 'authenticated') {
+      trend = undefined;
+      refreshing = false;
+      return;
+    }
     error = '';
+    refreshing = true;
     const abort = new AbortController();
     void fetchUsageTrend(abort.signal).then((data) => {
       if (!abort.signal.aborted && request === generation) trend = data;
     }).catch((cause: unknown) => {
-      if (!abort.signal.aborted && request === generation) error = cause instanceof Error ? cause.message : 'Unable to load usage trends.';
+      if (abort.signal.aborted || request !== generation) return;
+      if (cause instanceof UsageTrendHTTPError && [401, 403].includes(cause.status)) trend = undefined;
+      error = cause instanceof Error ? cause.message : 'Unable to load usage trends.';
+    }).finally(() => {
+      if (!abort.signal.aborted && request === generation) refreshing = false;
     });
     return () => abort.abort();
   });
@@ -39,44 +48,52 @@
     <p role="status">Checking your session…</p>
   {:else if !authState.isAdmin}
     <p role="alert">Only an instance administrator can view usage trends.</p>
-  {:else if error}
-    <div class="panel">
-      <p role="alert">{error}</p>
-      <button type="button" onclick={() => { generation += 1; }}>Try again</button>
-    </div>
-  {:else if !trend}
-    <p role="status">Loading usage trends…</p>
-  {:else if trend.samples.length === 0}
-    <div class="panel" role="status">
-      <h2>No daily samples yet</h2>
-      <p>There is nothing to chart until SourceLab records its first count. Earlier activity cannot be reconstructed.</p>
-    </div>
   {:else}
-    <div class="snapshot">
-      <p>Showing {number.format(trend.samples.length)} {trend.samples.length === 1 ? 'sample' : 'samples'} from the last {trend.retention_days} UTC dates. Gaps represent dates with no sample.</p>
-      <button type="button" onclick={() => { generation += 1; }}>Refresh trends</button>
-    </div>
-    <UsageTrendChart label="Users" metric="users" points={trend.samples} />
-    <UsageTrendChart label="Repositories" metric="repositories" points={trend.samples} />
-    <UsageTrendChart label="Access groups" metric="access_groups" points={trend.samples} />
-    <details class="panel">
-      <summary>Exact daily counts</summary>
-      <table>
-        <caption>Recorded counts, newest first (UTC)</caption>
-        <thead><tr><th scope="col">Collected</th><th scope="col">Users</th><th scope="col">Repositories</th><th scope="col">Access groups</th></tr></thead>
-        <tbody>
-          {#each descending as sample (sample.sampled_at)}
-            <tr>
-              <th scope="row"><time datetime={sample.sampled_at}>{date.format(new Date(sample.sampled_at))}</time></th>
-              <td>{number.format(sample.users)}</td>
-              <td>{number.format(sample.repositories)}</td>
-              <td>{number.format(sample.access_groups)}</td>
-            </tr>
-          {/each}
-        </tbody>
-      </table>
-    </details>
-    <p>Users include suspended accounts. Repository totals include private and archived records. Counts can fall when records are removed. These are point-in-time totals, not activity or CI run counts.</p>
+    {#if error}
+      <div class="panel">
+        <p role="alert">{error}</p>
+        {#if !trend}<button type="button" onclick={() => { generation += 1; }}>Try again</button>{/if}
+      </div>
+    {/if}
+    {#if trend}
+      <div class="snapshot">
+        {#if trend.samples.length > 0}
+          <p>Showing {number.format(trend.samples.length)} {trend.samples.length === 1 ? 'sample' : 'samples'} from the last {trend.retention_days} UTC dates. Gaps represent dates with no sample.</p>
+        {/if}
+        <button type="button" disabled={refreshing} onclick={() => { generation += 1; }}>Refresh trends</button>
+        {#if refreshing}<p role="status">Refreshing usage trends…</p>{/if}
+      </div>
+    {/if}
+    {#if !trend}
+      {#if refreshing || !error}<p role="status">Loading usage trends…</p>{/if}
+    {:else if trend.samples.length === 0}
+      <div class="panel" role="status">
+        <h2>No daily samples yet</h2>
+        <p>There is nothing to chart until SourceLab records its first count. Earlier activity cannot be reconstructed.</p>
+      </div>
+    {:else}
+      <UsageTrendChart label="Users" metric="users" points={trend.samples} />
+      <UsageTrendChart label="Repositories" metric="repositories" points={trend.samples} />
+      <UsageTrendChart label="Access groups" metric="access_groups" points={trend.samples} />
+      <details class="panel">
+        <summary>Exact daily counts</summary>
+        <table>
+          <caption>Recorded counts, newest first (UTC)</caption>
+          <thead><tr><th scope="col">Collected</th><th scope="col">Users</th><th scope="col">Repositories</th><th scope="col">Access groups</th></tr></thead>
+          <tbody>
+            {#each descending as sample (sample.sampled_at)}
+              <tr>
+                <th scope="row"><time datetime={sample.sampled_at}>{date.format(new Date(sample.sampled_at))}</time></th>
+                <td>{number.format(sample.users)}</td>
+                <td>{number.format(sample.repositories)}</td>
+                <td>{number.format(sample.access_groups)}</td>
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+      </details>
+      <p>Users include suspended accounts. Repository totals include private and archived records. Counts can fall when records are removed. These are point-in-time totals, not activity or CI run counts.</p>
+    {/if}
   {/if}
 </section>
 
