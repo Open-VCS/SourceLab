@@ -47,11 +47,7 @@ type mirrorPeerView struct {
 }
 
 func (s *Server) mirrorPolicyPaused() bool {
-	if s.configuration == nil {
-		return false
-	}
-	enabled, ok := s.configuration.Value(instanceconfig.ManagedMirrorsEnabledKey).(bool)
-	return ok && !enabled
+	return instanceconfig.ManagedMirrorsPaused(s.configuration)
 }
 
 func (s *Server) requireMirrorPolicy(w http.ResponseWriter, r *http.Request) bool {
