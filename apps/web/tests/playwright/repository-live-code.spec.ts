@@ -1,4 +1,4 @@
-import { expect, type Page, test } from '@playwright/test';
+import { expect, type Page, test } from './fixture';
 
 const repoId = '10000000-0000-4000-8000-000000000001';
 const ownerId = '10000000-0000-4000-8000-000000000002';
@@ -41,6 +41,10 @@ async function codeFixture(page: Page) {
       provisioning_state: 'active', lore_remote_name: 'river/aurora', created_at: '2026-12-07T12:00:00Z',
     },
   }));
+  await page.route(`${api}/permissions`, (route) => route.fulfill({ json: {
+    can_view: true, can_write: false, can_admin: false, can_create_issue: false,
+    archived: false, issues_enabled: true, pulls_enabled: true,
+  } }));
   await page.route(`${api}/branches`, (route) => route.fulfill({ json: { branches: branches() } }));
   await page.route(`${api}/branch-catalog`, (route) => {
     checks++;

@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixture';
 import type { Mirror, MirrorPeer } from '../../src/lib/api/repository-mirrors';
 
 const repoId = '00000000-0000-4000-8000-000000000091';

@@ -1,4 +1,4 @@
-import { expect, type Page, test } from '@playwright/test';
+import { expect, type Page, test } from './fixture';
 
 const repo = {
   id: '00000000-0000-4000-8000-000000000051', project_id: '00000000-0000-4000-8000-000000000050',
@@ -23,7 +23,7 @@ const run = {
 const token = `sl_pool_runner_${runner.id}.fixture`;
 
 async function routeRepository(page: Page, admin: boolean) {
-  await page.route('**/api/v1/**', (route) => route.fulfill({ status: 404, json: { error: 'Not found' } }));
+
   await page.route('**/api/v1/auth/me', (route) => route.fulfill({ json: { user } }));
   await page.route('**/api/v1/instance', (route) => route.fulfill({ json: {
     name: 'SourceLab', allow_public_registration: true, default_repository_visibility: 'private',

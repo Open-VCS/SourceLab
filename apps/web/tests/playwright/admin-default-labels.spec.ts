@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixture';
 
 test('real app: instance default labels seed only future repositories', async ({ browser, baseURL }, info) => {
   test.skip(info.project.name !== 'api', 'Requires the compiled SourceLab server and stock Lore.');

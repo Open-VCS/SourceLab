@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixture';
 
 const api = '/api/v1/admin/access-groups';
 const team = {

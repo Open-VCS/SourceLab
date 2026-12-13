@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixture';
 
 const team = (id: string, name: string) => ({
   id, name, slug: id, active_member_count: 2, active_owner_count: 1, repository_count: 5,

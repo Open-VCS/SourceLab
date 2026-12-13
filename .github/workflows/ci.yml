@@ -80,7 +80,7 @@ jobs:
           cache-dependency-path: tools/tear/package-lock.json
 
       - name: Check test result reporting
-        run: node --test scripts/vitest-report.test.mjs scripts/test-command.test.mjs
+        run: node --test scripts/test-report.test.mjs scripts/test-command.test.mjs
 
       - name: Check mirror queue with Tear
         run: bash scripts/test-tear-mirror.sh

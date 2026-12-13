@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixture';
 
 const repoId = '00000000-0000-4000-8000-000000000042';
 const main = { id: 'a'.repeat(32), name: 'main', category: '', revision: '1'.repeat(64), current: false };

@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixture';
 
 for (const [width, colorScheme, useReadme, license] of [
   [1280, 'light', false, ''],

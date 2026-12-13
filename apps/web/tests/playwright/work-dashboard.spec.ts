@@ -1,4 +1,4 @@
-import { expect, type Page, test } from '@playwright/test';
+import { expect, type Page, test } from './fixture';
 
 const repoId = '00000000-0000-4000-8000-000000000061';
 const timestamp = '2026-12-06T13:35:00Z';

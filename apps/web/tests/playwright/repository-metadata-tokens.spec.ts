@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixture';
 
 const repo = {
   id: '10000000-0000-4000-8000-000000000051', project_id: '10000000-0000-4000-8000-000000000050',

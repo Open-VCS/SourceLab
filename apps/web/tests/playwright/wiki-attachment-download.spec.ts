@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixture';
 
 const id = '10000000-0000-4000-8000-000000000061';
 const revision = 'd'.repeat(64);
@@ -15,6 +15,10 @@ for (const width of [390, 1440]) {
       id, project_id: id, owner: 'river', slug: 'studio', description: '', visibility: 'private',
       archived: false, issues_enabled: true, pulls_enabled: true, provisioning_state: 'active',
       lore_remote_name: 'river/studio', lore_remote_url: null, created_at: '2026-12-01T00:00:00Z',
+    } }));
+    await page.route(`**/api/v1/repos/${id}/permissions`, (route) => route.fulfill({ json: {
+      can_view: true, can_write: false, can_admin: false, can_create_issue: false,
+      archived: false, issues_enabled: true, pulls_enabled: true,
     } }));
     await page.route((url) => url.pathname === `/api/v1/repos/${id}/wiki`, (route) => route.fulfill({ json: {
       state: 'active', can_create: false, can_edit: false, can_manage: false, revision, lore_url: '',

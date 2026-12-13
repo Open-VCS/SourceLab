@@ -1,4 +1,4 @@
-import { expect, type Page, test } from '@playwright/test';
+import { expect, type Page, test } from './fixture';
 
 const repositoryId = '10000000-0000-4000-8000-000000000001';
 const issueId = '10000000-0000-4000-8000-000000000002';
@@ -39,6 +39,9 @@ async function mockIssueApi(page: Page, canWrite: boolean) {
   }));
   await page.route(`${api}/permissions`, (route) => route.fulfill({
     json: { can_view: true, can_create_issue: true, can_write: canWrite, can_admin: canWrite, archived: false, issues_enabled: true, pulls_enabled: true },
+  }));
+  await page.route(`**/api/v1/issues/${issueId}/comments?*`, (route) => route.fulfill({
+    json: { items: [], total: 0, page: 1, per_page: 20, total_pages: 0 },
   }));
   await page.route(`${api}/labels`, (route) => route.fulfill({ json: [label] }));
   await page.route(`${api}/milestones`, (route) => route.fulfill({ json: [milestone] }));
