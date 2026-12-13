@@ -10,6 +10,9 @@ const wikiSchema = z.object({
   markdown: z.string(),
   revision: z.string(),
   lore_url: z.string(),
+  path: z.string().default('Home.md'),
+  pages: z.array(z.string()).max(200).default([]),
+  index_limited: z.boolean().default(false),
 });
 const createdSchema = z.object({
   path: z.literal('Home.md'),
@@ -20,8 +23,12 @@ const createdSchema = z.object({
 export type WikiHome = z.infer<typeof wikiSchema>;
 const path = (id: string) => `/api/v1/repos/${encodeURIComponent(id)}/wiki`;
 
-export async function getWikiHome(id: string, signal?: AbortSignal) {
-  return wikiSchema.parse(await requestJson(path(id), { signal, cache: 'no-store' }));
+function pagePath(id: string, page: string) {
+  return page === 'Home.md' ? path(id) : `${path(id)}?${new URLSearchParams({ page })}`;
+}
+
+export async function getWikiPage(id: string, page: string, signal?: AbortSignal) {
+  return wikiSchema.parse(await requestJson(pagePath(id, page), { signal, cache: 'no-store' }));
 }
 
 export async function createWikiHome(id: string, markdown: string) {
@@ -30,8 +37,8 @@ export async function createWikiHome(id: string, markdown: string) {
   }));
 }
 
-export async function updateWikiHome(id: string, markdown: string, expectedRevision: string) {
-  return createdSchema.pick({ revision: true }).parse(await requestJson(path(id), {
+export async function updateWikiPage(id: string, page: string, markdown: string, expectedRevision: string) {
+  return createdSchema.pick({ revision: true }).parse(await requestJson(pagePath(id, page), {
     method: 'PUT',
     headers: mutationHeaders(),
     body: JSON.stringify({ markdown, expected_revision: expectedRevision }),
