@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -56,7 +57,12 @@ func TestOfficialWikiHomePublishesExactNativeContent(t *testing.T) {
 	const updated = "# Updated from stock Lore\n"
 	mirrorWrite(t, filepath.Join(clone, "Home.md"), []byte(updated))
 	mirrorWrite(t, filepath.Join(clone, "attachment.bin"), []byte("native attachment\x00\xff"))
-	mirrorCLI(t, binary, clone, home, d.ca, "stage", "Home.md", "attachment.bin")
+	const guide = "Guides/Set up.md"
+	if err := os.Mkdir(filepath.Join(clone, "Guides"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	mirrorWrite(t, filepath.Join(clone, filepath.FromSlash(guide)), []byte("# Setup guide from Lore\n"))
+	mirrorCLI(t, binary, clone, home, d.ca, "stage", "Home.md", "attachment.bin", guide)
 	mirrorCLI(t, binary, clone, home, d.ca, "commit", "Edit native wiki page")
 	mirrorCLI(t, binary, clone, home, d.ca, "push")
 	read(d.owner, http.StatusOK, updated, "")
@@ -71,10 +77,33 @@ func TestOfficialWikiHomePublishesExactNativeContent(t *testing.T) {
 		t.Fatalf("save a pinned wiki page: HTTP %d %s", written, body)
 	}
 	read(d.owner, http.StatusOK, edited, saved.Revision)
+	guideURL := path + "?page=" + url.QueryEscape(guide)
+	if code, data := d.owner.request(t, http.MethodGet, guideURL, nil); code != http.StatusOK ||
+		!strings.Contains(string(data), "# Setup guide from Lore") || !strings.Contains(string(data), `"pages":["Guides/Set up.md"]`) ||
+		strings.Contains(string(data), "attachment.bin") {
+		t.Fatalf("native wiki page or index missing: HTTP %d %s", code, data)
+	}
+	if code, data := visitor.request(t, http.MethodGet, guideURL, nil); code != http.StatusNotFound {
+		t.Fatalf("anonymous nested page leaked: HTTP %d %s", code, data)
+	}
+	for _, bad := range []string{"../Home.md", "Guides/*.md", "Guides/.hidden.md", "/Home.md", "attachment.bin"} {
+		if code, _ := d.owner.request(t, http.MethodGet, path+"?page="+url.QueryEscape(bad), nil); code != http.StatusUnprocessableEntity {
+			t.Fatalf("accepted invalid wiki page %q: HTTP %d", bad, code)
+		}
+	}
+	const newGuide = "# Setup guide updated in the browser\n"
+	code, data := d.owner.request(t, http.MethodPut, guideURL, map[string]string{"expected_revision": saved.Revision, "markdown": newGuide})
+	if code != http.StatusOK || json.Unmarshal(data, &saved) != nil || len(saved.Revision) != 64 {
+		t.Fatalf("cannot edit nested page: HTTP %d %s", code, data)
+	}
+	read(d.owner, http.StatusOK, edited, saved.Revision)
 	retained := filepath.Join(t.TempDir(), "wiki-after-edit")
 	mirrorCLI(t, binary, t.TempDir(), home, d.ca, "clone", created.LoreURL, retained)
 	if data, err := os.ReadFile(filepath.Join(retained, "attachment.bin")); err != nil || string(data) != "native attachment\x00\xff" {
 		t.Fatal("web edit removed or changed the attachment outside its sparse view")
+	}
+	if data, err := os.ReadFile(filepath.Join(retained, filepath.FromSlash(guide))); err != nil || string(data) != newGuide {
+		t.Fatalf("native clone does not have the exact edited guide: %v", err)
 	}
 	if data, err := os.ReadFile(filepath.Join(retained, "Home.md")); err != nil || string(data) != edited {
 		t.Fatal("native clone does not have the exact edited Markdown")
@@ -93,6 +122,12 @@ func TestOfficialWikiHomePublishesExactNativeContent(t *testing.T) {
 	}
 	if code, body := reader.request(t, http.MethodPut, path, map[string]string{"expected_revision": saved.Revision, "markdown": "# Forbidden"}); code != http.StatusForbidden {
 		t.Fatalf("reader edited the wiki: %d %s", code, body)
+	}
+	if code, body := reader.request(t, http.MethodPut, guideURL, map[string]string{"expected_revision": saved.Revision, "markdown": "# Forbidden"}); code != http.StatusForbidden {
+		t.Fatalf("reader edited the nested wiki page: %d %s", code, body)
+	}
+	if code, body := d.owner.request(t, http.MethodPut, path+"?page=missing.md", map[string]string{"expected_revision": saved.Revision, "markdown": "# Not created implicitly"}); code != http.StatusNotFound {
+		t.Fatalf("editing silently created a missing page: %d %s", code, body)
 	}
 	change := func(enabled bool) {
 		t.Helper()

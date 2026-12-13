@@ -1,6 +1,7 @@
 <script lang="ts">
+  import { resolve } from '$app/paths';
   import { page } from '$app/state';
-  import { createWikiHome, getWikiHome, setWikiEnabled, updateWikiHome, type WikiHome } from '$lib/api/repository-wiki';
+  import { createWikiHome, getWikiPage, setWikiEnabled, updateWikiPage, type WikiHome } from '$lib/api/repository-wiki';
   import { authState, initialiseAuth } from '$lib/auth.svelte';
   import MarkdownComposer from '$lib/components/MarkdownComposer.svelte';
   import MarkdownView from '$lib/components/MarkdownView.svelte';
@@ -21,7 +22,14 @@
   let requestSequence = 0;
   const owner = $derived(page.params.username ?? '');
   const slug = $derived(page.params.reponame ?? '');
-  const context = $derived(`${owner}/${slug}/${authState.status}`);
+  const selected = $derived(page.url.searchParams.get('page') || 'Home.md');
+  const pageTitle = $derived(selected.slice(0, -3));
+  const context = $derived(JSON.stringify([owner, slug, authState.status, selected]));
+
+  function wikiLink(file: string) {
+    const route = resolve('/[username]/[reponame]/wiki', { username: owner, reponame: slug });
+    return file === 'Home.md' ? route : `${route}?${new URLSearchParams({ page: file })}`;
+  }
 
   $effect(() => {
     const who = context;
@@ -54,7 +62,7 @@
     error = '';
     loading = !home;
     try {
-      const result = await getWikiHome(repo, signal);
+      const result = await getWikiPage(repo, selected, signal);
       if (id === repo && !signal?.aborted && seq === requestSequence) home = result;
     } catch (cause) {
       if (id === repo && !signal?.aborted && seq === requestSequence) {
@@ -114,15 +122,15 @@
     saving = true;
     error = '';
     try {
-      if (expected) await updateWikiHome(repo, markdown, expected);
+      if (expected) await updateWikiPage(repo, selected, markdown, expected);
       else await createWikiHome(repo, markdown);
       if (context !== who) return;
       markdown = '';
       editingRevision = '';
       await refresh(repo);
-      if (context === who && home?.state === 'active') notice = expected ? 'Wiki home updated.' : 'Wiki home published.';
+      if (context === who && home?.state === 'active') notice = expected ? (selected === 'Home.md' ? 'Wiki home updated.' : 'Wiki page updated.') : 'Wiki home published.';
     } catch (cause) {
-      if (context === who) error = cause instanceof Error ? cause.message : 'Could not save the wiki home.';
+      if (context === who) error = cause instanceof Error ? cause.message : 'Could not save the wiki page.';
     } finally {
       if (context === who) saving = false;
     }
@@ -136,19 +144,28 @@
     <h1 id="wiki-heading">Wiki</h1>
     <p>Documentation in this repository’s native Lore wiki.</p>
   </header>
+  {#if !editingRevision && (home?.state === 'active' || selected !== 'Home.md')}
+    <nav aria-label="Wiki pages" class="wiki-pages">
+      <a href={wikiLink('Home.md')} aria-current={selected === 'Home.md' ? 'page' : undefined}>Home</a>
+      {#each home?.pages ?? [] as file (file)}
+        <a href={wikiLink(file)} aria-current={selected === file ? 'page' : undefined}>{file.slice(0, -3)}</a>
+      {/each}
+    </nav>
+    {#if home?.index_limited}<p>The page list is incomplete. You can still open pages by their direct links.</p>{/if}
+  {/if}
   {#if notice}<p role="status">{notice}</p>{/if}
   {#if error}<p role="alert">{error}</p>{/if}
   {#if loading}
     <p role="status">Loading wiki…</p>
   {:else if home?.state === 'active'}
-    <SettingsPanel heading="wiki-home-heading" title="Home">
+    <SettingsPanel heading="wiki-home-heading" title={pageTitle}>
       {#if editingRevision}
         <form onsubmit={save}>
-          <MarkdownComposer bind:value={markdown} label="Home page Markdown" disabled={saving} />
+          <MarkdownComposer bind:value={markdown} label={`${pageTitle} page Markdown`} disabled={saving} />
           {#if draftIsStale}
             <p role="status">A newer revision is available. Review it before applying your draft.</p>
             <details>
-              <summary>Review the latest Home page</summary>
+              <summary>Review the latest {pageTitle} page</summary>
               <MarkdownView source={home.markdown} />
               {#if home.can_edit}
                 <button type="button" disabled={saving} onclick={() => { if (home?.can_edit) editingRevision = home.revision; }}>
@@ -168,7 +185,7 @@
       <div class="wiki-actions">
         <span title={home.revision}>Revision <code>{home.revision.slice(0, 12)}</code></span>
         <button type="button" disabled={saving} onclick={() => refresh(id)}>Refresh wiki</button>
-        {#if home.can_edit && !editingRevision}<button type="button" disabled={saving} onclick={beginEdit}>Edit Home</button>{/if}
+        {#if home.can_edit && !editingRevision}<button type="button" disabled={saving} onclick={beginEdit}>Edit {pageTitle}</button>{/if}
         {#if home.can_manage && !editingRevision}<button type="button" disabled={saving} onclick={() => changeWikiAccess(false)}>Disable wiki</button>{/if}
       </div>
       {#if home.lore_url}
@@ -201,4 +218,7 @@
   form, label { display: grid; gap: var(--space-2); min-width: 0; }
   .wiki-actions { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: var(--space-2); }
   button { justify-self: start; }
+  .wiki-pages { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+  .wiki-pages a { padding: var(--space-2) var(--space-3); border: 1px solid var(--color-line-1); border-radius: var(--radius-control); overflow-wrap: anywhere; color: var(--color-ink-1); }
+  .wiki-pages a[aria-current="page"] { border-color: var(--color-signal-1); }
 </style>
