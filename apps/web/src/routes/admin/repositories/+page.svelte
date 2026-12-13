@@ -1,12 +1,14 @@
 <script lang="ts">
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
-  import { onDestroy, tick } from 'svelte';
+  import { page } from '$app/state';
+  import { onDestroy, tick, untrack } from 'svelte';
   import { repositoryInventory, setInventoryRepositoryArchived, type AdminRepository, type InventoryFilters } from '$lib/api/admin-repositories';
   import { authState, initialiseAuth } from '$lib/auth.svelte';
 
   initialiseAuth();
   const defaults: InventoryFilters = { q: '', visibility: '', state: '' };
+  const selectedTeam = $derived(page.url.searchParams.get('team_id') || undefined);
   let q = $state('');
   let visibility = $state<InventoryFilters['visibility']>('');
   let stateFilter = $state<InventoryFilters['state']>('');
@@ -23,12 +25,23 @@
   let saving = $state(false);
   let controller: AbortController | undefined;
   let active = true;
+  let scopeGeneration = 0;
   onDestroy(() => { active = false; controller?.abort(); });
 
   $effect(() => {
     if (authState.status === 'anonymous') void goto(resolve('/sign-in'), { replaceState: true });
-    else if (authState.isAdmin) void load(defaults);
-    return () => controller?.abort();
+    else if (authState.isAdmin) {
+      const criteria = { ...untrack(() => ({ ...filters })), team_id: selectedTeam };
+      filters = criteria;
+      chosen = undefined;
+      actionError = '';
+      success = '';
+      void load(criteria);
+    }
+    return () => {
+      scopeGeneration += 1;
+      controller?.abort();
+    };
   });
 
   async function load(criteria: InventoryFilters, after?: string) {
@@ -52,7 +65,7 @@
 
   function search(event: SubmitEvent) {
     event.preventDefault();
-    filters = { q: q.trim(), visibility, state: stateFilter };
+    filters = { q: q.trim(), visibility, state: stateFilter, team_id: selectedTeam };
     void load(filters);
   }
 
@@ -75,11 +88,12 @@
   async function submitArchive() {
     if (!chosen || saving) return;
     const repo = chosen;
+    const generation = scopeGeneration;
     saving = true;
     actionError = '';
     try {
       await setInventoryRepositoryArchived(repo.id, !repo.archived);
-      if (!active) return;
+      if (!active || generation !== scopeGeneration) return;
       chosen = undefined;
       success = `${repo.slug} ${repo.archived ? 'unarchived' : 'archived'}.`;
       if ((filters.state === 'active' && !repo.archived) || (filters.state === 'archived' && repo.archived)) {
@@ -90,7 +104,7 @@
         trigger?.focus();
       }
     } catch (cause) {
-      if (active) actionError = cause instanceof Error ? cause.message : 'Could not change repository archive status.';
+      if (active && generation === scopeGeneration) actionError = cause instanceof Error ? cause.message : 'Could not change repository archive status.';
     } finally {
       if (active) saving = false;
     }
@@ -112,6 +126,9 @@
   {:else if !authState.isAdmin}
     <p role="alert">Only an instance administrator can manage this inventory.</p>
   {:else}
+    {#if selectedTeam}
+      <p>Showing repositories for {items[0]?.team || 'the selected Team'}. <a href={resolve('/admin/repositories')}>Clear Team filter</a></p>
+    {/if}
     <form class="filters" onsubmit={search}>
       <label class="search">Find a repository
         <input type="search" bind:value={q} maxlength="255" placeholder="Repository, owner, project or team" />
