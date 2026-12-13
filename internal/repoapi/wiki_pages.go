@@ -42,17 +42,24 @@ func wikiSelectedPage(value string) string {
 
 var errWikiIndexFull = errors.New("wiki index budget reached")
 
-func (s *Server) wikiPages(ctx context.Context, workspace, token, loreID, tip string) (pages []string, limited bool) {
+type wikiTreeNode struct {
+	loreDumpNode
+	Size *uint64
+}
+
+// Walk the confirmed tree at the exact native pin. An incomplete walk is
+// useful for the page index, but must never prove that a path is unoccupied.
+func (s *Server) walkWikiTree(ctx context.Context, workspace, token, loreID, tip string, visit func(wikiTreeNode) error) error {
 	cli, ok := s.lore.(interface {
 		BinaryPath() string
 		MirrorReadEnvironment(string, string) []string
 	})
 	if !ok {
-		return nil, true
+		return errLoreUnavailable
 	}
 	scratch, err := os.MkdirTemp(filepath.Dir(workspace), ".wiki-index-")
 	if err != nil {
-		return nil, true
+		return err
 	}
 	defer os.RemoveAll(scratch)
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
@@ -63,35 +70,47 @@ func (s *Server) wikiPages(ctx context.Context, workspace, token, loreID, tip st
 			switch tag {
 			case "repositoryDumpBegin":
 				var pin struct{ Repository, Revision string }
-				pinned = json.Unmarshal(data, &pin) == nil && pin.Repository == loreID && pin.Revision == tip
-				if !pinned {
+				if pinned || json.Unmarshal(data, &pin) != nil || pin.Repository != loreID || pin.Revision != tip {
 					return errors.New("wiki index pin did not match")
 				}
+				pinned = true
 			case "repositoryDumpEnd":
-				complete = pinned
-			case "repositoryStateDumpNode":
 				if !pinned || complete {
-					return errors.New("wiki index has no verified pin")
+					return errors.New("wiki index completion was not verified")
+				}
+				complete = true
+			case "repositoryStateDumpNode":
+				var item wikiTreeNode
+				if !pinned || complete || json.Unmarshal(data, &item) != nil || item.Name == "" {
+					return errors.New("invalid wiki tree node")
 				}
 				nodes++
 				if nodes > 4096 {
 					return errWikiIndexFull
 				}
-				var item struct {
-					loreDumpNode
-					Size *uint64
-				}
-				if json.Unmarshal(data, &item) == nil && item.Name != wikiHomeFile && validWikiPageName(item.Name) &&
-					strings.HasPrefix(item.TypeData, "addr ") && item.Flags&^uint32(0x5) == 0 && item.Mode <= 0x1fff && item.Size != nil && *item.Size <= maxWikiHomeBytes {
-					if len(pages) == wikiPageLimit {
-						return errWikiIndexFull
-					}
-					pages = append(pages, item.Name)
-				}
+				return visit(item)
 			}
 			return nil
 		})
-	if !pinned || (!complete && !errors.Is(err, errWikiIndexFull)) || (err != nil && !errors.Is(err, errWikiIndexFull)) {
+	if err == nil && (!pinned || !complete) {
+		return errors.New("wiki index did not complete")
+	}
+	return err
+}
+
+func (s *Server) wikiPages(ctx context.Context, workspace, token, loreID, tip string) (pages []string, limited bool) {
+	err := s.walkWikiTree(ctx, workspace, token, loreID, tip, func(item wikiTreeNode) error {
+		if item.Name != wikiHomeFile && validWikiPageName(item.Name) &&
+			strings.HasPrefix(item.TypeData, "addr ") && item.Flags&^uint32(0x5) == 0 &&
+			item.Mode <= 0x1fff && item.Size != nil && *item.Size <= maxWikiHomeBytes {
+			if len(pages) == wikiPageLimit {
+				return errWikiIndexFull
+			}
+			pages = append(pages, item.Name)
+		}
+		return nil
+	})
+	if err != nil && !errors.Is(err, errWikiIndexFull) {
 		return nil, true
 	}
 	slices.Sort(pages)

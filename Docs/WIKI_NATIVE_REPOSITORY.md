@@ -36,15 +36,20 @@ keeps the draft and asks the writer to review the newer revision. It never
 force-pushes. Administrators can disable and reenable access without changing
 the underlying native data.
 
+Repository writers can use **New page** and enter a path such as
+`Guides/Build/Windows.md`. The browser saves only if the exact native revision
+has not changed and the path is unused, including alternate letter case. A tree
+with more than 4,096 entries is too large to prove path availability through
+this web flow; add the page using stock Lore in that case.
+
 The browser lists up to 200 regular Markdown pages of at most 256 KiB each.
 If the index is incomplete, a known page still has a direct link, such as
 `/studio/game/wiki?page=Guides%2FSet+up.md`. Paths accepted by the browser use
 letters, numbers, spaces, underscores, dots and hyphens. Use ordinary relative
 Markdown links, such as `[Setup](Guides/Set%20up.md#linux)` from Home or
-`[Home](../Home.md)` from inside `Guides/`. These open the latest wiki pages;
-relative links to non-page attachments are not supported. Hidden paths are
-not listed. Create additional pages in stock Lore; browser creation beyond
-Home and wiki history are not available yet.
+`[Home](../Home.md)` from inside `Guides/`. These open the latest wiki pages.
+Hidden paths are not listed. Additional page paths are native Lore Markdown
+files.
 
 The disposable integration tests use official Lore, verify exact first-page
 bytes and live native edits, reject adoption on a name collision, and exercise
