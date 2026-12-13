@@ -74,7 +74,7 @@ func TestWebSessionUpgrade(t *testing.T) {
 		t.Fatalf("migration failed: %v", err)
 	}
 	// This opens and applies the same migration again, like server startup.
-	db, err = openMigratedDatabase(ctx, cfg.databaseURL)
+	db, err = openMigratedDatabase(ctx, cfg)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -49,7 +49,7 @@ func TestDatabaseMatrix(t *testing.T) {
 	repoRoot := t.TempDir()
 	start := func() (*sql.DB, http.Handler) {
 		t.Helper()
-		db, err := openMigratedDatabase(ctx, cfg.databaseURL)
+		db, err := openMigratedDatabase(ctx, cfg)
 		if err != nil {
 			t.Fatalf("open migrated database: %v", err)
 		}

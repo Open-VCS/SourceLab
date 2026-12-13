@@ -28,7 +28,7 @@ const descriptions: Readonly<Record<string, string>> = {
   mirroring: 'Configure managed Git and Lore mirroring.',
   backups: 'Configure and monitor scheduled instance backups.',
   database_backups: 'Configure and monitor the independent database backup schedule.',
-  database: 'Review the instance database connection settings.',
+  database: 'Review the database connection and configure the startup migration timeout.',
   packages: 'Configure storage for repository packages.',
   lore_storage: 'Review the active storage target for native Lore repositories. Changing it does not migrate repository data.',
   registry: 'Review SourceLab’s connection to a separately hosted container registry. Its storage is configured in the registry, not here.',

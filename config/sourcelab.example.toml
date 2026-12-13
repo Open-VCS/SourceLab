@@ -47,6 +47,12 @@ url = 'sqlite://./.data/sourcelab.db?mode=rwc'
 # Sensitive: prefer an environment variable or a mounted secret file.
 url_file = ''
 
+# Maximum time for schema changes and the administrator bootstrap check after connecting to the database.
+# Default: 120. Restart required: yes.
+# Supported: 1–1800 seconds.
+# Environment: SOURCELAB_DATABASE_MIGRATION_TIMEOUT_SECONDS.
+migration_timeout_seconds = 120
+
 [lore]
 # Path or PATH-resolved name of the official Lore client. Empty resolves lore on PATH.
 # Default: ''. Restart required: yes.

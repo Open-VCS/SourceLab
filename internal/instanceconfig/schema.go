@@ -27,6 +27,8 @@ const (
 	DefaultRepositoryRoot = ".data/go-lore/repos"
 )
 
+const DefaultDatabaseMigrationTimeoutSeconds = 120
+
 const ManagedMirrorsEnabledKey = "mirroring.enabled"
 const AllowInvitationRegistrationKey = "authentication.allow_invitation_registration"
 
@@ -59,6 +61,7 @@ var Schema = slices.Concat([]Setting{
 	{Key: "server.web_directory", Label: "Frontend assets directory", Description: "Directory containing the compiled web application. Empty runs the API without static frontend assets.", Default: "", ContainerDefault: "/opt/sourcelab/web", Env: []string{"SOURCELAB_WEB_DIR", "SOURCELAB_STATIC_ASSETS_PATH"}, Restart: true, DeploymentReason: "SourceLab loads its web assets from this directory at startup. A wrong path can take the web interface offline."},
 	{Key: "database.url", Label: "Database URL", Description: "Database connection string. It can include credentials; prefer a mounted secret file for passwords.", Constraints: "SQLite, PostgreSQL, MySQL, or MariaDB URL.", Default: store.DefaultDatabaseURL, ContainerDefault: "sqlite:///data/sourcelab.db?mode=rwc", Env: []string{"SOURCELAB_DATABASE_URL"}, Restart: true, Sensitive: true, Validate: validateDatabaseURL, SecretFileKey: "database.url_file"},
 	{Key: "database.url_file", Label: "Database URL secret file", Description: "Optional mounted file containing the entire database URL.", Default: "", Restart: true, Sensitive: true},
+	{Key: "database.migration_timeout_seconds", Label: "Database migration timeout", Description: "Maximum time for schema changes and the administrator bootstrap check after connecting to the database.", Constraints: "1–1800 seconds.", Default: int64(DefaultDatabaseMigrationTimeoutSeconds), Env: []string{"SOURCELAB_DATABASE_MIGRATION_TIMEOUT_SECONDS"}, Restart: true, Editable: true, Validate: integerRange(1, 1800)},
 
 	{Key: "lore.cli_binary", Label: "Lore CLI", Description: "Path or PATH-resolved name of the official Lore client. Empty resolves lore on PATH.", Default: "", ContainerDefault: "/usr/local/bin/lore", Env: []string{"SOURCELAB_LORE_BIN", "SOURCELAB_LORE_CLI_BINARY"}, Restart: true, DeploymentReason: "This selects an executable on the host. Manage the binary and its path together when deploying SourceLab."},
 	{Key: "lore.server_binary", Label: "Lore server binary", Description: "Path or PATH-resolved name of the official, unmodified Lore server.", Default: loreserver.DefaultBinary, ContainerDefault: "/usr/local/bin/loreserver", Env: []string{"SOURCELAB_LORE_SERVER_BINARY", "SOURCELAB_LORE_SERVER_BIN"}, Restart: true, DeploymentReason: "This selects the executable SourceLab starts for native Lore. A missing or incompatible binary can prevent startup."},
