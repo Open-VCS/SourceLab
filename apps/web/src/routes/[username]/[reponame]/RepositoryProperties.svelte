@@ -41,7 +41,7 @@
 {/if}
 
 <style>
-  section { min-width: 0; padding-bottom: var(--space-3); border-bottom: 1px solid var(--repo-border); }
+  section { min-width: 0; padding-bottom: var(--space-3); border-bottom: var(--border-width) solid var(--repo-border); }
   .title { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--space-1); }
   h3 { margin: 0; color: var(--color-ink-1); font: 680 var(--type-body) var(--font-ui); }
   a { color: var(--color-signal-1); }

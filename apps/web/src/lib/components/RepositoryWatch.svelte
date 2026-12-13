@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { feedback } from '$lib/feedback';
 import { page } from '$app/state';
 import { readRepositoryWatch, setRepositoryWatch, type WatchStatus } from '$lib/api/repository-watch';
 import { authState } from '$lib/auth.svelte';
@@ -54,14 +55,14 @@ const signIn = $derived(`/sign-in?${new URLSearchParams({ return_to: `${page.url
   {#if status}
     <div class="watch-action">
       {#if authState.isAuthenticated}
-        <button type="button" disabled={busy} aria-pressed={status.watching} onclick={toggle}>
+        <button type="button" disabled={busy} use:feedback={status.watching} aria-pressed={status.watching} onclick={toggle}>
           <WorkIcon kind="notifications" />
           {status.watching ? 'Unwatch' : 'Watch'}
         </button>
       {:else}
         <a href={signIn}><WorkIcon kind="notifications" /> Sign in to watch</a>
       {/if}
-      <span class="watch-count" aria-live="polite">{formatCount.format(status.count)} {status.count === 1 ? 'watcher' : 'watchers'}</span>
+      <span class="watch-count" use:feedback={status.count} aria-live="polite">{formatCount.format(status.count)} {status.count === 1 ? 'watcher' : 'watchers'}</span>
     </div>
     {#if status.watching}
       <a class="inbox" href="/dashboard/notifications">View notifications</a>
@@ -82,7 +83,7 @@ const signIn = $derived(`/sign-in?${new URLSearchParams({ return_to: `${page.url
   .watch-count { color: var(--color-ink-2); font: 500 var(--type-caption) var(--font-ui); font-variant-numeric: tabular-nums; }
   button, .watch-action a {
     display: inline-flex; align-items: center; gap: var(--space-2); padding: var(--space-1) var(--space-2); min-height: 32px;
-    border: 1px solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1);
+    border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1);
     background: var(--color-surface-2); font: 600 var(--type-meta) var(--font-ui);
     text-decoration: none; cursor: pointer;
   }

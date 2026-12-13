@@ -244,21 +244,21 @@
 <style>
   .viewer { min-width: 0; display: grid; gap: var(--space-2); color: var(--color-ink-1); overflow-wrap: anywhere; }
   .toolbar, .legend { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-width: 0; }
-  button, select { font: inherit; color: inherit; border: 1px solid var(--color-line-2); border-radius: var(--radius-control); background: var(--color-surface-2); padding: var(--space-1) var(--space-2); max-width: min(100%, 28ch); }
+  button, select { font: inherit; color: inherit; border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); background: var(--color-surface-2); padding: var(--space-1) var(--space-2); max-width: min(100%, 28ch); }
   .controls { margin: 0; border: 0; padding: 0; }
   .zoom-hint { color: var(--color-ink-2); font: var(--type-caption) var(--font-ui); }
   legend { color: var(--color-ink-2); margin-block-end: var(--space-1); }
   label { display: flex; align-items: center; gap: var(--space-1); flex-wrap: wrap; min-width: 0; max-width: 100%; }
   .panes, .details { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
   @media (min-width: 760px) { .paired { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-  .pane { border: 1px solid var(--color-line-2); border-radius: var(--radius-control); min-width: 0; }
+  .pane { border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); min-width: 0; }
   h5, p, ul { margin: 0; }
   h5, .empty, .details { padding: var(--space-2); }
   .graph { display: block; cursor: grab; user-select: none; width: 100%; height: clamp(18rem, 42vw, 29rem); background: radial-gradient(circle, var(--color-line-1) 1px, transparent 1px) 0 0 / 16px 16px, var(--color-canvas); border-radius: var(--radius-control); }
   .graph:active { cursor: grabbing; }
   .card { fill: var(--color-surface-3); stroke: var(--graph-tone, var(--color-line-2)); stroke-width: 2; }
   .node.conflict .card { stroke: var(--color-status-error); stroke-width: 4; }
-  .conflict-list, .conflict-details { border: 1px solid var(--color-status-error); border-radius: var(--radius-control); padding: var(--space-2); }
+  .conflict-list, .conflict-details { border: var(--border-width) solid var(--color-status-error); border-radius: var(--radius-control); padding: var(--space-2); }
   .node.active .card { stroke-width: 5; }
   .name, .kind, .pin-label { fill: var(--color-ink-1); font: 12px var(--font-ui); }
   .name { font-weight: 650; }

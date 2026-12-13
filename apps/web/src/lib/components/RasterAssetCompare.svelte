@@ -107,7 +107,7 @@
   section { padding: 0; }
   button {
     justify-self: start; min-height: 2.5rem; padding: var(--space-1) var(--space-3); border-radius: var(--radius-control);
-    border: 1px solid var(--color-line-2); color: var(--color-ink-1); background: var(--color-surface-1); font: var(--type-caption) var(--font-ui);
+    border: var(--border-width) solid var(--color-line-2); color: var(--color-ink-1); background: var(--color-surface-1); font: var(--type-caption) var(--font-ui);
   }
   button[aria-pressed="true"] { background: var(--color-surface-selected); border-color: var(--color-signal-1); }
   .asset-controls { border: 0; padding: 0; margin: 0; min-width: 0; display: flex; flex-wrap: wrap; gap: var(--space-2); }
@@ -119,7 +119,7 @@
     background: repeating-conic-gradient(var(--color-surface-2) 0 25%, var(--color-surface-3) 0 50%) 0 / 20px 20px;
   }
   .asset-pane {
-    min-width: 0; min-height: 5rem; display: grid; place-items: center; border: 1px solid var(--color-line-2); border-radius: var(--radius-control);
+    min-width: 0; min-height: 5rem; display: grid; place-items: center; border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control);
   }
   .asset-pane img { display: block; max-width: 100%; max-height: 55vh; object-fit: contain; }
   .invisible { visibility: hidden; }

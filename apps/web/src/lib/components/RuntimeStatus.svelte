@@ -41,7 +41,7 @@
 </section>
 
 <style>
-  .runtime-status { display: grid; gap: var(--space-3); padding: var(--space-5); border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); background: var(--color-surface-1); }
+  .runtime-status { display: grid; gap: var(--space-3); padding: var(--space-5); border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-panel); background: var(--color-surface-1); }
   .runtime-status__heading, .runtime-status__body { display: flex; align-items: center; gap: var(--space-2); }
   .runtime-status__heading h2 { margin: 0; font: 600 var(--type-body) var(--font-ui); }
   .runtime-status__indicator { width: var(--space-2); height: var(--space-2); border-radius: var(--radius-pill); background: var(--color-status-attention); }
@@ -50,6 +50,6 @@
   .runtime-status__indicator.unavailable { background: var(--color-status-error); }
   .runtime-status__body { align-items: baseline; flex-wrap: wrap; color: var(--color-ink-2); font: var(--type-meta) var(--font-ui); }
   .runtime-status__body strong { color: var(--color-ink-1); }
-  button { justify-self: start; min-height: 40px; padding: var(--space-2) var(--space-3); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); background: transparent; cursor: pointer; }
+  button { justify-self: start; min-height: 40px; padding: var(--space-2) var(--space-3); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); background: transparent; cursor: pointer; }
   button:disabled { color: var(--color-ink-disabled); cursor: wait; }
 </style>

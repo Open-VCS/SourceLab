@@ -123,7 +123,9 @@ test('production surface sets and clears the icon in repository General settings
     route.fulfill({ json: { starred: false, count: 0 } }),
   );
   await page.route(`**/api/v1/repos/${repoId}/releases?limit=1`, (route) =>
-    route.fulfill({ json: { releases: [], total: 0, can_publish: false, can_edit: false } }),
+    route.fulfill({
+      json: { releases: [], total: 0, can_publish: false, can_edit: false },
+    }),
   );
   await page.route('**/api/v1/user/work/recent', (route) =>
     route.fulfill({ status: 204 }),
@@ -147,9 +149,13 @@ test('production surface sets and clears the icon in repository General settings
 
   await page.goto(`${path}/settings`);
   const section = page.getByRole('region', { name: 'Repository icon' });
-  const upload = section.getByLabel('Choose a repository icon');
+  const upload = section.getByRole('button', {
+    name: 'Choose repository icon',
+  });
   await expect(section.getByText('Using repository initials')).toBeVisible();
-  await upload.setInputFiles({
+  const invalidChooser = page.waitForEvent('filechooser');
+  await upload.click();
+  await (await invalidChooser).setFiles({
     name: 'icon.svg',
     mimeType: 'image/svg+xml',
     buffer: Buffer.from('<svg/>'),
@@ -157,7 +163,9 @@ test('production surface sets and clears the icon in repository General settings
   await expect(section.getByRole('alert')).toContainText(
     'SVG and other formats are not supported',
   );
-  await upload.setInputFiles({
+  const validChooser = page.waitForEvent('filechooser');
+  await upload.click();
+  await (await validChooser).setFiles({
     name: 'icon.png',
     mimeType: 'image/png',
     buffer: png,
@@ -174,8 +182,12 @@ test('production surface sets and clears the icon in repository General settings
     390,
   );
 
-  await expect(page.getByRole('textbox', { name: 'Website' })).toHaveValue(repo.website);
-  await expect(page.getByRole('textbox', { name: 'Topics' })).toHaveValue('renderer, graphics');
+  await expect(page.getByRole('textbox', { name: 'Website' })).toHaveValue(
+    repo.website,
+  );
+  await expect(page.getByRole('textbox', { name: 'Topics' })).toHaveValue(
+    'renderer, graphics',
+  );
   await page.reload();
   await expect(section.locator('img')).toBeVisible();
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -187,7 +199,9 @@ test('production surface sets and clears the icon in repository General settings
     `${iconPath}?v=${hash}`,
   );
 
-  await expect(page.getByRole('link', { name: 'source.example.test' })).toHaveAttribute('href', repo.website + '/');
+  await expect(
+    page.getByRole('link', { name: 'source.example.test' }),
+  ).toHaveAttribute('href', repo.website + '/');
   await expect(page.locator('ul[aria-label=Topics]')).toContainText('graphics');
 
   await page.goto(`${path}/settings`);

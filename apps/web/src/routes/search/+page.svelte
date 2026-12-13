@@ -154,7 +154,7 @@
     align-items: center;
     gap: var(--space-2);
     padding: var(--space-2);
-    border: 1px solid var(--color-line-1);
+    border: var(--border-width) solid var(--color-line-1);
     border-radius: var(--radius-panel);
     background: var(--color-surface-1);
   }
@@ -182,7 +182,7 @@
   .search-form button {
     min-height: 40px;
     padding: var(--space-2) var(--space-4);
-    border: 1px solid var(--color-signal-1);
+    border: var(--border-width) solid var(--color-signal-1);
     border-radius: var(--radius-control);
     color: var(--color-canvas);
     background: var(--color-signal-1);
@@ -202,14 +202,14 @@
 
   .search-error {
     padding: var(--space-3);
-    border: 1px solid var(--color-status-error);
+    border: var(--border-width) solid var(--color-status-error);
     border-radius: var(--radius-control);
     color: var(--color-status-error);
   }
 
   .search-empty {
     padding: var(--space-6);
-    border: 1px dashed var(--color-line-1);
+    border: var(--border-width) dashed var(--color-line-1);
     border-radius: var(--radius-panel);
     text-align: center;
   }
@@ -229,7 +229,7 @@
 
   .result {
     padding: var(--space-4);
-    border: 1px solid var(--color-line-1);
+    border: var(--border-width) solid var(--color-line-1);
     border-radius: var(--radius-panel);
     background: var(--color-surface-1);
   }
@@ -254,7 +254,7 @@
 
   .result__visibility {
     padding: 2px var(--space-2);
-    border: 1px solid var(--color-line-1);
+    border: var(--border-width) solid var(--color-line-1);
     border-radius: var(--radius-pill);
     color: var(--color-ink-3);
     font: var(--type-caption) var(--font-ui);

@@ -86,10 +86,10 @@
 {/if}
 
 <style>
-  .source-observation { display: grid; min-width: 0; gap: var(--space-2); margin-block: var(--space-3); padding: var(--space-3); border: 1px solid var(--color-line-2); border-radius: var(--radius-panel); overflow-wrap: anywhere; }
+  .source-observation { display: grid; min-width: 0; gap: var(--space-2); margin-block: var(--space-3); padding: var(--space-3); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-panel); overflow-wrap: anywhere; }
   .source-observation.moved { border-color: var(--color-signal-1); background: var(--color-surface-2); }
   p { margin: 0; }
   .source-actions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); }
   a { color: var(--color-signal-1); }
-  button { padding: var(--space-2) var(--space-3); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); background: var(--color-surface-2); color: var(--color-ink-1); cursor: pointer; }
+  button { padding: var(--space-2) var(--space-3); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); background: var(--color-surface-2); color: var(--color-ink-1); cursor: pointer; }
 </style>

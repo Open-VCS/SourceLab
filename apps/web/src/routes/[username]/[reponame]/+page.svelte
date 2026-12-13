@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { feedback } from '$lib/feedback';
 import { page } from '$app/state';
 import { untrack } from 'svelte';
 import {
@@ -351,9 +352,9 @@ async function toggleStar(): Promise<void> {
         </div>
         {#if star && authState.isAuthenticated}
           <div class="star-area">
-            <button class="star-button" type="button" aria-label={star.starred ? 'Unstar repository' : 'Star repository'} aria-pressed={star.starred} disabled={starPending} onclick={toggleStar}>
+            <button class="star-button" type="button" use:feedback={star.starred} aria-label={star.starred ? 'Unstar repository' : 'Star repository'} aria-pressed={star.starred} disabled={starPending} onclick={toggleStar}>
               <Icon name="star" /> {star.starred ? 'Starred' : 'Star'}
-              <span class="star-count">{formatCount.format(star.count)}</span>
+              <span class="star-count" use:feedback={star.count} aria-live="polite">{formatCount.format(star.count)}</span>
             </button>
             {#if starError}<span class="star-error" role="alert">Could not update star.</span>{/if}
           </div>
@@ -477,35 +478,35 @@ async function toggleStar(): Promise<void> {
 
 <style>
   .repo-header, .project-title, .project-title-text { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
-  .repo-header { justify-content: space-between; flex-wrap: wrap; margin: var(--space-3) 0; }
+  .repo-header { justify-content: space-between; flex-wrap: wrap; margin: var(--space-5) 0; }
   .project-title-text { flex-wrap: wrap; gap: var(--space-2); }
-  .project-avatar { display: grid; place-items: center; flex: none; width: 46px; height: 46px; border: 1px solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-signal-1); background: var(--color-surface-selected); font: 750 var(--type-subheading) var(--font-ui); }
+  .project-avatar { display: grid; place-items: center; flex: none; width: 46px; height: 46px; border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-signal-1); background: var(--color-surface-selected); font: 750 var(--type-subheading) var(--font-ui); }
   .repo-header h1 { margin: 0; color: var(--color-ink-1); font: 700 var(--type-title) var(--font-ui); overflow-wrap: anywhere; }
-  .visibility { padding: 1px var(--space-2); border: 1px solid var(--repo-border); border-radius: var(--radius-pill); color: var(--color-ink-3); font: 600 var(--type-caption) var(--font-ui); text-transform: capitalize; }
-  .repo-layout { display: grid; grid-template-columns: minmax(0, 1fr) clamp(180px, 13vw, 250px); gap: var(--space-5); }
+  .visibility { padding: 1px var(--space-2); border: var(--border-width) solid var(--repo-border); border-radius: var(--radius-pill); color: var(--color-ink-3); font: 600 var(--type-caption) var(--font-ui); text-transform: capitalize; }
+  .repo-layout { display: grid; grid-template-columns: minmax(0, 1fr) clamp(200px, 16vw, 300px); gap: var(--space-5); }
   .repo-main { min-width: 0; }
   .star-area { display: grid; gap: var(--space-1); }
-  .star-button, .revision-control, .current-reference { display: inline-flex; gap: var(--space-2); align-items: center; min-height: 31px; padding: var(--space-1) var(--space-2); border: 1px solid var(--repo-border); border-radius: var(--radius-control); background: var(--color-surface-2); color: var(--color-ink-1); font: 600 var(--type-meta) var(--font-ui); }
+  .star-button, .revision-control, .current-reference { display: inline-flex; gap: var(--space-2); align-items: center; min-height: 31px; padding: var(--space-1) var(--space-2); border: var(--border-width) solid var(--repo-border); border-radius: var(--radius-control); background: var(--color-surface-2); color: var(--color-ink-1); font: 600 var(--type-meta) var(--font-ui); }
   .star-button, .revision-control { cursor: pointer; }
   .star-button[aria-pressed='true'] :global(svg) { fill: currentColor; }
   .star-button[aria-pressed='true'], .star-button:hover, .revision-control:hover { color: var(--color-signal-1); }
-  .star-count { padding-inline-start: var(--space-2); border-inline-start: 1px solid var(--repo-border); color: var(--color-ink-3); }
+  .star-count { padding-inline-start: var(--space-2); border-inline-start: var(--border-width) solid var(--repo-border); color: var(--color-ink-3); }
   .star-error { color: var(--color-status-error); font: var(--type-caption) var(--font-ui); }
   .branch-picker { position: relative; max-width: 100%; }
   .revision-control { list-style: none; overflow-wrap: anywhere; }
   .revision-control::-webkit-details-marker { display: none; }
-  .branch-menu { position: absolute; z-index: 10; inset-block-start: calc(100% + var(--space-1)); inset-inline-start: 0; width: min(260px, 75vw); max-height: 16rem; overflow: auto; padding: var(--space-1); border: 1px solid var(--repo-border); border-radius: var(--radius-control); }
+  .branch-menu { position: absolute; z-index: 10; inset-block-start: calc(100% + var(--space-1)); inset-inline-start: 0; width: min(260px, 75vw); max-height: 16rem; overflow: auto; padding: var(--space-1); border: var(--border-width) solid var(--repo-border); border-radius: var(--radius-control); }
   .branch-menu a { display: flex; justify-content: space-between; gap: var(--space-2); padding: var(--space-2); border-radius: var(--radius-control); font: var(--type-meta) var(--font-ui); text-decoration: none; overflow-wrap: anywhere; }
   .branch-menu a:hover, .branch-menu a[aria-current] { background: var(--color-surface-selected); }
-  .branch-menu .all-branches { border-top: 1px solid var(--repo-border); color: var(--color-signal-1); }
+  .branch-menu .all-branches { border-top: var(--border-width) solid var(--repo-border); color: var(--color-signal-1); }
   .branch-menu small { color: var(--color-ink-3); }
-  .readme, .repo-availability { margin-top: var(--space-4); border: 1px solid var(--repo-border); border-radius: var(--radius-panel); background: var(--color-surface-2); }
+  .readme, .repo-availability { margin-top: var(--space-4); border: var(--border-width) solid var(--repo-border); border-radius: var(--radius-panel); background: var(--color-surface-2); }
   .repo-availability { padding: var(--space-4); }
-  .readme header { display: flex; gap: var(--space-2); align-items: center; justify-content: space-between; padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--repo-border); background: var(--color-surface-3); border-radius: var(--radius-panel) var(--radius-panel) 0 0; }
+  .readme header { display: flex; gap: var(--space-2); align-items: center; justify-content: space-between; padding: var(--space-3) var(--space-4); border-bottom: var(--border-width) solid var(--repo-border); background: var(--color-surface-3); border-radius: var(--radius-panel) var(--radius-panel) 0 0; }
   .readme h2 { scroll-margin-top: var(--space-4); display: flex; gap: var(--space-2); align-items: center; margin: 0; font: 650 var(--type-meta) var(--font-ui); }
   .readme header a { flex: none; color: var(--color-signal-1); font: var(--type-caption) var(--font-ui); }
   .readme__content { padding: var(--space-5); overflow-wrap: anywhere; }
-  .repo-notice { margin: 0 0 var(--space-3); padding: var(--space-3); border: 1px solid var(--color-status-attention); border-radius: var(--radius-control); color: var(--color-ink-2); font: var(--type-meta) var(--font-ui); }
+  .repo-notice { margin: 0 0 var(--space-3); padding: var(--space-3); border: var(--border-width) solid var(--color-status-attention); border-radius: var(--radius-control); color: var(--color-ink-2); font: var(--type-meta) var(--font-ui); }
   .repo-error, .repo-loading { margin: var(--space-8) auto; padding: var(--space-6); text-align: center; color: var(--color-ink-2); font: var(--type-body) var(--font-ui); }
   .repo-error h1 { color: var(--color-ink-1); }
   .session-warning { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-3); color: var(--color-ink-2); font: var(--type-body) var(--font-ui); }
@@ -513,7 +514,7 @@ async function toggleStar(): Promise<void> {
   @media (max-width: 1050px) {
     .repo-layout { gap: var(--space-3); grid-template-columns: minmax(0, 1fr) 165px; }
   }
-  @media (max-width: 620px) {
+  @media (max-width: 960px) {
     .repo-layout { display: block; }
     .repo-header h1 { font-size: 1.45rem; }
     .project-avatar { width: 36px; height: 36px; }

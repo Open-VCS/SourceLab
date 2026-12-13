@@ -41,6 +41,7 @@ type appSchemaVersionModel struct {
 func (appSchemaVersionModel) TableName() string { return "app_schema_version" }
 
 type userModel struct {
+	Appearance   string `gorm:"column:appearance;type:varchar(256);not null;default:''"`
 	ID           string `gorm:"column:id;type:varchar(36);not null;primaryKey"`
 	Username     string `gorm:"column:username;type:varchar(255);not null;uniqueIndex:idx_users_username"`
 	Email        string `gorm:"column:email;type:varchar(255);not null;uniqueIndex:idx_users_email"`

@@ -70,7 +70,7 @@
 <style>
   .trend-panel {
     min-width: 0; padding: var(--space-4); background: var(--color-surface-1);
-    border: 1px solid var(--color-line-1); border-radius: var(--radius-panel);
+    border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-panel);
   }
   header { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: var(--space-2); margin-bottom: var(--space-3); }
   h2, p { margin: 0; }

@@ -77,12 +77,12 @@
 <style>
   .policy { width: min(70rem, calc(100% - var(--space-5) * 2)); margin: var(--space-6) auto; display: grid; gap: var(--space-4); }
   h1, p { margin: 0; }
-  .document { border: 1px solid var(--color-line-1); border-radius: var(--radius-control); padding: var(--space-4); background: var(--color-surface-1); min-width: 0; }
+  .document { border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-control); padding: var(--space-4); background: var(--color-surface-1); min-width: 0; }
   form { display: grid; gap: var(--space-4); }
   label { display: flex; align-items: start; gap: var(--space-2); }
   input { margin: .22em 0 0; }
   .actions { display: flex; flex-wrap: wrap; gap: var(--space-3); }
-  button { justify-self: start; min-height: 42px; border: 1px solid var(--color-line-1); border-radius: var(--radius-control); background: var(--color-surface-2); color: var(--color-ink-1); padding-inline: var(--space-3); font: inherit; }
+  button { justify-self: start; min-height: 42px; border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-control); background: var(--color-surface-2); color: var(--color-ink-1); padding-inline: var(--space-3); font: inherit; }
   button.primary, a { color: var(--color-signal-1); }
   button:disabled { opacity: .5; }
   [role='alert'] { color: var(--color-danger-1, var(--color-ink-1)); }

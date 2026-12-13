@@ -243,18 +243,18 @@
   .background-jobs { max-width: 72rem; margin: 0 auto; padding: var(--space-4); display: grid; gap: var(--space-3); }
   .runners-link { justify-self: start; color: var(--color-signal-1); }
   .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
-  button, select, input { min-height: 44px; padding: var(--space-2) var(--space-3); color: var(--color-ink-1); background: var(--color-surface-2); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); }
+  button, select, input { min-height: 44px; padding: var(--space-2) var(--space-3); color: var(--color-ink-1); background: var(--color-surface-2); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); }
   form.toolbar { align-items: end; }
   button.retry { justify-self: start; }
   .field { display: grid; gap: var(--space-1); min-width: 0; max-width: min(100%, 27rem); }
   #job-state { width: 100%; min-width: 0; text-overflow: ellipsis; }
   input { max-width: 100%; }
-  .job-state { display: inline-block; padding: var(--space-1) var(--space-2); border: 1px solid var(--color-line-2); border-radius: var(--radius-pill); font-weight: 600; }
+  .job-state { display: inline-block; padding: var(--space-1) var(--space-2); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-pill); font-weight: 600; }
   .job-state:is([data-state='failure'], [data-state='failed'], [data-state$='_failed']) { color: var(--color-status-error); }
   .job-state:is([data-state='queued'], [data-state='running'], [data-state='preparing'], [data-state='publishing'], [data-state='indeterminate'], [data-state='awaiting_resolution']) { color: var(--color-status-attention); }
   .job-state:is([data-state='success'], [data-state='synced'], [data-state='merged'], [data-state='delivered']) { color: var(--color-signal-1); }
   ul { list-style: none; display: grid; gap: var(--space-2); padding: 0; margin: 0; }
-  li { padding: var(--space-3); background: var(--color-surface-2); border: 1px solid var(--color-line-1); border-radius: var(--radius-control); }
+  li { padding: var(--space-3); background: var(--color-surface-2); border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-control); }
   dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); gap: var(--space-2); margin: 0; }
   dt { color: var(--color-ink-2); }
   dd { margin: 0; overflow-wrap: anywhere; }

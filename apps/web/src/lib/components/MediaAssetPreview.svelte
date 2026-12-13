@@ -86,7 +86,7 @@ function failPlayback() {
   .compact { padding: 0; }
   .compact button {
     min-height: 2.5rem; padding: var(--space-1) var(--space-3); border-radius: var(--radius-control);
-    border: 1px solid var(--color-line-2); color: var(--color-ink-1); background: var(--color-surface-1);
+    border: var(--border-width) solid var(--color-line-2); color: var(--color-ink-1); background: var(--color-surface-1);
     font: var(--type-caption) var(--font-ui);
   }
   .compact a { color: var(--color-signal-1); font: var(--type-caption) var(--font-ui); }

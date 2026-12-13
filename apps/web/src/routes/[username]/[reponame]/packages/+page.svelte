@@ -1,4 +1,5 @@
 <script lang="ts">
+  import FilePicker from '$lib/components/FilePicker.svelte';
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import { fetchRepositoryPackages, repositoryPackageDownloadHref, publishRepositoryPackage, removeRepositoryPackage, type RepositoryPackage, type RepositoryPackageList } from '$lib/api/packages';
@@ -164,10 +165,11 @@
           <label>Package name<input required maxlength="64" placeholder="build-tools" bind:value={name} disabled={busy} /></label>
           <label>Version<input required maxlength="64" placeholder="1.0.0" bind:value={version} disabled={busy} /></label>
         </div>
-        <label>Package file
-          <input required type="file" disabled={busy} onchange={(event) => { selectedFile = event.currentTarget.files?.[0]; }} />
-        </label>
-        <p>Maximum file size: {formatBinaryBytes(listing.max_file_bytes)}.</p>
+        <div>
+          <FilePicker label="Choose package file" describedBy="package-file-limit" disabled={busy} onselect={(file) => { selectedFile = file; }} />
+          {#if selectedFile}<p role="status">{selectedFile.name}</p>{/if}
+        </div>
+        <p id="package-file-limit">Maximum file size: {formatBinaryBytes(listing.max_file_bytes)}.</p>
         <div class="actions">
           <button class="button primary" type="submit" disabled={busy || !selectedFile}>{busy ? 'Uploading…' : 'Publish package'}</button>
           <button class="button" type="button" disabled={busy} onclick={closeUpload}>Cancel</button>
@@ -220,21 +222,21 @@
   h2 { font-size: 1.125rem; }
   p { margin: 0; color: var(--color-ink-2); font: var(--type-body) var(--font-ui); }
   a { color: var(--color-signal-1); text-underline-offset: .15em; }
-  .panel { display: grid; min-width: 0; gap: var(--space-3); padding: var(--space-5); border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); background: var(--color-surface-1); }
+  .panel { display: grid; min-width: 0; gap: var(--space-3); padding: var(--space-5); border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-panel); background: var(--color-surface-1); }
   .empty { text-align: center; padding-block: var(--space-8); }
   .fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); }
   label { display: grid; gap: var(--space-2); min-width: 0; font: var(--type-body) var(--font-ui); color: var(--color-ink-1); }
-  input { min-width: 0; min-height: 40px; padding: var(--space-2) var(--space-3); color: var(--color-ink-1); background: var(--color-surface-2); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); font: inherit; }
-  .button { display: inline-flex; align-items: center; justify-content: center; justify-self: start; min-height: 40px; padding: var(--space-2) var(--space-3); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-2); font: 500 var(--type-body) var(--font-ui); cursor: pointer; }
+  input { min-width: 0; min-height: 40px; padding: var(--space-2) var(--space-3); color: var(--color-ink-1); background: var(--color-surface-2); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); font: inherit; }
+  .button { display: inline-flex; align-items: center; justify-content: center; justify-self: start; min-height: 40px; padding: var(--space-2) var(--space-3); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-2); font: 500 var(--type-body) var(--font-ui); cursor: pointer; }
   .download { text-decoration: none; }
   .button:hover:not(:disabled) { background: var(--color-surface-3); }
   .button:disabled { opacity: .55; cursor: default; }
   .primary { border-color: var(--color-signal-1); color: var(--color-signal-1); background: var(--color-surface-selected); }
   .actions { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
-  .version { vertical-align: middle; padding: var(--space-1) var(--space-2); border: 1px solid var(--color-line-1); border-radius: var(--radius-pill); color: var(--color-ink-2); font: var(--type-caption) var(--font-mono); }
+  .version { vertical-align: middle; padding: var(--space-1) var(--space-2); border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-pill); color: var(--color-ink-2); font: var(--type-caption) var(--font-mono); }
   .digest, .removal { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-width: 0; overflow-wrap: anywhere; }
   .digest code { font-family: var(--font-mono); }
-  .removal { padding: var(--space-3); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); }
+  .removal { padding: var(--space-3); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); }
   .danger, .error { color: var(--color-status-error); }
   @media (max-width: 560px) { .fields { grid-template-columns: minmax(0, 1fr); } }
 </style>

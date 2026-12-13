@@ -59,8 +59,33 @@ const repositoryOpenCounts = z.object({
 });
 export type RepositoryOpenCounts = z.infer<typeof repositoryOpenCounts>;
 
-export async function fetchRepositoryOpenCounts(id: string, signal?: AbortSignal): Promise<RepositoryOpenCounts> {
-  return repositoryOpenCounts.parse(await requestJson(
-    `/api/v1/repos/${encodeURIComponent(id)}/open-counts`, { cache: 'no-store', signal },
-  ));
+export async function fetchRepositoryOpenCounts(
+  id: string,
+  signal?: AbortSignal,
+): Promise<RepositoryOpenCounts> {
+  return repositoryOpenCounts.parse(
+    await requestJson(`/api/v1/repos/${encodeURIComponent(id)}/open-counts`, {
+      cache: 'no-store',
+      signal,
+    }),
+  );
+}
+
+export async function publicRepositories(
+  query: string,
+  offset: number,
+  signal: AbortSignal,
+) {
+  const params = new URLSearchParams({
+    scope: 'public',
+    q: query,
+    offset: String(offset),
+    limit: '21',
+  });
+  return userReposResponseSchema.parse(
+    await requestJson(`/api/v1/search/repositories?${params}`, {
+      signal,
+      cache: 'no-store',
+    }),
+  );
 }

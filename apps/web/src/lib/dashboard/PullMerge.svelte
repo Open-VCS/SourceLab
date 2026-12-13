@@ -381,21 +381,21 @@
 </dialog>
 
 <style>
-  .merge { min-width: 0; margin-block: var(--space-4); padding: var(--space-3) var(--space-4); border: 1px solid var(--color-line-2); border-radius: var(--radius-panel); background: var(--color-surface-1); }
+  .merge { min-width: 0; margin-block: var(--space-4); padding: var(--space-3) var(--space-4); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-panel); background: var(--color-surface-1); }
   .heading, .actions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); }
   h2 { display: flex; align-items: center; gap: var(--space-2); margin: 0; font: 650 var(--type-subheading) var(--font-ui); }
   p { margin: var(--space-2) 0; color: var(--color-ink-2); font: var(--type-meta) var(--font-ui); overflow-wrap: anywhere; }
-  .pill { padding: 2px 7px; border: 1px solid var(--color-line-2); border-radius: var(--radius-pill); font: 650 var(--type-caption) var(--font-ui); }
+  .pill { padding: 2px 7px; border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-pill); font: 650 var(--type-caption) var(--font-ui); }
   .success { color: var(--color-signal-1); background: var(--color-surface-selected); }
   .blocked { color: var(--color-status-attention); background: var(--color-surface-2); }
   .warning { color: var(--color-status-error); }
   .reason, .revision { color: var(--color-ink-1); }
   .actions { margin-top: var(--space-3); }
-  button { min-height: 36px; padding: var(--space-1) var(--space-3); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); background: var(--color-surface-2); color: var(--color-ink-1); cursor: pointer; font: 600 var(--type-meta) var(--font-ui); }
+  button { min-height: 36px; padding: var(--space-1) var(--space-3); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); background: var(--color-surface-2); color: var(--color-ink-1); cursor: pointer; font: 600 var(--type-meta) var(--font-ui); }
   button:not(:disabled):hover { background: var(--color-surface-3); }
   button:disabled { opacity: .6; cursor: not-allowed; }
   button.primary { border-color: var(--color-signal-1); color: var(--color-signal-1); background: var(--color-surface-selected); }
-  dialog { width: min(500px, calc(100vw - var(--space-6))); max-height: calc(100dvh - var(--space-6)); padding: var(--space-4); border: 1px solid var(--color-line-2); border-radius: var(--radius-panel); color: var(--color-ink-1); background: var(--color-surface-2); }
+  dialog { width: min(500px, calc(100vw - var(--space-6))); max-height: calc(100dvh - var(--space-6)); padding: var(--space-4); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-panel); color: var(--color-ink-1); background: var(--color-surface-2); }
   dialog::backdrop { background: var(--glass-scrim); }
   dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--space-2) var(--space-3); margin: var(--space-3) 0 0; }
   dt, dd { margin: 0; font: var(--type-meta) var(--font-ui); }

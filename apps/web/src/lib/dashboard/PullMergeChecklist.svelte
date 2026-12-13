@@ -37,13 +37,13 @@
 </section>
 
 <style>
-  .checklist { margin-block: var(--space-3); min-width: 0; border: 1px solid var(--color-line-1); border-radius: var(--radius-control); background: var(--color-surface-2); }
+  .checklist { margin-block: var(--space-3); min-width: 0; border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-control); background: var(--color-surface-2); }
   h3 { margin: 0; padding: var(--space-2) var(--space-3); font: 650 var(--type-meta) var(--font-ui); }
   ul { list-style-type: none; margin: 0; padding: 0; }
-  li { border-top: 1px solid var(--color-line-1); padding: var(--space-2) var(--space-3); overflow-wrap: anywhere; }
+  li { border-top: var(--border-width) solid var(--color-line-1); padding: var(--space-2) var(--space-3); overflow-wrap: anywhere; }
   .title { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-1) var(--space-3); font: var(--type-meta) var(--font-ui); }
   .title strong { font-weight: 600; }
-  .title span { padding: 1px var(--space-2); border: 1px solid var(--color-line-2); border-radius: var(--radius-pill); font: 650 var(--type-caption) var(--font-ui); }
+  .title span { padding: 1px var(--space-2); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-pill); font: 650 var(--type-caption) var(--font-ui); }
   .passed { color: var(--color-signal-1); background: var(--color-surface-selected); }
   .failed { color: var(--color-status-error); }
   .pending, .unavailable { color: var(--color-status-attention); }

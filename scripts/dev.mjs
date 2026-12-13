@@ -14,6 +14,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { once } from 'node:events';
 import { join } from 'node:path';
 
+import { devEndpoints } from './dev-endpoints.mjs';
 import { killProcessGroup, spawnProcessGroup, waitForPort } from './process-group.mjs';
 
 /**
@@ -30,7 +31,6 @@ function interpretExit([code, signal]) {
 }
 
 const API_PORT = process.env.SOURCELAB_API_BIND?.split(':')[1] || '8080';
-const API_URL = `http://127.0.0.1:${API_PORT}`;
 const WEB_PORT = '5173';
 const DATA_DIR = process.env.SOURCELAB_DATA_DIR || '.data';
 const BINARY = join(DATA_DIR, 'bin', 'sourcelab');
@@ -122,14 +122,7 @@ delete process.env.SOURCELAB_STATIC_ASSETS_PATH;
 delete process.env.SOURCELAB_WEB_DIR;
 serverProc = spawnProcessGroup(BINARY, ['serve'], {
   SOURCELAB_CONFIG_FILE: CONFIG_FILE,
-  SOURCELAB_API_BIND: `127.0.0.1:${API_PORT}`,
-  // The browser talks to Vite; Lore and native clients must reach the Go
-  // listener directly, before the Vite proxy is available.
-  SOURCELAB_PUBLIC_URL: `http://127.0.0.1:${WEB_PORT}`,
-  SOURCELAB_LORE_AUTH_DISCOVERY_ISSUER: API_URL,
-  SOURCELAB_LORE_AUTH_ISSUER: API_URL,
-  SOURCELAB_LORE_AUTH_URL: API_URL,
-  SOURCELAB_LORE_AUTH_JWKS_URL: `${API_URL}/.well-known/jwks.json`,
+  ...devEndpoints(API_PORT, WEB_PORT),
   SOURCELAB_LORE_PUBLIC_URL: `lore://127.0.0.1:${process.env.SOURCELAB_LORE_PORT || '41337'}`,
 });
 
@@ -159,9 +152,9 @@ log('Frontend is ready');
 
 // Monitor children
 log('Development environment is running');
-log(`  API:    ${API_URL}`);
-log(`  Health: ${API_URL}/health`);
-log(`  Ready:  ${API_URL}/ready`);
+log(`  API:    http://127.0.0.1:${API_PORT}`);
+log(`  Health: http://127.0.0.1:${API_PORT}/health`);
+log(`  Ready:  http://127.0.0.1:${API_PORT}/ready`);
 log(`  Web:    http://127.0.0.1:${WEB_PORT}          (Vite dev server)`);
 log('');
 log('Press Ctrl+C to stop');

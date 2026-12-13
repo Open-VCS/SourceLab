@@ -226,28 +226,28 @@
   .create-header h1 :global(svg) { color: var(--color-signal-1); }
   .create-description { margin: var(--space-3) 0 0; color: var(--color-ink-2); font: var(--type-body) var(--font-ui); }
   .create-form { display: grid; gap: var(--space-8); }
-  .form-section h2 { margin: 0 0 var(--space-5); padding-bottom: var(--space-3); border-bottom: 1px solid var(--color-line-1); color: var(--color-ink-1); font: 600 var(--type-subheading) var(--font-ui); }
+  .form-section h2 { margin: 0 0 var(--space-5); padding-bottom: var(--space-3); border-bottom: var(--border-width) solid var(--color-line-1); color: var(--color-ink-1); font: 600 var(--type-subheading) var(--font-ui); }
   .project-field { margin-bottom: var(--space-4); min-width: 0; }
   .form-field { display: grid; gap: var(--space-2); min-width: 0; }
   .form-field > span:first-child { color: var(--color-ink-2); font: 500 var(--type-body) var(--font-ui); }
-  .form-field input, .form-field textarea, .form-field select { box-sizing: border-box; min-width: 0; width: 100%; min-height: 40px; padding: var(--space-2) var(--space-3); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-2); font: var(--type-body) var(--font-ui); }
+  .form-field input, .form-field textarea, .form-field select { box-sizing: border-box; min-width: 0; width: 100%; min-height: 40px; padding: var(--space-2) var(--space-3); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-2); font: var(--type-body) var(--font-ui); }
   .form-field select { text-overflow: ellipsis; }
   .form-field textarea { resize: vertical; }
   .form-field input:focus, .form-field textarea:focus, .form-field select:focus, .config-row select:focus, .config-row input:focus, .button:focus { outline: 2px solid var(--color-signal-1); outline-offset: 2px; }
   .field-help { margin: var(--space-2) 0 0; color: var(--color-ink-3); font: var(--type-caption) var(--font-ui); }
   .form-section > .form-field { margin-top: var(--space-4); }
   .char-count { color: var(--color-ink-3); font: var(--type-caption) var(--font-ui); }
-  .config-card { padding: var(--space-5); border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); background: var(--color-surface-1); }
+  .config-card { padding: var(--space-5); border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-panel); background: var(--color-surface-1); }
   .initialization-options { display: grid; gap: var(--space-5); }
   .config-row input[type="checkbox"] { accent-color: var(--color-signal-1); width: 20px; height: 20px; flex: none; }
   .config-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); }
   .config-label { display: grid; gap: var(--space-1); }
   .config-label strong { color: var(--color-ink-1); font: 600 var(--type-body) var(--font-ui); }
   .config-label span { color: var(--color-ink-3); font: var(--type-caption) var(--font-ui); }
-  .config-row select { min-height: 36px; padding: var(--space-2) var(--space-3); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-2); font: var(--type-body) var(--font-ui); }
+  .config-row select { min-height: 36px; padding: var(--space-2) var(--space-3); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-2); font: var(--type-body) var(--font-ui); }
   .form-error { color: var(--color-status-error); font: var(--type-body) var(--font-ui); }
-  .form-actions { display: flex; justify-content: flex-end; gap: var(--space-3); padding-top: var(--space-6); border-top: 1px solid var(--color-line-1); }
-  .button { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; min-height: 40px; padding: var(--space-2) var(--space-5); border: 1px solid transparent; border-radius: var(--radius-control); font: 500 var(--type-body) var(--font-ui); text-decoration: none; cursor: pointer; }
+  .form-actions { display: flex; justify-content: flex-end; gap: var(--space-3); padding-top: var(--space-6); border-top: var(--border-width) solid var(--color-line-1); }
+  .button { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; min-height: 40px; padding: var(--space-2) var(--space-5); border: var(--border-width) solid transparent; border-radius: var(--radius-control); font: 500 var(--type-body) var(--font-ui); text-decoration: none; cursor: pointer; }
   .button--secondary { border-color: var(--color-line-2); color: var(--color-ink-2); background: var(--color-surface-2); }
   .button--primary { border-color: var(--color-signal-1); color: var(--color-canvas); background: var(--color-signal-1); }
   .button:disabled { border-color: var(--color-line-1); color: var(--color-ink-disabled); background: var(--color-surface-2); cursor: not-allowed; }

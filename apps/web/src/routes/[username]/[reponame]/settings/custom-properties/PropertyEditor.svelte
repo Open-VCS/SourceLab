@@ -146,7 +146,7 @@
 </SettingsSection>
 
 <style>
-  .property-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) auto; align-items: end; min-inline-size: 0; gap: var(--space-3); margin: 0; border: 1px solid var(--color-line-1); }
+  .property-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) auto; align-items: end; min-inline-size: 0; gap: var(--space-3); margin: 0; border: var(--border-width) solid var(--color-line-1); }
   legend { padding-inline: var(--space-1); color: var(--color-ink-3); font-size: var(--type-meta); }
   .field input[type='checkbox'] { width: 24px; height: 24px; min-height: 0; align-self: center; }
   .property-actions { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; }

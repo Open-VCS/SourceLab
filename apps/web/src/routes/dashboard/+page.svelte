@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { feedback } from '$lib/feedback';
   import { instanceInfo } from '$lib/instance-info.svelte';
   import { getContext } from 'svelte';
   import { goto } from '$app/navigation';
@@ -296,7 +297,7 @@
         context={item.kind === 'repository' ? undefined : item.repository}>
         {#snippet action()}
           {#if item.kind === 'repository' && item.repository_id}
-            <button type="button" class="star" class:starred={item.starred}
+            <button type="button" class="star" aria-pressed={item.starred} use:feedback={item.starred} class:starred={item.starred}
               aria-label={(item.starred ? 'Unstar ' : 'Star ') + item.title} title={item.starred ? 'Unstar repository' : 'Star repository'}
               disabled={starring !== null}
               onclick={() => void toggleStar(item.repository_id, item.title, !item.starred)}>
@@ -318,8 +319,9 @@
       <span class="avatar" aria-hidden="true">{avatar}</span>
       <div>
         <h1>{username}</h1>
-        <p>What are you working on today?</p>
+        <p>Your personal workspace</p>
       </div>
+      <a class="directory" href="/explore"><Icon name="folder" /> Repositories</a>
     </div>
     <div class="work-columns">
       <div class="column">
@@ -347,27 +349,28 @@
   {/if}
 
 <style>
-  .welcome { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-6) 0 var(--space-5); min-width: 0; }
-  .avatar { display: grid; place-items: center; flex: none; width: 52px; height: 52px; border: 1px solid var(--color-line-2); border-radius: 50%; background: var(--color-signal-subtle); color: var(--color-signal-1); font: 650 var(--type-subheading) var(--font-ui); }
-  h1 { margin: 0; overflow-wrap: anywhere; letter-spacing: -.02em; font: 650 var(--type-subheading) var(--font-ui); }
+  .directory { display: inline-flex; align-items: center; gap: 8px; margin-left: auto; font: 650 var(--type-meta) var(--font-ui); text-decoration: none; color: var(--color-signal-1); }
+  .welcome { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); padding: var(--space-6) 0 var(--space-5); min-width: 0; }
+  .avatar { display: grid; place-items: center; flex: none; width: 52px; height: 52px; border: var(--border-width) solid var(--color-line-2); border-radius: 50%; background: var(--color-signal-subtle); color: var(--color-signal-1); font: 650 var(--type-subheading) var(--font-ui); }
+  h1 { margin: 0; overflow-wrap: anywhere; letter-spacing: -.045em; font: 750 var(--type-heading) var(--font-ui); }
   .welcome p { margin: 2px 0 0; color: var(--color-ink-2); font: var(--type-meta) var(--font-ui); }
-  .work-columns { display: grid; grid-template-columns: minmax(0, 2fr) minmax(290px, 1fr); gap: var(--space-4); }
+  .work-columns { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(300px, 1fr); gap: var(--space-4); }
   .column { display: grid; align-content: start; gap: var(--space-4); min-width: 0; }
   .single { max-width: 1120px; }
   .single.full-timeline { max-width: none; }
   .destination { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); justify-content: space-between; margin: var(--space-5) 0 var(--space-4); }
   a { display: inline-flex; align-items: center; gap: var(--space-1); color: var(--color-signal-1); text-decoration: none; }
-  .destination > a { padding: var(--space-2); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); background: var(--color-surface-selected); font: 600 var(--type-meta) var(--font-ui); }
+  .destination > a { padding: var(--space-2); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); background: var(--color-surface-selected); font: 600 var(--type-meta) var(--font-ui); }
   a:hover { text-decoration: underline; text-underline-offset: 3px; }
-  select { max-width: 100%; min-height: 32px; padding: 0 var(--space-2); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); background: var(--color-surface-2); color: var(--color-ink-1); font: var(--type-body) var(--font-ui); }
-  .refresh-activity { min-height: 32px; padding-inline: var(--space-2); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); background: var(--color-surface-2); color: var(--color-ink-1); cursor: pointer; }
-  .star, .row-action { display: grid; place-items: center; min-width: 30px; min-height: 30px; border: 1px solid transparent; border-radius: var(--radius-control); background: transparent; color: var(--color-ink-2); cursor: pointer; }
+  select { max-width: 100%; min-height: 32px; padding: 0 var(--space-2); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); background: var(--color-surface-2); color: var(--color-ink-1); font: var(--type-body) var(--font-ui); }
+  .refresh-activity { min-height: 32px; padding-inline: var(--space-2); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); background: var(--color-surface-2); color: var(--color-ink-1); cursor: pointer; }
+  .star, .row-action { display: grid; place-items: center; min-width: 30px; min-height: 30px; border: var(--border-width) solid transparent; border-radius: var(--radius-control); background: transparent; color: var(--color-ink-2); cursor: pointer; }
   .star:hover, .row-action:hover { border-color: var(--color-line-2); background: var(--color-surface-3); }
   .starred { color: var(--color-status-attention); background: var(--color-surface-selected); border-color: var(--color-line-1); }
   .star:disabled, .row-action:disabled { cursor: progress; }
   .star-error { margin: var(--space-2) 0; color: var(--color-status-error); font: var(--type-meta) var(--font-ui); }
   .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-  @media (max-width: 980px) { .work-columns { grid-template-columns: minmax(0, 1fr); } }
+  @media (max-width: 1100px) { .work-columns { grid-template-columns: minmax(0, 1fr); } }
   @media (max-width: 480px) {
     .welcome { padding: var(--space-4) 0; }
     .avatar { width: 42px; height: 42px; }

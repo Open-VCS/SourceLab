@@ -29,6 +29,6 @@
 
 <style>
   .todo { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
-  button { padding: var(--space-2) var(--space-3); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-2); cursor: pointer; }
+  button { padding: var(--space-2) var(--space-3); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-2); cursor: pointer; }
   span { font: var(--type-caption) var(--font-ui); }
 </style>

@@ -25,7 +25,7 @@
 </section>
 
 <style>
-  .panel { display: grid; gap: var(--space-4); min-width: 0; padding: var(--space-6); border: 1px solid var(--color-line-2); border-radius: var(--radius-panel); background: var(--color-surface-1); overflow-wrap: anywhere; }
+  .panel { display: grid; gap: var(--space-4); min-width: 0; padding: var(--space-6); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-panel); background: var(--color-surface-1); overflow-wrap: anywhere; }
   header { display: flex; align-items: start; justify-content: space-between; flex-wrap: wrap; gap: var(--space-2) var(--space-4); }
   .panel :global(p) { margin: 0; color: var(--color-ink-2); font: var(--type-body) var(--font-ui); }
   .panel .eyebrow { margin-bottom: var(--space-2); color: var(--color-signal-1); font: var(--type-overline) var(--font-mono); letter-spacing: .12em; text-transform: uppercase; }

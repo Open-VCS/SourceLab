@@ -60,9 +60,9 @@
 <style>
   section { min-width: 0; display: grid; gap: var(--space-2); padding: var(--space-2) var(--space-3); }
   .lock-detail { display: grid; gap: var(--space-2); padding: var(--space-2) var(--space-3);
-    border: 1px solid var(--color-line-2); border-radius: var(--radius-control); background: var(--color-surface-1); }
+    border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); background: var(--color-surface-1); }
   .lock-actions { display: flex; gap: var(--space-2); flex-wrap: wrap; }
-  button { justify-self: start; border: 1px solid var(--color-line-2); border-radius: var(--radius-control); padding: var(--space-1) var(--space-2);
+  button { justify-self: start; border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); padding: var(--space-1) var(--space-2);
     min-height: 2.25rem; background: var(--color-surface-2); color: var(--color-ink-1); font: var(--type-caption) var(--font-ui); }
   p { margin: 0; overflow-wrap: anywhere; font: var(--type-caption) var(--font-ui); }
   .hint { color: var(--color-ink-2); }

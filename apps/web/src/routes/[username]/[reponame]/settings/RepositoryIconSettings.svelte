@@ -1,4 +1,5 @@
 <script lang="ts">
+  import FilePicker from '$lib/components/FilePicker.svelte';
   import { resetRepositoryIcon, saveRepositoryIcon } from '$lib/api/repository-icon';
   import RepositoryAvatar from '$lib/components/RepositoryAvatar.svelte';
   import { readIconUpload } from '$lib/icon-upload';
@@ -13,10 +14,8 @@
   let feedback = $state('');
   let error = $state('');
 
-  async function select(input: HTMLInputElement): Promise<void> {
-    const file = input.files?.[0];
-    input.value = '';
-    if (!file || busy) return;
+  async function select(file: File): Promise<void> {
+    if (busy) return;
     data = '';
     filename = '';
     error = '';
@@ -61,14 +60,12 @@
     <span>{repo.icon_version ? 'Using a custom icon' : 'Using repository initials'}</span>
   </div>
   <form class="settings-form" onsubmit={(event) => { event.preventDefault(); void change(false); }}>
-    <label class="field">
-      <span>Choose a repository icon</span>
-      <input type="file" accept="image/png,image/jpeg,.png,.jpeg,.jpg" aria-describedby="repository-icon-constraints"
-        onchange={(event) => void select(event.currentTarget)} disabled={busy} />
+    <div class="field">
+      <FilePicker label="Choose repository icon" accept="image/png,image/jpeg,.png,.jpeg,.jpg" describedBy="repository-icon-constraints" disabled={busy} onselect={select} />
       <span class="help" id="repository-icon-constraints">
         PNG or JPEG only. Up to 64 KiB and 512 pixels on each side. Anyone who can view this repository can see its icon.
       </span>
-    </label>
+    </div>
     {#if filename}<p class="help">Selected {filename}.</p>{/if}
     {#if error}<p class="error" role="alert">{error}</p>{/if}
     {#if feedback}<p role="status">{feedback}</p>{/if}
@@ -84,7 +81,6 @@
 <style>
   .current, .icon-actions { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; }
   .current { margin-bottom: var(--space-4); }
-  .avatar { width: 48px; height: 48px; display: grid; place-items: center; border: 1px solid var(--color-line-2); border-radius: var(--radius-control); background: var(--color-surface-selected); color: var(--color-signal-1); font: 650 var(--type-subheading) var(--font-ui); }
-  input { width: 100%; min-width: 0; max-width: 100%; }
+  .avatar { width: 48px; height: 48px; display: grid; place-items: center; border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); background: var(--color-surface-selected); color: var(--color-signal-1); font: 650 var(--type-subheading) var(--font-ui); }
   .error { color: var(--color-status-error); }
 </style>

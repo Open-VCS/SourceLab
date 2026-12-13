@@ -187,17 +187,17 @@
   header > p, .label-list p, label span { color: var(--color-ink-2); }
   .eyebrow { font: var(--type-caption) var(--font-ui); }
   a { justify-self: start; color: var(--color-signal-1); }
-  .panel { border: 1px solid var(--color-line-1); border-radius: var(--radius-control); background: var(--color-surface-1); overflow: hidden; }
+  .panel { border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-control); background: var(--color-surface-1); overflow: hidden; }
   .panel-heading, li { display: flex; justify-content: space-between; gap: var(--space-3); align-items: center; padding: var(--space-3); }
   .panel-heading { background: var(--color-surface-2); }
   .panel-heading h2 { font: var(--type-body) var(--font-ui); font-weight: 650; }
   .count { margin-inline-start: var(--space-2); color: var(--color-ink-2); }
   .empty, form, .confirmation { padding: var(--space-3); }
   .label-list { margin: 0; padding: 0; list-style: none; }
-  li { border-top: 1px solid var(--color-line-1); }
+  li { border-top: var(--border-width) solid var(--color-line-1); }
   li > div:first-child { min-width: 0; overflow-wrap: anywhere; }
   .label-name { display: flex; gap: var(--space-2); align-items: center; font-weight: 650; }
-  .color { flex: 0 0 auto; width: .8rem; height: .8rem; border-radius: 50%; border: 1px solid var(--color-line-1); }
+  .color { flex: 0 0 auto; width: .8rem; height: .8rem; border-radius: 50%; border: var(--border-width) solid var(--color-line-1); }
   .fields { display: grid; gap: var(--space-2); max-width: 36rem; }
   .fields input, textarea { min-width: 0; }
   button { padding: var(--space-2) var(--space-3); }

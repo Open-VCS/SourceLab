@@ -33,11 +33,11 @@
 <style>
   .work-row { display: flex; align-items: start; min-width: 0; gap: var(--space-2); padding: var(--space-2) 0; font: var(--type-meta) var(--font-ui); }
   .icon-shell { display: grid; place-items: center; width: 23px; height: 23px; font-size: 15px; flex: none; color: var(--color-ink-2); }
-  .timeline .icon-shell { position: relative; z-index: 1; margin-top: -2px; border-radius: 100%; border: 1px solid var(--color-line-1); background: var(--color-surface-3); font-size: 13px; }
+  .timeline .icon-shell { position: relative; z-index: 1; margin-top: -2px; border-radius: 100%; border: var(--border-width) solid var(--color-line-1); background: var(--color-surface-3); font-size: 13px; }
   .timeline .actor-avatar { background: var(--color-signal-subtle); color: var(--color-signal-1); font: 650 var(--type-caption) var(--font-ui); }
   .work-copy .actor { margin: 0 0 2px; font-weight: 650; }
   .timeline { position: relative; }
-  .timeline::before { position: absolute; top: 0; bottom: 0; left: 11px; border-left: 1px solid var(--color-line-2); content: ''; }
+  .timeline::before { position: absolute; top: 0; bottom: 0; left: 11px; border-left: var(--border-width) solid var(--color-line-2); content: ''; }
   .work-copy { flex: 1; min-width: 0; overflow-wrap: anywhere; }
   a { color: var(--color-ink-1); font-weight: 650; text-decoration: none; }
   a:hover { color: var(--color-signal-1); text-decoration: underline; text-underline-offset: 3px; }

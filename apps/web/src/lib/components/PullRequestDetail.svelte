@@ -281,21 +281,21 @@
   .meta { gap: var(--space-2) var(--space-3); min-width: 0; }
   .state-actions { gap: var(--space-2); }
   .meta a { color: var(--color-signal-1); overflow-wrap: anywhere; }
-  .state { border: 1px solid var(--color-line-2); padding: var(--space-1) var(--space-2); border-radius: var(--radius-pill); text-transform: capitalize; font: 650 var(--type-caption) var(--font-ui); }
+  .state { border: var(--border-width) solid var(--color-line-2); padding: var(--space-1) var(--space-2); border-radius: var(--radius-pill); text-transform: capitalize; font: 650 var(--type-caption) var(--font-ui); }
   .state.open, .state.merged { color: var(--color-signal-1); background: var(--color-surface-selected); }
   time { color: var(--color-ink-2); font: var(--type-caption) var(--font-ui); }
   .state.draft, .draft-banner { background: var(--color-surface-2); }
-  .draft-banner { padding: var(--space-3); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); }
+  .draft-banner { padding: var(--space-3); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); }
   .branches { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--space-1); min-width: 0; color: var(--color-ink-2); font: var(--type-meta) var(--font-ui); }
   .branches code { padding: 2px var(--space-1); border-radius: var(--radius-control); background: var(--color-surface-2); color: var(--color-ink-1); overflow-wrap: anywhere; }
-  .description, .changes { margin-block: var(--space-3); min-width: 0; overflow-wrap: anywhere; border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); }
+  .description, .changes { margin-block: var(--space-3); min-width: 0; overflow-wrap: anywhere; border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-panel); }
   .description { background: var(--color-surface-1); }
-  .description h2 { margin: 0; padding: var(--space-2) var(--space-4); border-bottom: 1px solid var(--color-line-1); border-radius: var(--radius-panel) var(--radius-panel) 0 0; background: var(--color-surface-2); font: 650 var(--type-meta) var(--font-ui); }
+  .description h2 { margin: 0; padding: var(--space-2) var(--space-4); border-bottom: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-panel) var(--radius-panel) 0 0; background: var(--color-surface-2); font: 650 var(--type-meta) var(--font-ui); }
   .changes, .description > p { padding: var(--space-4); }
   .description > p { margin: 0; color: var(--color-ink-2); }
   .description :global(.markdown-body) { padding: var(--space-4); }
-  .views { min-width: 0; margin: var(--space-4) 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-3); border: 0; border-bottom: 1px solid var(--color-line-1); }
-  button { min-height: 36px; padding: var(--space-2) var(--space-3); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-2); cursor: pointer; font: 600 var(--type-meta) var(--font-ui); }
+  .views { min-width: 0; margin: var(--space-4) 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-3); border: 0; border-bottom: var(--border-width) solid var(--color-line-1); }
+  button { min-height: 36px; padding: var(--space-2) var(--space-3); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-2); cursor: pointer; font: 600 var(--type-meta) var(--font-ui); }
   button:not(:disabled):hover { background: var(--color-surface-3); }
   button:disabled { opacity: .65; cursor: not-allowed; }
   .views button { border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: transparent; color: var(--color-ink-2); }
