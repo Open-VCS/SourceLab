@@ -97,10 +97,24 @@ func TestOfficialLoreReadOnlyDemoAfterRestart(t *testing.T) {
 	if len(branches.Branches) != 1 || branches.Branches[0].Name != "main" {
 		t.Fatalf("public demo branch unreadable: %+v", branches)
 	}
+	var readOnlySettings struct {
+		ManagedDeletionAllowed *bool `json:"managed_deletion_allowed"`
+	}
+	drillJSON(t, admin, "GET", "/api/v1/repos/"+repo.ID+"/settings?include_storage=false", nil, &readOnlySettings, 200)
+	if readOnlySettings.ManagedDeletionAllowed == nil || *readOnlySettings.ManagedDeletionAllowed {
+		t.Fatal("repository settings advertised deletion on a read-only instance")
+	}
 	drillJSON(t, guest, "POST", "/api/v1/auth/register", map[string]string{"username": "blocked", "email": "blocked@example.test", "password": password}, nil, 403)
 	reader := newSessionClient(t, site.webURL)
 	drillJSON(t, reader, "POST", "/api/v1/auth/login", map[string]string{"email": "reader-demo@example.test", "password": password}, nil, 200)
 	drillJSON(t, reader, "GET", "/api/v1/user/default-project", nil, nil, 403)
+	drillJSON(t, reader, "GET", "/api/v1/user/repository-destinations", nil, nil, 403)
+	drillJSON(t, admin, "GET", "/api/v1/user/repository-destinations", nil, nil, 403)
+	var unseededProjects []struct{ ID string }
+	drillJSON(t, reader, "GET", "/api/v1/user/projects", nil, &unseededProjects, 200)
+	if len(unseededProjects) != 0 {
+		t.Fatal("destination discovery provisioned a project in read-only mode")
+	}
 	drillJSON(t, admin, "POST", "/api/v1/repos/"+repo.ID+"/commit", map[string]any{"message": "blocked", "files": []string{"README.md"}}, nil, 403)
 	drillJSON(t, admin, "POST", "/api/v1/projects/"+project.ID+"/repos", map[string]string{"slug": "blocked"}, nil, 403)
 

@@ -6,6 +6,8 @@ import (
 	"net/http"
 
 	"github.com/Open-VCS/SourceLab/internal/accountnamespace"
+	"github.com/Open-VCS/SourceLab/internal/instance"
+	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
 	"github.com/Open-VCS/SourceLab/internal/repositoryacl"
 	"github.com/Open-VCS/SourceLab/internal/teamcreation"
 )
@@ -275,6 +277,23 @@ func (s *server) listRepositoryDestinations(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	ctx := r.Context()
+	// First-time destination discovery can provision a personal project.
+	// Apply live instance policy before listing or creating destinations.
+	if s.configuration.ReadOnlyMode() {
+		writeError(w, errPermissionDenied("This SourceLab instance is read-only."))
+		return
+	}
+	if storage, ok := s.store.(*sqlStore); ok {
+		allowed, err := instance.CanCreate(ctx, storage.orm, s.configuration, instanceconfig.AllowUserRepositoryCreationKey, callerID)
+		if err != nil {
+			writeInternal(w, err)
+			return
+		}
+		if !allowed {
+			writeError(w, errPermissionDenied("Only instance administrators can create repositories on this instance."))
+			return
+		}
+	}
 	memberships, err := s.store.ListMembershipsForUser(ctx, callerID)
 	if err != nil {
 		writeInternal(w, err)

@@ -563,6 +563,7 @@ const openAPISpecJSON = `{
           "can_write": { "type": "boolean" },
           "can_admin": { "type": "boolean" },
           "can_create_issue": { "type": "boolean" },
+          "issue_creation_restriction": { "type": "string", "description": "Optional reason an instance policy prevents new issue submissions." },
           "archived": { "type": "boolean" },
           "issues_enabled": { "type": "boolean" },
           "pulls_enabled": { "type": "boolean" }
@@ -722,7 +723,7 @@ const openAPISpecJSON = `{
             }
           },
           "default_branch_supported": { "type": "boolean", "description": "False because stock Lore v0.15.0 exposes no supported default-branch API." },
-          "managed_deletion_allowed": { "type": "boolean", "description": "False when instance policy pauses deletion through SourceLab. Does not alter native Lore policy." }
+          "managed_deletion_allowed": { "type": "boolean", "description": "False when instance policy pauses deletion through SourceLab or the instance is read-only." }
         }
       },
       "RepositoryTransfer": {
@@ -2975,7 +2976,7 @@ const openAPISpecJSON = `{
       "get": {
         "tags": ["projects"],
         "summary": "List projects where the caller can create repositories",
-        "description": "Includes only projects in teams where the caller is a maintainer or owner. If the caller has no projects, the personal default project is created.",
+        "description": "Includes ordinary projects where the caller is a maintainer or owner and governed projects where the caller has a named creation grant. Only callers permitted by instance policy may load destinations or initialize a first personal project.",
         "operationId": "listRepositoryDestinations",
         "responses": {
           "200": { "description": "Available destinations.", "content": { "application/json": { "schema": { "type": "array", "items": {
@@ -2989,6 +2990,7 @@ const openAPISpecJSON = `{
             ]
           } } } } },
           "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "403": { "description": "Instance policy does not permit this caller to create repositories.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "500": { "description": "Internal error.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
         }
       }
@@ -3964,7 +3966,7 @@ const openAPISpecJSON = `{
         "tags": ["issues"],
         "summary": "Create an issue",
         "operationId": "createIssue",
-        "description": "Creates an issue and any supplied labels, assignees and milestone atomically. Setting relations requires repository write permission. Archived repositories do not accept new issues.",
+        "description": "Creates an issue and any supplied labels, assignees and milestone atomically. Setting relations requires repository write permission. Archived repositories do not accept new issues. The instance-wide intake policy can also pause new issues without disabling the repository issue feature.",
         "parameters": [ { "$ref": "#/components/parameters/RepoID" }, { "$ref": "#/components/parameters/CSRFToken" } ],
         "requestBody": {
           "required": true,
@@ -3975,6 +3977,7 @@ const openAPISpecJSON = `{
           "400": { "description": "Malformed body or missing field.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "409": { "description": "Issues are disabled for the repository or new issues are paused by instance policy.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "422": { "description": "Invalid repository ID or title.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
         }
       }

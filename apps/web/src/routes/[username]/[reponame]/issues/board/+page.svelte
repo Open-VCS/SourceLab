@@ -1,7 +1,8 @@
 <script lang="ts">
   import { page } from '$app/state';
+  import IssueBoardColumns from '$lib/components/IssueBoardColumns.svelte';
   import { tick } from 'svelte';
-  import { changeIssueBoard, getIssueBoard, type BoardLane, type BoardOperation, type IssueBoard } from '$lib/api/issue-board';
+  import { boardLanes as lanes, changeIssueBoard, getIssueBoard, type BoardLane, type BoardOperation, type IssueBoard } from '$lib/api/issue-board';
   import { listRepositoryIssues, type Issue } from '$lib/api/issues';
   import { authState, initialiseAuth } from '$lib/auth.svelte';
   import { useRepositoryWorkspace } from '$lib/repositories/workspace.svelte';
@@ -11,9 +12,6 @@
   const user = $derived(page.params.username ?? '');
   const name = $derived(page.params.reponame ?? '');
   const issuesHref = $derived(`/${encodeURIComponent(user)}/${encodeURIComponent(name)}/issues`);
-  const lanes: { id: BoardLane; title: string }[] = [
-    { id: 'todo', title: 'To do' }, { id: 'in_progress', title: 'In progress' }, { id: 'done', title: 'Done' },
-  ];
   let repo = $state('');
   let board = $state<IssueBoard>();
   let loading = $state(true);
@@ -183,18 +181,9 @@
         {/if}
       </section>
     {/if}
-    <div class="lanes" aria-busy={saving}>
-      {#each lanes as lane (lane.id)}
-        {@const cards = board.cards.filter((card) => card.lane === lane.id)}
-        <section class="lane" aria-labelledby={`lane-${lane.id}`}>
-          <h2 id={`lane-${lane.id}`}>{lane.title} <span>{cards.length}</span></h2>
-          {#if cards.length === 0}<p>No cards.</p>{/if}
-          <ol>
-            {#each cards as card, index (card.issue_id)}
-              <li class="card">
-                <a id={`board-card-${card.issue_id}`} href={`${issuesHref}/${card.issue_id}`}>{card.title}</a>
-                <span class="state">{card.state === 'closed' ? 'Closed issue' : 'Open issue'}</span>
-                {#if board.can_edit}
+    <IssueBoardColumns cards={board.cards} busy={saving} issueHref={(card) => `${issuesHref}/${card.issue_id}`}>
+      {#snippet actions(card, index, count)}
+                {#if board?.can_edit}
                   <div class="actions">
                     <label>Move to
                       <select aria-label={`Move ${card.title} to column`} value={card.lane} disabled={saving}
@@ -207,39 +196,29 @@
                       </select>
                     </label>
                     <button type="button" aria-label={`Move ${card.title} earlier`} disabled={saving || !index} onclick={() => apply('up', card.issue_id)}>Up</button>
-                    <button type="button" aria-label={`Move ${card.title} later`} disabled={saving || index === cards.length - 1} onclick={() => apply('down', card.issue_id)}>Down</button>
+                    <button type="button" aria-label={`Move ${card.title} later`} disabled={saving || index === count - 1} onclick={() => apply('down', card.issue_id)}>Down</button>
                     <button type="button" aria-label={`Remove ${card.title} from board`} disabled={saving} onclick={() => apply('remove', card.issue_id)}>Remove</button>
                   </div>
                 {/if}
-              </li>
-            {/each}
-          </ol>
-        </section>
-      {/each}
-    </div>
+      {/snippet}
+    </IssueBoardColumns>
   {/if}
 </section>
 
 <style>
-  .board, header, .add, .lane, .card { min-width: 0; display: grid; gap: var(--space-2); }
+  .board, header, .add { min-width: 0; display: grid; gap: var(--space-2); }
   .board { padding: var(--space-4); gap: var(--space-4); color: var(--color-ink-1); }
-  h1, h2, p, ol { margin: 0; }
+  h1, h2, p { margin: 0; }
   h1 { font: 650 var(--type-display) var(--font-ui); }
   h2 { font: 650 var(--type-body) var(--font-ui); }
   p { color: var(--color-ink-2); }
   p[role='alert'] { color: var(--color-status-error); }
-  .lanes { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: var(--space-3); align-items: start; }
-  .lane, .add { padding: var(--space-3); border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-panel); background: var(--color-surface-2); }
-  .lane h2 { display: flex; justify-content: space-between; gap: var(--space-2); }
-  .lane h2 span, .state { color: var(--color-ink-2); font: var(--type-caption) var(--font-ui); }
-  .lane ol { display: grid; gap: var(--space-2); padding: 0; list-style: none; }
-  .card { padding: var(--space-2); border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-control); background: var(--color-surface-1); overflow-wrap: anywhere; }
-  :where(.card, header) a { color: var(--color-signal-1); width: fit-content; max-width: 100%; }
+  .add { padding: var(--space-3); border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-panel); background: var(--color-surface-2); }
+  header a { color: var(--color-signal-1); width: fit-content; max-width: 100%; }
   form, .actions { display: flex; flex-wrap: wrap; align-items: end; gap: var(--space-2); min-width: 0; }
   label { display: grid; gap: var(--space-1); min-width: 0; max-width: 100%; font: var(--type-caption) var(--font-ui); }
   input, select, button { box-sizing: border-box; min-width: 0; min-height: 40px; max-width: 100%; padding: var(--space-1) var(--space-2); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); background: var(--color-surface-1); color: var(--color-ink-1); font: var(--type-meta) var(--font-ui); }
   button { width: fit-content; cursor: pointer; }
   button:disabled { opacity: .55; cursor: not-allowed; }
   :is(a, input, select, button):focus-visible { outline: 2px solid var(--color-signal-1); outline-offset: 2px; }
-  @media (max-width: 800px) { .lanes { grid-template-columns: minmax(0,1fr); } }
 </style>

@@ -91,6 +91,16 @@ grants and CI/CD variable policy, not the previous run’s credentials or
 variable values. An already queued or running retry from the same entry is
 reused. Normal pipeline history retention still applies.
 
+### Cap simultaneous jobs
+
+Under **Repository Settings → Runners → CI concurrency**, a repository
+administrator can set a limit of 1–64 simultaneously active job leases, or
+0 for no additional repository-wide limit. The same limit covers legacy
+branch checks, project pool runners, shared serial pipelines, and individual
+parallel pipeline jobs. A full repository leaves other work queued; it does
+not revoke existing leases. Lowering the cap waits for active jobs to finish,
+be cancelled, or expire. The cap governs admission, not runner CPU or RAM.
+
 ### Optional managed output
 
 On a compatible standalone runner set `publish_logs = true` and/or
@@ -118,11 +128,40 @@ artifact passing, other executor types and team/instance-wide workers are not
 part of this job protocol. Unselected pipelines retain their existing serial
 execution behavior.
 
+Repository administrators can expand **View jobs** to inspect per-job
+states and attempt counts. Compatible shared Docker runners can opt in to
+`publish_logs` and `publish_artifacts` for finished isolated jobs. Jobs with
+managed CI variables do not publish output through this protocol. Existing
+revision-check upload limits apply: 64 KiB text logs, 4 MiB opaque artifact
+archives, 32 MiB combined active output per repository, and seven days of
+retention. Output from an expired, cancelled, or superseded lease is not
+published to the view. In-progress jobs do not stream output.
+
 **Preview pipeline plan** on the Pipelines page checks the repository’s
 `.sourcelab-ci.yml` at the selected exact Lore revision. It shows the stages,
 jobs, dependencies and step counts without showing step arguments or running
 anything. This check applies to repository YAML mode; it does not verify
 operator-configured commands or guarantee runner availability.
+
+### Schedule recurring runs
+
+A repository administrator can use **Pipelines → Scheduled pipeline** to
+save one schedule per managed Lore repository. Select an active protected
+native branch and an interval from 15 minutes to seven days. The first
+run is due after one interval. Each occurrence verifies the branch is still
+protected and queues its exact current revision using an eligible existing
+runner; it does not track a moving tip during checkout. Schedule creation,
+removal and evaluations are audited as the same repository administrator.
+Losing repository administration or branch protection prevents new runs.
+The same configuration can be managed at
+`/api/v1/repos/{repo_id}/ci-pipeline-schedule`.
+
+After downtime a schedule coalesces missed occurrences rather than
+backfilling every interval. An outstanding scheduled run also absorbs the
+next occurrence. The current schedule is independent of queued or completed
+runs: removing it stops future scheduling, but does not cancel them.
+Read-only mode and the instance pause for new runner assignments both defer
+scheduling. Scheduled runs use the existing serial pipeline path.
 
 ### Example: check SourceLab itself
 

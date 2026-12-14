@@ -308,6 +308,7 @@ const clearAssignee = (): void => {
         <p class="issues-subtitle">
           {#if repository.issues_enabled}
             {total} {total === 1 ? 'issue' : 'issues'} tracked in this repository.
+            {#if permissions?.issue_creation_restriction}{permissions.issue_creation_restriction}{/if}
           {:else}
             Issues are disabled for this repository.
           {/if}

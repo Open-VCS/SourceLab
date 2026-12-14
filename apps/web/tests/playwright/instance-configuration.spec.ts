@@ -832,3 +832,39 @@ for (const width of [390, 1440]) {
     await expect(control).not.toBeChecked();
   });
 }
+
+for (const readOnly of [true, false]) {
+  test(`explains ${readOnly ? 'read-only' : 'admin-only'} repository creation without requesting destinations`, async ({ page }) => {
+    await mockSignedInInstance(page, readOnly);
+    let destinationRequests = 0;
+    let resolvePolicy: (() => void) | undefined;
+    const policyReady = new Promise<void>((resolve) => { resolvePolicy = resolve; });
+    await page.route('**/api/v1/instance', async (route) => {
+      await policyReady;
+      return route.fulfill({ json: {
+        name: 'Northstar Forge',
+        read_only: readOnly,
+        allow_user_repository_creation: false,
+        allow_public_registration: false,
+        default_repository_visibility: 'private',
+      } });
+    });
+    await page.route('**/api/v1/user/repository-destinations', (route) => {
+      destinationRequests++;
+      return route.fulfill({ status: 403, json: { error: 'Unexpected destination request' } });
+    });
+
+    await page.goto('/repositories/new', { waitUntil: 'domcontentloaded' });
+    try {
+      await expect(page.getByText('Loading…', { exact: true })).toBeVisible();
+      await expect(page.getByLabel('Project *')).toHaveCount(0);
+    } finally {
+      resolvePolicy?.();
+    }
+    await expect(page.getByRole('status').filter({ hasText: readOnly
+      ? 'This SourceLab instance is read-only. New repositories cannot be created.'
+      : 'Only instance administrators can create repositories on this instance.' })).toBeVisible();
+    await expect(page.getByLabel('Project *')).toHaveCount(0);
+    expect(destinationRequests).toBe(0);
+  });
+}

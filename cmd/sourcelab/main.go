@@ -1150,7 +1150,7 @@ func applicationWithRepoOptions(
 		workfeed.Register(mux, orm, userID, repoapi.NativeActivityReader(orm, cli, repoOptions))
 	}
 	issues := http.NewServeMux()
-	issueapi.Register(issues, db, userID)
+	issueapi.RegisterWithConfiguration(issues, db, userID, manager)
 	markdownembed.Register(mux, manager)
 	repositories := repoapi.RegisterWithOptions(mux, db, userID, cli, repoOptions)
 	workqueue.RegisterReviewThreads(mux, db, userID, repositories.VerifyReviewAnchor, authapi.WriteError)
