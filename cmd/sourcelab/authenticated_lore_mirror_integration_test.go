@@ -132,6 +132,11 @@ func startMirrorProcess(t *testing.T, root, webURL, configPath string, listeners
 		"SOURCELAB_CONFIG_FILE=" + configPath, "SOURCELAB_TEST_MIRROR_CHILD=1",
 		"NO_PROXY=localhost,127.0.0.1,::1", "no_proxy=localhost,127.0.0.1,::1",
 	}
+	// Explicitly trust the private certificate bundle of a disposable TLS S3
+	// fixture, without forwarding unrelated host credentials to the test child.
+	if ca := os.Getenv("SOURCELAB_TEST_S3_CA_BUNDLE"); ca != "" {
+		child.Env = append(child.Env, "SSL_CERT_FILE="+ca)
+	}
 	// Pass the bound web listener into the Unix test child. Releasing a
 	// discovered port and binding it again allowed a second fixture to take it
 	// while this process was starting. Windows does not support ExtraFiles.

@@ -209,7 +209,7 @@ var Schema = slices.Concat([]Setting{
 	{Key: ConfigurationAuditRetentionDaysKey, Label: "Configuration change history retention", Description: "Permanently deletes confirmed configuration history entries older than this many days. Zero keeps all entries. Pending and unconfirmed writes and all other logs are untouched.", Constraints: "0–3650 days; 0 retains history indefinitely.", Default: int64(0), Env: []string{"SOURCELAB_CONFIGURATION_AUDIT_RETENTION_DAYS"}, Editable: true, Validate: integerRange(0, 3650)},
 	{Key: "logging.lore_otlp_queue_size", Label: "Lore telemetry queue size", Description: "Number of records allowed in the Lore telemetry export queue.", Constraints: "1–2147483647 records.", Default: int64(2048), Env: []string{"SOURCELAB_LORE_OTLP_QUEUE_SIZE"}, Restart: true, Editable: true, Validate: integerRange(1, 2147483647)},
 	{Key: "logging.lore_otlp_timeout_millis", Label: "Lore telemetry timeout", Description: "Maximum wait for a single telemetry export attempt.", Constraints: "1–2147483647 milliseconds.", Default: int64(10000), Env: []string{"SOURCELAB_LORE_OTLP_TIMEOUT_MILLIS"}, Restart: true, Editable: true, Validate: integerRange(1, 2147483647)},
-}, sharedLorePortSettings, loreStorageSettings, backupSettings, databaseBackupSettings, packageSettings, registrySettings, previewPluginSettings(),
+}, sharedLorePortSettings, loreStorageSettings, backupSettings, databaseBackupSettings, packageSettings, ciArtifactSettings(), registrySettings, previewPluginSettings(),
 	webOIDCSettings(), smtpSettings(), registrationEmailSettings, webPolicySettings())
 
 var dnsHost = regexp.MustCompile(`^[A-Za-z0-9_.-]+$`)
@@ -423,6 +423,9 @@ func ValidateRuntime(values map[string]any) error {
 		return err
 	}
 	if err := validatePackageSettings(values); err != nil {
+		return err
+	}
+	if err := validateCIArtifactSettings(values); err != nil {
 		return err
 	}
 	if err := validateRegistrySettings(values); err != nil {

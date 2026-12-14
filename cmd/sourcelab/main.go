@@ -93,6 +93,7 @@ type config struct {
 	repoRoot       string
 	packageRoot    string
 	packageS3      packageblob.S3Config
+	ciArtifactS3   packageblob.S3Config
 	packageMaxFile int64
 	packageMaxRepo int64
 	packageTimeout time.Duration
@@ -566,6 +567,10 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 	if err != nil {
 		return err
 	}
+	remoteCIArtifacts, err := openRemoteCIArtifactStore(ctx, db, cfg.ciArtifactS3)
+	if err != nil {
+		return err
+	}
 	stopReload := listenConfigurationReload(ctx, cfg.configuration, opts.stderr)
 	defer stopReload()
 	cli, err := lore.Open(cfg.loreBinary)
@@ -739,6 +744,7 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 		Root:                     cfg.repoRoot,
 		PackageBlobs:             packages,
 		PackageS3:                remotePackages,
+		CIArtifactS3:             remoteCIArtifacts,
 		PackageMaxFile:           cfg.packageMaxFile,
 		PackageMaxRepo:           cfg.packageMaxRepo,
 		PackageTimeout:           cfg.packageTimeout,

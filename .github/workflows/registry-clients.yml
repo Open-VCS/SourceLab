@@ -6,6 +6,11 @@ on:
     paths:
       - '.github/workflows/registry-clients.yml'
       - 'internal/ociregistry/**'
+      - 'internal/packageblob/**'
+      - 'internal/repoapi/ci_pool_dag*'
+      - 'internal/instanceconfig/ci_artifacts*'
+      - 'scripts/test-ci-artifact-s3.sh'
+      - 'cmd/sourcelab/ci_artifact_storage*'
       - 'scripts/test-oci-distribution*.sh'
       - 'go.mod'
       - 'go.sum'
@@ -13,6 +18,11 @@ on:
     paths:
       - '.github/workflows/registry-clients.yml'
       - 'internal/ociregistry/**'
+      - 'internal/packageblob/**'
+      - 'internal/repoapi/ci_pool_dag*'
+      - 'internal/instanceconfig/ci_artifacts*'
+      - 'scripts/test-ci-artifact-s3.sh'
+      - 'cmd/sourcelab/ci_artifact_storage*'
       - 'scripts/test-oci-distribution*.sh'
       - 'go.mod'
       - 'go.sum'
@@ -48,7 +58,7 @@ jobs:
         run: bash scripts/test-oci-distribution.sh
 
   object_storage:
-    name: S3 registry restart and offline restore
+    name: S3 registry restore and CI job artifacts
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
@@ -69,3 +79,13 @@ jobs:
         env:
           SOURCELAB_TEST_RUSTFS: ${{ runner.temp }}/rustfs
         run: bash scripts/test-oci-distribution-s3.sh
+      - name: Check authorized CI artifact transfer and retention on TLS S3
+        env:
+          SOURCELAB_TEST_RUSTFS: ${{ runner.temp }}/rustfs
+        run: |
+          set -euo pipefail
+          scripts/lore-release-archives.sh download amd64 "$RUNNER_TEMP/artifact-lore/archives"
+          scripts/lore-release-archives.sh install amd64 "$RUNNER_TEMP/artifact-lore/archives" "$RUNNER_TEMP/artifact-lore/bin"
+          export SOURCELAB_TEST_LORE="$RUNNER_TEMP/artifact-lore/bin/lore"
+          export SOURCELAB_TEST_LORESERVER="$RUNNER_TEMP/artifact-lore/bin/loreserver"
+          bash scripts/test-ci-artifact-s3.sh

@@ -87,8 +87,12 @@ func packagePathsOverlap(a, b string) bool {
 // PackageS3Config reads the resolved startup configuration, including mounted
 // secrets. Do not serialize or log the returned values.
 func PackageS3Config(values map[string]any) packageblob.S3Config {
-	str := func(key string) string { value, _ := values["packages."+key].(string); return value }
-	pathStyle, _ := values["packages.s3_path_style"].(bool)
+	return readS3Config(values, "packages.")
+}
+
+func readS3Config(values map[string]any, section string) packageblob.S3Config {
+	str := func(key string) string { value, _ := values[section+key].(string); return value }
+	pathStyle, _ := values[section+"s3_path_style"].(bool)
 	return packageblob.S3Config{
 		Bucket: str("s3_bucket"), Prefix: str("s3_prefix"), Region: str("s3_region"), Endpoint: str("s3_endpoint"),
 		AccessKey: str("s3_access_key"), SecretKey: str("s3_secret_key"), SessionToken: str("s3_session_token"), PathStyle: pathStyle,
