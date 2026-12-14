@@ -25,6 +25,7 @@ func TestQueuedMergeFencesCancellationAndLatePolicyChanges(t *testing.T) {
 		{"late teamNamespace approval floor", "UPDATE teams SET minimum_web_merge_approvals=1 WHERE id=?", false},
 		{"late Team required CI", "INSERT INTO team_required_revision_checks (team_id,status_context) VALUES (?,'ci/exact')", false},
 		{"late instance required CI", "", false},
+		{"late unresolved discussion", "", false},
 		{"late required CI", "INSERT INTO required_revision_checks (repository_id,status_context) VALUES (?,'ci/exact')", false},
 		{"actor suspended", "UPDATE users SET suspended=TRUE WHERE id=?", false},
 		{"draft", "UPDATE pull_requests SET draft=TRUE WHERE id=?", false},
@@ -68,6 +69,15 @@ func TestQueuedMergeFencesCancellationAndLatePolicyChanges(t *testing.T) {
 			}
 			if tc.name == "late instance required CI" {
 				if _, err := config.Update(config.Snapshot().Revision, map[string]json.RawMessage{instanceconfig.RequiredWebMergeChecksKey: json.RawMessage(`["ci/exact"]`)}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tc.name == "late unresolved discussion" {
+				if _, err := config.Update(config.Snapshot().Revision, map[string]json.RawMessage{instanceconfig.RequireResolvedMergeThreadsKey: json.RawMessage("true")}); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := db.Exec(`INSERT INTO pull_review_threads (id,pull_id,author_id,body,base,head,file_path,side,start_line,end_line,occurred_at)
+VALUES (?,?,?,'Unresolved discussion',?,?,'README.md','head',1,1,?)`, uuid.NewString(), id, seed.OwnerID, base, head, nowTimestamp()); err != nil {
 					t.Fatal(err)
 				}
 			}

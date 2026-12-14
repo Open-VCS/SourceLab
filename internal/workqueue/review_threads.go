@@ -120,19 +120,21 @@ func (row reviewMessageRow) message() reviewMessage {
 }
 
 type reviewThreadAccess struct {
-	repo, username, base, head string
-	write, resolve             bool
+	repo, username, base, head             string
+	write, participant, resolve, preparing bool
 }
 
 func threadGrant(ctx context.Context, q queryer, user, pull string) (reviewThreadAccess, error) {
 	var a reviewThreadAccess
 	err := q.QueryRowContext(ctx, `
 		SELECT r.id, u.username, COALESCE(work.base_revision, ''), COALESCE(work.head_revision, ''),
-			(r.archived = FALSE AND work.state = 'open' AND COALESCE(work.merge_revision, '') = ''
+			(r.archived = FALSE AND work.state = 'open'
 				AND (u.id = work.author_id OR `+discussionParticipant+`)),
-			(u.id = work.author_id OR `+discussionWriteGrant+`)
+			(u.id = work.author_id OR `+discussionWriteGrant+`),
+			COALESCE(work.merge_revision, '') <> ''
 		`+pullViewerScope+` AND work.id = ?`, user, user, user, user, pull).
-		Scan(&a.repo, &a.username, &a.base, &a.head, &a.write, &a.resolve)
+		Scan(&a.repo, &a.username, &a.base, &a.head, &a.participant, &a.resolve, &a.preparing)
+	a.write = a.participant && !a.preparing
 	return a, err
 }
 
@@ -209,7 +211,7 @@ func (h threadHandler) listThreads(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		t := row.thread()
-		t.CanResolve = access.write && (access.resolve || t.AuthorID == user)
+		t.CanResolve = access.participant && (access.resolve || t.AuthorID == user) && (!access.preparing || t.ResolvedAt == nil)
 		threads = append(threads, t)
 	}
 	if err := rows.Err(); err != nil {
@@ -403,7 +405,7 @@ func (h threadHandler) resolveThread(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if !access.write || (!access.resolve && user != author) {
+	if !access.participant || (!access.resolve && user != author) {
 		writeError(w, http.StatusForbidden, "you cannot resolve this thread")
 		return
 	}
@@ -417,6 +419,13 @@ func (h threadHandler) resolveThread(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnprocessableEntity, "choose whether to resolve the thread")
 		return
 	}
+	// A stricter policy can block an already prepared candidate. Let a
+	// participant resolve an existing discussion to resume, but never reopen
+	// one or add a discussion while publication is reserved.
+	if access.preparing && !*in.Resolved {
+		writeError(w, http.StatusConflict, "a merge is already prepared; this discussion cannot be reopened")
+		return
+	}
 	var at, by *string
 	if *in.Resolved {
 		now := time.Now().UTC().Format(workTimestampFormat)
@@ -427,10 +436,10 @@ func (h threadHandler) resolveThread(w http.ResponseWriter, r *http.Request) {
 	_, err := h.db.ExecContext(r.Context(), `
 		UPDATE pull_review_threads SET resolved_at=?, resolved_by=?
 		WHERE id=? AND pull_id=? AND EXISTS (SELECT 1 `+pullViewerScope+`
-			AND work.id=? AND r.archived=FALSE AND work.state='open' AND COALESCE(work.merge_revision,'')=''
+			AND work.id=? AND r.archived=FALSE AND work.state='open' AND (COALESCE(work.merge_revision,'')='' OR ?)
 			AND (u.id=work.author_id OR `+discussionParticipant+`)
 			AND (u.id=work.author_id OR `+discussionWriteGrant+` OR u.id=?))`,
-		at, by, r.PathValue("thread"), r.PathValue("id"), user, user, user, user, r.PathValue("id"), author)
+		at, by, r.PathValue("thread"), r.PathValue("id"), user, user, user, user, r.PathValue("id"), *in.Resolved, author)
 	if err != nil {
 		internalError(w, err)
 		return

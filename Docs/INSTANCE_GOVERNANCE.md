@@ -121,3 +121,19 @@ revision-check attempts and webhook sends with expired leases appear as queued. 
 checks, the assigned runner stays visible because the assignment persists
 across attempts. It does not expose job
 payloads, credentials or worker leases, or retry or cancel jobs.
+
+### Resolved review discussions
+
+Enable **Require resolved pull request discussions** in instance repository settings
+(`repositories.require_resolved_merge_threads`, with environment override
+`SOURCELAB_REQUIRE_RESOLVED_MERGE_THREADS`). Team owners and repository admins
+can enforce it for their own scope. Clearing a local checkbox restores inheritance;
+neither scope can turn off a parent requirement. The effective rule is visible
+before saving other settings.
+
+When enforced, SourceLab blocks direct and queued PR merges while any published
+inline review discussion remains unresolved, including discussions anchored to
+an older comparison. Unpublished review drafts and general comments do not count.
+The merge checklist reports the rule. If the policy tightens after a merge is
+prepared, existing discussions may still be resolved so the same candidate can
+be retried. Native Lore pushes and already-accepted merges are unchanged.

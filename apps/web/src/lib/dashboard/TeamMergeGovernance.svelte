@@ -5,6 +5,7 @@
 
   let { teamId }: { teamId: string } = $props();
   let policy = $state<TeamMergeGovernance>();
+  let requireResolvedDiscussions = $state(false);
   let requireHeadRevision = $state(false);
   let minimum = $state<number>();
   let requiredChecks = $state('');
@@ -15,7 +16,7 @@
   let error = $state('');
   let saved = $state(false);
   const valid = $derived(minimum !== undefined && Number.isInteger(minimum) && minimum >= 0 && minimum <= 20 && checksValid);
-  const changed = $derived(policy !== undefined && (minimum !== policy.minimum_approvals || requireHeadRevision !== policy.require_merge_head_revision || checkNames.join('\n') !== policy.required_check_contexts.join('\n')));
+  const changed = $derived(policy !== undefined && (minimum !== policy.minimum_approvals || requireResolvedDiscussions !== policy.require_resolved_merge_threads || requireHeadRevision !== policy.require_merge_head_revision || checkNames.join('\n') !== policy.required_check_contexts.join('\n')));
 
   $effect(() => {
     const id = teamId;
@@ -25,6 +26,7 @@
       policy = result;
       minimum = result.minimum_approvals;
       requireHeadRevision = result.require_merge_head_revision;
+      requireResolvedDiscussions = result.require_resolved_merge_threads;
       requiredChecks = result.required_check_contexts.join('\n');
     }).catch((cause: unknown) => {
       if (current) error = cause instanceof Error ? cause.message : 'Could not load merge policy.';
@@ -44,9 +46,11 @@
       policy = await saveTeamMergeGovernance(teamId, {
         ...(checkNames.join('\n') !== policy?.required_check_contexts.join('\n') ? { required_check_contexts: checkNames } : {}),
         ...(minimum !== policy?.minimum_approvals ? { minimum_approvals: minimum } : {}),
+        ...(requireResolvedDiscussions !== policy?.require_resolved_merge_threads ? { require_resolved_merge_threads: requireResolvedDiscussions } : {}),
         ...(requireHeadRevision !== policy?.require_merge_head_revision ? { require_merge_head_revision: requireHeadRevision } : {}),
       });
       requireHeadRevision = policy.require_merge_head_revision;
+      requireResolvedDiscussions = policy.require_resolved_merge_threads;
       requiredChecks = policy.required_check_contexts.join('\n');
       minimum = policy.minimum_approvals;
       saved = true;
@@ -73,6 +77,11 @@
         Require the exact reviewed source revision for this team
       </label>
       <p id="team-merge-head-revision-help">Uncheck to inherit the instance rule. Instance: {policy.instance_requires_merge_head_revision ? 'required' : 'optional'}. <strong>Saved effective rule: {policy.effective_requires_merge_head_revision ? 'required' : 'optional'}.</strong> Repositories cannot opt out of a requirement set here.</p>
+      <label>
+        <input type="checkbox" bind:checked={requireResolvedDiscussions} disabled={saving} aria-describedby="team-merge-discussion-help" onchange={() => { saved = false; }} />
+        Require resolved review discussions for this team
+      </label>
+      <p id="team-merge-discussion-help">Uncheck to inherit. Instance: {policy.instance_requires_resolved_merge_threads ? 'required' : 'optional'}. <strong>Saved effective discussion rule: {policy.effective_requires_resolved_merge_threads ? 'required' : 'optional'}.</strong> Repositories cannot opt out of a team or instance requirement.</p>
       <label for="team-required-checks">Team required external check contexts</label>
       <textarea id="team-required-checks" rows="4" maxlength="1800" aria-describedby="team-check-help" aria-invalid={!checksValid} disabled={saving} bind:value={requiredChecks} oninput={() => { saved = false; }}></textarea>
       <p id="team-check-help">Enter up to 20 unique lowercase names, one per line. Leave blank to inherit without adding Team checks. Repositories can add checks but cannot remove these.</p>
