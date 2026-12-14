@@ -73,6 +73,7 @@ func ciPoolRunFrom(run cijob.PoolRun) ciPoolRunView {
 
 func (s *Server) registerCIPool(mux *http.ServeMux) {
 	mux.HandleFunc("POST "+CIPoolWorkerPath, s.dispatchCIPoolWorker)
+	mux.HandleFunc("PUT "+CIPoolWorkerPath+"/{job_id}/output/{kind}", s.ciUploadDAGOutput)
 	if s.issueRunnerCheckoutToken != nil {
 		s.registerCISharedAdministration(mux)
 		s.registerCIVariables(mux)
@@ -89,6 +90,7 @@ func (s *Server) registerCIPool(mux *http.ServeMux) {
 	mux.HandleFunc("POST "+run+"/{run_id}/cancel", s.cancelCIPoolRun)
 	mux.HandleFunc("POST "+run+"/{run_id}/retry", s.retryCIPoolRun)
 	mux.HandleFunc("GET "+run+"/{run_id}/jobs", s.listCIPoolDAGJobs)
+	mux.HandleFunc("GET "+run+"/{run_id}/jobs/{job_name}/output/{kind}", s.ciReadDAGOutput)
 }
 
 func (s *Server) ciPoolScope(ctx context.Context, db *gorm.DB, repoID, nativeID, actor string, lock bool) error {

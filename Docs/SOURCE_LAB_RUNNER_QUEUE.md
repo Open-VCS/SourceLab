@@ -118,6 +118,15 @@ artifact passing, other executor types and team/instance-wide workers are not
 part of this job protocol. Unselected pipelines retain their existing serial
 execution behavior.
 
+Repository administrators can expand **View jobs** to inspect per-job
+states and attempt counts. Compatible shared Docker runners can opt in to
+`publish_logs` and `publish_artifacts` for finished isolated jobs. Jobs with
+managed CI variables do not publish output through this protocol. Existing
+revision-check upload limits apply: 64 KiB text logs, 4 MiB opaque artifact
+archives, 32 MiB combined active output per repository, and seven days of
+retention. Output from an expired, cancelled, or superseded lease is not
+published to the view. In-progress jobs do not stream output.
+
 **Preview pipeline plan** on the Pipelines page checks the repository’s
 `.sourcelab-ci.yml` at the selected exact Lore revision. It shows the stages,
 jobs, dependencies and step counts without showing step arguments or running

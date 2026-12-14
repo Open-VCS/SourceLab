@@ -133,6 +133,8 @@ const dagJob = z.object({
   needs: z.array(z.string().regex(/^[a-zA-Z][a-zA-Z0-9_-]{0,31}$/)).max(15).optional(),
   state: z.enum(['queued', 'running', 'passed', 'failed', 'skipped', 'cancelled']),
   attempts: z.number().int().min(0).max(3),
+  log_available: z.boolean().optional(),
+  artifact_available: z.boolean().optional(),
 });
 export type PipelineJobState = z.infer<typeof dagJob>;
 
@@ -141,4 +143,8 @@ export async function fetchPipelineJobs(repo: string, runId: string, signal?: Ab
     .parse(await requestJson(`${pipelines(repo)}/${encodeURIComponent(runId)}/jobs`, { cache: 'no-store', signal }));
   if (result.id !== runId) throw new Error('Job status did not match this pipeline.');
   return result.jobs;
+}
+
+export function pipelineJobOutputHref(repo: string, runId: string, name: string, kind: 'log' | 'artifact'): string {
+  return `${pipelines(repo)}/${encodeURIComponent(runId)}/jobs/${encodeURIComponent(name)}/output/${kind}`;
 }

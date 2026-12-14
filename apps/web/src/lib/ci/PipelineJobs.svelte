@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { fetchPipelineJobs, type PipelineJobState } from '$lib/api/ci-pool';
+  import { fetchPipelineJobs, pipelineJobOutputHref, type PipelineJobState } from '$lib/api/ci-pool';
 
   let { repositoryId, runId, active }: { repositoryId: string; runId: string; active: boolean } = $props();
   let jobs = $state<PipelineJobState[]>([]);
@@ -52,6 +52,12 @@
           <strong>{job.name} · {labels[job.state]}</strong>
           <span class="pool-detail">{job.stage_name ?? `Stage ${job.stage + 1}`} · Attempts {job.attempts}</span>
           {#if job.needs?.length}<span class="pool-detail">Needs {job.needs.join(', ')}</span>{/if}
+          {#if job.log_available || job.artifact_available}
+            <div class="pool-actions">
+              {#if job.log_available}<a href={pipelineJobOutputHref(repositoryId, runId, job.name, 'log')} target="_blank" rel="noopener noreferrer">Open log</a>{/if}
+              {#if job.artifact_available}<a href={pipelineJobOutputHref(repositoryId, runId, job.name, 'artifact')} download>Download artifacts</a>{/if}
+            </div>
+          {/if}
         </li>
       {/each}
     </ol>
