@@ -17,7 +17,7 @@ const (
 	ciDAGJob      = "job"
 )
 
-func (s *Server) claimCIPoolDAG(ctx context.Context, tx *gorm.DB, worker cijob.SharedPoolRunner, now int64, variableProtocol int) (cijob.PoolRun, error) {
+func (s *Server) claimCIPoolDAG(ctx context.Context, tx *gorm.DB, worker cijob.SharedPoolRunner, now int64, variableProtocol int, outputs string) (cijob.PoolRun, error) {
 	// Initial support is deliberately bound to a registered shared Docker
 	// runner for this exact repository; legacy, team and instance scheduling
 	// retain their current behavior.
@@ -68,6 +68,15 @@ func (s *Server) claimCIPoolDAG(ctx context.Context, tx *gorm.DB, worker cijob.S
 			ProtectedVariablePin: parent.ProtectedVariablePin, VariableProtocol: variableProtocol,
 			Executor: parent.Executor, OS: parent.OS, Arch: parent.Arch, RequiredTags: parent.RequiredTags,
 			Attempts: 1, Created: now,
+		}
+		if outputs == ciDAGOutputCapability {
+			present, err := dagRepositoryHasVariables(tx, attempt.RepositoryID)
+			if err != nil {
+				return cijob.PoolRun{}, err
+			}
+			if !present {
+				attempt.DAGOutputCapability = outputs
+			}
 		}
 		if err := tx.Create(&attempt).Error; err != nil {
 			return cijob.PoolRun{}, err
@@ -134,6 +143,11 @@ func mutateCIPoolDAGAttempt(ctx context.Context, tx *gorm.DB, run cijob.PoolRun,
 }
 
 func cancelCIPoolDAG(tx *gorm.DB, parent cijob.PoolRun) error {
+	active := tx.Model(&cijob.PoolRun{}).Select("id").Where("repository_id=? AND dag_parent=? AND dag_role=? AND finished=0", parent.RepositoryID, parent.ID, ciDAGJob)
+	if err := deleteCIOutputForJobs(tx, active); err != nil {
+		return err
+	}
+
 	if err := cijob.CancelDAGRun(tx.Statement.Context, tx, parent.RepositoryID, parent.ID); err != nil {
 		return err
 	}
@@ -143,6 +157,11 @@ func cancelCIPoolDAG(tx *gorm.DB, parent cijob.PoolRun) error {
 
 func deleteCIPoolRun(tx *gorm.DB, row cijob.PoolRun) error {
 	if row.DAGRole == ciDAGRoot {
+		children := tx.Model(&cijob.PoolRun{}).Select("id").Where("repository_id=? AND dag_parent=? AND dag_role=?", row.RepositoryID, row.ID, ciDAGJob)
+		if err := deleteCIOutputForJobs(tx, children); err != nil {
+			return err
+		}
+
 		if err := tx.Where("repository_id=? AND dag_parent=? AND dag_role=?", row.RepositoryID, row.ID, ciDAGJob).Delete(&cijob.PoolRun{}).Error; err != nil {
 			return err
 		}

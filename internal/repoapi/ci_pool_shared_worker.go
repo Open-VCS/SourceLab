@@ -165,6 +165,7 @@ func (s *Server) ciSharedWorker(w http.ResponseWriter, r *http.Request) {
 		Arch             string `json:"arch,omitempty"`
 		VariablesVersion int    `json:"variables_version,omitempty"`
 		PipelineProtocol string `json:"pipeline_protocol,omitempty"`
+		PipelineOutput   string `json:"pipeline_output,omitempty"`
 	}
 	if !decodeStatusRequest(w, r, &in) {
 		return
@@ -185,6 +186,11 @@ func (s *Server) ciSharedWorker(w http.ResponseWriter, r *http.Request) {
 
 	if in.PipelineProtocol != "" && (in.Action != "claim" || in.PipelineProtocol != ciDAGProtocol || worker.Executor != "docker" || worker.OS != "linux") {
 		fail(w, r, http.StatusUnprocessableEntity, "unsupported pipeline job protocol")
+		return
+	}
+
+	if in.PipelineOutput != "" && (in.PipelineOutput != ciDAGOutputCapability || in.PipelineProtocol != ciDAGProtocol || in.Action != "claim") {
+		fail(w, r, http.StatusUnprocessableEntity, "unsupported pipeline output protocol")
 		return
 	}
 
@@ -211,7 +217,7 @@ func (s *Server) ciSharedWorker(w http.ResponseWriter, r *http.Request) {
 			}
 			var err error
 			if in.PipelineProtocol == ciDAGProtocol && worker.Scope == ciSharedRepository {
-				run, err = s.claimCIPoolDAG(ctx, tx, worker, now, in.VariablesVersion)
+				run, err = s.claimCIPoolDAG(ctx, tx, worker, now, in.VariablesVersion, in.PipelineOutput)
 				if err != nil || run.ID != "" {
 					return err
 				}
@@ -311,6 +317,7 @@ func (s *Server) ciSharedWorker(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, struct {
 		PipelineProtocol string                `json:"pipeline_protocol,omitempty"`
+		OutputCapability string                `json:"output_capability,omitempty"`
 		PipelineJob      string                `json:"pipeline_job,omitempty"`
 		PipelineDigest   string                `json:"pipeline_digest,omitempty"`
 		ID               string                `json:"id"`
@@ -323,7 +330,7 @@ func (s *Server) ciSharedWorker(w http.ResponseWriter, r *http.Request) {
 		LoreToken        string                `json:"lore_token,omitempty"`
 		VariablesVersion int                   `json:"variables_version,omitempty"`
 		Variables        *[]civariable.Payload `json:"variables,omitempty"`
-	}{protocol, run.DAGJob, run.DAGDigest, run.ID, run.Lease, run.RepositoryID, run.NativeID, run.Branch, run.Revision, path, token, run.VariableProtocol, variables})
+	}{protocol, run.DAGOutputCapability, run.DAGJob, run.DAGDigest, run.ID, run.Lease, run.RepositoryID, run.NativeID, run.Branch, run.Revision, path, token, run.VariableProtocol, variables})
 }
 
 func (s *Server) claimSharedRun(ctx context.Context, tx *gorm.DB, worker cijob.SharedPoolRunner, now int64, variableProtocol int) (cijob.PoolRun, error) {

@@ -11,11 +11,14 @@ import (
 	"time"
 
 	"github.com/Open-VCS/SourceLab/internal/cijob"
+	"github.com/Open-VCS/SourceLab/internal/civariable"
 	"github.com/google/uuid"
 )
 
 func TestCIPoolDAGHTTPRunsIndependentJobsAndFencesLeases(t *testing.T) {
 	f := newCISharedAdminFixture(t)
+	f.s.ciVariableVault = civariable.NewVault([]byte("disposable-output-test-material"))
+	f.s.registerCIVariables(f.mux)
 	f.s.issueRunnerCheckoutToken = func(ctx context.Context, lease string) (string, error) {
 		if _, found, err := f.s.FindRunnerCheckout(ctx, lease); err != nil || !found {
 			return "", errors.New("no active checkout lease")
@@ -23,6 +26,8 @@ func TestCIPoolDAGHTTPRunsIndependentJobsAndFencesLeases(t *testing.T) {
 		return strings.Repeat("x", 48), nil
 	}
 	f.mux.HandleFunc("POST "+CIPoolWorkerPath, f.s.dispatchCIPoolWorker)
+	f.mux.HandleFunc("PUT "+CIPoolWorkerPath+"/{job_id}/output/{kind}", f.s.ciUploadDAGOutput)
+	f.mux.HandleFunc("GET /api/v1/repos/{repo_id}/ci-pipelines/{run_id}/jobs/{job_name}/output/{kind}", f.s.ciReadDAGOutput)
 	f.mux.HandleFunc("GET /api/v1/repos/{repo_id}/ci-pipeline-history", f.s.listCIPoolRunHistory)
 	f.mux.HandleFunc("GET /api/v1/repos/{repo_id}/ci-pipelines/{run_id}/jobs", f.s.listCIPoolDAGJobs)
 	f.mux.HandleFunc("POST /api/v1/repos/{repo_id}/ci-pipelines/{run_id}/cancel", f.s.cancelCIPoolRun)
@@ -54,13 +59,14 @@ func TestCIPoolDAGHTTPRunsIndependentJobsAndFencesLeases(t *testing.T) {
 		t.Fatal(err)
 	}
 	type assignment struct {
-		ID       string `json:"id"`
-		Lease    string `json:"lease"`
-		Revision string `json:"revision"`
-		Protocol string `json:"pipeline_protocol"`
-		Job      string `json:"pipeline_job"`
-		Digest   string `json:"pipeline_digest"`
-		Token    string `json:"lore_token"`
+		ID               string `json:"id"`
+		Lease            string `json:"lease"`
+		Revision         string `json:"revision"`
+		Protocol         string `json:"pipeline_protocol"`
+		OutputCapability string `json:"output_capability"`
+		Job              string `json:"pipeline_job"`
+		Digest           string `json:"pipeline_digest"`
+		Token            string `json:"lore_token"`
 	}
 	send := func(token string, input map[string]string, want int) assignment {
 		t.Helper()
@@ -83,7 +89,7 @@ func TestCIPoolDAGHTTPRunsIndependentJobsAndFencesLeases(t *testing.T) {
 	}
 	claim := func(token string, want int) assignment {
 		t.Helper()
-		return send(token, map[string]string{"action": "claim", "executor": "docker", "os": "linux", "arch": "amd64", "pipeline_protocol": ciDAGProtocol}, want)
+		return send(token, map[string]string{"action": "claim", "executor": "docker", "os": "linux", "arch": "amd64", "pipeline_protocol": ciDAGProtocol, "pipeline_output": ciDAGOutputCapability}, want)
 	}
 	action := func(token, verb string, item assignment, result string, want int) assignment {
 		t.Helper()
@@ -92,9 +98,28 @@ func TestCIPoolDAGHTTPRunsIndependentJobsAndFencesLeases(t *testing.T) {
 	send(first, map[string]string{"action": "claim", "executor": "docker", "os": "linux", "arch": "amd64"}, 204)
 	claim(outsider, 204)
 	lint, build := claim(first, 200), claim(second, 200)
+	outpath := "/api/v1/repos/" + f.repoID + "/ci-pipelines/" + parent.ID + "/jobs/"
+	upload := func(token string, job assignment, kind, body string, want int) {
+		t.Helper()
+		req := httptest.NewRequest("PUT", CIPoolWorkerPath+"/"+job.ID+"/output/"+kind, strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+token)
+		req.Header.Set(ciOutputLeaseHeader, job.Lease)
+		rec := httptest.NewRecorder()
+		f.mux.ServeHTTP(rec, req)
+		if rec.Code != want {
+			t.Fatalf("upload %s got HTTP %d want %d: %s", kind, rec.Code, want, rec.Body)
+		}
+	}
+	upload(second, lint, "log", "wrong worker", 409)
+	upload(first, lint, "log", strings.Repeat("z", (64<<10)+1), 413)
+	upload(first, lint, "log", "safe logged output\x00\n", 204)
+	upload(first, lint, "log", "safe logged output\x00\n", 204)
+	upload(first, lint, "log", "different log", 409)
+	upload(first, lint, "artifact", "opaque artifact bytes", 204)
+	f.request(t, "GET", outpath+"Lint/output/log", f.seed.OwnerID, nil, 404)
 	for i, item := range []assignment{lint, build} {
 		want := []string{"Lint", "Build"}[i]
-		if item.Job != want || item.Protocol != ciDAGProtocol || item.Revision != pin || item.Digest != digest || item.Token != "" || item.ID == parent.ID {
+		if item.Job != want || item.Protocol != ciDAGProtocol || item.OutputCapability != ciDAGOutputCapability || item.Revision != pin || item.Digest != digest || item.Token != "" || item.ID == parent.ID {
 			t.Fatalf("wrong isolated assignment: %+v", item)
 		}
 	}
@@ -109,6 +134,16 @@ func TestCIPoolDAGHTTPRunsIndependentJobsAndFencesLeases(t *testing.T) {
 	}
 	action(first, "heartbeat", lint, "", 204)
 	action(first, "finish", lint, "success", 204)
+	if got := f.request(t, "GET", outpath+"Lint/output/log", f.seed.OwnerID, nil, 200); got != "safe logged output\n" {
+		t.Fatalf("unexpected log output: %q", got)
+	}
+	f.request(t, "GET", outpath+"Lint/output/log", f.seed.OutsiderID, nil, 403)
+	artifact := request(t, f.mux, "GET", outpath+"Lint/output/artifact", f.seed.OwnerID, nil)
+	if artifact.Code != 200 || artifact.Body.String() != "opaque artifact bytes" || !strings.HasPrefix(artifact.Header().Get("Content-Disposition"), "attachment;") ||
+		artifact.Header().Get("X-Content-Type-Options") != "nosniff" {
+		t.Fatal("managed artifacts must stay opaque quarantined downloads")
+	}
+	upload(first, lint, "log", "stale output", 409)
 	claim(first, 204)
 	action(second, "finish", build, "success", 204)
 	action(second, "finish", build, "success", 204)
@@ -127,11 +162,19 @@ func TestCIPoolDAGHTTPRunsIndependentJobsAndFencesLeases(t *testing.T) {
 			t.Fatal("job status leaked internal lease, digest, or attempt id")
 		}
 	}
-	if !strings.Contains(view, `"name":"Integration","stage":1,"needs":["Build"],"state":"running"`) {
+	if !strings.Contains(view, `"log_available":true,"artifact_available":true`) || !strings.Contains(view, `"name":"Integration","stage":1,"needs":["Build"],"state":"running"`) {
 		t.Fatalf("wrong logical job state: %s", view)
 	}
 	f.request(t, "GET", jobPath, f.seed.OutsiderID, nil, 403)
 	f.request(t, "GET", "/api/v1/repos/"+f.siblingID+"/ci-pipelines/"+parent.ID+"/jobs", f.seed.OwnerID, nil, 404)
+	varPath := "/api/v1/repos/" + f.repoID + "/ci-variables/OUTPUT_RESTRICTION_FIXTURE"
+	f.request(t, "PUT", varPath, f.seed.OwnerID, map[string]any{
+		"visibility": "masked_and_hidden", "kind": "variable", "protected": true, "expand": false, "value": "disposable-output-variable",
+	}, 200)
+	upload(first, deploy, "log", "with injected variables", 409)
+	action(first, "checkout", deploy, "", 409)
+	f.request(t, "DELETE", varPath, f.seed.OwnerID, nil, 204)
+	upload(first, deploy, "log", "cancelled log", 204)
 	cancel := f.request(t, "POST", "/api/v1/repos/"+f.repoID+"/ci-pipelines/"+parent.ID+"/cancel", f.seed.OwnerID, nil, 200)
 	if !strings.Contains(cancel, `"state":"cancelled"`) {
 		t.Fatal("incorrect cancellation view")
@@ -139,6 +182,7 @@ func TestCIPoolDAGHTTPRunsIndependentJobsAndFencesLeases(t *testing.T) {
 	action(first, "checkout", deploy, "", 409)
 	action(first, "heartbeat", deploy, "", 409)
 	action(first, "finish", deploy, "success", 409)
+	f.request(t, "GET", outpath+"Integration/output/log", f.seed.OwnerID, nil, 404)
 	claim(second, 204)
 	if _, found, err := f.s.FindRunnerCheckout(t.Context(), deploy.Lease); err != nil || found {
 		t.Fatalf("cancelled lease still authorizes native read: %v", err)
