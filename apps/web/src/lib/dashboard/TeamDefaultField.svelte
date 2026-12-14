@@ -1,12 +1,14 @@
 <script lang="ts" generics="Snapshot extends { default: string }">
   let {
     teamId, title, description, label, noun, options, fetchDefault, updateDefault, formatPolicy,
+    setting = "default",
   }: {
     teamId: string;
     title: string;
     description: string;
     label: string;
     noun: string;
+    setting?: string;
     options: readonly { value: Snapshot['default']; label: string }[];
     fetchDefault: (id: string) => Promise<Snapshot>;
     updateDefault: (id: string, value: Snapshot['default']) => Promise<Snapshot>;
@@ -35,7 +37,7 @@
       snapshot = view;
       choice = view.default;
     } catch (cause) {
-      if (epoch === generation) error = cause instanceof Error ? cause.message : `Could not load the team ${noun} default.`;
+      if (epoch === generation) error = cause instanceof Error ? cause.message : `Could not load the team ${noun} ${setting}.`;
     } finally {
       if (epoch === generation) loading = false;
     }
@@ -60,7 +62,7 @@
       choice = view.default;
       saved = true;
     } catch (cause) {
-      if (epoch === generation) error = cause instanceof Error ? cause.message : `Could not save the team ${noun} default.`;
+      if (epoch === generation) error = cause instanceof Error ? cause.message : `Could not save the team ${noun} ${setting}.`;
     } finally {
       if (epoch === generation) saving = false;
     }
@@ -70,7 +72,7 @@
 <section aria-labelledby={`${id}-title`}>
   <h2 id={`${id}-title`}>{title}</h2>
   <p>{description}</p>
-  {#if loading}<p role="status">Loading team {noun} default…</p>{/if}
+  {#if loading}<p role="status">Loading team {noun} {setting}…</p>{/if}
   {#if error}<p role="alert">{error}</p>{/if}
   {#if !loading && !snapshot && error}<button type="button" onclick={() => void load(teamId)}>Retry</button>{/if}
   {#if snapshot}
@@ -82,10 +84,10 @@
           <option value={option.value}>{option.label}</option>
         {/each}
       </select>
-      <p>Instance default: {policy.instance}. <strong>Effective team default: {policy.effective}.</strong></p>
-      <button type="submit" disabled={saving || choice === snapshot.default}>Save {noun} default</button>
-      {#if saved}<p role="status">Team {noun} default saved.</p>{/if}
-      {#if choice !== snapshot.default && !saving}<p role="status">Unsaved {noun} default</p>{/if}
+      <p>Instance {setting}: {policy.instance}. <strong>Effective team {setting}: {policy.effective}.</strong></p>
+      <button type="submit" disabled={saving || choice === snapshot.default}>Save {noun} {setting}</button>
+      {#if saved}<p role="status">Team {noun} {setting} saved.</p>{/if}
+      {#if choice !== snapshot.default && !saving}<p role="status">Unsaved {noun} {setting}</p>{/if}
     </form>
   {/if}
 </section>

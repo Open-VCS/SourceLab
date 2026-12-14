@@ -31,3 +31,11 @@ environment variables, set `SOURCELAB_ALLOW_NEW_ISSUES=false` instead.
 To exercise the composer in a browser, run
 `npx playwright test --project=preview tests/playwright/issue-composer.spec.ts`
 from `apps/web` after installing Playwright Chromium.
+
+### Team issue intake
+
+Team owners can pause new issues across the Team from **Issue board → New issue
+intake**. Existing issues and their comments remain available. Choose
+**Inherit instance default** to remove the Team restriction. A Team cannot
+allow new issues when an instance administrator has paused them. Repository
+issue feature switches and existing permissions are unchanged.

@@ -14,6 +14,7 @@
   import AccessGroups from './AccessGroups.svelte';
   import RepositoryCreationPolicy from './RepositoryCreationPolicy.svelte';
   import TeamIssueDefaults from './TeamIssueDefaults.svelte';
+  import TeamIssueIntake from './TeamIssueIntake.svelte';
   import TeamVisibilityDefaults from './TeamVisibilityDefaults.svelte';
 
   let { id, children, standalone = false, createAccessGroup = false, onAccessGroupRequestHandled }:
@@ -233,6 +234,7 @@
     {#if section === 'repositories'}
       {@render children()}
     {:else if section === 'board'}
+      {#if canManage}{#key id}<TeamIssueIntake teamId={id} />{/key}{/if}
       {#key id}<TeamIssueBoard teamId={id} />{/key}
     {:else if section === 'project-board'}
       {#key id}<TeamProjectBoard teamId={id} />{/key}

@@ -34,6 +34,7 @@ func Register(mux *http.ServeMux, db *sql.DB, userID func(*http.Request) (string
 	mergeGovernanceAPI{server: s, db: store.orm, config: manager}.register(mux)
 	teamIssueDefaultsAPI{server: s, db: store.orm}.register(mux)
 	teamVisibilityDefaultsAPI{server: s, db: store.orm}.register(mux)
+	teamIssueIntakeAPI{server: s, db: store.orm}.register(mux)
 }
 
 type server struct {
