@@ -82,6 +82,9 @@ func (s *Server) reserveWikiHome(ctx context.Context, parentID, actor string, fi
 		if err != nil {
 			return err
 		}
+		if err := s.checkInstanceCreationGate(tx, actor); err != nil {
+			return err
+		}
 		name, ok := repositorywiki.RemoteName(parent.LoreRemoteName)
 		if !ok {
 			return &apiError{http.StatusConflict, "the native parent name cannot identify a wiki"}
@@ -157,6 +160,9 @@ func (s *Server) provisionWikiHome(ctx context.Context, parentID, actor, markdow
 	var revision string
 	err = s.orm.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if _, err := lockWikiParent(ctx, tx, parentID, actor); err != nil {
+			return err
+		}
+		if err := s.checkInstanceCreationGate(tx, actor); err != nil {
 			return err
 		}
 		var stored repositoryCreation
