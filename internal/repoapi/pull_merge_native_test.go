@@ -177,9 +177,18 @@ func TestOfficialRemoteWebMergeRecordsNativeResult(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	RegisterWithOptions(mux, db, testUserID, probe, Options{Configuration: manager, Root: f.root, RemoteBaseURL: strings.TrimSuffix(f.remoteURL, "/owner/native-merge")})
+	srv := RegisterWithOptions(mux, db, testUserID, probe, Options{Configuration: manager, Root: f.root, RemoteBaseURL: strings.TrimSuffix(f.remoteURL, "/owner/native-merge")})
 	workqueue.RegisterManaged(mux, db, testUserID, true)
 	workqueue.RegisterReviewThreads(mux, db, testUserID, nil, nil)
+	var afterOwnerEvidence func()
+	workqueue.RegisterCodeOwnerSuggestions(mux, db, testUserID, srv.CodeOwnerUsernames, nil,
+		func(ctx context.Context, actor, repo, base, head, source, target string) ([]string, bool, error) {
+			names, present, err := srv.PreparedCodeOwnerUsernames(ctx, actor, repo, base, head, source, target)
+			if afterOwnerEvidence != nil {
+				afterOwnerEvidence()
+			}
+			return names, present, err
+		})
 	t.Setenv("HOME", f.home)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(f.home, ".config"))
 	t.Setenv("XDG_DATA_HOME", filepath.Join(f.home, ".local", "share"))
@@ -198,7 +207,16 @@ func TestOfficialRemoteWebMergeRecordsNativeResult(t *testing.T) {
 		repoID, seed.ProjectID, storageID, seed.OwnerID, hex.EncodeToString(repoIdentity), nowTimestamp()); err != nil {
 		t.Fatal(err)
 	}
+	codeOwner := uuid.NewString()
+	if _, err := db.Exec("INSERT INTO users(id,username,email,password_hash,created_at) VALUES(?,'docs-owner','docs@fixture.test','hash',?)", codeOwner, nowTimestamp()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec("INSERT INTO repository_collaborators(id,repository_id,user_id,role,created_at) VALUES(?,?,?,'write',?)", uuid.NewString(), repoID, codeOwner, nowTimestamp()); err != nil {
+		t.Fatal(err)
+	}
+
 	f.commit(workspace, "base.txt", "base")
+	f.commit(workspace, "CODEOWNERS", "/src.txt @docs-owner\n")
 	target := f.get(workspace, "main", false)
 	f.run(workspace, "branch", "create", "feature", "--scope", "default")
 	f.run(workspace, "branch", "switch", "feature")
@@ -344,6 +362,16 @@ VALUES (?,?,?,'Please resolve before merging',?,?,'src.txt','head',1,1,?)`, earl
 	if rec := request(t, mux, http.MethodGet, endpoint, seed.OwnerID, nil); rec.Code != http.StatusOK ||
 		decode[pullMergeResponse](t, rec).State != "ready" {
 		t.Fatalf("opt-out did not keep older approval: %d %s", rec.Code, rec.Body)
+	}
+
+	if rec := request(t, mux, http.MethodPatch, settingsPath, seed.OwnerID, map[string]bool{"require_code_owner_approval": true}); rec.Code != http.StatusOK {
+		t.Fatalf("enable Code Owner approval: %d %s", rec.Code, rec.Body)
+	}
+	if rec := request(t, mux, http.MethodGet, endpoint, seed.OwnerID, nil); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "must approve this source revision") {
+		t.Fatalf("old Code Owner approval passed: %d %s", rec.Code, rec.Body)
+	}
+	if rec := request(t, mux, http.MethodPatch, settingsPath, seed.OwnerID, map[string]bool{"require_code_owner_approval": false}); rec.Code != http.StatusOK {
+		t.Fatalf("reset Code Owner approval for existing workflow checks: %d %s", rec.Code, rec.Body)
 	}
 	if rec := request(t, mux, http.MethodPatch, settingsPath, seed.OwnerID, map[string]bool{"invalidate_approvals_on_source_refresh": true}); rec.Code != http.StatusOK {
 		t.Fatalf("restore fresh approvals: %d %s", rec.Code, rec.Body)
@@ -493,6 +521,80 @@ VALUES (?,?,?,'Unresolved discussion',?,?,'src.txt','head',1,1,?)`, thread, id, 
 	}
 	if rec := request(t, mux, http.MethodPatch, threadURL, seed.OwnerID, map[string]bool{"resolved": false}); rec.Code != http.StatusConflict {
 		t.Fatalf("reopen during reservation: %d %s", rec.Code, rec.Body)
+	}
+
+	// Opt in after rule reads were skipped, just before the final native
+	// publication authorization. The old candidate must not be pushed.
+	remainingBranchReads = 3
+	probe.beforePushAuthorization = func() {
+		remainingBranchReads--
+		if remainingBranchReads == 0 {
+			probe.beforePushAuthorization = nil
+			if _, err := db.Exec("UPDATE repositories SET require_code_owner_approval=TRUE WHERE id=?", repoID); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	assertBlocked("Code Owner policy or approvals changed")
+	if remainingBranchReads != 0 {
+		t.Fatal("late owner policy probe did not run")
+	}
+	var candidate string
+	if err := db.QueryRow("SELECT merge_revision FROM pull_requests WHERE id=?", id).Scan(&candidate); err != nil {
+		t.Fatal(err)
+	}
+	recoverURL := "/api/v1/user/work/pulls/" + id + "/prepared-code-owner-approval"
+	approval := map[string]string{"base_revision": target.Latest, "head_revision": source.Latest, "merge_revision": candidate}
+	wrong := map[string]string{"base_revision": target.Latest, "head_revision": target.Latest, "merge_revision": candidate}
+	if rec := request(t, mux, http.MethodPost, recoverURL, codeOwner, wrong); rec.Code != http.StatusConflict {
+		t.Fatalf("stale recovery: %d %s", rec.Code, rec.Body)
+	}
+	if _, err := db.Exec("UPDATE users SET suspended=TRUE WHERE id=?", codeOwner); err != nil {
+		t.Fatal(err)
+	}
+	if rec := request(t, mux, http.MethodPost, recoverURL, codeOwner, approval); rec.Code != http.StatusNotFound {
+		t.Fatalf("suspended recovery: %d %s", rec.Code, rec.Body)
+	}
+	if _, err := db.Exec("UPDATE users SET suspended=FALSE WHERE id=?", codeOwner); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := db.Exec("UPDATE pull_requests SET state='closed' WHERE id=?", id); err != nil {
+		t.Fatal(err)
+	}
+	if rec := request(t, mux, http.MethodPost, recoverURL, codeOwner, approval); rec.Code != http.StatusNotFound {
+		t.Fatalf("closed recovery: %d %s", rec.Code, rec.Body)
+	}
+	if _, err := db.Exec("UPDATE pull_requests SET state='open' WHERE id=?", id); err != nil {
+		t.Fatal(err)
+	}
+	if rec := request(t, mux, http.MethodPost, "/api/v1/user/work/pulls/"+id+"/discussion", codeOwner,
+		map[string]string{"kind": "review", "verdict": "request_changes", "head_revision": source.Latest}); rec.Code != http.StatusForbidden {
+		t.Fatalf("ordinary review reopened after reservation: %d %s", rec.Code, rec.Body)
+	}
+
+	afterOwnerEvidence = func() {
+		if _, err := db.Exec("DELETE FROM repository_collaborators WHERE repository_id=? AND user_id=?", repoID, codeOwner); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if rec := request(t, mux, http.MethodPost, recoverURL, codeOwner, approval); rec.Code != http.StatusConflict {
+		t.Fatalf("revoked after native evidence: %d %s", rec.Code, rec.Body)
+	}
+	afterOwnerEvidence = nil
+	if _, err := db.Exec("INSERT INTO repository_collaborators(id,repository_id,user_id,role,created_at) VALUES(?,?,?,'write',?)", uuid.NewString(), repoID, codeOwner, nowTimestamp()); err != nil {
+		t.Fatal(err)
+	}
+	if !runOwnerBrowser(t, mux, codeOwner, "docs-owner", id, os.Getenv("SOURCELAB_TEST_PREPARED_OWNER_BROWSER")) {
+		if rec := request(t, mux, http.MethodPost, recoverURL, codeOwner, approval); rec.Code != http.StatusNoContent {
+			t.Fatalf("pinned recovery: %d %s", rec.Code, rec.Body)
+		}
+	}
+	if rec := request(t, mux, http.MethodPost, recoverURL, codeOwner, approval); rec.Code != http.StatusConflict {
+		t.Fatalf("duplicate recovery: %d %s", rec.Code, rec.Body)
+	}
+	if rec := request(t, mux, http.MethodGet, endpoint, seed.OwnerID, nil); rec.Code != http.StatusOK || decode[pullMergeResponse](t, rec).State != "pending" {
+		t.Fatalf("exact recovery could not resume: %d %s", rec.Code, rec.Body)
 	}
 
 	// The old reviewed pin is rejected even with the policy off. Switching

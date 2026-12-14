@@ -634,7 +634,7 @@ const openAPISpecJSON = `{
         "type": "object",
         "required": ["key", "status", "detail"],
         "properties": {
-          "key": { "type": "string", "enum": ["pull_state", "source_revision", "target_revision", "approvals", "change_requests", "review_discussions", "required_revision_checks", "previous_attempt", "native_conflicts"] },
+          "key": { "type": "string", "enum": ["pull_state", "source_revision", "target_revision", "approvals", "change_requests", "review_discussions", "required_revision_checks", "code_owner_approval", "previous_attempt", "native_conflicts"] },
           "status": { "type": "string", "enum": ["passed", "failed", "unavailable", "not_checked", "pending"] },
           "detail": { "type": "string" }
         }
@@ -645,6 +645,7 @@ const openAPISpecJSON = `{
         "additionalProperties": false,
         "properties": {
           "invalidate_approvals_on_source_refresh": { "type": "boolean", "default": true },
+          "require_code_owner_approval": { "type": "boolean", "description": "Require approvals from each applicable pinned CODEOWNERS rule." },
           "require_merge_head_revision": { "type": "boolean", "default": false, "description": "Repository requirement; false inherits the parent scopes." },
           "approval_policy": { "type": "object", "required": ["instance", "team", "effective"], "properties": { "instance": {"type":"integer"}, "team": {"type":"integer"}, "effective": {"type":"integer"} } },
           "require_resolved_merge_threads": { "type": "boolean", "default": false, "description": "Repository requirement; false inherits the parent scopes." },
@@ -672,6 +673,7 @@ const openAPISpecJSON = `{
         "properties": {
           "invalidate_approvals_on_source_refresh": { "type": "boolean" },
           "require_resolved_merge_threads": { "type": "boolean", "description": "Require resolved inline discussions. False removes the repository rule without overriding a parent." },
+          "require_code_owner_approval": { "type": "boolean", "description": "Require approvals from each applicable pinned CODEOWNERS rule." },
           "require_merge_head_revision": { "type": "boolean", "description": "Require an exact reviewed source revision; false removes the repository requirement without overriding a parent." },
           "pulls_enabled": { "type": "boolean", "default": true },
           "minimum_approvals": { "type": "integer", "minimum": 0, "maximum": 20, "default": 0, "description": "Number of distinct current participants (other than the author) who must approve a SourceLab web merge." },

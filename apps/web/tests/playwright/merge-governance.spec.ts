@@ -56,6 +56,9 @@ for (const [name, width, colorScheme] of [
       const repoDiscussions = page.getByLabel('Require resolved review discussions for this repository');
       await expect(repoDiscussions).not.toBeChecked();
       await repoDiscussions.check();
+      const codeOwner = page.getByLabel('Require Code Owner approval');
+      await expect(codeOwner).not.toBeChecked();
+      await codeOwner.check();
       const repoPin = page.getByLabel('Require the exact reviewed source revision for this repository');
       await expect(repoPin).not.toBeChecked();
       await repoPin.check();
@@ -64,6 +67,9 @@ for (const [name, width, colorScheme] of [
       await page.getByLabel('Repository approval minimum').fill('3');
       await page.getByRole('button', { name: 'Save changes', exact: true }).click();
       await expect(page.getByText('Effective minimum: 3.')).toBeVisible();
+      await page.reload();
+      await expect(codeOwner).toBeChecked();
+      await codeOwner.uncheck();
       const effectiveChecks = page.getByRole('region', { name: 'Effective external check policy' });
       await expect(effectiveChecks.getByText('Saved effective checks: ci/repo, ci/team.')).toBeVisible();
       await repoChecks.fill('');
@@ -76,6 +82,7 @@ for (const [name, width, colorScheme] of [
       await expect(effectiveChecks.getByText('Saved effective checks: ci/team.')).toBeVisible();
       await expect(page.getByText('Saved effective discussion rule: required.')).toBeVisible();
       await expect(repoDiscussions).not.toBeChecked();
+      await expect(codeOwner).not.toBeChecked();
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
     } finally {
       await owner.close();

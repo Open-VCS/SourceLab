@@ -51,11 +51,12 @@ type reviewSummary struct {
 }
 
 type discussionPage struct {
-	Items      []discussionEvent `json:"items"`
-	NextOffset *int              `json:"next_offset"`
-	CanComment bool              `json:"can_comment"`
-	CanReview  bool              `json:"can_review"`
-	Summary    reviewSummary     `json:"summary"`
+	PreparedOwnerApproval *preparedOwnerPin `json:"prepared_owner_approval,omitempty"`
+	Items                 []discussionEvent `json:"items"`
+	NextOffset            *int              `json:"next_offset"`
+	CanComment            bool              `json:"can_comment"`
+	CanReview             bool              `json:"can_review"`
+	Summary               reviewSummary     `json:"summary"`
 }
 
 type discussionAccess struct {
@@ -120,6 +121,17 @@ func (h handler) discussion(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	result := discussionPage{Items: events, CanComment: access.canComment, CanReview: access.canReview}
+	if !access.canReview {
+		scope, err := readPreparedOwnerScope(r.Context(), h.db, userID, pullID)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			internalError(w, err)
+			return
+		}
+		if err == nil && !scope.AlreadyApproved && validReviewRevision(scope.Base) && validReviewRevision(scope.Head) && validReviewRevision(scope.Candidate) {
+			result.PreparedOwnerApproval = &scope.preparedOwnerPin
+		}
+	}
+
 	events, result.NextOffset = paginate.Trim(events, offset, pageSize, maxOffset)
 	result.Items = events
 	result.Summary, err = h.discussionSummary(r.Context(), pullID)

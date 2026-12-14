@@ -132,6 +132,8 @@ func (s *Server) pullForMerge(w http.ResponseWriter, r *http.Request) (string, *
 }
 
 type mergeInspection struct {
+	codeOwners                       codeOwnerEvidence
+	codeOwnerCheck                   mergeChecklistItem
 	source, target                   string
 	sourceAttempted, targetAttempted bool
 	status                           pullMergeResponse
@@ -236,6 +238,12 @@ func (s *Server) inspectPullMerge(ctx context.Context, user string, repo *reposi
 		check.status = blockedMerge(unresolvedMergeDiscussionDetail)
 		return check, nil
 	}
+	check.codeOwners, check.codeOwnerCheck = s.inspectCodeOwnerPolicy(ctx, user, repo.ID, pull)
+	if check.codeOwnerCheck.Status != checkPassed {
+		check.status = blockedMerge(check.codeOwnerCheck.Detail)
+		return check, nil
+	}
+
 	external := s.revisionChecklistItem(ctx, repo.ID, pull.HeadRevision)
 	if external.Status != checkPassed {
 		check.status = blockedMerge(external.Detail)
@@ -427,11 +435,14 @@ func (s *Server) mergePull(w http.ResponseWriter, r *http.Request) {
 		if s.mergeQueueWorker {
 			queueFence = " AND NOT EXISTS (SELECT 1 FROM web_merge_jobs w WHERE w.pull_id=pull_requests.id AND w.state IN ('queued','preparing','publishing','indeterminate'))"
 		}
+		ownerSQL, ownerArgs := check.codeOwners.condition()
+		claimArgs := append([]any{revision, pull.ID, repo.ID, pull.BaseRevision, pull.HeadRevision, pull.SourceBranchID, pull.TargetBranchID, user}, s.instanceMergePolicyArgs()...)
+		claimArgs = append(claimArgs, ownerArgs...)
+
 		claim := s.orm.WithContext(ctx).Exec(`UPDATE pull_requests SET merge_revision = ?
 			WHERE id = ? AND repository_id = ? AND state = 'open' AND draft=FALSE AND COALESCE(merge_revision,'') = ''
 			AND base_revision = ? AND head_revision = ? AND source_branch_id = ? AND target_branch_id = ?
-			AND `+mergeRepoPermission+" AND "+mergeReviewPolicy+" AND "+mergeDiscussionPolicy+" AND "+mergeRevisionPolicy+queueFence,
-			append([]any{revision, pull.ID, repo.ID, pull.BaseRevision, pull.HeadRevision, pull.SourceBranchID, pull.TargetBranchID, user}, s.instanceMergePolicyArgs()...)...)
+			AND `+mergeRepoPermission+" AND "+mergeReviewPolicy+" AND "+mergeDiscussionPolicy+" AND "+mergeRevisionPolicy+" AND "+ownerSQL+queueFence, claimArgs...)
 		if claim.Error != nil {
 			fail(w, r, 500, "unable to reserve the verified merge revision")
 			return
@@ -460,13 +471,17 @@ func (s *Server) mergePull(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 503, pendingMerge("Native Lore credential unavailable. No push was attempted.", pull.MergeRevision))
 		return
 	}
-	var allowed, discussionsPassed, revisionChecksPassed bool
+	var allowed, discussionsPassed, revisionChecksPassed, codeOwnerPassed bool
+	ownerSQL, ownerArgs := check.codeOwners.condition()
+	finalArgs := append([]any{user}, s.instanceMergePolicyArgs()...)
+	finalArgs = append(finalArgs, ownerArgs...)
+	finalArgs = append(finalArgs, pull.ID, repo.ID, pull.MergeRevision, pull.HeadRevision, pull.BaseRevision, pull.SourceBranchID, pull.TargetBranchID)
 	// This statement is the final publication authorization. All policies,
 	// including exact-pin checks, are evaluated in one DB snapshot. Nothing
 	// mutable is read before initiating the push after authorization.
-	err = s.orm.WithContext(ctx).Raw("SELECT "+mergeRepoPermission+" AND "+mergeReviewPolicy+", "+mergeDiscussionPolicy+", "+mergeRevisionPolicy+
+	err = s.orm.WithContext(ctx).Raw("SELECT "+mergeRepoPermission+" AND "+mergeReviewPolicy+", "+mergeDiscussionPolicy+", "+mergeRevisionPolicy+", "+ownerSQL+
 		" FROM pull_requests WHERE id = ? AND repository_id = ? AND state = 'open' AND draft=FALSE AND merge_revision = ? AND head_revision = ? AND base_revision = ? AND source_branch_id = ? AND target_branch_id = ?",
-		append(append([]any{user}, s.instanceMergePolicyArgs()...), pull.ID, repo.ID, pull.MergeRevision, pull.HeadRevision, pull.BaseRevision, pull.SourceBranchID, pull.TargetBranchID)...).Row().Scan(&allowed, &discussionsPassed, &revisionChecksPassed)
+		finalArgs...).Row().Scan(&allowed, &discussionsPassed, &revisionChecksPassed, &codeOwnerPassed)
 	if err != nil || !allowed {
 		fail(w, r, 403, "repository access or reviews changed before the push")
 		return
@@ -476,6 +491,11 @@ func (s *Server) mergePull(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusConflict, blockedMerge(unresolvedMergeDiscussionDetail))
 		return
 	}
+	if !codeOwnerPassed {
+		writeJSON(w, http.StatusConflict, blockedMerge("Code Owner policy or approvals changed before publication. No push was attempted."))
+		return
+	}
+
 	if !revisionChecksPassed {
 		writeJSON(w, http.StatusConflict, blockedMerge("Required external checks no longer pass for this source revision. No push was attempted."))
 		return

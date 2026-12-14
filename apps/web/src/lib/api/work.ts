@@ -124,7 +124,7 @@ export async function observePullSource(
 }
 
 const pullMergeChecklistItem = z.object({
-  key: z.enum(['pull_state', 'source_revision', 'target_revision', 'approvals', 'change_requests', 'review_discussions', 'required_revision_checks', 'previous_attempt', 'native_conflicts']),
+  key: z.enum(['pull_state', 'source_revision', 'target_revision', 'approvals', 'change_requests', 'review_discussions', 'required_revision_checks', 'code_owner_approval', 'previous_attempt', 'native_conflicts']),
   status: z.enum(['passed', 'failed', 'unavailable', 'not_checked', 'pending']),
   detail: z.string().min(1),
 });
@@ -374,11 +374,19 @@ const discussionEvent = z.object({
   verdict: discussionVerdict,
   occurred_at: z.string().min(1),
 });
+
+const preparedOwnerPin = z.object({
+  base_revision: z.string().length(64),
+  head_revision: z.string().length(64),
+  merge_revision: z.string().length(64),
+});
+export type PreparedOwnerPin = z.infer<typeof preparedOwnerPin>;
 const discussionPage = z.object({
   items: z.array(discussionEvent),
   ...pagination,
   can_comment: z.boolean(),
   can_review: z.boolean(),
+  prepared_owner_approval: preparedOwnerPin.optional(),
   summary: z.object({ approved: z.int().nonnegative(), changes_requested: z.int().nonnegative() }),
 });
 export type PullDiscussionEvent = z.infer<typeof discussionEvent>;
@@ -396,6 +404,12 @@ export async function postPullDiscussion(id: string, draft: PullDiscussionDraft)
   return discussionEvent.parse(await requestJson(`${endpoint}/pulls/${encodeURIComponent(id)}/discussion`, {
     method: 'POST', headers: mutationHeaders(), body: JSON.stringify(draft), errorLabel: 'Pull request discussion API',
   }));
+}
+
+export async function approvePreparedOwnerMerge(id: string, pins: PreparedOwnerPin): Promise<void> {
+  await requestJson(`${endpoint}/pulls/${encodeURIComponent(id)}/prepared-code-owner-approval`, {
+    method: 'POST', headers: mutationHeaders(), body: JSON.stringify(pins), errorLabel: 'Prepared merge approval',
+  });
 }
 
 export async function setPullState(id: string, state: 'open' | 'closed'): Promise<void> {

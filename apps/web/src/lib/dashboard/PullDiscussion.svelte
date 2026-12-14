@@ -1,6 +1,8 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import {
+    approvePreparedOwnerMerge,
+    type PreparedOwnerPin,
     fetchPullDiscussion,
     type PullDiscussionDraft,
     type PullDiscussionEvent,
@@ -15,6 +17,7 @@
     pullId: string; pullState?: string; headRevision?: string; externalBusy?: boolean; refreshToken?: number;
   } = $props();
 
+  let preparedApproval = $state<PreparedOwnerPin>();
   let events = $state<PullDiscussionEvent[]>([]);
   let submitted = $state<PullDiscussionEvent[]>([]);
   let nextOffset = $state<number | null>(null);
@@ -36,6 +39,7 @@
 
   function applyMetadata(page: PullDiscussionPage): void {
     summary = page.summary;
+    preparedApproval = page.prepared_owner_approval;
     permissions = { comment: page.can_comment, review: page.can_review };
     staleSummary = false;
   }
@@ -64,6 +68,7 @@
     submitted = [];
     nextOffset = null;
     summary = undefined;
+    preparedApproval = undefined;
     if (currentPull !== id) {
       permissions = undefined;
       body = '';
@@ -122,6 +127,29 @@
     }
   }
 
+  async function approvePrepared(): Promise<void> {
+    if (!preparedApproval || submitting || loading || externalBusy) return;
+    const pin = preparedApproval;
+    const id = pullId;
+    const epoch = generation;
+    submitting = true;
+    mutationError = '';
+    status = '';
+    try {
+      await approvePreparedOwnerMerge(id, pin);
+      if (epoch !== generation) return;
+      await load(id, epoch);
+      if (epoch === generation) {
+        preparedApproval = undefined;
+        status = 'Approval submitted for the prepared merge.';
+      }
+    } catch (cause: unknown) {
+      if (epoch === generation) mutationError = cause instanceof Error ? cause.message : 'Could not submit the approval.';
+    } finally {
+      if (epoch === generation) submitting = false;
+    }
+  }
+
   function eventLabel(event: PullDiscussionEvent): string {
     if (event.kind === 'comment') return 'commented';
     switch (event.verdict) {
@@ -155,6 +183,13 @@
       </ul>
     {/if}
   </div>
+
+  {#if preparedApproval}
+    <p>This merge is prepared. An eligible Code Owner can approve the unchanged source and candidate without editing the discussion.</p>
+    <button type="button" disabled={submitting || loading || externalBusy} onclick={() => void approvePrepared()}>
+      Approve prepared merge as Code Owner
+    </button>
+  {/if}
 
   {#if staleSummary}
     <p class="notice" role="status">Review counts could not be refreshed.

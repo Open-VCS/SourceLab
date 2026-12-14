@@ -148,6 +148,13 @@ func (s *Server) enqueueMergeJob(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, 409, "the confirmed merge pins changed; reload and confirm again")
 		return
 	}
+	ownerProof, ownerStatus := s.inspectCodeOwnerPolicy(r.Context(), actor, repo.ID, pull)
+	if ownerStatus.Status != checkPassed {
+		fail(w, r, http.StatusConflict, ownerStatus.Detail)
+		return
+	}
+	ownerSQL, ownerArgs := ownerProof.condition()
+
 	j := mergejob.Job{PullID: pull.ID, ID: uuid.NewString(), RepositoryID: repo.ID, NativeID: *repo.LoreRepositoryID, ActorID: actor,
 		SourceID: pull.SourceBranchID, TargetID: pull.TargetBranchID, Head: pull.HeadRevision, Base: pull.BaseRevision, State: "queued", RequestedAt: time.Now().Unix()}
 	err := s.orm.WithContext(r.Context()).Transaction(func(tx *gorm.DB) error {
@@ -176,7 +183,7 @@ func (s *Server) enqueueMergeJob(w http.ResponseWriter, r *http.Request) {
 		}
 		var can bool
 		err := tx.Raw("SELECT EXISTS (SELECT 1 FROM pull_requests WHERE "+eligibleQueuedPull+
-			" AND COALESCE(merge_revision,'')='' AND "+queuedLivePolicies+")", s.queuedPolicyArgs(j)...).Row().Scan(&can)
+			" AND COALESCE(merge_revision,'')='' AND "+queuedLivePolicies+" AND "+ownerSQL+")", append(s.queuedPolicyArgs(j), ownerArgs...)...).Row().Scan(&can)
 		if err != nil {
 			return err
 		}

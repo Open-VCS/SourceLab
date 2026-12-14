@@ -14,6 +14,7 @@
     change_requests: 'Requests for changes',
     review_discussions: 'Resolved review discussions',
     required_revision_checks: 'Required external checks',
+    code_owner_approval: 'Code Owner approvals',
     previous_attempt: 'Previous merge attempt',
   };
   const states: Record<WorkPullMergeChecklistItem['status'], string> = {

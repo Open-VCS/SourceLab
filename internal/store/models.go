@@ -147,6 +147,7 @@ type repositoryModel struct {
 	// Repository-defined, reader-visible metadata and its optimistic version.
 	CustomProperties         *string `gorm:"column:custom_properties;type:text"`
 	CustomPropertiesRevision *string `gorm:"column:custom_properties_revision;type:varchar(64)"`
+	RequireCodeOwnerApproval bool    `gorm:"not null;default:false"`
 }
 
 func (repositoryModel) TableName() string { return "repositories" }

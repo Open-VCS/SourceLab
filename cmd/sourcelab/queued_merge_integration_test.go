@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Open-VCS/SourceLab/internal/store"
+	"github.com/google/uuid"
 )
 
 func TestOfficialLoreQueuedProtectedMergeAfterRestart(t *testing.T) {
@@ -19,7 +20,8 @@ func TestOfficialLoreQueuedProtectedMergeAfterRestart(t *testing.T) {
 	}
 	d := startMirrorInstance(t, bin, daemon)
 	repo := d.create(t, "queued-protected")
-	base := d.seed(t, repo, "base.txt", []byte("protected target"))
+	d.seed(t, repo, "base.txt", []byte("protected target"))
+	base := d.seed(t, repo, "CODEOWNERS", []byte("feature.txt @queuewriter\n"))
 	repoURL := "/api/v1/repos/" + repo.ID
 	native := d.loreURL + "/" + repo.Native
 	home := filepath.Join(t.TempDir(), "owner")
@@ -96,6 +98,21 @@ func TestOfficialLoreQueuedProtectedMergeAfterRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
+
+	code, body = d.owner.request(t, http.MethodPatch, repoURL+"/pull-settings", map[string]bool{"require_code_owner_approval": true})
+	if code != http.StatusOK {
+		t.Fatalf("enable pinned Code Owner rule: %d %s", code, body)
+	}
+	read(d.owner, "POST", path, pins, http.StatusConflict)
+	review := uuid.NewString()
+	if _, err = db.Exec(`INSERT INTO pull_request_discussion(id,pull_request_id,author_id,body,kind,verdict,head_revision,occurred_at)
+	VALUES(?,?,?,'Pinned owner approves','review','approve',?,?)`, review, pull.ID, writerID, base, time.Now().UTC().Format(time.RFC3339Nano)); err != nil {
+		t.Fatal(err)
+	}
+	read(d.owner, "POST", path, pins, http.StatusConflict)
+	if _, err = db.Exec("UPDATE pull_request_discussion SET head_revision=? WHERE id=?", head, review); err != nil {
+		t.Fatal(err)
+	}
 
 	// Prevent claims while the first browser request disconnects and SourceLab
 	// restarts, making the durable queue prerequisite deterministic.
