@@ -38,7 +38,6 @@ require (
 	github.com/tinylib/msgp v1.6.4 // indirect
 	github.com/x448/float16 v0.8.4 // indirect
 	github.com/yosida95/uritemplate/v3 v3.0.2 // indirect
-	go.yaml.in/yaml/v3 v3.0.5 // indirect
 	golang.org/x/sync v0.25.0 // indirect
 	golang.org/x/time v0.15.0 // indirect
 	google.golang.org/protobuf v1.36.12 // indirect
@@ -74,6 +73,7 @@ require (
 	github.com/prometheus/client_golang v1.25.0
 	github.com/sourcegraph/go-diff v0.11.0
 	github.com/ulikunitz/xz v0.5.18
+	go.yaml.in/yaml/v3 v3.0.5
 	golang.org/x/crypto v0.60.0
 	golang.org/x/oauth2 v0.37.0
 	golang.org/x/sys v0.50.0
