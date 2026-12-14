@@ -26,6 +26,7 @@ func (s *Server) ciRunnerClaimsPaused() bool {
 
 func (s *Server) registerCIQueue(mux *http.ServeMux) {
 	s.registerCIPool(mux)
+	s.registerCIPipelineSchedule(mux)
 	mux.HandleFunc("POST "+CIWorkerPath, s.ciWorker)
 	mux.HandleFunc("PUT "+CIWorkerPath+"/{job_id}/output/{kind}", s.ciUploadJobOutput)
 	const base = "/api/v1/repos/{repo_id}/ci-runners"
@@ -443,6 +444,9 @@ func (s *Server) runCIObserver(ctx context.Context) {
 			nextGC = time.Now().Add(time.Minute)
 		}
 		s.scanCI(op)
+		cancel()
+		op, cancel = context.WithTimeout(ctx, 8*time.Second)
+		s.scanCIPipelineSchedule(op, time.Now().Unix())
 		cancel()
 	}
 }

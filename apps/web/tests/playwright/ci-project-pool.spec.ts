@@ -74,6 +74,21 @@ for (const { width, theme } of [{ width: 390, theme: 'dark' }, { width: 1440, th
       ...run, ...(parallelRequested ? { parallel: true, executor: 'docker' } : {}), state: runState, runner_id: runState === 'success' ? runner.id : undefined,
       attempts: runState === 'success' ? 1 : 0, finished_at: runState === 'success' ? run.created_at + 30 : 0,
     }] : [] } }));
+    let scheduled = false;
+    const pendingSchedule = { branch_id: b.id, interval_minutes: 30, next_at: run.created_at + 1800, last_at: 0 };
+    await page.route(`${api}/ci-pipeline-schedule`, (route) => {
+      const request = route.request();
+      if (request.method() === 'GET') return route.fulfill({ contentType: 'application/json', body: JSON.stringify(scheduled ? pendingSchedule : null) });
+      expect(request.headers()['x-csrf-token']).toBe(csrf);
+      if (request.method() === 'PUT') {
+        expect(request.postDataJSON()).toEqual({ branch_id: b.id, interval_minutes: 30 });
+        scheduled = true;
+        return route.fulfill({ json: pendingSchedule });
+      }
+      expect(request.method()).toBe('DELETE');
+      scheduled = false;
+      return route.fulfill({ status: 204 });
+    });
     await page.route(`${api}/ci-pipelines`, (route) => {
       const req = route.request();
       expect(req.headers()['x-csrf-token']).toBe(csrf);
@@ -140,6 +155,18 @@ for (const { width, theme } of [{ width: 390, theme: 'dark' }, { width: 1440, th
     if (width === 390) await mobileMenu.click();
     await navigation.getByRole('link', { name: 'Pipelines', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Pipelines', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Manage pipeline schedule' }).click();
+    const schedule = page.getByRole('region', { name: 'Pipeline schedule' });
+    await schedule.getByLabel('Scheduled branch').selectOption(b.id);
+    await schedule.getByLabel('Interval in minutes').fill('30');
+    await schedule.getByRole('button', { name: 'Save schedule' }).click();
+    await expect(schedule.getByRole('status')).toHaveText('Pipeline schedule saved.');
+    await expect(schedule.getByText('Next run:', { exact: false })).toBeVisible();
+    expect(scheduled).toBe(true);
+    await schedule.getByRole('button', { name: 'Remove schedule' }).click();
+    await expect(schedule.getByRole('status')).toHaveText('Pipeline schedule removed. Existing runs are unchanged.');
+    expect(scheduled).toBe(false);
+    await page.getByRole('button', { name: 'Hide pipeline schedule' }).click();
     const dispatchNotice = page.getByText('New runner assignments are paused by instance policy.', { exact: false });
     await expect(dispatchNotice).toBeVisible();
     dispatchPaused = false;
