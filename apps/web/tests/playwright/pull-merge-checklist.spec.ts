@@ -62,7 +62,9 @@ for (const [width, colorScheme] of [[390, 'dark'], [1440, 'light']] as const) {
           { key: 'target_revision', status: 'failed', detail: 'The target moved.' },
           { key: 'approvals', status: 'failed', detail: '0 of 2 required independent approvals.' },
           { key: 'change_requests', status: 'failed', detail: 'A participant requested changes.' },
-          { key: 'required_revision_checks', status: 'pending', detail: '0 of 1 required external checks passed. ci/build: not reported.' },
+          { key: 'required_revision_checks', ...(reads > 2
+            ? { status: 'failed', detail: '1 of 3 required external checks passed. ci/z-test: failed.' }
+            : { status: 'pending', detail: '0 of 1 required external checks passed. ci/build: not reported.' }) },
           { key: 'previous_attempt', status: 'pending', detail: 'A recorded attempt requires confirmation.' },
           { key: 'native_conflicts', status: 'not_checked', detail: 'Only checked during native merge preparation.' },
         ],
@@ -86,6 +88,10 @@ for (const [width, colorScheme] of [[390, 'dark'], [1440, 'light']] as const) {
     await expect(row('Required external checks')).toContainText('ci/build: not reported.');
     await expect(row('Required external checks')).toContainText('Pending');
     await expect(row('Previous merge attempt')).toContainText('Pending');
+    await page.getByRole('button', { name: 'Check merge status', exact: true }).click();
+    await expect(row('Required external checks')).toContainText('ci/z-test: failed.');
+    await expect(row('Required external checks')).toContainText('Blocked');
+    await expect(page.getByRole('button', { name: 'Merge pull request', exact: true })).toHaveCount(0);
     await expect(row('File conflicts')).toHaveCount(0);
     const conflict = page.getByRole('region', { name: 'Lore merge conflicts' });
     await expect(conflict.getByText('1 conflicted file')).toBeVisible();

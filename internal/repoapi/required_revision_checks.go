@@ -75,26 +75,28 @@ func (s *Server) revisionChecklistItem(ctx context.Context, repoID, revision str
 		return mergeCheck(key, checkPassed, "No external checks are required for web merges.")
 	}
 	passed := 0
-	var first requiredRevisionCheck
+	var blocker, blockerState, result string
 	for _, item := range list {
-		if item.State == "success" {
+		state, status := "not reported", checkPending
+		switch item.State {
+		case "success":
 			passed++
-		} else if first.Context == "" {
-			first = item
+			continue
+		case "pending", "running":
+			state = item.State
+		case "failure":
+			state, status = "failed", checkFailed
+		case "cancelled":
+			state, status = "cancelled", checkFailed
+		}
+		// Show a failure before an unfinished check, retaining the stable
+		// context order when blockers have the same severity.
+		if blocker == "" || (status == checkFailed && result != checkFailed) {
+			blocker, blockerState, result = item.Context, state, status
 		}
 	}
 	if passed == len(list) {
 		return mergeCheck(key, checkPassed, fmt.Sprintf("All %d required external checks passed for the pinned source revision.", passed))
 	}
-	state := "not reported"
-	result := checkPending
-	switch first.State {
-	case "pending", "running":
-		state = first.State
-	case "failure":
-		state, result = "failed", checkFailed
-	case "cancelled":
-		state, result = "cancelled", checkFailed
-	}
-	return mergeCheck(key, result, fmt.Sprintf("%d of %d required external checks passed. %s: %s.", passed, len(list), first.Context, state))
+	return mergeCheck(key, result, fmt.Sprintf("%d of %d required external checks passed. %s: %s.", passed, len(list), blocker, blockerState))
 }
