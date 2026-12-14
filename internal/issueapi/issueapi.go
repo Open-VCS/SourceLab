@@ -33,6 +33,7 @@ func Register(mux *http.ServeMux, db *sql.DB, userID func(*http.Request) (string
 	register(mux, st, userID)
 	registerIssueBoard(mux, st, userID)
 	registerTeamIssueBoard(mux, st, userID)
+	registerTeamProjectBoard(mux, st, userID)
 }
 
 func register(mux *http.ServeMux, st store, userID func(*http.Request) (string, error)) {

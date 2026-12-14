@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { chromium, expect } from '@playwright/test';
 
-const [origin, teamId, privateIssue] = process.argv.slice(2);
+const [origin, teamId, privateIssue, privateRepo] = process.argv.slice(2);
 const browser = await chromium.launch({
   args: ['--no-sandbox'],
   ...(process.env.SOURCELAB_TEST_CHROMIUM ? { executablePath: process.env.SOURCELAB_TEST_CHROMIUM } : {}),
@@ -62,6 +62,36 @@ try {
     await expect(privateLink).toHaveAttribute('href', `/issue-owner/private-board/issues/${privateIssue}`);
     await expect(board.getByText('issue-owner/issue-shelf')).toBeVisible();
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    await page.getByRole('button', { name: 'Project board', exact: true }).click();
+    const projectBoard = page.getByRole('region', { name: 'Team project board' });
+    await projectBoard.getByRole('searchbox', { name: 'Find a team issue' }).fill('Private team board issue');
+    await projectBoard.getByRole('button', { name: 'Search issues' }).click();
+    await projectBoard.getByRole('combobox', { name: 'Issue to add' }).selectOption({ label: 'private-board: Private team board issue' });
+    await projectBoard.getByRole('button', { name: 'Add card' }).click();
+    await expect(projectBoard.getByRole('region', { name: /^To do/ }).getByRole('link', { name: 'Private team board issue' })).toBeVisible();
+    await projectBoard.getByRole('combobox', { name: 'Move Private team board issue to column' }).selectOption('done');
+    await expect(projectBoard.getByRole('region', { name: /^Done/ }).getByRole('link', { name: 'Private team board issue' })).toBeVisible();
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    await projectBoard.getByRole('button', { name: 'Remove Private team board issue from project board' }).click();
+    await expect(projectBoard.getByRole('link', { name: 'Private team board issue' })).toHaveCount(0);
+    await projectBoard.getByRole('button', { name: 'Search issues' }).click();
+    await projectBoard.getByRole('combobox', { name: 'Issue to add' }).selectOption({ label: 'private-board: Private team board issue' });
+    await projectBoard.getByRole('button', { name: 'Add card' }).click();
+    await expect(projectBoard.getByRole('link', { name: 'Private team board issue' })).toBeVisible();
+    const csrf = (await page.context().cookies()).find(({ name }) => name === 'sourcelab_csrf')?.value;
+    assert.ok(csrf);
+    const feature = async (value) => page.request.patch(`${origin}/api/v1/repos/${privateRepo}`, {
+      headers: { Origin: origin, 'X-CSRF-Token': csrf }, data: { issues_enabled: value },
+    });
+    assert.equal((await feature(false)).status(), 200);
+    await page.reload();
+    await page.getByRole('button', { name: 'Project board', exact: true }).click();
+    await expect(projectBoard.getByRole('link', { name: 'Private team board issue' })).toHaveCount(0);
+    await projectBoard.getByRole('button', { name: 'Remove unavailable cards' }).click();
+    await expect(projectBoard.getByText('0 of 100 cards used.')).toBeVisible();
+    assert.equal((await feature(true)).status(), 200);
+    await page.getByRole('button', { name: 'Issue board', exact: true }).click();
+    await expect(privateLink).toBeVisible();
     await privateLink.click();
     await expect(page.getByRole('heading', { name: 'Private team board issue' })).toBeVisible();
     await page.goto(`${origin}/issue-owner/issue-shelf/issues/board`);

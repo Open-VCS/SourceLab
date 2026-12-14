@@ -464,6 +464,8 @@ func schemaModels() []any {
 		&issueModel{},
 		&IssueBoard{},
 		&IssueBoardCard{},
+		&TeamProjectBoard{},
+		&TeamProjectBoardCard{},
 		&issueCommentModel{},
 		&labelModel{},
 		&DefaultLabel{},

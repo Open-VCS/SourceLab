@@ -10,6 +10,7 @@
   import DashboardSubpage from './DashboardSubpage.svelte';
   import TeamMergeGovernance from './TeamMergeGovernance.svelte';
   import TeamIssueBoard from './TeamIssueBoard.svelte';
+  import TeamProjectBoard from './TeamProjectBoard.svelte';
   import AccessGroups from './AccessGroups.svelte';
   import RepositoryCreationPolicy from './RepositoryCreationPolicy.svelte';
 
@@ -24,7 +25,7 @@
   let teamNotice = $state('');
   let hasOwnedTeams = $state(false);
   let busy = $state(false);
-  let section = $state<'repositories' | 'board' | 'members' | 'teams' | 'creation' | 'webhooks' | 'governance'>('repositories');
+  let section = $state<'repositories' | 'board' | 'project-board' | 'members' | 'teams' | 'creation' | 'webhooks' | 'governance'>('repositories');
   let username = $state('');
   let role = $state<EditableTeamRole>('guest');
   let edits = $state<Record<string, EditableTeamRole>>({});
@@ -216,6 +217,7 @@
     <fieldset class="sections" aria-label="Team sections">
       <button type="button" aria-pressed={section === 'repositories'} onclick={() => { section = 'repositories'; }}>Repositories</button>
       <button type="button" aria-pressed={section === 'board'} onclick={() => { section = 'board'; }}>Issue board</button>
+      <button type="button" aria-pressed={section === 'project-board'} onclick={() => { section = 'project-board'; }}>Project board</button>
       <button type="button" aria-pressed={section === 'members'} onclick={() => { section = 'members'; }}>Members</button>
       {#if canManage || hasOwnedTeams}
         <button type="button" aria-pressed={section === 'teams'} onclick={() => { section = 'teams'; }}>Access groups</button>
@@ -230,6 +232,8 @@
       {@render children()}
     {:else if section === 'board'}
       {#key id}<TeamIssueBoard teamId={id} />{/key}
+    {:else if section === 'project-board'}
+      {#key id}<TeamProjectBoard teamId={id} />{/key}
     {:else if section === 'governance' && canManage}
       {#key id}<TeamMergeGovernance teamId={id} />{/key}
     {:else if section === 'webhooks' && canManage}
