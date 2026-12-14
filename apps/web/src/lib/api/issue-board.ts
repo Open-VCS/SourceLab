@@ -45,3 +45,30 @@ export type TeamIssueBoardPage = z.infer<typeof teamBoard>;
 export async function getTeamIssueBoard(team: string, page: number): Promise<TeamIssueBoardPage> {
   return teamBoard.parse(await requestJson(`/api/v1/teams/${encodeURIComponent(team)}/issue-board?page=${page}`, { cache: 'no-store' }));
 }
+
+const teamProjectBoardPath = (team: string) => `/api/v1/teams/${encodeURIComponent(team)}/project-board`;
+const teamProjectBoardCard = card.extend({ repository_owner: z.string(), repository_slug: z.string() });
+const teamProjectBoard = z.object({
+  revision: z.number().int().nonnegative(),
+  can_edit: z.boolean(),
+  limit: z.number().int().positive(),
+  unavailable: z.number().int().nonnegative(),
+  cards: z.array(teamProjectBoardCard),
+});
+const teamProjectIssue = teamProjectBoardCard.pick({ issue_id: true, title: true, repository_owner: true, repository_slug: true });
+export type TeamProjectBoard = z.infer<typeof teamProjectBoard>;
+export type TeamProjectIssue = z.infer<typeof teamProjectIssue>;
+export async function getTeamProjectBoard(team: string): Promise<TeamProjectBoard> {
+  return teamProjectBoard.parse(await requestJson(teamProjectBoardPath(team), { cache: 'no-store' }));
+}
+export async function searchTeamProjectIssues(team: string, query: string): Promise<TeamProjectIssue[]> {
+  const params = new URLSearchParams({ q: query });
+  return z.array(teamProjectIssue).parse(await requestJson(`${teamProjectBoardPath(team)}/issues?${params}`, { cache: 'no-store' }));
+}
+export async function editTeamProjectBoard(team: string, update: {
+  revision: number; operation: 'add' | 'move' | 'remove' | 'remove_unavailable'; issue_id?: string; lane?: BoardLane;
+}): Promise<TeamProjectBoard> {
+  return teamProjectBoard.parse(await requestJson(teamProjectBoardPath(team), {
+    method: 'PATCH', headers: mutationHeaders(), body: JSON.stringify(update),
+  }));
+}

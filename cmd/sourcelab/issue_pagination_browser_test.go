@@ -44,7 +44,7 @@ VALUES (?, ?, ?, 'Private team board issue', '', 'open', ?)`, privateIssue, seco
 VALUES (?, ?, ?, ?, '', 'open', ?)`, uuid.NewString(), repo, owner, fmt.Sprintf("Issue specimen %02d", i), created)
 	}
 
-	out, err := exec.CommandContext(t.Context(), "node", script, srv.URL, team, privateIssue).CombinedOutput()
+	out, err := exec.CommandContext(t.Context(), "node", script, srv.URL, team, privateIssue, secondRepo).CombinedOutput()
 	if err != nil {
 		t.Fatalf("real browser issue paging: %v\n%s", err, out)
 	}
