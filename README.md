@@ -49,7 +49,7 @@ The default image follows stable releases; opt in to `:dev` for rolling developm
 
 **Before exposing the instance to other machines**, follow the [deployment guide](Docs/DEPLOYMENT.md) to set the public HTTPS and native Lore URLs, configure trust, and publish the native endpoint. Native Lore uses TCP and UDP on port `41337` by default; an HTTP reverse proxy is not a replacement for native QUIC. See [Lore sign-in](Docs/LORE_INTEGRATION.md) for stock CLI and Desktop authentication.
 
-Want CI? Install [SourceLab Runner](https://github.com/Open-VCS/sourcelab-runner/blob/Dev/INSTALL.md) separately. Runner polls SourceLab over outbound HTTPS; it does not need an incoming webhook.
+Want CI? Install [SourceLab Runner](https://github.com/Open-VCS/sourcelab-runner/blob/main/INSTALL.md) separately. Runner polls SourceLab over outbound HTTPS; it does not need an incoming webhook.
 
 ## How it fits together
 
@@ -61,7 +61,7 @@ Want CI? Install [SourceLab Runner](https://github.com/Open-VCS/sourcelab-runner
 | --- | --- |
 | Deploy or upgrade SourceLab | [Deployment](Docs/DEPLOYMENT.md) · [Instance configuration](Docs/INSTANCE_CONFIGURATION.md) |
 | Connect native Lore clients | [Lore integration and authentication](Docs/LORE_INTEGRATION.md) · [Architecture](Docs/ARCHITECTURE.md) |
-| Run CI jobs | [Runner installation](https://github.com/Open-VCS/sourcelab-runner/blob/Dev/INSTALL.md) · [Kubernetes setup](https://github.com/Open-VCS/sourcelab-runner/blob/Dev/KUBERNETES-EXECUTOR-SETUP.md) |
+| Run CI jobs | [Runner installation](https://github.com/Open-VCS/sourcelab-runner/blob/main/INSTALL.md) · [Kubernetes setup](https://github.com/Open-VCS/sourcelab-runner/blob/main/KUBERNETES-EXECUTOR-SETUP.md) |
 | Set up mirrors or backups | [Mirror configuration](Docs/REPOSITORY_MIRROR_CONFIGURATION.md) · [Backup and restore](Docs/BACKUP_RESTORE.md) |
 
 Native Lore guarantees depend on the version pinned in [`config/lore.version`](config/lore.version). With Lore 0.15.0, access revocation applies to new sessions and calls; SourceLab cannot disconnect a QUIC session that is already open.
