@@ -152,7 +152,8 @@ func TestOfficialLoreQueuedProtectedMergeAfterRestart(t *testing.T) {
 		key           string
 		enable, reset any
 	}{
-		{instanceconfig.MinimumWebMergeApprovalsKey, 1, 0},
+		// The exact-head Code Owner approval above already satisfies a minimum of one.
+		{instanceconfig.MinimumWebMergeApprovalsKey, 2, 0},
 		{instanceconfig.RequiredWebMergeChecksKey, []string{"ci/instance-required"}, []string{}},
 	} {
 		t.Run(change.key, func(t *testing.T) {
