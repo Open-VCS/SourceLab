@@ -35,11 +35,9 @@ SourceLab gives [Lore](https://github.com/EpicGames/lore) a web home for browsin
 
 ## Get started
 
-For a fresh local evaluation with conventional Docker Compose (no user namespace remapping):
+For a fresh local evaluation with conventional Docker Compose (no user namespace remapping), download [docker-compose.yml](https://raw.githubusercontent.com/Open-VCS/SourceLab/stable/docker-compose.yml) into a new directory. Open a terminal in that directory and run:
 
 ```sh
-git clone https://github.com/Open-VCS/SourceLab.git
-cd SourceLab
 # Prepare a new, empty bind directory for the image's default user.
 sudo install -d -m 0750 -o 1000 -g 1000 ./data
 docker compose up -d
