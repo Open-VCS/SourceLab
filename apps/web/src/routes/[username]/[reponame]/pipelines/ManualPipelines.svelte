@@ -4,6 +4,7 @@
   import { fetchBranchCatalog, fetchBranchTip, type RepositoryBranch } from '$lib/api/lore';
   import { branchName } from '$lib/repositories/branches';
   import RunnerDispatchNotice from '$lib/ci/RunnerDispatchNotice.svelte';
+  import PipelineSchedule from '$lib/ci/PipelineSchedule.svelte';
   import SettingsSection from '../settings/SettingsSection.svelte';
   import CIPipelinePlan from '$lib/ci/CIPipelinePlan.svelte';
   import '$lib/ci/runner-controls.css';
@@ -18,6 +19,7 @@
   let tagsText = $state('');
   let executor = $state<RunnerExecutor | ''>('');
   let parallel = $state(false);
+  let scheduleOpen = $state(false);
   let pin = $state<{ branchId: string; revision: string }>();
   let branchError = $state('');
   let pinError = $state('');
@@ -73,6 +75,7 @@
     retrying = '';
     submitting = false;
     parallel = false;
+    scheduleOpen = false;
     cancelError = '';
     cancelNotice = '';
     void refreshRuns(id, controller.signal, '');
@@ -223,6 +226,17 @@
 
   const revisionHref = (item: ManualPipeline) => `${repoPath}?${new URLSearchParams({ branch: item.branch_id, revision: item.revision })}`;
 </script>
+
+{#if canRun}
+  <SettingsSection id="schedule-pipeline" title="Scheduled pipeline">
+    <div class="pool-content">
+      <button type="button" aria-expanded={scheduleOpen} onclick={() => { scheduleOpen = !scheduleOpen; }}>
+        {scheduleOpen ? 'Hide pipeline schedule' : 'Manage pipeline schedule'}
+      </button>
+    </div>
+    {#if scheduleOpen}<PipelineSchedule repositoryId={repoId} {branches} />{/if}
+  </SettingsSection>
+{/if}
 
 <SettingsSection id="run-pipeline" title="Run pipeline">
   <div class="pool-content">

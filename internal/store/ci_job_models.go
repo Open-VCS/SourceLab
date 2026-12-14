@@ -13,3 +13,5 @@ func ciSharedPoolRunnerModel() *cijob.SharedPoolRunner { return &cijob.SharedPoo
 func ciPoolShareGrantModel() *cijob.PoolShareGrant     { return &cijob.PoolShareGrant{} }
 
 func ciDAGRunModel() *cijob.DAGRun { return &cijob.DAGRun{} }
+
+func ciPipelineScheduleModel() *cijob.PipelineSchedule { return &cijob.PipelineSchedule{} }

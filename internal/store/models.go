@@ -448,6 +448,7 @@ func schemaModels() []any {
 		ciPoolShareGrantModel(),
 		ciPoolRunModel(),
 		ciDAGRunModel(),
+		ciPipelineScheduleModel(),
 		&civariable.Record{},
 		requiredRevisionCheckModel(),
 		teamRequiredRevisionCheckModel(),

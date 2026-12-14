@@ -385,23 +385,8 @@ func (s *Server) queueCIPoolRun(w http.ResponseWriter, r *http.Request, repo *re
 				return err
 			}
 		}
-		var count int64
-		if err := tx.orm.Model(&cijob.PoolRun{}).Where("repository_id=? AND dag_role<>?", repo.ID, ciDAGJob).Count(&count).Error; err != nil {
+		if err := makeCIPoolQueueRoom(tx.orm, row.RepositoryID, row.RetryOf); err != nil {
 			return err
-		}
-		for count >= ciPoolMaxRuns {
-			var old cijob.PoolRun
-			e := tx.orm.Where("repository_id=? AND finished>0 AND id<>? AND dag_role<>?", repo.ID, row.RetryOf, ciDAGJob).Order("finished,id").Take(&old).Error
-			if errors.Is(e, gorm.ErrRecordNotFound) {
-				return &apiError{http.StatusConflict, "manual pipeline queue is full"}
-			}
-			if e != nil {
-				return e
-			}
-			if e = deleteCIPoolRun(tx.orm, old); e != nil {
-				return e
-			}
-			count--
 		}
 		if graph.ID != "" {
 			if err := tx.orm.Create(&graph).Error; err != nil {
@@ -415,6 +400,28 @@ func (s *Server) queueCIPoolRun(w http.ResponseWriter, r *http.Request, repo *re
 		return
 	}
 	writeJSON(w, status, ciPoolRunFrom(row))
+}
+
+func makeCIPoolQueueRoom(db *gorm.DB, repository, retryOf string) error {
+	var count int64
+	if err := db.Model(&cijob.PoolRun{}).Where("repository_id=? AND dag_role<>?", repository, ciDAGJob).Count(&count).Error; err != nil {
+		return err
+	}
+	for count >= ciPoolMaxRuns {
+		var old cijob.PoolRun
+		e := db.Where("repository_id=? AND finished>0 AND id<>? AND dag_role<>?", repository, retryOf, ciDAGJob).Order("finished,id").Take(&old).Error
+		if errors.Is(e, gorm.ErrRecordNotFound) {
+			return &apiError{http.StatusConflict, "manual pipeline queue is full"}
+		}
+		if e != nil {
+			return e
+		}
+		if e = deleteCIPoolRun(db, old); e != nil {
+			return e
+		}
+		count--
+	}
+	return nil
 }
 
 type ciPoolAction struct {

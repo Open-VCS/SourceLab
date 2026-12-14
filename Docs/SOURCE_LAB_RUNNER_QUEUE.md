@@ -124,6 +124,26 @@ jobs, dependencies and step counts without showing step arguments or running
 anything. This check applies to repository YAML mode; it does not verify
 operator-configured commands or guarantee runner availability.
 
+### Schedule recurring runs
+
+A repository administrator can use **Pipelines → Scheduled pipeline** to
+save one schedule per managed Lore repository. Select an active protected
+native branch and an interval from 15 minutes to seven days. The first
+run is due after one interval. Each occurrence verifies the branch is still
+protected and queues its exact current revision using an eligible existing
+runner; it does not track a moving tip during checkout. Schedule creation,
+removal and evaluations are audited as the same repository administrator.
+Losing repository administration or branch protection prevents new runs.
+The same configuration can be managed at
+`/api/v1/repos/{repo_id}/ci-pipeline-schedule`.
+
+After downtime a schedule coalesces missed occurrences rather than
+backfilling every interval. An outstanding scheduled run also absorbs the
+next occurrence. The current schedule is independent of queued or completed
+runs: removing it stops future scheduling, but does not cancel them.
+Read-only mode and the instance pause for new runner assignments both defer
+scheduling. Scheduled runs use the existing serial pipeline path.
+
 ### Example: check SourceLab itself
 
 For a trial against a disposable SourceLab mirror, add this

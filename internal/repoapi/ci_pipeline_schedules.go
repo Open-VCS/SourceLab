@@ -1,0 +1,221 @@
+package repoapi
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/Open-VCS/SourceLab/internal/cijob"
+	"github.com/Open-VCS/SourceLab/internal/revisionstatus"
+	"github.com/google/uuid"
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+)
+
+const ciScheduleLeaseSeconds = 45
+
+func (s *Server) registerCIPipelineSchedule(mux *http.ServeMux) {
+	const route = "/api/v1/repos/{repo_id}/ci-pipeline-schedule"
+	mux.HandleFunc("GET "+route, s.readCIPipelineSchedule)
+	mux.HandleFunc("PUT "+route, s.saveCIPipelineSchedule)
+	mux.HandleFunc("DELETE "+route, s.removeCIPipelineSchedule)
+}
+
+func (s *Server) readCIPipelineSchedule(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "private, no-store")
+	repo, _, ok := s.loadAdminRepository(w, r)
+	if !ok {
+		return
+	}
+	if !s.validStatusRepository(repo) {
+		fail(w, r, http.StatusConflict, "schedules require an active managed Lore repository")
+		return
+	}
+	var schedule cijob.PipelineSchedule
+	err := statusDB(s.orm, r.Context()).Where("repository_id=? AND native_id=?", repo.ID, *repo.LoreRepositoryID).Take(&schedule).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		writeJSON(w, http.StatusOK, nil)
+		return
+	}
+	if err != nil {
+		statusMutationError(w, r, err, "could not read pipeline schedule")
+		return
+	}
+	writeJSON(w, http.StatusOK, schedule)
+}
+
+func (s *Server) saveCIPipelineSchedule(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "private, no-store")
+	repo, actor, ok := s.loadAdminRepository(w, r)
+	if !ok {
+		return
+	}
+	if !s.validStatusRepository(repo) {
+		fail(w, r, http.StatusConflict, "schedules require an active managed Lore repository")
+		return
+	}
+	var in struct {
+		Branch          string `json:"branch_id"`
+		IntervalMinutes int    `json:"interval_minutes"`
+	}
+	if !decodeStatusRequest(w, r, &in) {
+		return
+	}
+	if !fullMergeHash(in.Branch, 32) || in.Branch != strings.ToLower(in.Branch) || !cijob.ValidPipelineInterval(in.IntervalMinutes) {
+		fail(w, r, http.StatusUnprocessableEntity, "choose an exact native branch and an interval between 15 and 10080 minutes")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
+	defer cancel()
+	if _, err := s.resolveScheduledRevision(ctx, repo, actor, in.Branch); err != nil {
+		statusMutationError(w, r, err, "could not verify the protected native branch")
+		return
+	}
+	row := cijob.PipelineSchedule{RepositoryID: repo.ID, NativeID: *repo.LoreRepositoryID, ActorID: actor, Branch: in.Branch, IntervalMinutes: in.IntervalMinutes, NextAt: time.Now().Unix() + int64(in.IntervalMinutes)*60}
+	err := s.auditMutation(ctx, actor, repo.ID, "save_ci_pipeline_schedule", func(tx *Server) error {
+		if err := s.ciPoolScope(ctx, tx.orm, repo.ID, row.NativeID, actor, false); err != nil {
+			return ciPoolAdminError(err)
+		}
+		// Replacement invalidates any in-flight observation from before the
+		// edit. Identical requests preserve the existing clock and result.
+		var prior cijob.PipelineSchedule
+		err := tx.orm.Where("repository_id=?", repo.ID).Take(&prior).Error
+		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+			return err
+		}
+		if err == nil && prior.NativeID == row.NativeID && prior.ActorID == actor && prior.Branch == row.Branch && prior.IntervalMinutes == row.IntervalMinutes {
+			row = prior
+			return errAuditNoChange
+		}
+		if err == nil && prior.NativeID == row.NativeID {
+			row.LastAt, row.LastRun, row.LastResult = prior.LastAt, prior.LastRun, prior.LastResult
+		}
+		return tx.orm.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "repository_id"}}, UpdateAll: true}).Create(&row).Error
+	})
+	if err != nil {
+		statusMutationError(w, r, err, "could not save pipeline schedule")
+		return
+	}
+	writeJSON(w, http.StatusOK, row)
+}
+
+func (s *Server) removeCIPipelineSchedule(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "private, no-store")
+	repo, actor, ok := s.loadAdminRepository(w, r)
+	if !ok {
+		return
+	}
+	err := s.auditMutation(r.Context(), actor, repo.ID, "remove_ci_pipeline_schedule", func(tx *Server) error {
+		result := tx.orm.Where("repository_id=?", repo.ID).Delete(&cijob.PipelineSchedule{})
+		if result.Error == nil && result.RowsAffected == 0 {
+			return errAuditNoChange
+		}
+		return result.Error
+	})
+	if err != nil {
+		statusMutationError(w, r, err, "could not remove pipeline schedule")
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) resolveScheduledRevision(ctx context.Context, repo *repository, actor, branch string) (string, error) {
+	select {
+	case statusVerificationSlots <- struct{}{}:
+		defer func() { <-statusVerificationSlots }()
+	default:
+		return "", &apiError{http.StatusTooManyRequests, "Lore verification is busy"}
+	}
+	revision, err := s.ciNativeTip(ctx, repo, actor, branch)
+	if err != nil || !fullMergeHash(revision, 64) || revision != strings.ToLower(revision) {
+		return "", &apiError{http.StatusUnprocessableEntity, "could not verify an active native branch with a revision"}
+	}
+	protected, err := s.verifyCIVariablePin(ctx, repo, actor, branch, revision)
+	if err != nil || !protected {
+		return "", &apiError{http.StatusUnprocessableEntity, "choose a protected native branch with a verified current revision"}
+	}
+	return revision, nil
+}
+
+func (s *Server) scanCIPipelineSchedule(ctx context.Context, now int64) {
+	if s.ciRunnerClaimsPaused() {
+		return
+	}
+	db := statusDB(s.orm, ctx)
+	var row cijob.PipelineSchedule
+	if db.Where("next_at<=? AND lease_until<=?", now, now).Order("next_at,repository_id").Take(&row).Error != nil {
+		return
+	}
+	lease := uuid.NewString()
+	claim := db.Model(&cijob.PipelineSchedule{}).Where("repository_id=? AND next_at=? AND lease_until<=?", row.RepositoryID, row.NextAt, now).
+		Updates(map[string]any{"lease": lease, "lease_until": now + ciScheduleLeaseSeconds})
+	if claim.Error != nil || claim.RowsAffected != 1 {
+		return
+	}
+	repo, _, err := s.checkStatusScope(ctx, db, revisionstatus.Credential{RepositoryID: row.RepositoryID, ActorID: row.ActorID}, false)
+	if err != nil || repo == nil || *repo.LoreRepositoryID != row.NativeID {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			_ = db.Where("repository_id=? AND lease=?", row.RepositoryID, lease).Delete(&cijob.PipelineSchedule{}).Error
+		} else if errors.Is(err, errStatusScope) || err == nil {
+			s.advanceUnavailableSchedule(ctx, row, lease, now, "administrator_unavailable")
+		}
+		return
+	}
+	revision, err := s.resolveScheduledRevision(ctx, repo, row.ActorID, row.Branch)
+	if err != nil {
+		var problem *apiError
+		if errors.As(err, &problem) && problem.status == http.StatusUnprocessableEntity {
+			s.advanceUnavailableSchedule(ctx, row, lease, now, "branch_unavailable")
+		}
+		return
+	}
+	run := cijob.PoolRun{ID: uuid.NewString(), RepositoryID: row.RepositoryID, NativeID: row.NativeID, ActorID: row.ActorID, Branch: row.Branch, Revision: revision,
+		State: "queued", Created: now, ProtectedVariablePin: true}
+	_ = s.auditMutation(ctx, row.ActorID, row.RepositoryID, "evaluate_ci_pipeline_schedule", func(tx *Server) error {
+		if s.ciRunnerClaimsPaused() {
+			return errAuditNoChange
+		}
+		if err := s.ciPoolScope(ctx, tx.orm, row.RepositoryID, row.NativeID, row.ActorID, false); err != nil {
+			return err
+		}
+		// Claim and queue are fenced by an atomic schedule update. Rollback
+		// preserves the due occurrence if insertion or audit fails.
+		moved := scheduleAdvance(tx.orm, row, lease, now, run.ID, "queued")
+		if moved.Error != nil {
+			return moved.Error
+		}
+		if moved.RowsAffected != 1 {
+			return errAuditNoChange
+		}
+		if row.LastRun != "" {
+			var running int64
+			if err := tx.orm.Model(&cijob.PoolRun{}).Where("id=? AND repository_id=? AND finished=0", row.LastRun, row.RepositoryID).Count(&running).Error; err != nil {
+				return err
+			}
+			if running != 0 {
+				return tx.orm.Model(&cijob.PipelineSchedule{}).Where("repository_id=?", row.RepositoryID).
+					Updates(map[string]any{"last_run": row.LastRun, "last_result": "already_queued"}).Error
+			}
+		}
+		if err := makeCIPoolQueueRoom(tx.orm, run.RepositoryID, ""); err != nil {
+			var problem *apiError
+			if errors.As(err, &problem) && problem.status == http.StatusConflict {
+				return tx.orm.Model(&cijob.PipelineSchedule{}).Where("repository_id=?", row.RepositoryID).
+					Updates(map[string]any{"last_run": "", "last_result": "queue_full"}).Error
+			}
+			return err
+		}
+		return tx.orm.Create(&run).Error
+	})
+}
+
+func scheduleAdvance(db *gorm.DB, row cijob.PipelineSchedule, lease string, now int64, run, result string) *gorm.DB {
+	return db.Model(&cijob.PipelineSchedule{}).Where("repository_id=? AND lease=? AND next_at=? AND lease_until>?", row.RepositoryID, lease, row.NextAt, now).
+		Updates(map[string]any{"next_at": row.NextAfter(now), "lease": "", "lease_until": 0, "last_at": now, "last_run": run, "last_result": result})
+}
+
+func (s *Server) advanceUnavailableSchedule(ctx context.Context, row cijob.PipelineSchedule, lease string, now int64, result string) {
+	_ = scheduleAdvance(statusDB(s.orm, ctx), row, lease, now, row.LastRun, result).Error
+}
