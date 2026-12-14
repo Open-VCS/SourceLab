@@ -965,6 +965,71 @@ s3_session_token = ''
 # Sensitive: prefer an environment variable or a mounted secret file.
 s3_session_token_file = ''
 
+[ci_artifacts]
+# Private, pre-provisioned S3-compatible bucket for new named CI job artifacts. Empty disables the S3 backend.
+# Default: ''. Restart required: yes.
+# Supported: 3–63 lowercase letters, digits and hyphens, or empty; no dots.
+# Environment: SOURCELAB_CI_ARTIFACT_S3_BUCKET.
+s3_bucket = ''
+
+# Private object prefix reserved exclusively for short-lived SourceLab CI artifacts in this database.
+# Default: ''. Restart required: yes.
+# Supported: Safe nonempty slash-separated path segments; no trailing slash.
+# Environment: SOURCELAB_CI_ARTIFACT_S3_PREFIX.
+s3_prefix = ''
+
+# Signing region for the configured bucket.
+# Default: 'us-east-1'. Restart required: yes.
+# Environment: SOURCELAB_CI_ARTIFACT_S3_REGION.
+s3_region = 'us-east-1'
+
+# Optional custom S3-compatible HTTPS origin. Empty uses the AWS endpoint for the selected region.
+# Default: ''. Restart required: yes.
+# Supported: HTTPS origin without userinfo, path, query, or fragment.
+# Environment: SOURCELAB_CI_ARTIFACT_S3_ENDPOINT.
+s3_endpoint = ''
+
+# Use origin/bucket/object rather than bucket.origin/object. Enable if the provider requires it.
+# Default: false. Restart required: yes.
+# Environment: SOURCELAB_CI_ARTIFACT_S3_PATH_STYLE.
+s3_path_style = false
+
+# Prefix-scoped credential identifier. Prefer a mounted secret file.
+# Default: ''. Restart required: yes.
+# Sensitive: prefer an environment variable or a mounted secret file.
+# Mounted secret file setting: ci_artifacts.s3_access_key_file.
+# Environment: SOURCELAB_CI_ARTIFACT_S3_ACCESS_KEY.
+s3_access_key = ''
+
+# Mounted file containing the S3 access key ID.
+# Default: ''. Restart required: yes.
+# Sensitive: prefer an environment variable or a mounted secret file.
+s3_access_key_file = ''
+
+# Prefix-scoped signing secret. Prefer a mounted secret file.
+# Default: ''. Restart required: yes.
+# Sensitive: prefer an environment variable or a mounted secret file.
+# Mounted secret file setting: ci_artifacts.s3_secret_key_file.
+# Environment: SOURCELAB_CI_ARTIFACT_S3_SECRET_KEY.
+s3_secret_key = ''
+
+# Mounted file containing the S3 signing secret.
+# Default: ''. Restart required: yes.
+# Sensitive: prefer an environment variable or a mounted secret file.
+s3_secret_key_file = ''
+
+# Optional session token for temporary credentials. Configure credential rotation before expiry.
+# Default: ''. Restart required: yes.
+# Sensitive: prefer an environment variable or a mounted secret file.
+# Mounted secret file setting: ci_artifacts.s3_session_token_file.
+# Environment: SOURCELAB_CI_ARTIFACT_S3_SESSION_TOKEN.
+s3_session_token = ''
+
+# Mounted file containing an optional S3 session token.
+# Default: ''. Restart required: yes.
+# Sensitive: prefer an environment variable or a mounted secret file.
+s3_session_token_file = ''
+
 [registry]
 # Public HTTPS origin of the independently hosted Distribution service. Empty disables registry authentication.
 # Default: ''. Restart required: yes.
