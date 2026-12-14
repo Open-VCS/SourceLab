@@ -563,6 +563,7 @@ const openAPISpecJSON = `{
           "can_write": { "type": "boolean" },
           "can_admin": { "type": "boolean" },
           "can_create_issue": { "type": "boolean" },
+          "issue_creation_restriction": { "type": "string", "description": "Optional reason an instance policy prevents new issue submissions." },
           "archived": { "type": "boolean" },
           "issues_enabled": { "type": "boolean" },
           "pulls_enabled": { "type": "boolean" }
@@ -634,19 +635,21 @@ const openAPISpecJSON = `{
         "type": "object",
         "required": ["key", "status", "detail"],
         "properties": {
-          "key": { "type": "string", "enum": ["pull_state", "source_revision", "target_revision", "approvals", "change_requests", "required_revision_checks", "previous_attempt", "native_conflicts"] },
+          "key": { "type": "string", "enum": ["pull_state", "source_revision", "target_revision", "approvals", "change_requests", "review_discussions", "required_revision_checks", "previous_attempt", "native_conflicts"] },
           "status": { "type": "string", "enum": ["passed", "failed", "unavailable", "not_checked", "pending"] },
           "detail": { "type": "string" }
         }
       },
       "RepositoryPullSettings": {
         "type": "object",
-        "required": ["pulls_enabled", "minimum_approvals", "invalidate_approvals_on_source_refresh", "merge_message_template", "required_check_contexts", "required_check_policy", "require_merge_head_revision", "merge_head_revision_policy"],
+        "required": ["pulls_enabled", "minimum_approvals", "invalidate_approvals_on_source_refresh", "merge_message_template", "required_check_contexts", "required_check_policy", "require_merge_head_revision", "merge_head_revision_policy", "require_resolved_merge_threads", "merge_discussion_policy"],
         "additionalProperties": false,
         "properties": {
           "invalidate_approvals_on_source_refresh": { "type": "boolean", "default": true },
           "require_merge_head_revision": { "type": "boolean", "default": false, "description": "Repository requirement; false inherits the parent scopes." },
           "approval_policy": { "type": "object", "required": ["instance", "team", "effective"], "properties": { "instance": {"type":"integer"}, "team": {"type":"integer"}, "effective": {"type":"integer"} } },
+          "require_resolved_merge_threads": { "type": "boolean", "default": false, "description": "Repository requirement; false inherits the parent scopes." },
+          "merge_discussion_policy": { "type": "object", "required": ["instance", "team", "effective"], "properties": { "instance": {"type":"boolean"}, "team": {"type":"boolean"}, "effective": {"type":"boolean"} } },
           "merge_head_revision_policy": { "type": "object", "required": ["instance", "team", "effective"], "properties": { "instance": {"type":"boolean"}, "team": {"type":"boolean"}, "effective": {"type":"boolean"} } },
           "pulls_enabled": { "type": "boolean", "default": true },
           "minimum_approvals": { "type": "integer", "minimum": 0, "maximum": 20, "default": 0, "description": "Number of distinct current participants (other than the author) who must approve a SourceLab web merge." },
@@ -669,6 +672,7 @@ const openAPISpecJSON = `{
         "additionalProperties": false,
         "properties": {
           "invalidate_approvals_on_source_refresh": { "type": "boolean" },
+          "require_resolved_merge_threads": { "type": "boolean", "description": "Require resolved inline discussions. False removes the repository rule without overriding a parent." },
           "require_merge_head_revision": { "type": "boolean", "description": "Require an exact reviewed source revision; false removes the repository requirement without overriding a parent." },
           "pulls_enabled": { "type": "boolean", "default": true },
           "minimum_approvals": { "type": "integer", "minimum": 0, "maximum": 20, "default": 0, "description": "Number of distinct current participants (other than the author) who must approve a SourceLab web merge." },
@@ -717,7 +721,7 @@ const openAPISpecJSON = `{
             }
           },
           "default_branch_supported": { "type": "boolean", "description": "False because stock Lore v0.15.0 exposes no supported default-branch API." },
-          "managed_deletion_allowed": { "type": "boolean", "description": "False when instance policy pauses deletion through SourceLab. Does not alter native Lore policy." }
+          "managed_deletion_allowed": { "type": "boolean", "description": "False when instance policy pauses deletion through SourceLab or the instance is read-only." }
         }
       },
       "RepositoryTransfer": {
@@ -2970,7 +2974,7 @@ const openAPISpecJSON = `{
       "get": {
         "tags": ["projects"],
         "summary": "List projects where the caller can create repositories",
-        "description": "Includes only projects in teams where the caller is a maintainer or owner. If the caller has no projects, the personal default project is created.",
+        "description": "Includes ordinary projects where the caller is a maintainer or owner and governed projects where the caller has a named creation grant. Only callers permitted by instance policy may load destinations or initialize a first personal project.",
         "operationId": "listRepositoryDestinations",
         "responses": {
           "200": { "description": "Available destinations.", "content": { "application/json": { "schema": { "type": "array", "items": {
@@ -2984,6 +2988,7 @@ const openAPISpecJSON = `{
             ]
           } } } } },
           "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "403": { "description": "Instance policy does not permit this caller to create repositories.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "500": { "description": "Internal error.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
         }
       }
@@ -3959,7 +3964,7 @@ const openAPISpecJSON = `{
         "tags": ["issues"],
         "summary": "Create an issue",
         "operationId": "createIssue",
-        "description": "Creates an issue and any supplied labels, assignees and milestone atomically. Setting relations requires repository write permission. Archived repositories do not accept new issues.",
+        "description": "Creates an issue and any supplied labels, assignees and milestone atomically. Setting relations requires repository write permission. Archived repositories do not accept new issues. The instance-wide intake policy can also pause new issues without disabling the repository issue feature.",
         "parameters": [ { "$ref": "#/components/parameters/RepoID" }, { "$ref": "#/components/parameters/CSRFToken" } ],
         "requestBody": {
           "required": true,
@@ -3970,6 +3975,7 @@ const openAPISpecJSON = `{
           "400": { "description": "Malformed body or missing field.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "409": { "description": "Issues are disabled for the repository or new issues are paused by instance policy.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "422": { "description": "Invalid repository ID or title.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
         }
       }

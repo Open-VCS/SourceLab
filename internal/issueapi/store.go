@@ -16,9 +16,10 @@ import (
 )
 
 var (
-	errNotFound       = errors.New("not found")
-	errForbidden      = errors.New("insufficient permissions")
-	errIssuesDisabled = errors.New("issues are disabled")
+	errNotFound        = errors.New("not found")
+	errForbidden       = errors.New("insufficient permissions")
+	errIssuesDisabled  = errors.New("issues are disabled")
+	errNewIssuesPaused = errors.New("new issues are paused")
 )
 
 // permission models the team-role permissions that gate issue and
@@ -166,8 +167,9 @@ func (pullRequestRow) TableName() string { return "pull_requests" }
 var _ store = (*sqlStore)(nil)
 
 type sqlStore struct {
-	db  *sql.DB
-	orm *gorm.DB
+	db                  *sql.DB
+	orm                 *gorm.DB
+	newIssueRestriction func() string
 }
 
 func newSQLStore(db *sql.DB) *sqlStore {
@@ -494,6 +496,11 @@ func (s *sqlStore) createIssue(ctx context.Context, repositoryID, authorID, titl
 		CreatedAt:    storedTime(time.Now().UTC()),
 	}
 	err = s.orm.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if s.newIssueRestriction != nil {
+			if reason := s.newIssueRestriction(); reason != "" {
+				return fmt.Errorf("%w: %s", errNewIssuesPaused, reason)
+			}
+		}
 		if err := tx.Create(&row).Error; err != nil {
 			return err
 		}

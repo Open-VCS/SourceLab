@@ -19,7 +19,9 @@ func (s *Server) runMergeQueue(ctx context.Context, warning func()) {
 	lastWarning := time.Time{}
 	nextCleanup := time.Time{}
 	// Do not log SQL with private repository, actor, or revision identifiers.
-	worker := Server{orm: s.orm.Session(&gorm.Session{Logger: logger.Discard}), lore: s.lore, tokens: s.tokens, root: s.root, remote: s.remote}
+	// Retain the authoritative live instance policy when using the restricted
+	// worker view. A snapshot here would miss policy changes before publication.
+	worker := Server{orm: s.orm.Session(&gorm.Session{Logger: logger.Discard}), lore: s.lore, tokens: s.tokens, root: s.root, remote: s.remote, configuration: s.configuration}
 	timer := time.NewTimer(0)
 	defer timer.Stop()
 	for {

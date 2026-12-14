@@ -134,6 +134,10 @@ func TestOfficialLoreProjectRunnerPool(t *testing.T) {
 		t.Fatal("legacy registration no longer works")
 	}
 	expect(legacy, repoapi.CIPoolWorkerPath, claim, 401)
+	admin(http.MethodPut, "/ci-concurrency", map[string]int{"max_active": 1}, 200)
+	if code, _ := outsider.request(t, http.MethodPut, path+"/ci-concurrency", map[string]int{"max_active": 0}); code != 403 && code != 404 {
+		t.Fatalf("outsider can remove repository cap: HTTP %d", code)
+	}
 
 	results := make([]machineResult, len(workers))
 	var wg sync.WaitGroup
@@ -174,6 +178,7 @@ func TestOfficialLoreProjectRunnerPool(t *testing.T) {
 	expect(next, repoapi.CIPoolWorkerPath, update("heartbeat", a, ""), 409)
 	expect(other, repoapi.CIPoolWorkerPath, update("finish", a, "success"), 409)
 	expect(winner, repoapi.CIPoolWorkerPath, update("heartbeat", a, ""), 204)
+	expect(legacy, repoapi.CIWorkerPath, claim, 204) // legacy branch jobs cannot bypass the live pool lease
 	db, err := store.Open(t.Context(), "sqlite:"+d.dbPath)
 	if err != nil {
 		t.Fatal(err)

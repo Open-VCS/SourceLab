@@ -26,6 +26,7 @@
   let projectId = $state('');
   const selectedProject = $derived(destinations.find((item) => item.id === projectId));
   let destinationState = $state<'loading' | 'ready' | 'error'>('loading');
+  let destinationError = $state('');
   let retry = $state(0);
 
   $effect(() => {
@@ -36,6 +37,7 @@
 
   const loadDestinations = async (requested: string | null | undefined, signal: AbortSignal): Promise<void> => {
     destinationState = 'loading';
+    destinationError = '';
     try {
       const projects = await fetchRepositoryDestinations(signal);
       if (signal.aborted) return;
@@ -43,14 +45,17 @@
       projectId = requested ? projects.find((project) => project.id === requested)?.id ?? '' :
         projects.find((project) => project.personal_default)?.id ?? projects[0]?.id ?? '';
       destinationState = 'ready';
-    } catch {
-      if (!signal.aborted) destinationState = 'error';
+    } catch (cause: unknown) {
+      if (!signal.aborted) {
+        destinationError = cause instanceof Error ? cause.message : '';
+        destinationState = 'error';
+      }
     }
   };
 
   $effect(() => {
     void retry;
-    if (!authState.isAuthenticated || !instanceInfo.canCreateRepository) return;
+    if (!authState.isAuthenticated || !instanceInfo.ready || !instanceInfo.canCreateRepository) return;
     const controller = new AbortController();
     void loadDestinations(data?.project, controller.signal);
     return () => controller.abort();
@@ -82,7 +87,7 @@
   <title>Create a new repository — SourceLab</title>
 </svelte:head>
 
-{#if authState.status === 'loading'}
+{#if authState.status === 'loading' || !instanceInfo.ready}
   <div class="loading">Loading…</div>
 {:else if authState.isAuthenticated}
   <main class="create-page">
@@ -94,7 +99,9 @@
     </header>
 
     {#if !instanceInfo.canCreateRepository}
-      <p role="status">Only instance administrators can create repositories on this instance.</p>
+      <p role="status">{instanceInfo.readOnly
+        ? 'This SourceLab instance is read-only. New repositories cannot be created.'
+        : 'Only instance administrators can create repositories on this instance.'}</p>
       <a class="button button--secondary" href="/dashboard">Back to Your work</a>
     {:else}
     <form class="create-form" onsubmit={(event) => { event.preventDefault(); void handleSubmit(); }}>
@@ -119,7 +126,7 @@
             </select>
           </label>
           {#if destinationState === 'error'}
-            <p class="form-error" role="alert">Could not load projects.</p>
+            <p class="form-error" role="alert">Could not load projects.{destinationError ? ` ${destinationError}` : ''}</p>
             <button type="button" class="button button--secondary" onclick={() => { retry += 1; }}>Retry loading projects</button>
           {:else if destinationState === 'ready' && !destinations.length}
             <p class="field-help" role="status">You need an eligible project: team Maintainer or Owner access, or a named creation grant through an access group in a governed project.</p>

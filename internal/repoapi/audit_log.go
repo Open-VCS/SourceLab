@@ -2,6 +2,7 @@ package repoapi
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"net/http"
 	"net/url"
@@ -91,12 +92,12 @@ func (s *Server) repositoryAuditLog(w http.ResponseWriter, r *http.Request) {
 // auditMutation commits an admin mutation and its minimal audit event as one
 // SQL transaction. A failure appending the event rolls the change back.
 // Request validation and any native interaction must happen before calling it.
-func (s *Server) auditMutation(ctx context.Context, actor, repoID, action string, mutate func(*Server) error) error {
+func (s *Server) auditMutation(ctx context.Context, actor, repoID, action string, mutate func(*Server) error, options ...*sql.TxOptions) error {
 	return s.auditRepositoryMutation(ctx, actor, repoID, action,
-		func(tx *Server, repo *repository) (bool, error) { return tx.canAdmin(ctx, repo, actor) }, mutate)
+		func(tx *Server, repo *repository) (bool, error) { return tx.canAdmin(ctx, repo, actor) }, mutate, options...)
 }
 
-func (s *Server) auditRepositoryMutation(ctx context.Context, actor, repoID, action string, authorize func(*Server, *repository) (bool, error), mutate func(*Server) error) error {
+func (s *Server) auditRepositoryMutation(ctx context.Context, actor, repoID, action string, authorize func(*Server, *repository) (bool, error), mutate func(*Server) error, options ...*sql.TxOptions) error {
 	// GORM can interpolate attempted update values in its default error log.
 	// Keep the audit trail and its companion process line payload-free.
 	db := s.orm.WithContext(ctx).Session(&gorm.Session{Logger: logger.Default.LogMode(logger.Silent)})
@@ -124,7 +125,7 @@ func (s *Server) auditRepositoryMutation(ctx context.Context, actor, repoID, act
 			return err
 		}
 		return appendRepositoryAudit(tx, actor, repoID, action)
-	})
+	}, options...)
 	if errors.Is(err, errAuditNoChange) {
 		return nil
 	}

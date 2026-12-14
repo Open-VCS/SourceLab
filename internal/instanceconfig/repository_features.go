@@ -24,3 +24,14 @@ func (m *Manager) AllowManagedRepositoryDeletion() bool {
 	}
 	return true
 }
+
+const AllowNewIssuesKey = "repositories.allow_new_issues"
+
+// NewIssueRestriction reports only the administrator's instance-wide intake
+// policy. Repository visibility, feature state and actor permissions still apply.
+func (m *Manager) NewIssueRestriction() string {
+	if m != nil && m.Value(AllowNewIssuesKey) == false {
+		return "An instance administrator has paused new issues. Existing issues remain available."
+	}
+	return ""
+}

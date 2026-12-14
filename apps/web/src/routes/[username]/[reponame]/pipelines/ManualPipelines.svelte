@@ -4,8 +4,10 @@
   import { fetchBranchCatalog, fetchBranchTip, type RepositoryBranch } from '$lib/api/lore';
   import { branchName } from '$lib/repositories/branches';
   import RunnerDispatchNotice from '$lib/ci/RunnerDispatchNotice.svelte';
+  import PipelineSchedule from '$lib/ci/PipelineSchedule.svelte';
   import SettingsSection from '../settings/SettingsSection.svelte';
   import CIPipelinePlan from '$lib/ci/CIPipelinePlan.svelte';
+  import PipelineJobs from '$lib/ci/PipelineJobs.svelte';
   import '$lib/ci/runner-controls.css';
 
   let { repoId, repoPath, canRun }: { repoId: string; repoPath: string; canRun: boolean } = $props();
@@ -18,6 +20,7 @@
   let tagsText = $state('');
   let executor = $state<RunnerExecutor | ''>('');
   let parallel = $state(false);
+  let scheduleOpen = $state(false);
   let pin = $state<{ branchId: string; revision: string }>();
   let branchError = $state('');
   let pinError = $state('');
@@ -26,6 +29,7 @@
   let cancelError = $state('');
   let cancelNotice = $state('');
   let confirming = $state('');
+  let openJobs = $state('');
   let cancelling = $state('');
   let retrying = $state('');
   let notice = $state('');
@@ -69,10 +73,12 @@
     dispatchPaused = false;
     older = undefined;
     confirming = '';
+    openJobs = '';
     cancelling = '';
     retrying = '';
     submitting = false;
     parallel = false;
+    scheduleOpen = false;
     cancelError = '';
     cancelNotice = '';
     void refreshRuns(id, controller.signal, '');
@@ -133,6 +139,7 @@
     rows = [];
     older = undefined;
     confirming = '';
+    openJobs = '';
     cancelError = '';
     cancelNotice = '';
     historyCursors = cursors;
@@ -224,6 +231,17 @@
   const revisionHref = (item: ManualPipeline) => `${repoPath}?${new URLSearchParams({ branch: item.branch_id, revision: item.revision })}`;
 </script>
 
+{#if canRun}
+  <SettingsSection id="schedule-pipeline" title="Scheduled pipeline">
+    <div class="pool-content">
+      <button type="button" aria-expanded={scheduleOpen} onclick={() => { scheduleOpen = !scheduleOpen; }}>
+        {scheduleOpen ? 'Hide pipeline schedule' : 'Manage pipeline schedule'}
+      </button>
+    </div>
+    {#if scheduleOpen}<PipelineSchedule repositoryId={repoId} {branches} />{/if}
+  </SettingsSection>
+{/if}
+
 <SettingsSection id="run-pipeline" title="Run pipeline">
   <div class="pool-content">
     <p>Queue a run at the selected Lore revision. An eligible <a href={runnerHref}>runner</a> can claim the run when it polls.</p>
@@ -287,9 +305,17 @@
               {#if item.executor}<span class="pool-detail">Executor: {executorLabels[item.executor]}</span>{/if}
               {#if item.retry_of}<span class="pool-detail">Retry of <code title={item.retry_of}>{item.retry_of.slice(0, 8)}</code></span>{/if}
               {#if item.finished_at}<span class="pool-detail">Finished {date.format(new Date(item.finished_at * 1000))}</span>{/if}
+              {#if item.parallel && openJobs === item.id}
+                <PipelineJobs repositoryId={repoId} runId={item.id} active={item.state === 'queued' || item.state === 'running'} />
+              {/if}
             </div>
             <div class="pool-actions">
               <span class={`pool-state pool-state--${item.state}`}>{states[item.state]}</span>
+              {#if item.parallel}
+                <button type="button" aria-expanded={openJobs === item.id} onclick={() => { openJobs = openJobs === item.id ? '' : item.id; }}>
+                  {openJobs === item.id ? 'Hide jobs' : 'View jobs'}
+                </button>
+              {/if}
               {#if item.state === 'queued' || item.state === 'running'}
                 {#if confirming === item.id}
                   <button type="button" disabled={mutating} onclick={() => void cancel(item)}>

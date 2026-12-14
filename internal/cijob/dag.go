@@ -45,9 +45,10 @@ func (DAGRun) TableName() string { return "ci_pipeline_dag_runs" }
 
 // DAGJobSpec is scheduling metadata for a job in a validated immutable plan.
 type DAGJobSpec struct {
-	Name  string   `json:"name"`
-	Stage int      `json:"stage"`
-	Needs []string `json:"needs,omitempty"`
+	Name      string   `json:"name"`
+	Stage     int      `json:"stage"`
+	StageName string   `json:"stage_name,omitempty"`
+	Needs     []string `json:"needs,omitempty"`
 }
 
 type dagJob struct {
@@ -83,7 +84,7 @@ func NewDAGRun(id, repository, nativeID, branch, revision, planSHA256 string, sp
 	}
 	byName := make(map[string]DAGJobSpec, len(specs))
 	for _, j := range specs {
-		if _, duplicate := byName[j.Name]; duplicate || !dagJobName.MatchString(j.Name) || j.Stage < 0 || j.Stage >= maxDAGStages {
+		if _, duplicate := byName[j.Name]; duplicate || !dagJobName.MatchString(j.Name) || j.Stage < 0 || j.Stage >= maxDAGStages || j.StageName != "" && !dagJobName.MatchString(j.StageName) {
 			return DAGRun{}, errInvalidDAG
 		}
 		byName[j.Name] = j
@@ -338,4 +339,37 @@ func (run DAGRun) ExecutionState(now int64) (string, error) {
 	default:
 		return "success", nil
 	}
+}
+
+// DAGJobState is safe to return to an authorised repository observer. Internal
+// assignments, worker identities, lease credentials and commands are absent.
+type DAGJobState struct {
+	DAGJobSpec
+	State    string `json:"state"`
+	Attempts int    `json:"attempts"`
+}
+
+// JobStates returns the ordered graph and observed state without mutating leases.
+// An expired attempt can be retried and is therefore shown as queued until
+// the dispatch loop decides it exhausted its retries.
+func (run DAGRun) JobStates(now int64) ([]DAGJobState, error) {
+	var jobs []dagJob
+	if err := json.Unmarshal([]byte(run.JobsJSON), &jobs); err != nil || len(jobs) == 0 || len(jobs) > maxDAGJobs {
+		return nil, errors.New("could not read persisted pipeline jobs")
+	}
+	result := make([]DAGJobState, 0, len(jobs))
+	for _, job := range jobs {
+		state := job.State
+		switch state {
+		case "running":
+			if job.Until <= now {
+				state = "queued"
+			}
+		case "queued", "passed", "failed", "skipped", "cancelled":
+		default:
+			return nil, errors.New("invalid persisted pipeline job state")
+		}
+		result = append(result, DAGJobState{DAGJobSpec: job.DAGJobSpec, State: state, Attempts: job.Attempts})
+	}
+	return result, nil
 }

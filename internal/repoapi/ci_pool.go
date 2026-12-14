@@ -73,6 +73,7 @@ func ciPoolRunFrom(run cijob.PoolRun) ciPoolRunView {
 
 func (s *Server) registerCIPool(mux *http.ServeMux) {
 	mux.HandleFunc("POST "+CIPoolWorkerPath, s.dispatchCIPoolWorker)
+	mux.HandleFunc("PUT "+CIPoolWorkerPath+"/{job_id}/output/{kind}", s.ciUploadDAGOutput)
 	if s.issueRunnerCheckoutToken != nil {
 		s.registerCISharedAdministration(mux)
 		s.registerCIVariables(mux)
@@ -88,6 +89,8 @@ func (s *Server) registerCIPool(mux *http.ServeMux) {
 	mux.HandleFunc("POST "+run, s.createCIPoolRun)
 	mux.HandleFunc("POST "+run+"/{run_id}/cancel", s.cancelCIPoolRun)
 	mux.HandleFunc("POST "+run+"/{run_id}/retry", s.retryCIPoolRun)
+	mux.HandleFunc("GET "+run+"/{run_id}/jobs", s.listCIPoolDAGJobs)
+	mux.HandleFunc("GET "+run+"/{run_id}/jobs/{job_name}/output/{kind}", s.ciReadDAGOutput)
 }
 
 func (s *Server) ciPoolScope(ctx context.Context, db *gorm.DB, repoID, nativeID, actor string, lock bool) error {
@@ -385,23 +388,8 @@ func (s *Server) queueCIPoolRun(w http.ResponseWriter, r *http.Request, repo *re
 				return err
 			}
 		}
-		var count int64
-		if err := tx.orm.Model(&cijob.PoolRun{}).Where("repository_id=? AND dag_role<>?", repo.ID, ciDAGJob).Count(&count).Error; err != nil {
+		if err := makeCIPoolQueueRoom(tx.orm, row.RepositoryID, row.RetryOf); err != nil {
 			return err
-		}
-		for count >= ciPoolMaxRuns {
-			var old cijob.PoolRun
-			e := tx.orm.Where("repository_id=? AND finished>0 AND id<>? AND dag_role<>?", repo.ID, row.RetryOf, ciDAGJob).Order("finished,id").Take(&old).Error
-			if errors.Is(e, gorm.ErrRecordNotFound) {
-				return &apiError{http.StatusConflict, "manual pipeline queue is full"}
-			}
-			if e != nil {
-				return e
-			}
-			if e = deleteCIPoolRun(tx.orm, old); e != nil {
-				return e
-			}
-			count--
 		}
 		if graph.ID != "" {
 			if err := tx.orm.Create(&graph).Error; err != nil {
@@ -415,6 +403,28 @@ func (s *Server) queueCIPoolRun(w http.ResponseWriter, r *http.Request, repo *re
 		return
 	}
 	writeJSON(w, status, ciPoolRunFrom(row))
+}
+
+func makeCIPoolQueueRoom(db *gorm.DB, repository, retryOf string) error {
+	var count int64
+	if err := db.Model(&cijob.PoolRun{}).Where("repository_id=? AND dag_role<>?", repository, ciDAGJob).Count(&count).Error; err != nil {
+		return err
+	}
+	for count >= ciPoolMaxRuns {
+		var old cijob.PoolRun
+		e := db.Where("repository_id=? AND finished>0 AND id<>? AND dag_role<>?", repository, retryOf, ciDAGJob).Order("finished,id").Take(&old).Error
+		if errors.Is(e, gorm.ErrRecordNotFound) {
+			return &apiError{http.StatusConflict, "manual pipeline queue is full"}
+		}
+		if e != nil {
+			return e
+		}
+		if e = deleteCIPoolRun(db, old); e != nil {
+			return e
+		}
+		count--
+	}
+	return nil
 }
 
 type ciPoolAction struct {
@@ -508,11 +518,11 @@ func (s *Server) ciPoolWorker(w http.ResponseWriter, r *http.Request) {
 				return nil
 			}
 			var err error
-			assigned, err = claimCIPoolRun(tx, worker, now)
+			assigned, err = s.claimCIPoolRun(ctx, tx, worker, now)
 			return err
 		}
 		return mutateCIPoolLease(tx, worker, in, now)
-	})
+	}, cijob.RepositoryAdmissionOptions(db, in.Action == "claim")...)
 	if errors.Is(err, errStatusScope) || errors.Is(err, gorm.ErrRecordNotFound) {
 		deny()
 		return
@@ -535,7 +545,14 @@ func (s *Server) ciPoolWorker(w http.ResponseWriter, r *http.Request) {
 	}{assigned.ID, assigned.Lease, assigned.RepositoryID, assigned.NativeID, assigned.Branch, assigned.Revision})
 }
 
-func claimCIPoolRun(tx *gorm.DB, worker cijob.PoolRunner, now int64) (cijob.PoolRun, error) {
+func (s *Server) claimCIPoolRun(ctx context.Context, tx *gorm.DB, worker cijob.PoolRunner, now int64) (cijob.PoolRun, error) {
+	available, err := cijob.RepositoryHasCapacity(tx, worker.RepositoryID, now)
+	if err != nil || !available || s.ciRunnerClaimsPaused() {
+		return cijob.PoolRun{}, err
+	}
+	if err := s.ciPoolScope(ctx, tx, worker.RepositoryID, worker.NativeID, worker.ActorID, false); err != nil {
+		return cijob.PoolRun{}, err
+	}
 	var running int64
 	if err := tx.Model(&cijob.PoolRun{}).Where("runner_id=? AND repository_id=? AND finished=0 AND lease_until>?", worker.ID, worker.RepositoryID, now).Count(&running).Error; err != nil || running != 0 {
 		return cijob.PoolRun{}, err

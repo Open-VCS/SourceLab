@@ -20,6 +20,7 @@
   let original = $state<PullSettings>();
   const repositoryId = $derived(repository?.id ?? '');
   let pullsEnabled = $state(true);
+  let requireResolvedDiscussions = $state(false);
   let requireHeadRevision = $state(false);
   let minimumApprovals = $state<number | undefined>(0);
   let invalidateApprovals = $state(true);
@@ -34,7 +35,7 @@
   const valid = $derived(minimumApprovals !== undefined && Number.isInteger(minimumApprovals) && minimumApprovals >= 0 && minimumApprovals <= 20 && checksValid);
 
   const changed = $derived(original !== undefined && (
-    requireHeadRevision !== original.require_merge_head_revision || pullsEnabled !== original.pulls_enabled || minimumApprovals !== original.minimum_approvals ||
+    requireHeadRevision !== original.require_merge_head_revision || requireResolvedDiscussions !== original.require_resolved_merge_threads || pullsEnabled !== original.pulls_enabled || minimumApprovals !== original.minimum_approvals ||
     invalidateApprovals !== original.invalidate_approvals_on_source_refresh || template !== original.merge_message_template || checkNames.join('\n') !== original.required_check_contexts.join('\n')
   ));
 
@@ -57,6 +58,7 @@
       pullsEnabled = settings.pulls_enabled;
       minimumApprovals = settings.minimum_approvals;
       requireHeadRevision = settings.require_merge_head_revision;
+      requireResolvedDiscussions = settings.require_resolved_merge_threads;
       invalidateApprovals = settings.invalidate_approvals_on_source_refresh;
       template = settings.merge_message_template;
       requiredChecks = settings.required_check_contexts.join('\n');
@@ -80,6 +82,7 @@
     try {
       const changes: PullSettingsChanges = {};
       if (pullsEnabled !== previous.pulls_enabled) changes.pulls_enabled = pullsEnabled;
+      if (requireResolvedDiscussions !== previous.require_resolved_merge_threads) changes.require_resolved_merge_threads = requireResolvedDiscussions;
       if (requireHeadRevision !== previous.require_merge_head_revision) changes.require_merge_head_revision = requireHeadRevision;
       if (minimumApprovals !== previous.minimum_approvals) changes.minimum_approvals = minimumApprovals;
       if (invalidateApprovals !== previous.invalidate_approvals_on_source_refresh) changes.invalidate_approvals_on_source_refresh = invalidateApprovals;
@@ -95,6 +98,7 @@
       original = settings;
       minimumApprovals = settings.minimum_approvals;
       requireHeadRevision = settings.require_merge_head_revision;
+      requireResolvedDiscussions = settings.require_resolved_merge_threads;
       invalidateApprovals = settings.invalidate_approvals_on_source_refresh;
       template = settings.merge_message_template;
       requiredChecks = settings.required_check_contexts.join('\n');
@@ -155,6 +159,13 @@
               Require the exact reviewed source revision for this repository
             </label>
             <p id="merge-head-revision-help">Uncheck to inherit. Instance: {original.merge_head_revision_policy.instance ? 'required' : 'optional'}; team: {original.merge_head_revision_policy.team ? 'required' : 'optional'}. <strong>Saved effective rule: {original.merge_head_revision_policy.effective ? 'required' : 'optional'}.</strong> A parent requirement cannot be turned off here.</p>
+          {/if}
+          {#if original?.merge_discussion_policy}
+            <label class="toggle">
+              <input type="checkbox" bind:checked={requireResolvedDiscussions} aria-describedby="merge-discussion-help" onchange={() => { saved = false; }} />
+              Require resolved review discussions for this repository
+            </label>
+            <p id="merge-discussion-help">Uncheck to inherit. Instance: {original.merge_discussion_policy.instance ? 'required' : 'optional'}; team: {original.merge_discussion_policy.team ? 'required' : 'optional'}. <strong>Saved effective discussion rule: {original.merge_discussion_policy.effective ? 'required' : 'optional'}.</strong> A parent requirement cannot be turned off here.</p>
           {/if}
           <label for="required-checks">Repository required external check contexts</label>
           <textarea id="required-checks" rows="4" maxlength="1800" aria-describedby="required-checks-help" aria-invalid={!checksValid} placeholder="ci/build" bind:value={requiredChecks} oninput={() => { saved = false; }}></textarea>

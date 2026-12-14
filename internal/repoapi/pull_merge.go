@@ -217,10 +217,10 @@ func (s *Server) inspectPullMerge(ctx context.Context, user string, repo *reposi
 		check.status = blockedMerge("Mark this draft pull request ready for review before merging.")
 		return check, nil
 	}
-	var changes bool
+	var changes, discussionsPassed bool
 	var approved, required int
-	if err := s.orm.WithContext(ctx).Raw("SELECT "+mergeBlockingReviews+", "+mergeApprovalCount+", "+mergeApprovalsRequired+
-		" FROM pull_requests WHERE id = ?", pull.ID).Row().Scan(&changes, &approved, &required); err != nil {
+	if err := s.orm.WithContext(ctx).Raw("SELECT "+mergeBlockingReviews+", "+mergeApprovalCount+", "+mergeApprovalsRequired+", "+mergeDiscussionPolicy+
+		" FROM pull_requests WHERE id = ?", s.instanceRequiresResolvedDiscussions(), pull.ID).Row().Scan(&changes, &approved, &required, &discussionsPassed); err != nil {
 		return check, err
 	}
 	if changes {
@@ -230,6 +230,10 @@ func (s *Server) inspectPullMerge(ctx context.Context, user string, repo *reposi
 	required = max(required, s.instanceApprovalFloor())
 	if approved < required {
 		check.status = blockedMerge(fmt.Sprintf("Independent approvals required: %d of %d received.", approved, required))
+		return check, nil
+	}
+	if !discussionsPassed {
+		check.status = blockedMerge(unresolvedMergeDiscussionDetail)
 		return check, nil
 	}
 	external := s.revisionChecklistItem(ctx, repo.ID, pull.HeadRevision)
@@ -426,8 +430,8 @@ func (s *Server) mergePull(w http.ResponseWriter, r *http.Request) {
 		claim := s.orm.WithContext(ctx).Exec(`UPDATE pull_requests SET merge_revision = ?
 			WHERE id = ? AND repository_id = ? AND state = 'open' AND draft=FALSE AND COALESCE(merge_revision,'') = ''
 			AND base_revision = ? AND head_revision = ? AND source_branch_id = ? AND target_branch_id = ?
-			AND `+mergeRepoPermission+" AND "+mergeReviewPolicy+" AND "+mergeRevisionPolicy+queueFence,
-			append([]any{revision, pull.ID, repo.ID, pull.BaseRevision, pull.HeadRevision, pull.SourceBranchID, pull.TargetBranchID, user, s.instanceApprovalFloor()}, s.instanceRevisionCheckArgs()...)...)
+			AND `+mergeRepoPermission+" AND "+mergeReviewPolicy+" AND "+mergeDiscussionPolicy+" AND "+mergeRevisionPolicy+queueFence,
+			append([]any{revision, pull.ID, repo.ID, pull.BaseRevision, pull.HeadRevision, pull.SourceBranchID, pull.TargetBranchID, user}, s.instanceMergePolicyArgs()...)...)
 		if claim.Error != nil {
 			fail(w, r, 500, "unable to reserve the verified merge revision")
 			return
@@ -456,18 +460,22 @@ func (s *Server) mergePull(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 503, pendingMerge("Native Lore credential unavailable. No push was attempted.", pull.MergeRevision))
 		return
 	}
-	var allowed, revisionChecksPassed bool
+	var allowed, discussionsPassed, revisionChecksPassed bool
 	// This statement is the final publication authorization. All policies,
 	// including exact-pin checks, are evaluated in one DB snapshot. Nothing
 	// mutable is read before initiating the push after authorization.
-	err = s.orm.WithContext(ctx).Raw("SELECT "+mergeRepoPermission+" AND "+mergeReviewPolicy+", "+mergeRevisionPolicy+
+	err = s.orm.WithContext(ctx).Raw("SELECT "+mergeRepoPermission+" AND "+mergeReviewPolicy+", "+mergeDiscussionPolicy+", "+mergeRevisionPolicy+
 		" FROM pull_requests WHERE id = ? AND repository_id = ? AND state = 'open' AND draft=FALSE AND merge_revision = ? AND head_revision = ? AND base_revision = ? AND source_branch_id = ? AND target_branch_id = ?",
-		append(append([]any{user, s.instanceApprovalFloor()}, s.instanceRevisionCheckArgs()...), pull.ID, repo.ID, pull.MergeRevision, pull.HeadRevision, pull.BaseRevision, pull.SourceBranchID, pull.TargetBranchID)...).Row().Scan(&allowed, &revisionChecksPassed)
+		append(append([]any{user}, s.instanceMergePolicyArgs()...), pull.ID, repo.ID, pull.MergeRevision, pull.HeadRevision, pull.BaseRevision, pull.SourceBranchID, pull.TargetBranchID)...).Row().Scan(&allowed, &discussionsPassed, &revisionChecksPassed)
 	if err != nil || !allowed {
 		fail(w, r, 403, "repository access or reviews changed before the push")
 		return
 	}
 
+	if !discussionsPassed {
+		writeJSON(w, http.StatusConflict, blockedMerge(unresolvedMergeDiscussionDetail))
+		return
+	}
 	if !revisionChecksPassed {
 		writeJSON(w, http.StatusConflict, blockedMerge("Required external checks no longer pass for this source revision. No push was attempted."))
 		return

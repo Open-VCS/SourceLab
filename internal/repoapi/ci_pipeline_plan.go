@@ -146,7 +146,7 @@ func (p pinnedPipeline) newDAGRun(id, repository, nativeID, branch, revision str
 			stage = len(stageByName)
 			stageByName[job.Stage] = stage
 		}
-		specs = append(specs, cijob.DAGJobSpec{Name: job.Name, Stage: stage, Needs: job.Needs})
+		specs = append(specs, cijob.DAGJobSpec{Name: job.Name, Stage: stage, StageName: job.Stage, Needs: job.Needs})
 	}
 	return cijob.NewDAGRun(id, repository, nativeID, branch, revision, p.Digest, specs)
 }
