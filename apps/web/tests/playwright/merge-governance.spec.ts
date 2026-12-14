@@ -37,10 +37,12 @@ for (const [name, width, colorScheme] of [
       await page.goto(`/dashboard/directory?view=team&id=${org.id}`);
       await page.getByRole('button', { name: 'Merge policies' }).click();
       await page.getByLabel('Team approval minimum').fill('2');
+      await page.getByLabel('Team required external check contexts').fill('ci/team');
       await page.getByLabel('Require the exact reviewed source revision for this team').check();
       await expect(page.getByText('Unsaved changes')).toBeVisible();
       await page.getByRole('button', { name: 'Save policy' }).click();
       await expect(page.getByText('Effective team minimum: 2.')).toBeVisible();
+      await expect(page.getByText('Saved effective Team checks: ci/team.')).toBeVisible();
       await expect(page.getByText('Saved effective rule: required.')).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
       const denied = await outsider.request.put(`${orgPath}/merge-governance`, { headers: outsiderHeaders, data: { minimum_approvals: 0 } });
@@ -52,14 +54,20 @@ for (const [name, width, colorScheme] of [
       const repoPin = page.getByLabel('Require the exact reviewed source revision for this repository');
       await expect(repoPin).not.toBeChecked();
       await repoPin.check();
+      const repoChecks = page.getByLabel('Repository required external check contexts');
+      await repoChecks.fill('ci/repo');
       await page.getByLabel('Repository approval minimum').fill('3');
       await page.getByRole('button', { name: 'Save changes', exact: true }).click();
       await expect(page.getByText('Effective minimum: 3.')).toBeVisible();
+      const effectiveChecks = page.getByRole('region', { name: 'Effective external check policy' });
+      await expect(effectiveChecks.getByText('Saved effective checks: ci/repo, ci/team.')).toBeVisible();
+      await repoChecks.fill('');
       await repoPin.uncheck();
       await page.getByRole('button', { name: 'Use inherited minimum' }).click();
       await page.getByRole('button', { name: 'Save changes', exact: true }).click();
       await expect(page.getByText('Effective minimum: 2.')).toBeVisible();
       await expect(page.getByText('Saved effective rule: required.')).toBeVisible();
+      await expect(effectiveChecks.getByText('Saved effective checks: ci/team.')).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
     } finally {
       await owner.close();

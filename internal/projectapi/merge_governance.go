@@ -6,8 +6,10 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"slices"
 
 	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
+	"github.com/Open-VCS/SourceLab/internal/revisionstatus"
 	"github.com/Open-VCS/SourceLab/internal/teamcreation"
 	"gorm.io/gorm"
 )
@@ -21,12 +23,15 @@ type mergeGovernanceAPI struct {
 }
 
 type mergeGovernanceView struct {
-	RequireMergeHeadRevision           bool `json:"require_merge_head_revision"`
-	InstanceRequiresMergeHeadRevision  bool `json:"instance_requires_merge_head_revision"`
-	EffectiveRequiresMergeHeadRevision bool `json:"effective_requires_merge_head_revision"`
-	Minimum                            int  `json:"minimum_approvals"`
-	Instance                           int  `json:"instance_minimum_approvals"`
-	Effective                          int  `json:"effective_minimum_approvals"`
+	RequiredCheckContexts              []string `json:"required_check_contexts" gorm:"-"`
+	InstanceRequiredCheckContexts      []string `json:"instance_required_check_contexts" gorm:"-"`
+	EffectiveRequiredCheckContexts     []string `json:"effective_required_check_contexts" gorm:"-"`
+	RequireMergeHeadRevision           bool     `json:"require_merge_head_revision"`
+	InstanceRequiresMergeHeadRevision  bool     `json:"instance_requires_merge_head_revision"`
+	EffectiveRequiresMergeHeadRevision bool     `json:"effective_requires_merge_head_revision"`
+	Minimum                            int      `json:"minimum_approvals"`
+	Instance                           int      `json:"instance_minimum_approvals"`
+	Effective                          int      `json:"effective_minimum_approvals"`
 }
 
 func (a mergeGovernanceAPI) register(mux *http.ServeMux) {
@@ -47,15 +52,23 @@ func (a mergeGovernanceAPI) handle(w http.ResponseWriter, r *http.Request) {
 	db := a.db.WithContext(r.Context())
 	if r.Method == http.MethodPut {
 		var body struct {
-			RequireMergeHeadRevision *bool `json:"require_merge_head_revision"`
-			Minimum                  *int  `json:"minimum_approvals"`
+			RequiredCheckContexts    *[]string `json:"required_check_contexts"`
+			RequireMergeHeadRevision *bool     `json:"require_merge_head_revision"`
+			Minimum                  *int      `json:"minimum_approvals"`
 		}
-		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024))
+		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
 		dec.DisallowUnknownFields()
-		if dec.Decode(&body) != nil || !errors.Is(dec.Decode(new(any)), io.EOF) || (body.Minimum == nil && body.RequireMergeHeadRevision == nil) ||
+		if dec.Decode(&body) != nil || !errors.Is(dec.Decode(new(any)), io.EOF) || (body.Minimum == nil && body.RequireMergeHeadRevision == nil && body.RequiredCheckContexts == nil) ||
 			(body.Minimum != nil && (*body.Minimum < 0 || *body.Minimum > instanceconfig.MaxWebMergeApprovals)) {
 			writeError(w, errInvalidOperation("supply a merge policy change; minimum approvals must be an integer between 0 and 20"))
 			return
+		}
+		if body.RequiredCheckContexts != nil {
+			if err := revisionstatus.ValidateRequiredContexts(*body.RequiredCheckContexts); err != nil {
+				writeError(w, errInvalidOperation(err.Error()))
+				return
+			}
+			slices.Sort(*body.RequiredCheckContexts)
 		}
 		changed := false
 		err := db.Transaction(func(tx *gorm.DB) error {
@@ -73,13 +86,18 @@ func (a mergeGovernanceAPI) handle(w http.ResponseWriter, r *http.Request) {
 			if body.RequireMergeHeadRevision != nil && current.RequireMergeHeadRevision != *body.RequireMergeHeadRevision {
 				updates["require_merge_head_revision"] = *body.RequireMergeHeadRevision
 			}
-			if len(updates) == 0 {
-				return nil
+			if len(updates) > 0 {
+				if err := tx.Table("teams").Where("id=?", org).UpdateColumns(updates).Error; err != nil {
+					return err
+				}
+				changed = true
 			}
-			if err := tx.Table("teams").Where("id=?", org).UpdateColumns(updates).Error; err != nil {
-				return err
+			if body.RequiredCheckContexts != nil && !slices.Equal(current.RequiredCheckContexts, *body.RequiredCheckContexts) {
+				if err := replaceTeamRequiredRevisionChecks(tx, org, *body.RequiredCheckContexts); err != nil {
+					return err
+				}
+				changed = true
 			}
-			changed = true
 			return nil
 		})
 		if err != nil {
@@ -96,6 +114,8 @@ func (a mergeGovernanceAPI) handle(w http.ResponseWriter, r *http.Request) {
 		writeGovernanceError(w, err)
 		return
 	}
+	view.InstanceRequiredCheckContexts = revisionstatus.UnionRequiredContexts(instanceconfig.RequiredWebMergeChecks(a.config))
+	view.EffectiveRequiredCheckContexts = revisionstatus.UnionRequiredContexts(view.InstanceRequiredCheckContexts, view.RequiredCheckContexts)
 	view.Instance = instanceconfig.MinimumWebMergeApprovals(a.config)
 	view.Effective = max(view.Minimum, view.Instance)
 	view.InstanceRequiresMergeHeadRevision = instanceconfig.RequireMergeHeadRevision(a.config)
@@ -110,7 +130,27 @@ func readTeamMergeGovernance(db *gorm.DB, org, actor string) (mergeGovernanceVie
 		Joins("JOIN memberships m ON m.team_id=o.id AND m.user_id=? AND m.role='owner'", actor).
 		Joins("JOIN users u ON u.id=m.user_id AND u.suspended=FALSE").
 		Where("o.id=?", org).Take(&fields)
-	return fields, found.Error
+	if found.Error != nil {
+		return fields, found.Error
+	}
+	fields.RequiredCheckContexts = []string{}
+	err := db.Model(&revisionstatus.TeamRequiredCheck{}).Where("team_id=?", org).Order("status_context").
+		Pluck("status_context", &fields.RequiredCheckContexts).Error
+	return fields, err
+}
+
+func replaceTeamRequiredRevisionChecks(db *gorm.DB, id string, contexts []string) error {
+	if err := db.Where("team_id=?", id).Delete(&revisionstatus.TeamRequiredCheck{}).Error; err != nil {
+		return err
+	}
+	if len(contexts) == 0 {
+		return nil
+	}
+	rows := make([]revisionstatus.TeamRequiredCheck, 0, len(contexts))
+	for _, name := range contexts {
+		rows = append(rows, revisionstatus.TeamRequiredCheck{TeamID: id, Context: name})
+	}
+	return db.Create(&rows).Error
 }
 
 func writeGovernanceError(w http.ResponseWriter, err error) {

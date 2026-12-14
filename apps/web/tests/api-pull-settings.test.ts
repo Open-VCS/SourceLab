@@ -89,6 +89,9 @@ describe('team merge governance', () => {
       require_merge_head_revision: false,
       instance_requires_merge_head_revision: true,
       effective_requires_merge_head_revision: true,
+      required_check_contexts: [],
+      instance_required_check_contexts: ['ci/base'],
+      effective_required_check_contexts: ['ci/base'],
     };
     mockResponse(inherited);
     await expect(fetchTeamMergeGovernance(id)).resolves.toEqual(inherited);

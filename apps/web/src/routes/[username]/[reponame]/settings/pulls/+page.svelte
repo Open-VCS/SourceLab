@@ -9,6 +9,7 @@
   } from '$lib/api/pull-settings';
   import type { Repository } from '$lib/api/repos';
   import { authState } from '$lib/auth.svelte';
+  import { readCheckContexts, validCheckContexts } from '$lib/repositories/required-check-contexts';
   import { useRepositoryWorkspace } from '$lib/repositories/workspace.svelte';
 
   const workspace = useRepositoryWorkspace();
@@ -23,8 +24,8 @@
   let minimumApprovals = $state<number | undefined>(0);
   let invalidateApprovals = $state(true);
   let requiredChecks = $state('');
-  const checkNames = $derived(requiredChecks.split(/\r?\n/).map((value) => value.trim()).filter(Boolean).sort());
-  const checksValid = $derived(checkNames.length <= 20 && new Set(checkNames).size === checkNames.length && checkNames.every((name) => /^[a-z0-9][a-z0-9._/-]{0,79}$/.test(name) && !name.includes('//') && !name.endsWith('/')));
+  const checkNames = $derived(readCheckContexts(requiredChecks));
+  const checksValid = $derived(validCheckContexts(checkNames));
   let template = $state('');
   let loadError = $state('');
   let saveError = $state('');
@@ -155,12 +156,19 @@
             </label>
             <p id="merge-head-revision-help">Uncheck to inherit. Instance: {original.merge_head_revision_policy.instance ? 'required' : 'optional'}; team: {original.merge_head_revision_policy.team ? 'required' : 'optional'}. <strong>Saved effective rule: {original.merge_head_revision_policy.effective ? 'required' : 'optional'}.</strong> A parent requirement cannot be turned off here.</p>
           {/if}
-          <label for="required-checks">Required external check contexts</label>
+          <label for="required-checks">Repository required external check contexts</label>
           <textarea id="required-checks" rows="4" maxlength="1800" aria-describedby="required-checks-help" aria-invalid={!checksValid} placeholder="ci/build" bind:value={requiredChecks} oninput={() => { saved = false; }}></textarea>
           <div id="required-checks-help">
-            <p>Enter up to 20 unique lowercase context names, one per line. Every required context must report success for the pinned source revision. Leave blank to require none.</p>
+            <p>Enter up to 20 unique lowercase context names, one per line. Every required context must report success for the pinned source revision. Leave blank to inherit without adding repository checks.</p>
             <p>Create reporting credentials in <a href={`${settingsHref}/revision-status`}>Revision status settings</a>. Checks that have not reported yet block web merges.</p>
           </div>
+          {#if original?.required_check_policy}
+            <section class="check-policy" aria-label="Effective external check policy">
+              <p>Instance checks: {original.required_check_policy.instance.join(', ') || 'None'}.</p>
+              <p>Team checks: {original.required_check_policy.team.join(', ') || 'None'}.</p>
+              <p><strong>Saved effective checks: {original.required_check_policy.effective.join(', ') || 'None'}.</strong></p>
+            </section>
+          {/if}
           {#if !checksValid}<p class="error" role="alert">Use unique lowercase names of up to 80 characters: letters, numbers, periods, underscores, hyphens, and single slashes.</p>{/if}
 
         </div>
@@ -203,6 +211,7 @@
   .toggle { display: flex; align-items: center; gap: var(--space-2); width: fit-content; }
   .toggle input { width: 1.2rem; height: 1.2rem; margin: 0; accent-color: var(--color-signal-1); }
   textarea { width: 100%; font-family: var(--font-mono); resize: vertical; }
+  .check-policy { overflow-wrap: anywhere; }
   .variables { display: flex; flex-wrap: wrap; gap: var(--space-2); list-style: none; margin: var(--space-2) 0 0; padding: 0; }
   .variables li { min-width: 0; padding: var(--space-1) var(--space-2); border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-control); background: var(--color-surface-1); }
   code { font-family: var(--font-mono); overflow-wrap: anywhere; }

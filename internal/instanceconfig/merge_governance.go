@@ -1,5 +1,7 @@
 package instanceconfig
 
+import "github.com/Open-VCS/SourceLab/internal/revisionstatus"
+
 const (
 	MinimumWebMergeApprovalsKey = "repositories.minimum_web_merge_approvals"
 	MaxWebMergeApprovals        = 20
@@ -18,4 +20,18 @@ func MinimumWebMergeApprovals(manager *Manager) int {
 // RequireMergeHeadRevision reads the currently enforced instance policy.
 func RequireMergeHeadRevision(manager *Manager) bool {
 	return manager != nil && manager.Value(RequireMergeHeadRevisionKey) == true
+}
+
+const RequiredWebMergeChecksKey = "repositories.required_web_merge_checks"
+
+func RequiredWebMergeChecks(manager *Manager) []string {
+	if manager == nil {
+		return nil
+	}
+	contexts, _ := manager.Value(RequiredWebMergeChecksKey).([]string)
+	return contexts
+}
+
+func validateRequiredWebMergeChecks(value any) error {
+	return revisionstatus.ValidateRequiredContexts(value.([]string))
 }

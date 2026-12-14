@@ -1,12 +1,14 @@
 package repoapi
 
 import (
+	"encoding/json"
 	"errors"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
 	"github.com/Open-VCS/SourceLab/internal/mergejob"
 	"github.com/Open-VCS/SourceLab/internal/store"
 	"github.com/google/uuid"
@@ -21,6 +23,8 @@ func TestQueuedMergeFencesCancellationAndLatePolicyChanges(t *testing.T) {
 	}{
 		{"unchanged", "", true},
 		{"late teamNamespace approval floor", "UPDATE teams SET minimum_web_merge_approvals=1 WHERE id=?", false},
+		{"late Team required CI", "INSERT INTO team_required_revision_checks (team_id,status_context) VALUES (?,'ci/exact')", false},
+		{"late instance required CI", "", false},
 		{"late required CI", "INSERT INTO required_revision_checks (repository_id,status_context) VALUES (?,'ci/exact')", false},
 		{"actor suspended", "UPDATE users SET suspended=TRUE WHERE id=?", false},
 		{"draft", "UPDATE pull_requests SET draft=TRUE WHERE id=?", false},
@@ -48,7 +52,12 @@ func TestQueuedMergeFencesCancellationAndLatePolicyChanges(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			s := &Server{orm: orm}
+			t.Setenv("SOURCELAB_REQUIRED_WEB_MERGE_CHECKS", "")
+			config, err := instanceconfig.Open(filepath.Join(t.TempDir(), "sourcelab.toml"), instanceconfig.Options{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			s := &Server{orm: orm, configuration: config}
 			job := mergejob.Job{PullID: id, ID: uuid.NewString(), RepositoryID: repo, NativeID: resolved, ActorID: seed.OwnerID, Head: head, Base: base, SourceID: source, TargetID: target,
 				State: "preparing", Lease: uuid.NewString(), NextAt: time.Now().Add(time.Minute).Unix()}
 			if err = orm.Create(&job).Error; err != nil {
@@ -57,9 +66,14 @@ func TestQueuedMergeFencesCancellationAndLatePolicyChanges(t *testing.T) {
 			if !s.checkQueuedPolicies(t.Context(), job) {
 				t.Fatal("positive initial policy failed")
 			}
+			if tc.name == "late instance required CI" {
+				if _, err := config.Update(config.Snapshot().Revision, map[string]json.RawMessage{instanceconfig.RequiredWebMergeChecksKey: json.RawMessage(`["ci/exact"]`)}); err != nil {
+					t.Fatal(err)
+				}
+			}
 			if tc.change != "" {
 				key := repo
-				if tc.name == "late teamNamespace approval floor" {
+				if tc.name == "late teamNamespace approval floor" || tc.name == "late Team required CI" {
 					key = seed.TeamNamespaceID
 				}
 				if tc.name == "actor suspended" {

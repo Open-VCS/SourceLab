@@ -21,6 +21,11 @@ const pullSettingsSchema = z.object({
     effective: approvalMinimum,
   }).optional(),
   required_check_contexts: z.array(z.string()).max(20).default([]),
+  required_check_policy: z.object({
+    instance: z.array(z.string()).max(20),
+    team: z.array(z.string()).max(20),
+    effective: z.array(z.string()).max(60),
+  }).optional(),
   merge_message_template: z.string(),
 });
 
@@ -34,7 +39,7 @@ export const fetchPullSettings = async (
 ): Promise<PullSettings> =>
   pullSettingsSchema.parse(await requestJson(path(repositoryId)));
 
-export type PullSettingsChanges = Partial<Omit<PullSettings, 'approval_policy' | 'merge_head_revision_policy'>>;
+export type PullSettingsChanges = Partial<Omit<PullSettings, 'approval_policy' | 'merge_head_revision_policy' | 'required_check_policy'>>;
 
 export const savePullSettings = async (
   repositoryId: string,
@@ -52,6 +57,9 @@ const teamGovernanceSchema = z.object({
   minimum_approvals: approvalMinimum,
   instance_minimum_approvals: approvalMinimum,
   effective_minimum_approvals: approvalMinimum,
+  required_check_contexts: z.array(z.string()).max(20).default([]),
+  instance_required_check_contexts: z.array(z.string()).max(20).default([]),
+  effective_required_check_contexts: z.array(z.string()).max(40).default([]),
   require_merge_head_revision: z.boolean().default(false),
   instance_requires_merge_head_revision: z.boolean().default(false),
   effective_requires_merge_head_revision: z.boolean().default(false),
@@ -65,7 +73,7 @@ const teamPath = (id: string): string =>
 export const fetchTeamMergeGovernance = async (id: string): Promise<TeamMergeGovernance> =>
   teamGovernanceSchema.parse(await requestJson(teamPath(id)));
 
-export const saveTeamMergeGovernance = async (id: string, changes: Partial<Pick<TeamMergeGovernance, 'minimum_approvals' | 'require_merge_head_revision'>>): Promise<TeamMergeGovernance> =>
+export const saveTeamMergeGovernance = async (id: string, changes: Partial<Pick<TeamMergeGovernance, 'minimum_approvals' | 'require_merge_head_revision' | 'required_check_contexts'>>): Promise<TeamMergeGovernance> =>
   teamGovernanceSchema.parse(await requestJson(teamPath(id), {
     method: 'PUT',
     headers: mutationHeaders(),

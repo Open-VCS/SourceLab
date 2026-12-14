@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -31,6 +32,10 @@ func samePullSettings(got, want pullSettings) bool {
 		return false
 	}
 	got.MergeHeadRevisionPolicy = nil
+	if got.RequiredCheckPolicy == nil || !slices.Equal(got.RequiredCheckPolicy.Effective, want.RequiredCheckContexts) {
+		return false
+	}
+	got.RequiredCheckPolicy = nil
 	if len(got.RequiredCheckContexts) == 0 {
 		got.RequiredCheckContexts = nil
 	}

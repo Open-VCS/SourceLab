@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Open-VCS/SourceLab/internal/repositoryhook"
+	"github.com/Open-VCS/SourceLab/internal/revisionstatus"
 	"github.com/Open-VCS/SourceLab/internal/store"
 	"github.com/Open-VCS/SourceLab/internal/teamcreation"
 	"gorm.io/gorm"
@@ -183,6 +184,9 @@ func (s *sqlStore) DeleteTeamNamespace(ctx context.Context, id string) error {
 			return teamDeletionError(err)
 		}
 		if err := repositoryhook.DeleteTeamNamespace(tx, id); err != nil {
+			return err
+		}
+		if err := tx.Where("team_id=?", id).Delete(&revisionstatus.TeamRequiredCheck{}).Error; err != nil {
 			return err
 		}
 		res := tx.Where("id = ?", id).Delete(&teamNamespaceRow{})
