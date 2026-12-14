@@ -36,6 +36,20 @@ for (const width of [1440, 390]) {
     dispatchPaused = false;
     await page.getByRole('button', { name: 'Refresh jobs' }).click();
     await expect(dispatchNotice).toHaveCount(0);
+    await expect(page.getByText('first-page-job')).toBeVisible();
+
+    responseStatus = 503;
+    await page.getByRole('button', { name: 'Refresh jobs' }).click();
+    await expect(page.getByRole('alert')).toHaveText('Could not load the selected queue page.');
+    await expect(page.getByText('first-page-job')).toBeVisible();
+    const stale = page.getByText('Showing last successful snapshot, collected', { exact: false });
+    await expect(stale).toBeVisible();
+    await expect(stale.locator('time')).toHaveAttribute('datetime', '2026-12-12T03:00:00Z');
+    await expect(page.getByRole('button', { name: 'Next page' })).toBeDisabled();
+    responseStatus = 200;
+    await page.getByRole('button', { name: 'Try again' }).click();
+    await expect(stale).toHaveCount(0);
+    await expect(page.getByText('first-page-job')).toBeVisible();
     await page.getByRole('button', { name: 'Next page' }).click();
     await expect(page.getByText('older-ci-job')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Next page' })).toBeDisabled();
@@ -115,16 +129,22 @@ for (const width of [1440, 390]) {
     responseStatus = 503;
     await refreshJobs.click();
     await expect(page.getByRole('alert')).toHaveText('Could not load the selected queue page.');
+    await expect(page.getByText('older-ci-job')).toHaveCount(0);
+    await expect(stale).toHaveCount(0);
     responseStatus = 200;
     await page.getByRole('button', { name: 'Try again' }).click();
     await expect(page.getByText('first-page-job')).toBeVisible();
     await page.getByRole('button', { name: 'Next page' }).click();
     await expect(page.getByText('older-ci-job')).toBeVisible();
 
+    await page.getByRole('button', { name: 'Previous page' }).click();
+    await expect(page.getByText('first-page-job')).toBeVisible();
     responseStatus = width === 390 ? 401 : 403;
     await refreshJobs.click();
     await expect(page.getByRole('alert')).toHaveText('Access to background jobs was denied. Check your session or administrator access.');
     await expect(page.getByText('older-ci-job')).toHaveCount(0);
+    await expect(page.getByText('first-page-job')).toHaveCount(0);
+    await expect(stale).toHaveCount(0);
     await expect(page.getByRole('navigation', { name: 'Background jobs pages' })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0);
     await expect(page.getByLabel('Queue', { exact: true })).toHaveCount(0);

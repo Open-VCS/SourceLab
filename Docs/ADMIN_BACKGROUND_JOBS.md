@@ -4,7 +4,10 @@ Under **Administration → CI/CD → Jobs**, instance administrators can inspect
 durable CI pipeline runs, revision checks, web merges, repository mirrors,
 and webhook delivery records. Choose the queue, find a repository by name or
 enter an exact job, repository, or runner ID, and optionally filter by status.
-**Refresh jobs** reads a new snapshot from the durable queues.
+**Refresh jobs** reads a new snapshot from the durable queues. If refreshing
+the same queue, filters and page fails, the page shows the previous snapshot
+and is labelled with its original collection time. It is cleared if access
+is denied or the view changes.
 
 The snapshot is read-only and returns up to 25 entries. Most queues show the
 newest jobs; mirrors show the earliest scheduled runs first (disabled mirrors
