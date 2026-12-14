@@ -53,6 +53,18 @@ func newLFSHTTP(r GitHTTPSRemote, ep gitEndpoint) (*lfsHTTP, error) {
 	}
 	gitOrigin := origin(gitURL)
 	approved := map[string]bool{gitOrigin: true}
+	if r.LFSURL == "" {
+		// Provider defaults apply only to the exact hosted Git origin and its
+		// standard Batch endpoint. These are object action origins, not
+		// additional origins for the Git credential or arbitrary redirects.
+		switch gitOrigin {
+		case "github.com:443":
+			approved["github-cloud.githubusercontent.com:443"] = true
+			approved["github-cloud.s3.amazonaws.com:443"] = true
+		case "bitbucket.org:443":
+			approved["media-api.atlassian.io:443"] = true
+		}
+	}
 	for _, raw := range r.LFSAllowedOrigins {
 		u, err := httpsURL(raw)
 		if err != nil || u.Path != "" && u.Path != "/" {
