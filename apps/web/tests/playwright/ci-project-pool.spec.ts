@@ -89,8 +89,16 @@ for (const { width, theme } of [{ width: 390, theme: 'dark' }, { width: 1440, th
       expect(route.request().method()).toBe('GET');
       return route.fulfill({ json: { id: run.id, jobs: [
         { name: 'Build', stage: 0, stage_name: 'build', state: 'passed', attempts: 1, log_available: true, artifact_available: true },
-        { name: 'Verify', stage: 1, stage_name: 'test', needs: ['Build'], state: 'running', attempts: 1 },
+        { name: 'Verify', stage: 1, stage_name: 'test', needs: ['Build'], state: 'running', attempts: 1, live_log_available: true },
       ] } });
+    });
+    let liveLogReads = 0;
+    await page.route(`${api}/ci-pipelines/${run.id}/jobs/Verify/output/live-log`, (route) => {
+      expect(route.request().method()).toBe('GET');
+      liveLogReads++;
+      return liveLogReads === 1
+        ? route.fulfill({ contentType: 'text/plain', body: '<em>still building</em>\n' })
+        : route.fulfill({ status: 403, json: { error: 'access removed' } });
     });
     await page.route(`${api}/branch-catalog`, (route) => {
       branchReads++;
@@ -187,6 +195,14 @@ for (const { width, theme } of [{ width: 390, theme: 'dark' }, { width: 1440, th
     await expect(jobStates.getByRole('link', { name: 'Open log' })).toHaveAttribute('href', `/api/v1/repos/${repo.id}/ci-pipelines/${run.id}/jobs/Build/output/log`);
     await expect(jobStates.getByRole('link', { name: 'Download artifacts' })).toHaveAttribute('download', '');
 
+    expect(liveLogReads).toBe(0);
+    await jobStates.getByRole('button', { name: 'View live log' }).click();
+    const liveLog = jobStates.getByRole('region', { name: 'Verify live log' });
+    await expect(liveLog).toHaveText('<em>still building</em>');
+    await expect(liveLog.locator('em')).toHaveCount(0);
+    await expect(jobStates.getByText('Could not read the live job log.')).toBeVisible({ timeout: 10_000 });
+    await expect(liveLog).toHaveCount(0);
+    await jobStates.getByRole('button', { name: 'Hide live log' }).click();
     await history.getByRole('button', { name: 'Hide jobs' }).click();
     await expect(jobStates).toHaveCount(0);
 

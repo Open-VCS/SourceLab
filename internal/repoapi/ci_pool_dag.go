@@ -130,6 +130,9 @@ func mutateCIPoolDAGAttempt(ctx context.Context, tx *gorm.DB, run cijob.PoolRun,
 			outcome = "passed"
 		}
 		transitionErr = cijob.FinishDAGJob(ctx, tx, run.RepositoryID, parent.ID, run.DAGJob, run.RunnerID, run.Lease, outcome, now)
+		if transitionErr == nil {
+			transitionErr = tx.Where("repository_id=? AND job_id=? AND kind=? AND lease=?", run.RepositoryID, run.ID, ciDAGLiveLogKind, run.Lease).Delete(&cijob.Output{}).Error
+		}
 	default:
 		return stale
 	}

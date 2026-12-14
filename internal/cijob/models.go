@@ -43,6 +43,7 @@ type Output struct {
 	Kind         string `gorm:"type:varchar(12);primaryKey"`
 	RepositoryID string `gorm:"type:varchar(36);not null;index"`
 	Lease        string `gorm:"type:varchar(36);not null"`
+	Position     int64  `gorm:"not null;default:0"`
 	SizeBytes    int64  `gorm:"not null"`
 	Digest       string `gorm:"type:varchar(64);not null"`
 	ExpiresAt    int64  `gorm:"not null;index"`

@@ -125,7 +125,10 @@ managed CI variables do not publish output through this protocol. Existing
 revision-check upload limits apply: 64 KiB text logs, 4 MiB opaque artifact
 archives, 32 MiB combined active output per repository, and seven days of
 retention. Output from an expired, cancelled, or superseded lease is not
-published to the view. In-progress jobs do not stream output.
+published to the view. On a compatible runner, `publish_live_logs = true`
+together with `publish_logs = true` adds a periodically refreshed plain-text
+tail while the job executes. It is off by default and is not retained after
+a job stops. It is not available to jobs using managed CI/CD variables.
 
 **Preview pipeline plan** on the Pipelines page checks the repository’s
 `.sourcelab-ci.yml` at the selected exact Lore revision. It shows the stages,
