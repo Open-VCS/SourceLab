@@ -68,7 +68,7 @@ func (s *Server) saveCIRepositoryConcurrency(w http.ResponseWriter, r *http.Requ
 		}
 		row.MaxActive = *body.MaxActive
 		return tx.orm.Model(&row).Update("max_active", row.MaxActive).Error
-	})
+	}, cijob.RepositoryAdmissionOptions(s.orm, true)...)
 	if err != nil {
 		statusMutationError(w, r, err, "could not save repository CI concurrency")
 		return

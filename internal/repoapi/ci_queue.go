@@ -359,8 +359,11 @@ func (s *Server) ciWorker(w http.ResponseWriter, r *http.Request) {
 				return err
 			}
 			available, err := cijob.RepositoryHasCapacity(tx, row.RepositoryID, now)
-			if err != nil || !available {
+			if err != nil || !available || s.ciRunnerClaimsPaused() {
 				j = cijob.Job{}
+				return err
+			}
+			if _, err := s.ciScope(ctx, tx, row, false); err != nil {
 				return err
 			}
 			if err := tx.Where("job_id=?", j.ID).Delete(&cijob.Output{}).Error; err != nil {
@@ -412,7 +415,7 @@ func (s *Server) ciWorker(w http.ResponseWriter, r *http.Request) {
 			return &apiError{409, "job lease no longer valid"}
 		}
 		return ciReport(tx, row, j, in.Result, now)
-	})
+	}, cijob.RepositoryAdmissionOptions(db, in.Action == "claim")...)
 	if errors.Is(err, errStatusScope) || errors.Is(err, gorm.ErrRecordNotFound) {
 		deny()
 		return

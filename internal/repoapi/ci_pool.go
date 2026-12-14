@@ -508,11 +508,11 @@ func (s *Server) ciPoolWorker(w http.ResponseWriter, r *http.Request) {
 				return nil
 			}
 			var err error
-			assigned, err = claimCIPoolRun(tx, worker, now)
+			assigned, err = s.claimCIPoolRun(ctx, tx, worker, now)
 			return err
 		}
 		return mutateCIPoolLease(tx, worker, in, now)
-	})
+	}, cijob.RepositoryAdmissionOptions(db, in.Action == "claim")...)
 	if errors.Is(err, errStatusScope) || errors.Is(err, gorm.ErrRecordNotFound) {
 		deny()
 		return
@@ -535,9 +535,12 @@ func (s *Server) ciPoolWorker(w http.ResponseWriter, r *http.Request) {
 	}{assigned.ID, assigned.Lease, assigned.RepositoryID, assigned.NativeID, assigned.Branch, assigned.Revision})
 }
 
-func claimCIPoolRun(tx *gorm.DB, worker cijob.PoolRunner, now int64) (cijob.PoolRun, error) {
+func (s *Server) claimCIPoolRun(ctx context.Context, tx *gorm.DB, worker cijob.PoolRunner, now int64) (cijob.PoolRun, error) {
 	available, err := cijob.RepositoryHasCapacity(tx, worker.RepositoryID, now)
-	if err != nil || !available {
+	if err != nil || !available || s.ciRunnerClaimsPaused() {
+		return cijob.PoolRun{}, err
+	}
+	if err := s.ciPoolScope(ctx, tx, worker.RepositoryID, worker.NativeID, worker.ActorID, false); err != nil {
 		return cijob.PoolRun{}, err
 	}
 	var running int64

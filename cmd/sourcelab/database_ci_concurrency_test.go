@@ -85,7 +85,7 @@ func databaseMatrixCIConcurrency(t *testing.T, db *sql.DB, databaseURL, engine s
 			case <-ctx.Done():
 				return ctx.Err()
 			}
-		})
+		}, cijob.RepositoryAdmissionOptions(orm, true)...)
 	}()
 	select {
 	case <-locked:
@@ -111,7 +111,7 @@ func databaseMatrixCIConcurrency(t *testing.T, db *sql.DB, databaseURL, engine s
 				return err
 			}
 			return admit(tx)
-		})
+		}, cijob.RepositoryAdmissionOptions(peer, true)...)
 	}()
 	select {
 	case <-contending:
@@ -127,7 +127,7 @@ func databaseMatrixCIConcurrency(t *testing.T, db *sql.DB, databaseURL, engine s
 		if engine != "sqlite" || !sqliteAdmissionBusy(err) {
 			t.Fatal(err)
 		}
-		if err = orm.Transaction(admit); err != nil {
+		if err = orm.Transaction(admit, cijob.RepositoryAdmissionOptions(orm, true)...); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -160,9 +160,9 @@ func databaseMatrixCIConcurrency(t *testing.T, db *sql.DB, databaseURL, engine s
 			if legacy {
 				pool = peer
 			}
-			err := pool.Transaction(claim)
+			err := pool.Transaction(claim, cijob.RepositoryAdmissionOptions(pool, true)...)
 			if engine == "sqlite" && sqliteAdmissionBusy(err) {
-				err = pool.Transaction(claim)
+				err = pool.Transaction(claim, cijob.RepositoryAdmissionOptions(pool, true)...)
 			}
 			results <- verdict{ok, err}
 		}()

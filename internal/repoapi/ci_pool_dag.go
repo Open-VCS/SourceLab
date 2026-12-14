@@ -35,7 +35,7 @@ func (s *Server) claimCIPoolDAG(ctx context.Context, tx *gorm.DB, worker cijob.S
 	}
 	if len(runs) > 0 {
 		available, err := cijob.RepositoryHasCapacity(tx, worker.ScopeID, now)
-		if err != nil || !available {
+		if err != nil || !available || s.ciRunnerClaimsPaused() {
 			return cijob.PoolRun{}, err
 		}
 	}

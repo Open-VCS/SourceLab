@@ -1,6 +1,8 @@
 package cijob
 
 import (
+	"database/sql"
+
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -16,6 +18,18 @@ type RepositoryConcurrency struct {
 }
 
 func (RepositoryConcurrency) TableName() string { return "ci_repository_concurrency" }
+
+// RepositoryAdmissionOptions gives only CI lease admissions and repository
+// cap changes a fresh statement snapshot on MySQL-family engines. InnoDB
+// REPEATABLE READ can reject an upsert after waiting on a fence that was
+// created by a later commit (MariaDB ER_CHECKREAD). READ COMMITTED preserves
+// the explicit row lock and atomicity; it is not a connection-wide override.
+func RepositoryAdmissionOptions(db *gorm.DB, admission bool) []*sql.TxOptions {
+	if admission && db.Dialector.Name() == "mysql" {
+		return []*sql.TxOptions{{Isolation: sql.LevelReadCommitted}}
+	}
+	return nil
+}
 
 // Materialize the same fence on policy changes AND new admissions, including
 // when it did not exist. A first-time limit can never race an unfenced claim.
