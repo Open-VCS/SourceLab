@@ -19,6 +19,7 @@ type Job struct {
 	Revision     string `gorm:"not null;size:64"`
 	Reason       string `gorm:"not null;size:32"`
 	RequestedAt  int64  `gorm:"not null"`
+	WaitContexts string `gorm:"size:5200;not null;default:''"`
 }
 
 func (Job) TableName() string { return "web_merge_jobs" }

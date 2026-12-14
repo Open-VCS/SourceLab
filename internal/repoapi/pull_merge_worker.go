@@ -21,7 +21,7 @@ func (s *Server) runMergeQueue(ctx context.Context, warning func()) {
 	// Do not log SQL with private repository, actor, or revision identifiers.
 	// Retain the authoritative live instance policy when using the restricted
 	// worker view. A snapshot here would miss policy changes before publication.
-	worker := Server{orm: s.orm.Session(&gorm.Session{Logger: logger.Discard}), lore: s.lore, tokens: s.tokens, root: s.root, remote: s.remote, configuration: s.configuration}
+	worker := Server{orm: s.orm.Session(&gorm.Session{Logger: logger.Discard}), lore: s.lore, tokens: s.tokens, root: s.root, remote: s.remote, configuration: s.configuration, mergeQueueWorker: s.mergeQueueWorker}
 	timer := time.NewTimer(0)
 	defer timer.Stop()
 	for {
@@ -49,7 +49,7 @@ func (s *Server) runMergeQueue(ctx context.Context, warning func()) {
 func (s *Server) runOneMergeJob(ctx context.Context, now time.Time) error {
 	db := s.orm.WithContext(ctx)
 	var j mergejob.Job
-	err := db.Where("state IN ? AND next_at <= ?", []string{"queued", "preparing", "publishing"}, now.Unix()).Order("CASE WHEN state='publishing' THEN 0 WHEN state='preparing' THEN 1 ELSE 2 END, next_at, requested_at, pull_id").Take(&j).Error
+	err := db.Where("state IN ? AND next_at <= ?", []string{"queued", "preparing", "publishing", mergeWaitingChecks}, now.Unix()).Order("CASE WHEN state='publishing' THEN 0 WHEN state='preparing' THEN 1 ELSE 2 END, next_at, requested_at, pull_id").Take(&j).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil
 	}
@@ -61,6 +61,9 @@ func (s *Server) runOneMergeJob(ctx context.Context, now time.Time) error {
 		defer func() { <-mergePreparation }()
 	default:
 		return nil
+	}
+	if j.State == mergeWaitingChecks {
+		return s.advanceCheckWait(ctx, j, now)
 	}
 	if j.State == "preparing" {
 		return s.stopMergeBeforePublish(ctx, j, "capacity")
@@ -224,10 +227,33 @@ func (s *Server) admitQueuedPublish(ctx context.Context, j mergejob.Job, revisio
 	}
 	ownerSQL, ownerArgs := proof.condition()
 	return s.orm.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		frozenSQL := ""
 		args := append([]any{revision}, s.queuedPolicyArgs(j)...)
+		if j.WaitContexts != "" {
+			// Lock the unchanged request before inspecting the frozen contexts and
+			// verify them again at final admission, not only at promotion.
+			pin := tx.Exec("UPDATE pull_requests SET id=id WHERE id=? AND repository_id=?", j.PullID, j.RepositoryID)
+			if pin.Error != nil {
+				return pin.Error
+			}
+			if !s.mergeQueueEnabled() {
+				return errMergeJobConflict
+			}
+			outcome, err := s.waitCheckOutcome(tx, j)
+			if err != nil {
+				return err
+			}
+			if outcome != waitComplete {
+				return errMergeJobConflict
+			}
+			names := frozenWaitContexts(j)
+			frozenSQL = " AND (SELECT COUNT(*) FROM revision_status_reports report WHERE " + successfulRevisionReport +
+				" AND report.status_context IN ?) = ?"
+			args = append(args, names, len(names))
+		}
 		args = append(args, ownerArgs...)
 		args = append(args, j.ID, j.Lease, time.Now().Unix())
-		pin := tx.Exec("UPDATE pull_requests SET merge_revision=? WHERE "+eligibleQueuedPull+" AND COALESCE(merge_revision,'')='' AND "+queuedLivePolicies+" AND "+ownerSQL+
+		pin := tx.Exec("UPDATE pull_requests SET merge_revision=? WHERE "+eligibleQueuedPull+" AND COALESCE(merge_revision,'')='' AND "+queuedLivePolicies+frozenSQL+" AND "+ownerSQL+
 			" AND EXISTS (SELECT 1 FROM web_merge_jobs w WHERE w.pull_id=pull_requests.id AND w.id=? AND w.lease=? AND w.state='preparing' AND w.next_at>?)", args...)
 		if pin.Error != nil {
 			return pin.Error

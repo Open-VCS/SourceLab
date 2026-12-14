@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"net/http"
 	"os"
@@ -197,7 +198,31 @@ func TestOfficialLoreQueuedProtectedMergeAfterRestart(t *testing.T) {
 			t.FailNow()
 		}
 	}
-	second := read(d.owner, "POST", path, pins, 202)
+	setInstancePolicy(t, instanceconfig.RequiredWebMergeChecksKey, []string{"ci/queue-proof"})
+	read(d.owner, "POST", path, pins, http.StatusConflict)
+	waitPins := map[string]any{"head_revision": head, "base_revision": base, "wait_for_required_checks": true}
+	// External checks are not the sole blocker until the exact Code Owner
+	// review is present. An explicit waiting request must respect both.
+	if _, err = db.Exec("UPDATE pull_request_discussion SET head_revision=? WHERE id=?", base, review); err != nil {
+		t.Fatal(err)
+	}
+	read(d.owner, "POST", path, waitPins, http.StatusConflict)
+	if _, err = db.Exec("UPDATE pull_request_discussion SET head_revision=? WHERE id=?", head, review); err != nil {
+		t.Fatal(err)
+	}
+	waiting := read(d.owner, "POST", path, waitPins, http.StatusAccepted)
+	if waiting.Job == nil || waiting.Job.State != "waiting_checks" {
+		t.Fatal("explicit exact wait was not durably recorded")
+	}
+	cancelWait := read(d.owner, "DELETE", path+"?job_id="+waiting.Job.ID, nil, http.StatusOK)
+	if cancelWait.Job == nil || cancelWait.Job.State != "cancelled" {
+		t.Fatal("waiting job could not be cancelled")
+	}
+	var credential struct{ Token string }
+	drillJSON(t, d.owner, http.MethodPost, repoURL+"/revision-status-credentials", map[string]any{
+		"context": "ci/queue-proof", "expires_in_days": 30,
+	}, &credential, http.StatusCreated)
+	second := read(d.owner, "POST", path, waitPins, 202)
 	if second.Job == nil || second.Job.ID == first.Job.ID {
 		t.Fatal("explicit new request did not create new receipt")
 	}
@@ -206,8 +231,8 @@ func TestOfficialLoreQueuedProtectedMergeAfterRestart(t *testing.T) {
 	d.stop()
 	d.stop = startMirrorProcess(t, d.root, d.webURL, config)
 	out := read(d.owner, "GET", path, nil, 200)
-	if out.Job == nil || out.Job.ID != second.Job.ID || out.Job.State != "queued" {
-		t.Fatal("queue did not survive restart")
+	if out.Job == nil || out.Job.ID != second.Job.ID || out.Job.State != "waiting_checks" {
+		t.Fatal("exact waiting receipt did not survive restart")
 	}
 	// Hold the web receipt after Lore has accepted the push. This makes the
 	// restart fixture exercise read-back, not a second execution.
@@ -217,6 +242,26 @@ func TestOfficialLoreQueuedProtectedMergeAfterRestart(t *testing.T) {
 	}
 	if _, err = db.Exec(releaseClaim); err != nil {
 		t.Fatal(err)
+	}
+	// The official native source revision must receive the authenticated report;
+	// preparation is still subject to the ordinary publication path below.
+	statusPayload, err := json.Marshal(map[string]string{"branch_id": source, "revision": head, "state": "success", "description": "Exact native wait completed"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	report, err := http.NewRequestWithContext(t.Context(), http.MethodPost, d.webURL+"/api/v1/ci/revision-status", bytes.NewReader(statusPayload))
+	if err != nil {
+		t.Fatal(err)
+	}
+	report.Header.Set("Authorization", "Bearer "+credential.Token)
+	report.Header.Set("Content-Type", "application/json")
+	reported, err := (&http.Client{Timeout: 10 * time.Second}).Do(report)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = reported.Body.Close()
+	if reported.StatusCode != http.StatusNoContent {
+		t.Fatalf("native check report was not accepted: %d", reported.StatusCode)
 	}
 	// This independent owner request uses the pre-existing synchronous
 	// readiness reader (transparent stock branch-info), not job state.

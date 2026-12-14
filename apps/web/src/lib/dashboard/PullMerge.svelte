@@ -33,11 +33,13 @@
   let jobSession: AbortController | undefined;
   let jobTimer: ReturnType<typeof setTimeout> | undefined;
   const job = $derived(jobStatus?.job);
-  const jobActive = $derived(job?.state === 'queued' || job?.state === 'preparing' || job?.state === 'publishing');
+  const jobActive = $derived(activeJobState(job?.state));
   const jobLocked = $derived(jobActive || job?.state === 'indeterminate');
   const jobAvailable = $derived(Boolean(jobStatus && !jobError && !jobLocked));
   const queueReady = $derived(jobStatus?.enabled === true && result?.state === 'ready');
+  const queueWaiting = $derived(jobStatus?.enabled === true && result?.state === 'blocked' && result.can_wait_for_required_checks === true);
   const jobCopy = {
+    waiting_checks: 'Waiting for required checks on this exact revision. You can cancel before publication starts.',
     queued: 'Merge queued. You can leave this page while SourceLab works.',
     preparing: 'SourceLab is preparing the merge and checking the pinned Lore revisions.',
     publishing: 'SourceLab is publishing or confirming the merge in Lore. It can no longer be cancelled.',
@@ -51,7 +53,7 @@
   const canCheck = $derived(Boolean(pull.can_merge && !merged));
   const facts = $derived(JSON.stringify([pull.id, pull.state, pull.draft, pull.source_branch, pull.target_branch, pull.head_revision, pull.base_revision]));
   const canProceed = $derived(Boolean(
-    canCheck && pull.head_revision && jobAvailable && !pull.draft && checkedFacts === facts && result && result.state !== 'blocked'
+    canCheck && pull.head_revision && jobAvailable && !pull.draft && checkedFacts === facts && result && (result.state !== 'blocked' || queueWaiting)
       && (result.state !== 'ready' || (pull.state === 'open' && pull.base_revision && pull.head_revision))
       && !(operation || externalBusy || detailWarning),
   ));
@@ -87,12 +89,16 @@
     };
   });
 
+  function activeJobState(state: NonNullable<WorkPullMergeJob['job']>['state'] | undefined): boolean {
+    return state === 'waiting_checks' || state === 'queued' || state === 'preparing' || state === 'publishing';
+  }
+
   function observeJob(next: WorkPullMergeJob, session: AbortController, repositoryID: string, pullID: string): void {
     clearTimeout(jobTimer);
     jobStatus = next;
     jobError = '';
     const state = next.job?.state;
-    if (state === 'queued' || state === 'preparing' || state === 'publishing') {
+    if (activeJobState(state)) {
       result = undefined;
       confirmation?.close();
       jobTimer = setTimeout(() => void loadJob(session, repositoryID, pullID), 1500);
@@ -119,13 +125,14 @@
     }
   }
 
-  async function changeJob(method: 'POST' | 'DELETE'): Promise<void> {
+  async function changeJob(method: 'POST' | 'DELETE', waitForChecks = false): Promise<void> {
     const session = jobSession;
     if (!session || session.signal.aborted || jobChecking) return;
     const command = method === 'DELETE'
       ? job?.can_cancel && { method, job_id: job.id }
       : pull.head_revision && pull.base_revision && {
           method, head_revision: pull.head_revision, base_revision: pull.base_revision,
+          wait_for_required_checks: waitForChecks ? true as const : undefined,
         };
     if (!command) return;
     clearTimeout(jobTimer);
@@ -259,8 +266,8 @@
   async function confirm(): Promise<void> {
     const head = pull.head_revision;
     if (!canProceed || !head || confirmationFacts !== facts) return;
-    if (queueReady) {
-      await changeJob('POST');
+    if (queueReady || queueWaiting) {
+      await changeJob('POST', queueWaiting);
       return;
     }
     const request = ++attempt;
@@ -351,9 +358,9 @@
           Refresh source revision
         </button>
       {/if}
-      {#if !pull.draft && result && result.state !== 'blocked'}
+      {#if !pull.draft && result && (result.state !== 'blocked' || queueWaiting)}
         <button type="button" class="primary" disabled={!canProceed} onclick={() => void openConfirmation()}>
-          {recording ? 'Finish recording merge' : result.state === 'pending' ? 'Resume merge' : queueReady ? 'Queue merge' : 'Merge pull request'}
+          {recording ? 'Finish recording merge' : result.state === 'pending' ? 'Resume merge' : queueWaiting ? 'Merge when checks pass' : queueReady ? 'Queue merge' : 'Merge pull request'}
         </button>
       {/if}
     </div>
@@ -363,8 +370,9 @@
 
 <dialog use:dismissOnBackdrop bind:this={confirmation} aria-labelledby="merge-confirmation-title" aria-describedby="merge-confirmation-copy">
   <div class="confirm-content">
-    <h2 id="merge-confirmation-title">{recording ? 'Finish recording merge?' : result?.state === 'pending' ? 'Resume merge?' : queueReady ? 'Queue this merge?' : 'Merge this pull request?'}</h2>
+    <h2 id="merge-confirmation-title">{recording ? 'Finish recording merge?' : result?.state === 'pending' ? 'Resume merge?' : queueWaiting ? 'Merge when checks pass?' : queueReady ? 'Queue this merge?' : 'Merge this pull request?'}</h2>
     <p id="merge-confirmation-copy">{recording ? 'SourceLab will verify the remote result before recording it.'
+      : queueWaiting ? 'SourceLab will wait up to 24 hours for the required checks on these exact revisions. If they pass and all other rules still allow it, the merge will be queued automatically. You can cancel before publication starts.'
       : queueReady ? 'SourceLab will verify the pinned Lore revisions and merge in the background. You can leave this page.'
       : 'SourceLab will verify the pinned Lore revisions before updating the target.'}</p>
     <dl>
@@ -374,7 +382,7 @@
     <div class="actions">
       <button bind:this={cancelFocus} type="button" onclick={() => confirmation?.close()}>Cancel</button>
       <button type="button" class="primary" disabled={!canProceed || confirmationFacts !== facts} onclick={() => void confirm()}>
-        {recording ? 'Confirm recording' : result?.state === 'pending' ? 'Confirm resume' : queueReady ? 'Confirm queue' : 'Confirm merge'}
+        {recording ? 'Confirm recording' : result?.state === 'pending' ? 'Confirm resume' : queueWaiting ? 'Confirm merge when checks pass' : queueReady ? 'Confirm queue' : 'Confirm merge'}
       </button>
     </div>
   </div>

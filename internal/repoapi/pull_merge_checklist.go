@@ -154,6 +154,12 @@ func (s *Server) inspectMergeChecklist(ctx context.Context, user string, repo *r
 	if owners.Key == "" {
 		owners = mergeCheck("code_owner_approval", checkNotChecked, "Code Owner approvals were not checked.")
 	}
+	if pull.MergeRevision == "" && status.State == "blocked" && external.Status == checkPending && s.mergeQueueEnabled() &&
+		pullCheck.Status == checkPassed && sourceCheck.Status == checkPassed && targetCheck.Status == checkPassed &&
+		approvals.Status == checkPassed && changeRequests.Status == checkPassed && discussions.Status == checkPassed && owners.Status == checkPassed {
+		mirror, err := s.isMirrorResolution(ctx, pull.ID)
+		status.CanWaitForRequiredChecks = err == nil && !mirror
+	}
 	status.Checks = []mergeChecklistItem{pullCheck, sourceCheck, targetCheck, approvals, changeRequests, discussions, external, owners, previous, conflicts}
 	return status
 }
