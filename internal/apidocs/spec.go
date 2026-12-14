@@ -563,7 +563,7 @@ const openAPISpecJSON = `{
           "can_write": { "type": "boolean" },
           "can_admin": { "type": "boolean" },
           "can_create_issue": { "type": "boolean" },
-          "issue_creation_restriction": { "type": "string", "description": "Optional reason an instance policy prevents new issue submissions." },
+          "issue_creation_restriction": { "type": "string", "description": "Optional reason an instance or Team policy prevents new issue submissions." },
           "archived": { "type": "boolean" },
           "issues_enabled": { "type": "boolean" },
           "pulls_enabled": { "type": "boolean" }
@@ -3977,7 +3977,7 @@ const openAPISpecJSON = `{
           "400": { "description": "Malformed body or missing field.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
-          "409": { "description": "Issues are disabled for the repository or new issues are paused by instance policy.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "409": { "description": "Issues are disabled for the repository or new issues are paused by instance or Team policy.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "422": { "description": "Invalid repository ID or title.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
         }
       }

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"github.com/Open-VCS/SourceLab/internal/issueintake"
 	"github.com/Open-VCS/SourceLab/internal/repositoryacl"
 	slstore "github.com/Open-VCS/SourceLab/internal/store"
 	"github.com/Open-VCS/SourceLab/internal/timeutil"
@@ -496,10 +497,19 @@ func (s *sqlStore) createIssue(ctx context.Context, repositoryID, authorID, titl
 		CreatedAt:    storedTime(time.Now().UTC()),
 	}
 	err = s.orm.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := issueintake.LockTeam(tx, repositoryID); err != nil {
+			return err
+		}
+		var instanceReason string
 		if s.newIssueRestriction != nil {
-			if reason := s.newIssueRestriction(); reason != "" {
-				return fmt.Errorf("%w: %s", errNewIssuesPaused, reason)
-			}
+			instanceReason = s.newIssueRestriction()
+		}
+		reason, err := issueintake.Restriction(tx, repositoryID, instanceReason)
+		if err != nil {
+			return err
+		}
+		if reason != "" {
+			return fmt.Errorf("%w: %s", errNewIssuesPaused, reason)
 		}
 		if err := tx.Create(&row).Error; err != nil {
 			return err

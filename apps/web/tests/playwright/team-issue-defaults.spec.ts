@@ -81,6 +81,20 @@ for (const [view, width, colorScheme] of [['desktop', 1440, 'light'], ['mobile',
       await expect(page.getByRole('status').filter({ hasText: 'Team visibility default saved.' })).toBeVisible();
       const reset = await context.request.get(policyPath);
       expect(await reset.json()).toEqual({ default: 'inherit', instance_visibility: 'private', effective_visibility: 'private' });
+      await page.getByRole('button', { name: 'Issue board', exact: true }).click();
+      const intake = page.getByLabel('New issue intake policy');
+      await expect(intake).toHaveValue('inherit');
+      await intake.selectOption('paused');
+      await page.getByRole('button', { name: 'Save issue intake policy' }).click();
+      await expect(page.getByText('Effective team policy: paused.')).toBeVisible();
+      const repo: { id: string } = await created.json();
+      const issuePath = `/api/v1/repos/${repo.id}/issues`;
+      expect((await context.request.post(issuePath, { headers, data: { title: 'Should wait', body: 'Team intake test' } })).status()).toBe(409);
+      await intake.selectOption('inherit');
+      await page.getByRole('button', { name: 'Save issue intake policy' }).click();
+      await expect(page.getByText('Effective team policy: open.')).toBeVisible();
+      expect((await context.request.post(issuePath, { headers, data: { title: 'Open again', body: 'Team intake test' } })).status()).toBe(201);
+
 
     } finally {
       await context.close();

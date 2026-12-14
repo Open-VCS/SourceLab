@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Open-VCS/SourceLab/internal/issueintake"
 	"github.com/Open-VCS/SourceLab/internal/teamprofile"
 )
 
@@ -133,7 +134,11 @@ func (s *Server) getRepositoryPermissions(w http.ResponseWriter, r *http.Request
 		IssuesEnabled: repo.IssuesEnabled,
 		PullsEnabled:  repo.PullsEnabled,
 	}
-	permissions.IssueCreationRestriction = s.configuration.NewIssueRestriction()
+	permissions.IssueCreationRestriction, err = issueintake.Restriction(s.orm.WithContext(r.Context()), repo.ID, s.configuration.NewIssueRestriction())
+	if err != nil {
+		fail(w, r, http.StatusServiceUnavailable, "could not verify issue intake policy")
+		return
+	}
 	if callerID != "" {
 		if allowed, err := s.hasRepositoryPermission(r.Context(), repo, callerID, permPushRepository); err == nil {
 			permissions.CanWrite = allowed && !repo.Archived

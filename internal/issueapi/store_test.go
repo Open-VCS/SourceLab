@@ -26,7 +26,7 @@ func newIssueTestStore(t *testing.T) (*sqlStore, issueTestSeed) {
 	t.Cleanup(func() { _ = db.Close() })
 
 	for _, statement := range []string{
-		`CREATE TABLE teams (id TEXT PRIMARY KEY, slug TEXT NOT NULL, name TEXT NOT NULL, created_at TEXT NOT NULL)`,
+		`CREATE TABLE teams (id TEXT PRIMARY KEY, pause_new_issues BOOLEAN NOT NULL DEFAULT FALSE, slug TEXT NOT NULL, name TEXT NOT NULL, created_at TEXT NOT NULL)`,
 		`CREATE TABLE users (
 			id TEXT PRIMARY KEY, username TEXT NOT NULL, email TEXT NOT NULL,
 			password_hash TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, suspended BOOLEAN NOT NULL DEFAULT FALSE)`,

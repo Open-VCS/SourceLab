@@ -4,9 +4,11 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"strings"
 	"testing"
 
 	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
+	"github.com/Open-VCS/SourceLab/internal/store"
 )
 
 func TestOfficialInstanceIssueIntake(t *testing.T) {
@@ -69,4 +71,42 @@ func TestOfficialInstanceIssueIntake(t *testing.T) {
 	setPolicy(true)
 	checkPermissions(true)
 	drillJSON(t, d.owner, http.MethodPost, base+"/issues", issue, nil, http.StatusCreated)
+	db, err := store.Open(t.Context(), "sqlite:"+d.dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var teamID string
+	if err := db.QueryRow("SELECT team_id FROM projects WHERE id=?", mirrorProjectID).Scan(&teamID); err != nil {
+		t.Fatal(err)
+	}
+	path := "/api/v1/teams/" + teamID + "/issue-intake"
+	outsider := newSessionClient(t, d.webURL)
+	outsider.register(t, "issue-intake-outsider", "issue-intake-outsider@example.test", "disposable-fixture-password")
+	drillJSON(t, outsider, http.MethodPut, path, map[string]string{"policy": "paused"}, nil, http.StatusForbidden)
+	drillJSON(t, d.owner, http.MethodPut, path, map[string]string{"policy": "paused"}, nil, http.StatusOK)
+	checkPermissions(false)
+	if !strings.Contains(permissions.Restriction, "team owner") {
+		t.Fatalf("Team explanation missing: %+v", permissions)
+	}
+	drillJSON(t, d.owner, http.MethodPost, base+"/issues", issue, nil, http.StatusConflict)
+	var unrelated, project struct{ ID string }
+	drillJSON(t, d.owner, http.MethodPost, "/api/v1/teams", map[string]string{"name": "Other Team", "slug": "other-intake"}, &unrelated, http.StatusCreated)
+	drillJSON(t, d.owner, http.MethodPost, "/api/v1/teams/"+unrelated.ID+"/projects", map[string]string{"name": "Other project", "slug": "other"}, &project, http.StatusCreated)
+	var otherRepo mirrorRepo
+	drillJSON(t, d.owner, http.MethodPost, "/api/v1/projects/"+project.ID+"/repos", map[string]string{"slug": "other-repo", "visibility": "private"}, &otherRepo, http.StatusCreated)
+	drillJSON(t, d.owner, http.MethodPost, "/api/v1/repos/"+otherRepo.ID+"/issues", issue, nil, http.StatusCreated)
+	drillJSON(t, d.owner, http.MethodPatch, base+"/issues/"+old.ID, map[string]string{"title": "Existing issue during Team pause", "body": "Still editable.", "state": "open"}, nil, http.StatusOK)
+	drillJSON(t, d.owner, http.MethodPost, "/api/v1/issues/"+old.ID+"/comments", map[string]string{"body": "Comment during Team pause."}, nil, http.StatusCreated)
+	setPolicy(false)
+	drillJSON(t, d.owner, http.MethodPut, path, map[string]string{"policy": "inherit"}, nil, http.StatusOK)
+	checkPermissions(false)
+	if !strings.Contains(permissions.Restriction, "instance administrator") {
+		t.Fatalf("instance explanation missing: %+v", permissions)
+	}
+	drillJSON(t, d.owner, http.MethodPost, base+"/issues", issue, nil, http.StatusConflict)
+	setPolicy(true)
+	checkPermissions(true)
+	drillJSON(t, d.owner, http.MethodPost, base+"/issues", issue, nil, http.StatusCreated)
+
 }
