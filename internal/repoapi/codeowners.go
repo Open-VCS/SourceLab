@@ -94,49 +94,10 @@ func readCodeOwnerGroups(nativeID, base, head string, run func(...string) ([]lor
 	return groups, true, err
 }
 
-// The complete base root metadata stream distinguishes a missing CODEOWNERS
-// file from an unavailable revision or an unsupported object or link.
-func codeOwnersRootFile(events []loreEvent, repository, revision string) (size int64, present bool, err error) {
-	began, ended, complete := false, false, false
-	for _, e := range events {
-		switch e.TagName {
-		case "repositoryDumpBegin":
-			var pin struct{ Repository, Revision string }
-			if began || ended || json.Unmarshal(e.Data, &pin) != nil ||
-				!strings.EqualFold(pin.Repository, repository) || !strings.EqualFold(pin.Revision, revision) {
-				return 0, false, errCodeOwnersUnavailable
-			}
-			began = true
-		case "repositoryStateDumpNode":
-			var node struct {
-				Name, TypeData string
-				Mode, Flags    uint32
-				Size           *int64
-			}
-			if !began || ended || json.Unmarshal(e.Data, &node) != nil || node.Name == "" {
-				return 0, false, errCodeOwnersUnavailable
-			}
-			if strings.TrimSuffix(node.Name, "/") != codeOwnersFilename {
-				continue
-			}
-			if present || node.Name != codeOwnersFilename || node.Flags&^uint32(0x5) != 0 || node.Mode > 0x1fff ||
-				node.Size == nil || *node.Size < 0 || *node.Size > maxCodeOwnersBytes || !strings.HasPrefix(node.TypeData, "addr ") {
-				return 0, false, errCodeOwnersUnavailable
-			}
-			size, present = *node.Size, true
-		case "repositoryDumpEnd":
-			if !began || ended {
-				return 0, false, errCodeOwnersUnavailable
-			}
-			ended = true
-		case "complete":
-			if !ended || complete || !successfulCodeOwnerLoreEvent(e.Data) {
-				return 0, false, errCodeOwnersUnavailable
-			}
-			complete = true
-		}
-	}
-	if !complete {
+// codeOwnersRootFile maps unverifiable native metadata to the Code Owners error.
+func codeOwnersRootFile(events []loreEvent, repository, revision string) (int64, bool, error) {
+	size, present, err := pinnedRootOwnFile(events, repository, revision, codeOwnersFilename, maxCodeOwnersBytes)
+	if err != nil {
 		return 0, false, errCodeOwnersUnavailable
 	}
 	return size, present, nil
