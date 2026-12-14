@@ -3,19 +3,27 @@ import { mutationHeaders } from './csrf';
 import { requestJson } from './request';
 
 const lane = z.enum(['todo', 'in_progress', 'done']);
+const card = z.object({
+  issue_id: z.uuid(),
+  title: z.string(),
+  state: z.enum(['open', 'closed']),
+  lane,
+  position: z.number().int().positive(),
+});
+const teamBoard = z.object({
+  cards: z.array(card.extend({ repository_owner: z.string(), repository_slug: z.string() })),
+  has_more: z.boolean(),
+});
+export const boardLanes = [
+  { id: 'todo', title: 'To do' }, { id: 'in_progress', title: 'In progress' }, { id: 'done', title: 'Done' },
+] as const;
 const board = z.object({
   revision: z.number().int().nonnegative(),
   enabled: z.boolean(),
   archived: z.boolean(),
   can_edit: z.boolean(),
   limit: z.number().int().positive(),
-  cards: z.array(z.object({
-    issue_id: z.uuid(),
-    title: z.string(),
-    state: z.enum(['open', 'closed']),
-    lane,
-    position: z.number().int().positive(),
-  })),
+  cards: z.array(card),
 });
 
 export type IssueBoard = z.infer<typeof board>;
@@ -31,4 +39,9 @@ export async function changeIssueBoard(repo: string, update: {
   revision: number; operation: BoardOperation; issue_id: string; lane?: BoardLane;
 }): Promise<IssueBoard> {
   return board.parse(await requestJson(path(repo), { method: 'PATCH', headers: mutationHeaders(), body: JSON.stringify(update) }));
+}
+
+export type TeamIssueBoardPage = z.infer<typeof teamBoard>;
+export async function getTeamIssueBoard(team: string, page: number): Promise<TeamIssueBoardPage> {
+  return teamBoard.parse(await requestJson(`/api/v1/teams/${encodeURIComponent(team)}/issue-board?page=${page}`, { cache: 'no-store' }));
 }
