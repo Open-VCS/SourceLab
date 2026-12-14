@@ -229,12 +229,21 @@ func TestOfficialInitialCommitRecoversAfterLostLocalResponse(t *testing.T) {
 	t.Setenv("HOME", f.home)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(f.home, ".config"))
 	t.Setenv("XDG_DATA_HOME", filepath.Join(f.home, ".local", "share"))
-	var lost bool
+	var lost, omitCompletion bool
 	wrapped := creationIntercept{LoreCLI: cli, intercept: func(ctx context.Context, dir string, offline bool, args ...string) (string, error) {
 		out, err := cli.Run(ctx, dir, offline, args...)
 		if !lost && err == nil && strings.Contains(strings.Join(args, " "), "commit "+initialRepositoryCommit) {
 			lost = true
 			return "", errors.New("simulated lost local commit response")
+		}
+		if omitCompletion && err == nil && strings.Contains(strings.Join(args, " "), "repository dump --max-depth 1") {
+			var lines []string
+			for _, line := range strings.Split(out, "\n") {
+				if !strings.Contains(line, `"complete"`) {
+					lines = append(lines, line)
+				}
+			}
+			return strings.Join(lines, "\n"), nil
 		}
 		return out, err
 	}}
@@ -257,6 +266,15 @@ func TestOfficialInitialCommitRecoversAfterLostLocalResponse(t *testing.T) {
 	if changed.Code != http.StatusConflict {
 		t.Fatalf("retry with changed options = %d %s", changed.Code, changed.Body)
 	}
+	omitCompletion = true
+	incomplete := request(t, mux, http.MethodPost, endpoint, seed.OwnerID, body)
+	if incomplete.Code != http.StatusBadGateway {
+		t.Fatalf("incomplete native proof was accepted: %d %s", incomplete.Code, incomplete.Body)
+	}
+	if found := request(t, mux, http.MethodGet, "/api/v1/repos/"+reserved, seed.OwnerID, nil); found.Code != http.StatusNotFound {
+		t.Fatalf("unverified repository was visible: %d %s", found.Code, found.Body)
+	}
+	omitCompletion = false
 	retry := request(t, mux, http.MethodPost, endpoint, seed.OwnerID, body)
 	if retry.Code != http.StatusCreated || decode[repositoryResponse](t, retry).ID != reserved {
 		t.Fatalf("safe retry = %d %s", retry.Code, retry.Body)
