@@ -274,6 +274,7 @@ func TestOfficialSharedRunnerRealDockerParallelOutputs(t *testing.T) {
 
 func runRealDockerParallelPipeline(t *testing.T, runner string, cancelRunning, publishOutputs bool) {
 	t.Helper()
+	publishLive := publishOutputs && os.Getenv("SOURCELAB_TEST_SHARED_LIVE_LOGS") == "1"
 	image, root := os.Getenv("SOURCELAB_TEST_SHARED_DOCKER_IMAGE"), os.Getenv("SOURCELAB_TEST_SHARED_CREDENTIAL_ROOT")
 	lore, daemon := os.Getenv("SOURCELAB_TEST_LORE"), os.Getenv("SOURCELAB_TEST_LORESERVER")
 	docker, err := exec.LookPath("docker")
@@ -386,6 +387,9 @@ timeout_seconds = 75
 		if publishOutputs {
 			cfg += "\npublish_logs = true\npublish_artifacts = true\nartifact_mib = 2\nartifact_retained_mib = 8\n"
 		}
+		if publishLive {
+			cfg += "\npublish_live_logs = true\n"
+		}
 		mirrorWrite(t, config, []byte(cfg))
 		cmd := exec.CommandContext(ctx, runner, "-config", config)
 		output := &lockedBuffer{}
@@ -457,12 +461,51 @@ timeout_seconds = 75
 	if publishOutputs {
 		checkUnavailable()
 	}
+	if publishLive {
+		deadline = time.Now().Add(15 * time.Second)
+		for {
+			ok := true
+			for job, marker := range map[string]string{"Left": "dag-left-start", "Right": "dag-right-start"} {
+				code, body := d.owner.request(t, http.MethodGet, outputPath+job+"/output/live-log", nil)
+				if code == http.StatusNotFound {
+					ok = false
+					continue
+				}
+				if code != http.StatusOK || strings.Contains(string(body), "-finish") {
+					t.Fatalf("live output was not delivered during execution for %s: HTTP %d", job, code)
+				}
+				if !strings.Contains(string(body), marker) {
+					ok = false
+				}
+			}
+			if ok {
+				checkUnavailable()
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatal("both active isolated Docker jobs did not expose live snapshots")
+			}
+			time.Sleep(150 * time.Millisecond)
+		}
+	}
+	checkNoLive := func() {
+		t.Helper()
+		if publishLive {
+			for _, job := range []string{"Left", "Right", "Verify"} {
+				code, _ := d.owner.request(t, http.MethodGet, outputPath+job+"/output/live-log", nil)
+				if code != http.StatusNotFound {
+					t.Fatalf("stopped job exposed a live log: %s, HTTP %d", job, code)
+				}
+			}
+		}
+	}
 	if cancelRunning {
 		code, body := d.owner.request(t, http.MethodPost, base+"/ci-pipelines/"+queued.ID+"/cancel", nil)
 		var r struct{ State string }
 		if code != 200 || json.Unmarshal(body, &r) != nil || r.State != "cancelled" {
 			t.Fatalf("cancel active parallel workers: HTTP %d", code)
 		}
+		checkNoLive()
 		deadline = time.Now().Add(60 * time.Second)
 		for time.Now().Before(deadline) {
 			cancelled := 0
@@ -502,6 +545,7 @@ timeout_seconds = 75
 			t.Fatalf("parallel pipeline did not pass: %s", rows[0].State)
 		}
 		if rows[0].State == "success" {
+			checkNoLive()
 			markers := make(map[string]string)
 			for file, log := range logs() {
 				for _, marker := range []string{"dag-left-finish", "dag-right-finish", "dag-verify-finish"} {

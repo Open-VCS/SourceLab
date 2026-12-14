@@ -1,11 +1,14 @@
 <script lang="ts">
   import { fetchPipelineJobs, pipelineJobOutputHref, type PipelineJobState } from '$lib/api/ci-pool';
 
+  import LivePipelineJobLog from '$lib/ci/LivePipelineJobLog.svelte';
+
   let { repositoryId, runId, active }: { repositoryId: string; runId: string; active: boolean } = $props();
   let jobs = $state<PipelineJobState[]>([]);
   let problem = $state('');
   let loading = $state(true);
   let refresh = $state(0);
+  let openLive = $state<string | null>(null);
   const labels = { queued: 'Queued', running: 'Running', passed: 'Passed', failed: 'Failed', skipped: 'Skipped', cancelled: 'Cancelled' };
 
   $effect(() => {
@@ -52,11 +55,19 @@
           <strong>{job.name} · {labels[job.state]}</strong>
           <span class="pool-detail">{job.stage_name ?? `Stage ${job.stage + 1}`} · Attempts {job.attempts}</span>
           {#if job.needs?.length}<span class="pool-detail">Needs {job.needs.join(', ')}</span>{/if}
-          {#if job.log_available || job.artifact_available}
+          {#if job.log_available || job.artifact_available || job.live_log_available}
             <div class="pool-actions">
+              {#if job.live_log_available}
+                <button type="button" aria-expanded={openLive === job.name} onclick={() => { openLive = openLive === job.name ? null : job.name; }}>
+                  {openLive === job.name ? 'Hide live log' : 'View live log'}
+                </button>
+              {/if}
               {#if job.log_available}<a href={pipelineJobOutputHref(repositoryId, runId, job.name, 'log')} target="_blank" rel="noopener noreferrer">Open log</a>{/if}
               {#if job.artifact_available}<a href={pipelineJobOutputHref(repositoryId, runId, job.name, 'artifact')} download>Download artifacts</a>{/if}
             </div>
+          {/if}
+          {#if job.live_log_available && openLive === job.name}
+            <LivePipelineJobLog {repositoryId} {runId} name={job.name} />
           {/if}
         </li>
       {/each}

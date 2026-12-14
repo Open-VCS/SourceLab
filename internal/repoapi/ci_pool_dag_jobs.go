@@ -42,12 +42,14 @@ func (s *Server) listCIPoolDAGJobs(w http.ResponseWriter, r *http.Request) {
 		cijob.DAGJobState
 		Log      bool `json:"log_available,omitempty"`
 		Artifact bool `json:"artifact_available,omitempty"`
+		LiveLog  bool `json:"live_log_available,omitempty"`
 	}
 	var outputs []struct{ DAGJob, Kind string }
 	err = db.Table("ci_job_outputs AS o").Select("j.dag_job,o.kind").
 		Joins("JOIN ci_pool_runs j ON j.id=o.job_id AND j.lease=o.lease AND j.repository_id=o.repository_id").
 		Joins("JOIN ci_shared_pool_runners w ON w.id=j.runner_id").
-		Where("j.repository_id=? AND j.dag_parent=? AND j.dag_role=? AND j.dag_output_capability=? AND j.finished>0 AND j.state IN ? AND o.expires_at>? AND w.revoked_at=0 AND w.expires_at>?", repo.ID, id, ciDAGJob, ciDAGOutputCapability, []string{"success", "failure"}, now, now).
+		Where("j.repository_id=? AND j.dag_parent=? AND j.dag_role=? AND j.dag_output_capability=? AND o.expires_at>? AND w.revoked_at=0 AND w.expires_at>?", repo.ID, id, ciDAGJob, ciDAGOutputCapability, now, now).
+		Where("((o.kind<>? AND j.finished>0 AND j.state IN ?) OR (o.kind=? AND j.finished=0 AND j.state=? AND j.lease_until>?))", ciDAGLiveLogKind, []string{"success", "failure"}, ciDAGLiveLogKind, "running", now).
 		Where("NOT EXISTS (SELECT 1 FROM ci_pool_runs n WHERE n.dag_parent=j.dag_parent AND n.repository_id=j.repository_id AND n.dag_job=j.dag_job AND (n.created>j.created OR (n.created=j.created AND n.id>j.id)))").
 		Scan(&outputs).Error
 	if err != nil {
@@ -63,7 +65,7 @@ func (s *Server) listCIPoolDAGJobs(w http.ResponseWriter, r *http.Request) {
 	}
 	view := make([]jobView, 0, len(jobs))
 	for _, job := range jobs {
-		view = append(view, jobView{DAGJobState: job, Log: flags[job.Name]["log"], Artifact: flags[job.Name]["artifact"]})
+		view = append(view, jobView{DAGJobState: job, Log: flags[job.Name]["log"], Artifact: flags[job.Name]["artifact"], LiveLog: job.State == "running" && flags[job.Name][ciDAGLiveLogKind]})
 	}
 	writeJSON(w, http.StatusOK, struct {
 		ID   string    `json:"id"`

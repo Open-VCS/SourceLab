@@ -2,8 +2,11 @@ package repoapi
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -15,6 +18,16 @@ import (
 )
 
 const ciDAGOutputCapability = "dag-attachments-v1"
+const ciDAGLiveLogKind = "live-log"
+const ciDAGLiveLogTTL = 30
+const ciDAGLogOffsetHeader = "X-SourceLab-CI-Log-Offset"
+
+func dagOutputLimit(kind string) int64 {
+	if kind == ciDAGLiveLogKind {
+		return ciOutputLimit("log")
+	}
+	return ciOutputLimit(kind)
+}
 
 func dagRepositoryHasVariables(db *gorm.DB, repo string) (bool, error) {
 	var count int64
@@ -80,7 +93,16 @@ func (s *Server) ciUploadDAGOutput(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id, lease, kind := r.PathValue("job_id"), r.Header.Get(ciOutputLeaseHeader), r.PathValue("kind")
-	limit := ciOutputLimit(kind)
+	limit := dagOutputLimit(kind)
+	var position int64
+	if kind == ciDAGLiveLogKind {
+		var err error
+		position, err = strconv.ParseInt(r.Header.Get(ciDAGLogOffsetHeader), 10, 64)
+		if err != nil || position < 1 || position > 4<<20 || position < r.ContentLength {
+			fail(w, r, http.StatusBadRequest, "invalid live log position")
+			return
+		}
+	}
 	if !isUUID(id) || !isUUID(lease) || limit == 0 {
 		fail(w, r, http.StatusNotFound, "job output not found")
 		return
@@ -104,7 +126,11 @@ func (s *Server) ciUploadDAGOutput(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, http.StatusTooManyRequests, "job output transfer busy; retry later")
 		return
 	}
-	content, ok := readCIOutputBody(w, r, kind, limit)
+	bodyKind := kind
+	if kind == ciDAGLiveLogKind {
+		bodyKind = "log"
+	}
+	content, ok := readCIOutputBody(w, r, bodyKind, limit)
 	if !ok {
 		return
 	}
@@ -122,7 +148,11 @@ func (s *Server) ciUploadDAGOutput(w http.ResponseWriter, r *http.Request) {
 		if job.RepositoryID != pre.RepositoryID || job.DAGParent != pre.DAGParent {
 			return errStatusScope
 		}
-		return persistCIOutput(tx, cijob.Output{JobID: job.ID, Kind: kind, RepositoryID: job.RepositoryID, Lease: lease, Content: content}, now)
+		output := cijob.Output{JobID: job.ID, Kind: kind, RepositoryID: job.RepositoryID, Lease: lease, Position: position, Content: content}
+		if kind == ciDAGLiveLogKind {
+			return persistCILiveLog(tx, output, now)
+		}
+		return persistCIOutput(tx, output, now)
 	})
 	if errors.Is(err, errStatusScope) {
 		fail(w, r, http.StatusUnauthorized, "valid shared runner credential required")
@@ -142,7 +172,7 @@ func (s *Server) ciReadDAGOutput(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	run, name, kind := r.PathValue("run_id"), r.PathValue("job_name"), r.PathValue("kind")
-	if !isUUID(run) || len(name) == 0 || len(name) > 32 || ciOutputLimit(kind) == 0 || !s.validStatusRepository(repo) {
+	if !isUUID(run) || len(name) == 0 || len(name) > 32 || dagOutputLimit(kind) == 0 || !s.validStatusRepository(repo) {
 		fail(w, r, http.StatusNotFound, "job output not found")
 		return
 	}
@@ -158,7 +188,7 @@ func (s *Server) ciReadDAGOutput(w http.ResponseWriter, r *http.Request) {
 	err := db.Where("repository_id=? AND native_id=? AND dag_role=? AND dag_parent=? AND dag_job=?", repo.ID, *repo.LoreRepositoryID, ciDAGJob, run, name).
 		Where("EXISTS (SELECT 1 FROM ci_pool_runs p WHERE p.id=ci_pool_runs.dag_parent AND p.repository_id=ci_pool_runs.repository_id AND p.dag_role=?)", ciDAGRoot).
 		Order("created DESC,id DESC").Take(&job).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) || err == nil && (job.Finished == 0 || job.State != "success" && job.State != "failure" || job.DAGOutputCapability != ciDAGOutputCapability) {
+	if errors.Is(err, gorm.ErrRecordNotFound) {
 		fail(w, r, http.StatusNotFound, "job output not found")
 		return
 	}
@@ -166,8 +196,25 @@ func (s *Server) ciReadDAGOutput(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, http.StatusServiceUnavailable, "job output unavailable")
 		return
 	}
-	var worker cijob.SharedPoolRunner
 	now := time.Now().Unix()
+	completed := job.Finished > 0 && (job.State == "success" || job.State == "failure")
+	active := job.Finished == 0 && job.State == "running" && job.LeaseUntil > now
+	if job.DAGOutputCapability != ciDAGOutputCapability || kind == ciDAGLiveLogKind && !active || kind != ciDAGLiveLogKind && !completed {
+		fail(w, r, http.StatusNotFound, "job output not found")
+		return
+	}
+	if kind == ciDAGLiveLogKind {
+		present, err := dagRepositoryHasVariables(db, repo.ID)
+		if err != nil {
+			fail(w, r, http.StatusServiceUnavailable, "job output unavailable")
+			return
+		}
+		if present {
+			fail(w, r, http.StatusNotFound, "job output not found")
+			return
+		}
+	}
+	var worker cijob.SharedPoolRunner
 	if err := db.Where("id=? AND revoked_at=0 AND expires_at>?", job.RunnerID, now).Take(&worker).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			fail(w, r, http.StatusNotFound, "job output not found")
@@ -184,8 +231,19 @@ func (s *Server) ciReadDAGOutput(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
+	now = time.Now().Unix()
 	var output cijob.Output
-	err = db.Where("job_id=? AND kind=? AND repository_id=? AND lease=? AND expires_at>?", job.ID, kind, repo.ID, job.Lease, now).Take(&output).Error
+	q := db.Where("job_id=? AND kind=? AND repository_id=? AND lease=? AND expires_at>?", job.ID, kind, repo.ID, job.Lease, now)
+	if kind == ciDAGLiveLogKind {
+		// Recheck the active lease, worker and variable restriction at the
+		// actual read, not just before looking up current repository scope.
+		q = q.Where(`EXISTS (SELECT 1 FROM ci_pool_runs j JOIN ci_shared_pool_runners r ON r.id=j.runner_id
+			WHERE j.id=ci_job_outputs.job_id AND j.repository_id=ci_job_outputs.repository_id
+			AND j.lease=ci_job_outputs.lease AND j.finished=0 AND j.state='running' AND j.lease_until>?
+			AND r.revoked_at=0 AND r.expires_at>?)`, now, now).
+			Where("NOT EXISTS (SELECT 1 FROM ci_repository_variables v WHERE v.repository_id=ci_job_outputs.repository_id)")
+	}
+	err = q.Take(&output).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		fail(w, r, http.StatusNotFound, "job output not found")
 		return
@@ -195,4 +253,41 @@ func (s *Server) ciReadDAGOutput(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeCIOutput(w, output)
+}
+
+// Caller holds the exact repository/runner/parent lock used by immutable
+// outputs. Only the newer snapshot replaces its own active row, and the
+// budget counts both retained attachments and other live rows.
+func persistCILiveLog(tx *gorm.DB, out cijob.Output, now int64) error {
+	hash := sha256.Sum256(out.Content)
+	out.Digest = hex.EncodeToString(hash[:])
+	out.SizeBytes = int64(len(out.Content))
+	out.ExpiresAt = now + ciDAGLiveLogTTL
+	q := tx.Model(&cijob.Output{}).Where("job_id=? AND kind=? AND repository_id=? AND lease=?", out.JobID, out.Kind, out.RepositoryID, out.Lease)
+	var existing cijob.Output
+	err := q.Session(&gorm.Session{}).Select("position,expires_at").Take(&existing).Error
+	if err == nil && out.Position <= existing.Position {
+		return nil
+	}
+	if err == nil && existing.ExpiresAt-ciDAGLiveLogTTL+2 > now {
+		return &apiError{http.StatusTooManyRequests, "live log snapshots are too frequent"}
+	}
+	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+		return err
+	}
+	found := err == nil
+	var used int64
+	if err := tx.Model(&cijob.Output{}).Where("repository_id=? AND expires_at>? AND NOT(job_id=? AND kind=?)", out.RepositoryID, now, out.JobID, out.Kind).
+		Select("COALESCE(SUM(size_bytes),0)").Scan(&used).Error; err != nil {
+		return err
+	}
+	if out.SizeBytes+used > ciOutputRepositoryQuota {
+		return &apiError{http.StatusRequestEntityTooLarge, "repository job output quota reached"}
+	}
+	if !found {
+		return tx.Create(&out).Error
+	}
+	return q.Updates(map[string]any{
+		"position": out.Position, "expires_at": out.ExpiresAt, "digest": out.Digest, "size_bytes": out.SizeBytes, "content": out.Content,
+	}).Error
 }
