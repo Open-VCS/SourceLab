@@ -3,13 +3,14 @@
 
   let { teamId }: { teamId: string } = $props();
   let policy = $state<TeamMergeGovernance>();
+  let requireHeadRevision = $state(false);
   let minimum = $state<number>();
   let loading = $state(true);
   let saving = $state(false);
   let error = $state('');
   let saved = $state(false);
   const valid = $derived(minimum !== undefined && Number.isInteger(minimum) && minimum >= 0 && minimum <= 20);
-  const changed = $derived(policy !== undefined && minimum !== policy.minimum_approvals);
+  const changed = $derived(policy !== undefined && (minimum !== policy.minimum_approvals || requireHeadRevision !== policy.require_merge_head_revision));
 
   $effect(() => {
     const id = teamId;
@@ -18,6 +19,7 @@
       if (!current) return;
       policy = result;
       minimum = result.minimum_approvals;
+      requireHeadRevision = result.require_merge_head_revision;
     }).catch((cause: unknown) => {
       if (current) error = cause instanceof Error ? cause.message : 'Could not load merge policy.';
     }).finally(() => {
@@ -33,7 +35,11 @@
     error = '';
     saved = false;
     try {
-      policy = await saveTeamMergeGovernance(teamId, minimum);
+      policy = await saveTeamMergeGovernance(teamId, {
+        ...(minimum !== policy?.minimum_approvals ? { minimum_approvals: minimum } : {}),
+        ...(requireHeadRevision !== policy?.require_merge_head_revision ? { require_merge_head_revision: requireHeadRevision } : {}),
+      });
+      requireHeadRevision = policy.require_merge_head_revision;
       minimum = policy.minimum_approvals;
       saved = true;
     } catch (cause: unknown) {
@@ -54,6 +60,11 @@
       <label for="team-merge-approvals">Team approval minimum</label>
       <input id="team-merge-approvals" type="number" min="0" max="20" step="1" required aria-describedby="merge-inheritance" bind:value={minimum} disabled={saving} oninput={() => { saved = false; }} />
       <p id="merge-inheritance">Instance minimum: {policy.instance_minimum_approvals}. <strong>Effective team minimum: {policy.effective_minimum_approvals}.</strong> Repositories can require more approvals, never fewer. Use 0 to inherit.</p>
+      <label>
+        <input type="checkbox" bind:checked={requireHeadRevision} disabled={saving} aria-describedby="team-merge-head-revision-help" onchange={() => { saved = false; }} />
+        Require the exact reviewed source revision for this team
+      </label>
+      <p id="team-merge-head-revision-help">Uncheck to inherit the instance rule. Instance: {policy.instance_requires_merge_head_revision ? 'required' : 'optional'}. <strong>Saved effective rule: {policy.effective_requires_merge_head_revision ? 'required' : 'optional'}.</strong> Repositories cannot opt out of a requirement set here.</p>
       <div class="actions">
         <button type="submit" disabled={!changed || !valid || saving}>{saving ? 'Saving…' : 'Save policy'}</button>
         <button type="button" disabled={saving || minimum === 0} onclick={() => { minimum = 0; saved = false; }}>Use inherited minimum</button>

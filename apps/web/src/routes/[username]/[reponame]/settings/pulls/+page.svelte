@@ -19,6 +19,7 @@
   let original = $state<PullSettings>();
   const repositoryId = $derived(repository?.id ?? '');
   let pullsEnabled = $state(true);
+  let requireHeadRevision = $state(false);
   let minimumApprovals = $state<number | undefined>(0);
   let invalidateApprovals = $state(true);
   let requiredChecks = $state('');
@@ -32,7 +33,7 @@
   const valid = $derived(minimumApprovals !== undefined && Number.isInteger(minimumApprovals) && minimumApprovals >= 0 && minimumApprovals <= 20 && checksValid);
 
   const changed = $derived(original !== undefined && (
-    pullsEnabled !== original.pulls_enabled || minimumApprovals !== original.minimum_approvals ||
+    requireHeadRevision !== original.require_merge_head_revision || pullsEnabled !== original.pulls_enabled || minimumApprovals !== original.minimum_approvals ||
     invalidateApprovals !== original.invalidate_approvals_on_source_refresh || template !== original.merge_message_template || checkNames.join('\n') !== original.required_check_contexts.join('\n')
   ));
 
@@ -54,6 +55,7 @@
       if (!current) return;
       pullsEnabled = settings.pulls_enabled;
       minimumApprovals = settings.minimum_approvals;
+      requireHeadRevision = settings.require_merge_head_revision;
       invalidateApprovals = settings.invalidate_approvals_on_source_refresh;
       template = settings.merge_message_template;
       requiredChecks = settings.required_check_contexts.join('\n');
@@ -77,6 +79,7 @@
     try {
       const changes: PullSettingsChanges = {};
       if (pullsEnabled !== previous.pulls_enabled) changes.pulls_enabled = pullsEnabled;
+      if (requireHeadRevision !== previous.require_merge_head_revision) changes.require_merge_head_revision = requireHeadRevision;
       if (minimumApprovals !== previous.minimum_approvals) changes.minimum_approvals = minimumApprovals;
       if (invalidateApprovals !== previous.invalidate_approvals_on_source_refresh) changes.invalidate_approvals_on_source_refresh = invalidateApprovals;
       if (checkNames.join('\n') !== previous.required_check_contexts.join('\n')) changes.required_check_contexts = checkNames;
@@ -90,6 +93,7 @@
       pullsEnabled = settings.pulls_enabled;
       original = settings;
       minimumApprovals = settings.minimum_approvals;
+      requireHeadRevision = settings.require_merge_head_revision;
       invalidateApprovals = settings.invalidate_approvals_on_source_refresh;
       template = settings.merge_message_template;
       requiredChecks = settings.required_check_contexts.join('\n');
@@ -144,6 +148,13 @@
             Require fresh approvals when the source revision is refreshed
           </label>
           <p id="approval-refresh-help">For ordinary pull requests, a refresh updates the pinned source revision without changing the target. While this rule is on, only approvals for the refreshed revision count. Mirror resolution pull requests always require approvals for their current revision.</p>
+          {#if original?.merge_head_revision_policy}
+            <label class="toggle">
+              <input type="checkbox" bind:checked={requireHeadRevision} aria-describedby="merge-head-revision-help" onchange={() => { saved = false; }} />
+              Require the exact reviewed source revision for this repository
+            </label>
+            <p id="merge-head-revision-help">Uncheck to inherit. Instance: {original.merge_head_revision_policy.instance ? 'required' : 'optional'}; team: {original.merge_head_revision_policy.team ? 'required' : 'optional'}. <strong>Saved effective rule: {original.merge_head_revision_policy.effective ? 'required' : 'optional'}.</strong> A parent requirement cannot be turned off here.</p>
+          {/if}
           <label for="required-checks">Required external check contexts</label>
           <textarea id="required-checks" rows="4" maxlength="1800" aria-describedby="required-checks-help" aria-invalid={!checksValid} placeholder="ci/build" bind:value={requiredChecks} oninput={() => { saved = false; }}></textarea>
           <div id="required-checks-help">
