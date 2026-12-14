@@ -1,6 +1,7 @@
 package mirrorbridge
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -12,6 +13,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 )
@@ -85,5 +87,73 @@ func TestLFSStorageOriginsAndBasicCredentialIsolation(t *testing.T) {
 	mode.Store(1)
 	if err := client.download(context.Background(), p, io.Discard); !errors.Is(err, ErrLFSRemote) || called.Load() != 2 {
 		t.Fatal(err, called.Load())
+	}
+}
+
+type lfsRoundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f lfsRoundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestHostedProviderLFSDefaultsAreBoundToExactGitBatchOrigin(t *testing.T) {
+	for _, tc := range []struct {
+		name, gitURL, batch, storage string
+		allowed                      bool
+	}{
+		{"github download", "https://github.com", "", "https://github-cloud.githubusercontent.com", true},
+		{"github storage", "https://github.com", "", "https://github-cloud.s3.amazonaws.com", true},
+		{"bitbucket media", "https://bitbucket.org", "", "https://media-api.atlassian.io", true},
+		{"ordinary same-origin", "https://gitlab.com", "", "https://gitlab.com", true},
+		{"unrelated Git host", "https://git.example.test", "", "https://github-cloud.githubusercontent.com", false},
+		{"nonstandard Git port", "https://github.com:8443", "", "https://github-cloud.githubusercontent.com", false},
+		{"custom batch endpoint", "https://github.com", "https://github.com/custom-lfs", "https://github-cloud.githubusercontent.com", false},
+		{"unrelated storage", "https://github.com", "", "https://other-bucket.s3.amazonaws.com", false},
+		{"provider isolation", "https://bitbucket.org", "", "https://github-cloud.githubusercontent.com", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			remote := GitHTTPSRemote{Username: "test-user", Password: "test-token", LFSURL: tc.batch, GuardOutbound: true}
+			client, err := newLFSHTTP(remote, gitEndpoint{url: tc.gitURL + "/owner/repo.git", ref: "refs/heads/main"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer client.close()
+			data := "verified LFS object bytes"
+			sum := sha256.Sum256([]byte(data))
+			p := LFSPointer{OID: hex.EncodeToString(sum[:]), Size: int64(len(data))}
+			objectsFetched := 0
+			client.client.Transport = lfsRoundTripFunc(func(req *http.Request) (*http.Response, error) {
+				var body string
+				switch req.Method {
+				case http.MethodPost:
+					if user, token, ok := req.BasicAuth(); !ok || user != "test-user" || token != "test-token" {
+						t.Fatal("Git credentials did not reach the Git Batch endpoint")
+					}
+					reply := map[string]any{"objects": []any{map[string]any{
+						"oid": p.OID, "size": p.Size, "actions": map[string]any{"download": map[string]any{
+							"href": tc.storage + "/object?fixture-signature=test",
+						}},
+					}}}
+					raw, _ := json.Marshal(reply)
+					body = string(raw)
+				case http.MethodGet:
+					objectsFetched++
+					if req.Header.Get("Authorization") != "" || req.URL.Query().Get("fixture-signature") != "test" {
+						t.Fatal("Git credentials reached object storage, or signed query was lost")
+					}
+					body = data
+				default:
+					t.Fatalf("unexpected LFS request: %s", req.Method)
+				}
+				return &http.Response{StatusCode: http.StatusOK, ContentLength: int64(len(body)), Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body))}, nil
+			})
+			var downloaded bytes.Buffer
+			err = client.download(t.Context(), p, &downloaded)
+			if tc.allowed {
+				if err != nil || objectsFetched != 1 || downloaded.String() != data {
+					t.Fatalf("failed to fetch verified object: %v, %d object requests", err, objectsFetched)
+				}
+			} else if !errors.Is(err, ErrLFSOrigin) || objectsFetched != 0 {
+				t.Fatalf("an unapproved storage action was not blocked: %v, %d object requests", err, objectsFetched)
+			}
+		})
 	}
 }

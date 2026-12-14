@@ -15,13 +15,23 @@ Operator-configured destinations and Lore peers still use their pinned remote
 branch. To change an existing pair, remove its mapping and add the new one;
 this does not delete either branch or its commits.
 
-Public Git HTTPS and its Git LFS storage do not require approval. Connections
+Public Git HTTPS does not require instance-level private-network approval. Connections
 use only public IP addresses by default, with TLS verification and no redirects.
 For a Git server on a private network, add its exact HTTPS origin once under
 **Server settings → Mirroring → Trusted private Git mirror origins**. Add a
 private LFS storage origin separately if it differs. Trust is checked at each
 new connection; other origins remain public-only, and loopback, link-local
 and platform metadata services are never allowed.
+
+The standard Batch endpoints for [GitHub.com](https://docs.github.com/en/actions/reference/runners/larger-runners)
+and [Bitbucket Cloud](https://support.atlassian.com/bitbucket-cloud/kb/troubleshoot-git-lfs-in-bitbucket/)
+automatically recognize those providers’ documented LFS object hosts.
+These exact defaults apply to existing mappings as well as new ones. They
+do not forward Git credentials to the storage hosts or allow redirects.
+Other Git providers can use the Git origin itself without configuration;
+for separate storage, list the exact trusted origin in the destination's
+**Advanced: Git LFS storage** settings. Private origins still require
+instance-level approval.
 
 For Lore, an instance administrator lists exact `lores://host:port` origins once
 under **Server settings → Mirroring → Trusted Lore mirror origins**. Repository
