@@ -38,7 +38,7 @@ func supportedInitialLicense(id string) bool {
 	}
 }
 
-func makeRepositoryInitialFiles(readme bool, license string, repo repository) ([]repositoryInitialFile, error) {
+func makeRepositoryInitialFiles(readme bool, license string, repo repository, holder string) ([]repositoryInitialFile, error) {
 	var files []repositoryInitialFile
 	if readme {
 		text := "# " + repo.Slug + "\n"
@@ -53,11 +53,10 @@ func makeRepositoryInitialFiles(readme bool, license string, repo repository) ([
 			return nil, err
 		}
 		if license == "MIT" {
-			owner, _, ok := strings.Cut(repo.LoreRemoteName, "/")
-			if !ok || len(repo.CreatedAt) < 4 {
+			if holder == "" || len(repo.CreatedAt) < 4 {
 				return nil, errors.New("missing license copyright notice details")
 			}
-			text = bytes.ReplaceAll(text, []byte("<year> <copyright holders>"), []byte(repo.CreatedAt[:4]+" "+owner))
+			text = bytes.ReplaceAll(text, []byte("<year> <copyright holders>"), []byte(repo.CreatedAt[:4]+" "+holder))
 		}
 		files = append(files, repositoryInitialFile{"LICENSE", text})
 	}

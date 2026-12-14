@@ -323,7 +323,11 @@ func (s *Server) createRepository(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), repositoryCreationTimeout)
 	defer cancel()
-	initial, err := makeRepositoryInitialFiles(body.InitializeReadme, body.License, repo)
+	holder := owner
+	if !special {
+		holder, _, _ = strings.Cut(repo.LoreRemoteName, "/")
+	}
+	initial, err := makeRepositoryInitialFiles(body.InitializeReadme, body.License, repo, holder)
 	if err != nil {
 		fail(w, r, http.StatusInternalServerError, "could not load repository initial files")
 		return
@@ -332,7 +336,18 @@ func (s *Server) createRepository(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, http.StatusConflict, "initialize options cannot modify an existing repository")
 		return
 	}
-	provisioned, err := s.createRepositorySafely(ctx, repo, legacyID != "", initial, scope)
+	var previous []repositoryInitialFile
+	if special && body.License == "MIT" {
+		// A retained pre-upgrade receipt may already have staged the old
+		// notice. Only that exact fingerprint can select the old bytes.
+		nativeOwner, _, _ := strings.Cut(repo.LoreRemoteName, "/")
+		previous, err = makeRepositoryInitialFiles(body.InitializeReadme, body.License, repo, nativeOwner)
+		if err != nil {
+			fail(w, r, http.StatusInternalServerError, "could not load previous repository initial files")
+			return
+		}
+	}
+	provisioned, err := s.createRepositorySafely(ctx, repo, legacyID != "", initial, scope, previous)
 	if err != nil {
 		api := normalizeError(err)
 		fail(w, r, api.status, api.message)

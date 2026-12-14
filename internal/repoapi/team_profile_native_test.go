@@ -1,6 +1,8 @@
 package repoapi
 
 import (
+	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -12,6 +14,7 @@ import (
 	"github.com/Open-VCS/SourceLab/internal/lore"
 	"github.com/Open-VCS/SourceLab/internal/projectapi"
 	"github.com/Open-VCS/SourceLab/internal/store"
+	"github.com/Open-VCS/SourceLab/internal/teamcreation"
 	"github.com/Open-VCS/SourceLab/internal/teamprofile"
 	"github.com/Open-VCS/SourceLab/internal/workdirectory"
 	"github.com/google/uuid"
@@ -56,7 +59,12 @@ func TestOfficialTeamNamespaceProfileViewsAndReadmes(t *testing.T) {
 		return decode[repositoryResponse](t, check(http.MethodPost, "/api/v1/projects/"+project+"/repos", seed.OwnerID,
 			map[string]any{"slug": slug, "visibility": visibility}, 201))
 	}
-	public := create(seed.ProjectID, teamprofile.PublicRepository, "public")
+	public := decode[repositoryResponse](t, check(http.MethodPost, "/api/v1/projects/"+seed.ProjectID+"/repos", seed.OwnerID,
+		map[string]any{"slug": teamprofile.PublicRepository, "visibility": "public", "license": "MIT"}, 201))
+	notice := check(http.MethodGet, "/api/v1/repos/"+public.ID+"/raw?path=LICENSE", "", nil, 200).Body.String()
+	if !strings.Contains(notice, " test-org\n") || strings.Contains(notice, "profile-"+seed.TeamNamespaceID) {
+		t.Fatalf("wrong generated license holder: %s", strings.SplitN(notice, "\n\n", 3)[:2])
+	}
 	private := create(seed.ProjectID, teamprofile.PrivateRepository, "private")
 	if public.Owner != "test-org" || private.Owner != "test-org" || public.Slug != teamprofile.PublicRepository || private.Slug != teamprofile.PrivateRepository {
 		t.Fatal("reserved names were not preserved in the teamNamespace namespace")
@@ -142,4 +150,57 @@ func TestOfficialTeamNamespaceProfileViewsAndReadmes(t *testing.T) {
 	}
 	check(http.MethodPut, publish, seed.OwnerID, map[string]bool{"published": false}, 204)
 	check(http.MethodGet, profile, "", nil, 404)
+}
+
+func TestOfficialTeamProfileLicenseRetryPreservesOldNativeCommit(t *testing.T) {
+	f := newNativeMergeTrial(t)
+	db := newTestDB(t)
+	seed := seedBase(t, db)
+	cli, err := lore.Open(f.bin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", f.home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(f.home, ".config"))
+	t.Setenv("XDG_DATA_HOME", filepath.Join(f.home, ".local", "share"))
+	lost := false
+	wrapped := creationIntercept{LoreCLI: cli, intercept: func(ctx context.Context, dir string, offline bool, args ...string) (string, error) {
+		out, err := cli.Run(ctx, dir, offline, args...)
+		if !lost && err == nil && strings.Contains(strings.Join(args, " "), "commit "+initialRepositoryCommit) {
+			lost = true
+			return "", errors.New("simulated lost local commit reply")
+		}
+		return out, err
+	}}
+	mux := http.NewServeMux()
+	server := RegisterWithOptions(mux, db, testUserID, wrapped, Options{Root: f.root, RemoteBaseURL: strings.TrimSuffix(f.remoteURL, "/owner/native-merge")})
+	slug := teamprofile.PublicRepository
+	repo := repository{ID: uuid.NewString(), ProjectID: seed.ProjectID, StorageID: uuid.NewString(), OwnerID: seed.OwnerID,
+		Slug: slug, Visibility: "public", LoreRemoteName: teamprofile.RemoteName(seed.TeamNamespaceID, slug), CreatedAt: nowTimestamp()}
+	nativeOwner, _, _ := strings.Cut(repo.LoreRemoteName, "/")
+	files, err := makeRepositoryInitialFiles(true, "MIT", repo, nativeOwner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	scope := teamcreation.Scope{TeamID: seed.TeamNamespaceID, ProjectID: seed.ProjectID}
+	if _, err := server.createRepositorySafely(t.Context(), repo, false, files, scope, nil); err == nil || !lost {
+		t.Fatalf("interrupted pre-upgrade initialization not exercised: lost=%t err=%v", lost, err)
+	}
+	endpoint := "/api/v1/projects/" + seed.ProjectID + "/repos"
+	changed := request(t, mux, http.MethodPost, endpoint, seed.OwnerID, map[string]any{"slug": slug, "visibility": "public", "initialize_readme": false, "license": "MIT"})
+	if changed.Code != http.StatusConflict {
+		t.Fatalf("changed initialization was accepted: %s", changed.Body)
+	}
+	result := request(t, mux, http.MethodPost, endpoint, seed.OwnerID, map[string]any{"slug": slug, "visibility": "public", "initialize_readme": true, "license": "MIT"})
+	if result.Code != http.StatusCreated || decode[repositoryResponse](t, result).ID != repo.ID {
+		t.Fatalf("old receipt did not resume the same repo: %d %s", result.Code, result.Body)
+	}
+	license := request(t, mux, http.MethodGet, "/api/v1/repos/"+repo.ID+"/raw?path=LICENSE", "", nil)
+	if license.Code != http.StatusOK || license.Body.String() != string(files[1].data) {
+		t.Fatalf("already committed old license changed: %d %s", license.Code, license.Body)
+	}
+	history := request(t, mux, http.MethodGet, "/api/v1/repos/"+repo.ID+"/history", "", nil)
+	if history.Code != http.StatusOK || len(decode[historyResponse](t, history).Entries) != 1 {
+		t.Fatalf("retry did not preserve exactly one native commit: %d %s", history.Code, history.Body)
+	}
 }
