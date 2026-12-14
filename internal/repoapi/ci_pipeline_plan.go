@@ -95,7 +95,9 @@ func (s *Server) readPinnedPipeline(ctx context.Context, repo *repository, actor
 	if err != nil {
 		problem := normalizeError(err)
 		if problem.status == http.StatusNotFound {
-			problem.message = "no repository YAML pipeline could be found at this revision"
+			// A masked native lookup failure is not proof the pinned YAML is absent.
+			// Do not allow this 404 to admit a legacy worker without checking the root.
+			return pinnedPipeline{}, s.verifyPinnedPipelineMissing(ctx, workspace, actor, repo, rev)
 		}
 		return pinnedPipeline{}, &apiError{problem.status, problem.message}
 	}
@@ -121,6 +123,32 @@ func (s *Server) readPinnedPipeline(ctx context.Context, repo *repository, actor
 		return pinnedPipeline{}, &apiError{http.StatusServiceUnavailable, "could not read the complete pinned pipeline definition"}
 	}
 	return parsePinnedPipeline(raw)
+}
+
+// verifyPinnedPipelineMissing turns an ambiguous native miss into a verified
+// absence or a temporary read failure. Present but unreadable is never absent.
+func (s *Server) verifyPinnedPipelineMissing(ctx context.Context, workspace, actor string, repo *repository, rev string) error {
+	unavailable := &apiError{http.StatusServiceUnavailable, "could not verify whether this revision contains a repository pipeline"}
+	if repo.LoreRepositoryID == nil || !validLoreRepositoryID(*repo.LoreRepositoryID) || !fullMergeHash(rev, 64) {
+		return unavailable
+	}
+	args := []string{"repository", "dump", "--revision", rev, "--max-depth=1"}
+	events, err := s.runLoreLimited(ctx, workspace, actor, true, args...)
+	if err != nil && s.remote != "" && ctx.Err() == nil {
+		events, err = s.runLoreLimited(ctx, workspace, actor, false, args...)
+	}
+	return classifyPinnedPipelineMissing(events, *repo.LoreRepositoryID, rev, err)
+}
+
+func classifyPinnedPipelineMissing(events []loreEvent, nativeID, rev string, readErr error) error {
+	if readErr != nil {
+		return &apiError{http.StatusServiceUnavailable, "could not verify whether this revision contains a repository pipeline"}
+	}
+	_, present, err := pinnedRootOwnFile(events, nativeID, rev, pipeline.Filename, pipeline.MaxBytes)
+	if err != nil || present {
+		return &apiError{http.StatusServiceUnavailable, "could not verify whether this revision contains a repository pipeline"}
+	}
+	return &apiError{http.StatusNotFound, "no repository YAML pipeline could be found at this revision"}
 }
 
 func parsePinnedPipeline(raw []byte) (pinnedPipeline, error) {
