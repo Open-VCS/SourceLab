@@ -189,7 +189,7 @@ func (s *Server) commitRepositoryInitialFiles(ctx context.Context, workspace str
 		default:
 			return &apiError{status: http.StatusConflict, message: "initial files cannot replace an existing Lore revision"}
 		}
-		if !fullMergeHash(revision, 64) || !s.verifyRepositoryInitialTree(ctx, workspace, revision, files) {
+		if !fullMergeHash(revision, 64) || !s.verifyRepositoryInitialTree(ctx, workspace, loreID, revision, files) {
 			return unavailable("could not verify the initial Lore commit")
 		}
 		result := s.orm.WithContext(ctx).Model(&repositoryCreation{}).
@@ -219,28 +219,30 @@ func (s *Server) commitRepositoryInitialFiles(ctx context.Context, workspace str
 // Verify immutable native bytes before publishing, including when recovering a
 // commit whose positive CLI response was lost. A directory or a committed path
 // outside of the requested set rejects recovery.
-func (s *Server) verifyRepositoryInitialTree(ctx context.Context, workspace, revision string, files []repositoryInitialFile) bool {
+func (s *Server) verifyRepositoryInitialTree(ctx context.Context, workspace, loreID, revision string, files []repositoryInitialFile) bool {
 	events, err := s.runLore(ctx, workspace, true, "repository", "dump", "--max-depth", "1", "--revision", revision)
-	if err != nil || verifiedBrowseTreeRevision(events, revision) != revision {
+	if err != nil {
 		return false
 	}
-	wanted := make(map[string][]byte, len(files))
+	wanted := make(map[string]int64, len(files))
 	for _, file := range files {
-		wanted[file.name] = file.data
+		wanted[file.name] = int64(len(file.data))
 	}
-	for _, event := range events {
-		if event.TagName != "repositoryStateDumpNode" {
-			continue
+	err = walkPinnedRoot(events, loreID, revision, func(node pinnedRootNode) error {
+		size, ok := wanted[node.Name]
+		// Initial files are created without executable permissions.
+		if !ok || !node.boundedRegularFile(size) || *node.Size != size || node.Mode&0o7111 != 0 {
+			return errPinnedRootUnverified
 		}
-		var node loreDumpNode
-		if json.Unmarshal(event.Data, &node) != nil || strings.HasPrefix(node.TypeData, "child") {
-			return false
-		}
-		expected, ok := wanted[node.Name]
-		if !ok {
-			return false
-		}
-		extracted, err := s.fetchFileTemp(ctx, workspace, "", node.Name, revision)
+		delete(wanted, node.Name)
+		return nil
+	})
+	if err != nil || len(wanted) != 0 {
+		return false
+	}
+	for _, file := range files {
+		expected := file.data
+		extracted, err := s.fetchFileTemp(ctx, workspace, "", file.name, revision)
 		if err != nil {
 			return false
 		}
@@ -254,9 +256,8 @@ func (s *Server) verifyRepositoryInitialTree(ctx context.Context, workspace, rev
 		if err != nil || !bytes.Equal(expected, data) {
 			return false
 		}
-		delete(wanted, node.Name)
 	}
-	return len(wanted) == 0
+	return true
 }
 
 func writeRepositoryInitialFiles(workspace string, files []repositoryInitialFile) error {
