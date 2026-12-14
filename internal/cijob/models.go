@@ -47,7 +47,24 @@ type Output struct {
 	SizeBytes    int64  `gorm:"not null"`
 	Digest       string `gorm:"type:varchar(64);not null"`
 	ExpiresAt    int64  `gorm:"not null;index"`
+	ObjectID     string `gorm:"type:varchar(36);not null;default:'';index" json:"-"`
+	StorageScope string `gorm:"type:varchar(64);not null;default:''" json:"-"`
 	Content      []byte `gorm:"not null"`
 }
 
 func (Output) TableName() string { return "ci_job_outputs" }
+
+// ArtifactObject is the cleanup receipt, committed before object I/O. It
+// survives output deletion and contains no provider address or credentials.
+type ArtifactObject struct {
+	ID           string `gorm:"type:varchar(36);primaryKey"`
+	RepositoryID string `gorm:"type:varchar(36);not null;index"`
+	Scope        string `gorm:"type:varchar(64);not null;index"`
+	JobID        string `gorm:"type:varchar(36);not null"`
+	Lease        string `gorm:"type:varchar(36);not null"`
+	SizeBytes    int64  `gorm:"not null"`
+	KeepUntil    int64  `gorm:"not null;index"`
+	State        string `gorm:"type:varchar(12);not null"`
+}
+
+func (ArtifactObject) TableName() string { return "ci_artifact_objects" }

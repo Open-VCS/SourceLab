@@ -1,6 +1,7 @@
 package packageblob
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
@@ -267,4 +268,52 @@ func (s *S3Store) Delete(ctx context.Context, id string) error {
 	}
 	_, err = s.client.DeleteObject(ctx, &s3.DeleteObjectInput{Bucket: aws.String(s.bucket), Key: aws.String(key)})
 	return s3PublicError(err)
+}
+
+// PublishBytes publishes a bounded in-memory payload under a tracked object ID.
+// It shares the package transport, checksum headers and immutable-write policy.
+func (s *S3Store) PublishBytes(ctx context.Context, id string, body []byte) error {
+	key, err := s.key(id)
+	if err != nil {
+		return err
+	}
+	checksum := sha256.Sum256(body)
+	digest := hex.EncodeToString(checksum[:])
+	size := int64(len(body))
+	if _, err := validS3Digest(size, digest); err != nil {
+		return err
+	}
+	if _, err := s.putImmutable(ctx, key, bytes.NewReader(body), size, digest, checksum[:]); err != nil {
+		return s3PublicError(err)
+	}
+	return s.CheckObject(ctx, id, size, digest)
+}
+
+// ReadVerifiedBytes verifies metadata and complete bytes before making the
+// payload visible. Callers supply their own bounded limit before any S3 I/O.
+func (s *S3Store) ReadVerifiedBytes(ctx context.Context, id string, size, limit int64, digest string) ([]byte, error) {
+	key, err := s.key(id)
+	if err != nil || size > limit {
+		return nil, ErrCorrupt
+	}
+	if _, err := validS3Digest(size, digest); err != nil {
+		return nil, err
+	}
+	out, err := s.client.GetObject(ctx, &s3.GetObjectInput{Bucket: aws.String(s.bucket), Key: aws.String(key)})
+	if err != nil {
+		return nil, s3PublicError(err)
+	}
+	defer out.Body.Close()
+	if aws.ToInt64(out.ContentLength) != size || out.Metadata["sourcelab-sha256"] != digest {
+		return nil, ErrCorrupt
+	}
+	raw, err := io.ReadAll(io.LimitReader(out.Body, size+1))
+	if err != nil || int64(len(raw)) != size {
+		return nil, ErrCorrupt
+	}
+	sum := sha256.Sum256(raw)
+	if hex.EncodeToString(sum[:]) != digest {
+		return nil, ErrCorrupt
+	}
+	return raw, nil
 }

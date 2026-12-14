@@ -6,18 +6,36 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/Open-VCS/SourceLab/internal/cijob"
 	"github.com/Open-VCS/SourceLab/internal/civariable"
+	"github.com/Open-VCS/SourceLab/internal/packageblob"
 	"github.com/Open-VCS/SourceLab/internal/revisionstatus"
+	"github.com/Open-VCS/SourceLab/internal/testfixture"
 	"github.com/google/uuid"
 )
 
 func TestCIPoolDAGHTTPRunsIndependentJobsAndFencesLeases(t *testing.T) {
+	checkCIPoolDAGHTTP(t, nil)
+}
+
+func TestCIPoolDAGS3ArtifactHTTPFencesAndReaps(t *testing.T) {
+	cfg := testfixture.S3(t, "sourcelab-ci-artifacts")
+	store, err := packageblob.NewS3(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkCIPoolDAGHTTP(t, store)
+}
+
+func checkCIPoolDAGHTTP(t *testing.T, artifactS3 *packageblob.S3Store) {
+	t.Helper()
 	f := newCISharedAdminFixture(t)
+	f.s.ciArtifactS3 = artifactS3
 	f.s.ciVariableVault = civariable.NewVault([]byte("disposable-output-test-material"))
 	f.s.registerCIVariables(f.mux)
 	f.s.issueRunnerCheckoutToken = func(ctx context.Context, lease string) (string, error) {
@@ -155,6 +173,8 @@ func TestCIPoolDAGHTTPRunsIndependentJobsAndFencesLeases(t *testing.T) {
 	upload(first, lint, "log", "safe logged output\x00\n", 204)
 	upload(first, lint, "log", "different log", 409)
 	upload(first, lint, "artifact", "opaque artifact bytes", 204)
+	upload(first, lint, "artifact", "opaque artifact bytes", 204)
+	upload(first, lint, "artifact", "different artifact bytes", 409)
 	f.request(t, "GET", outpath+"Lint/output/log", f.seed.OwnerID, nil, 404)
 	for i, item := range []assignment{lint, build} {
 		want := []string{"Lint", "Build"}[i]
@@ -207,6 +227,44 @@ func TestCIPoolDAGHTTPRunsIndependentJobsAndFencesLeases(t *testing.T) {
 	if !strings.Contains(view, `"log_available":true,"artifact_available":true`) || !strings.Contains(view, `"name":"Integration","stage":1,"needs":["Build"],"state":"running"`) {
 		t.Fatalf("wrong logical job state: %s", view)
 	}
+	if artifactS3 != nil {
+		var stored cijob.Output
+		if err := f.orm.Where("job_id=? AND kind='artifact'", lint.ID).Take(&stored).Error; err != nil {
+			t.Fatal(err)
+		}
+		if stored.ObjectID == "" || stored.StorageScope != artifactS3.Scope() || len(stored.Content) != 0 || stored.SizeBytes != int64(len("opaque artifact bytes")) {
+			t.Fatal("S3-backed artifact incorrectly stored inline or does not have verified metadata")
+		}
+		if err := artifactS3.CheckObject(t.Context(), stored.ObjectID, stored.SizeBytes, stored.Digest); err != nil {
+			t.Fatal(err)
+		}
+		var objectCount int64
+		if err := f.orm.Model(&cijob.ArtifactObject{}).Where("job_id=?", lint.ID).Count(&objectCount).Error; err != nil || objectCount != 1 {
+			t.Fatalf("duplicate upload created additional S3 receipts: %d %v", objectCount, err)
+		}
+		outURL := outpath + "Lint/output/artifact"
+		f.request(t, "GET", outURL, f.seed.OutsiderID, nil, 403)
+		f.request(t, "GET", strings.Replace(outURL, f.repoID, f.siblingID, 1), f.seed.OwnerID, nil, 404)
+		if err := f.orm.Model(&cijob.Output{}).Where("object_id=?", stored.ObjectID).Update("digest", strings.Repeat("1", 64)).Error; err != nil {
+			t.Fatal(err)
+		}
+		if got := f.request(t, "GET", outURL, f.seed.OwnerID, nil, 503); strings.Contains(got, "opaque artifact bytes") {
+			t.Fatal("unverified S3 artifact was returned")
+		}
+		f.s.retireDAGArtifacts(t.Context(), f.orm, time.Now().Unix())
+		if err := artifactS3.CheckObject(t.Context(), stored.ObjectID, stored.SizeBytes, stored.Digest); err != nil {
+			t.Fatalf("cleanup removed referenced artifact: %v", err)
+		}
+		if err := f.orm.Model(&cijob.Output{}).Where("object_id=?", stored.ObjectID).Update("expires_at", time.Now().Unix()-1).Error; err != nil {
+			t.Fatal(err)
+		}
+		f.request(t, "GET", outURL, f.seed.OwnerID, nil, 404)
+		f.s.retireCIOutput(t.Context())
+		if err := artifactS3.CheckObject(t.Context(), stored.ObjectID, stored.SizeBytes, stored.Digest); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("expired remote blob not removed: %v", err)
+		}
+	}
+
 	f.request(t, "GET", jobPath, f.seed.OutsiderID, nil, 403)
 	f.request(t, "GET", "/api/v1/repos/"+f.siblingID+"/ci-pipelines/"+parent.ID+"/jobs", f.seed.OwnerID, nil, 404)
 	varPath := "/api/v1/repos/" + f.repoID + "/ci-variables/OUTPUT_RESTRICTION_FIXTURE"

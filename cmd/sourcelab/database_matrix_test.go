@@ -68,6 +68,10 @@ func TestDatabaseMatrix(t *testing.T) {
 		t.Fatalf("expected an empty disposable database before registering users, count = %d, error = %v", users, err)
 	}
 
+	t.Run("external CI artifact receipts", func(t *testing.T) {
+		testCIArtifactDatabaseReceipts(t, db)
+	})
+
 	request := func(method, path, body string, cookies []*http.Cookie, status int) *httptest.ResponseRecorder {
 		t.Helper()
 		r := httptest.NewRequest(method, path, strings.NewReader(body))
