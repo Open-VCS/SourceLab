@@ -242,6 +242,12 @@ func (s *Server) checkoutCIVariables(ctx context.Context, db *gorm.DB, run cijob
 	if err != nil {
 		return nil, err
 	}
+	// Managed outputs are only available for jobs without injected server
+	// variables. A variable added between claim and checkout fails closed.
+	if run.DAGOutputCapability != "" && len(defs) > 0 {
+		return nil, &apiError{http.StatusConflict, "managed outputs require a pipeline job without CI/CD variables"}
+	}
+
 	if run.VariableProtocol == 0 && len(defs) > 0 {
 		return nil, &apiError{http.StatusConflict, "this job needs a variable-capable runner"}
 	}

@@ -28,7 +28,7 @@ func TestSharedPoolSelectsEligibleTaggedWorkAndFencesOldConsent(t *testing.T) {
 	}
 	exec("ALTER TABLE users ADD COLUMN is_admin BOOLEAN NOT NULL DEFAULT FALSE")
 	exec("UPDATE users SET is_admin=TRUE WHERE id=?", seed.OwnerID)
-	if err := db.AutoMigrate(&cijob.PoolRun{}, &cijob.PoolShareGrant{}, &cijob.SharedPoolRunner{}); err != nil {
+	if err := db.AutoMigrate(&cijob.PoolRun{}, &cijob.PoolShareGrant{}, &cijob.SharedPoolRunner{}, &cijob.RepositoryConcurrency{}); err != nil {
 		t.Fatal(err)
 	}
 	s := &Server{orm: db, lore: &fakeCLI{}, remote: "lores://local.test",

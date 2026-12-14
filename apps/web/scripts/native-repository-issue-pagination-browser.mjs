@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { chromium, expect } from '@playwright/test';
 
-const [origin] = process.argv.slice(2);
+const [origin, teamId, privateIssue] = process.argv.slice(2);
 const browser = await chromium.launch({
   args: ['--no-sandbox'],
   ...(process.env.SOURCELAB_TEST_CHROMIUM ? { executablePath: process.env.SOURCELAB_TEST_CHROMIUM } : {}),
@@ -35,8 +35,40 @@ try {
     await expect(row('27')).toBeVisible();
     await expect(pager).toHaveCount(0);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    await page.goto(`${origin}/issue-team`);
+    await expect(page.getByRole('button', { name: 'Issue board', exact: true })).toHaveCount(0);
+    assert.equal((await page.request.get(`${origin}/api/v1/teams/${teamId}/issue-board`)).status(), 401);
+
+    const login = await page.request.post(`${origin}/api/v1/auth/login`, {
+      headers: { Origin: origin },
+      data: { email: 'issues@example.test', password: 'disposable-issue-fixture-password' },
+    });
+    assert.equal(login.status(), 200);
+    await page.goto(`${origin}/issue-owner/issue-shelf/issues/board`);
+    await page.getByRole('searchbox', { name: 'Find an issue' }).fill('specimen 27');
+    await page.getByRole('button', { name: 'Search issues' }).click();
+    const candidate = page.getByRole('combobox', { name: 'Issue to add' });
+    await candidate.selectOption({ label: 'Issue specimen 27 (open)' });
+    await page.getByRole('button', { name: 'Add card' }).click();
+    await expect(page.getByRole('region', { name: /^To do/ }).getByRole('link', { name: 'Issue specimen 27' })).toBeVisible();
+    await page.getByRole('combobox', { name: 'Move Issue specimen 27 to column' }).selectOption('done');
+    await expect(page.getByRole('region', { name: /^Done/ }).getByRole('link', { name: 'Issue specimen 27' })).toBeVisible();
+
+    await page.goto(`${origin}/issue-team`);
+    await page.getByRole('button', { name: 'Issue board', exact: true }).click();
+    const board = page.getByRole('region', { name: 'Team issue board' });
+    await expect(board.getByRole('region', { name: /^Done/ }).getByRole('link', { name: 'Issue specimen 27' })).toBeVisible();
+    const privateLink = board.getByRole('region', { name: /^In progress/ }).getByRole('link', { name: 'Private team board issue' });
+    await expect(privateLink).toHaveAttribute('href', `/issue-owner/private-board/issues/${privateIssue}`);
+    await expect(board.getByText('issue-owner/issue-shelf')).toBeVisible();
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    await privateLink.click();
+    await expect(page.getByRole('heading', { name: 'Private team board issue' })).toBeVisible();
+    await page.goto(`${origin}/issue-owner/issue-shelf/issues/board`);
+    await page.getByRole('button', { name: 'Remove Issue specimen 27 from board' }).click();
+    await expect(page.getByRole('link', { name: 'Issue specimen 27' })).toHaveCount(0);
     await page.close();
-    console.log(`Real SourceLab issue pagination at ${width}px ${colorScheme}: 27 issues, forward/back, filter reset, no horizontal overflow.`);
+    console.log(`Real SourceLab issue pagination at ${width}px ${colorScheme}: 27 issues, forward/back, filter reset, no horizontal overflow; team board combines public and private repository cards and routes to real issues.`);
   }
 } finally {
   await browser.close();

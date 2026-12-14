@@ -68,3 +68,92 @@ func TestTeamCreationPolicyLeavesManagementAndOwnerPermissionsIntact(t *testing.
 	}
 	call("POST", path, userA, `{"name":"Administrator-owned"}`, 201, "Administrator-owned")
 }
+
+func TestRepositoryDestinationsUseInstanceCreationPolicy(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		readonly bool
+	}{
+		{"live-admin-only", false},
+		{"read-only-even-for-admin", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db, err := store.Open(t.Context(), "sqlite:"+filepath.Join(t.TempDir(), "destinations.sqlite"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer db.Close()
+			if err := store.Migrate(t.Context(), db); err != nil {
+				t.Fatal(err)
+			}
+			for _, user := range []struct {
+				id, name string
+				admin    bool
+			}{{userA, "alice", false}, {userB, "bob", true}} {
+				if _, err := db.ExecContext(t.Context(), "INSERT INTO users(id,username,email,created_at,is_admin) VALUES (?,?,?,?,?)", user.id, user.name, user.name+"@example.test", nowUTC(), user.admin); err != nil {
+					t.Fatal(err)
+				}
+			}
+			m, err := instanceconfig.Open(filepath.Join(t.TempDir(), "instance.toml"), instanceconfig.Options{
+				Seed:   map[string]any{instanceconfig.ReadOnlyModeKey: tc.readonly},
+				Getenv: func(string) (string, bool) { return "", false },
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			mux := http.NewServeMux()
+			Register(mux, db, func(r *http.Request) (string, error) { return r.Header.Get("X-Test-User"), nil }, m)
+			const path = "/api/v1/user/repository-destinations"
+			setCreation := func(enable bool) {
+				t.Helper()
+				value, _ := json.Marshal(enable)
+				if _, err := m.Update(m.Snapshot().Revision, map[string]json.RawMessage{instanceconfig.AllowUserRepositoryCreationKey: value}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			assertProjects := func(want int) {
+				t.Helper()
+				var count int
+				if err := db.QueryRowContext(t.Context(), "SELECT COUNT(*) FROM projects").Scan(&count); err != nil || count != want {
+					t.Fatalf("project count = %d, want %d, error %v", count, want, err)
+				}
+				if err := db.QueryRowContext(t.Context(), "SELECT COUNT(*) FROM teams").Scan(&count); err != nil || count != want {
+					t.Fatalf("team count = %d, want %d, error %v", count, want, err)
+				}
+			}
+			if tc.readonly {
+				for _, u := range []string{userA, userB} {
+					resp := do(t, mux, http.MethodGet, path, u, "")
+					if resp.Code != http.StatusForbidden || !strings.Contains(resp.Body.String(), "read-only") {
+						t.Fatalf("read-only destinations = %d %s", resp.Code, resp.Body)
+					}
+				}
+				assertProjects(0)
+				return
+			}
+			setCreation(false)
+			resp := do(t, mux, http.MethodGet, path, userA, "")
+			if resp.Code != http.StatusForbidden || !strings.Contains(resp.Body.String(), "Only instance administrators") {
+				t.Fatalf("restricted destinations = %d %s", resp.Code, resp.Body)
+			}
+			assertProjects(0)
+			admin := decodeArray(t, do(t, mux, http.MethodGet, path, userB, ""))
+			if len(admin) != 1 || admin[0]["personal_default"] != true {
+				t.Fatalf("admin destination = %#v", admin)
+			}
+			assertProjects(1)
+			setCreation(true)
+			member := decodeArray(t, do(t, mux, http.MethodGet, path, userA, ""))
+			if len(member) != 1 || member[0]["personal_default"] != true {
+				t.Fatalf("re-enabled member destination = %#v", member)
+			}
+			assertProjects(2)
+			setCreation(false)
+			resp = do(t, mux, http.MethodGet, path, userA, "")
+			if resp.Code != http.StatusForbidden {
+				t.Fatalf("restricted existing destination = %d %s", resp.Code, resp.Body)
+			}
+			assertProjects(2)
+		})
+	}
+}

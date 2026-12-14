@@ -20,7 +20,7 @@ func TestValidatedNativePipelinePlanBuildsPinnedDAG(t *testing.T) {
 		t.Fatal(err)
 	}
 	sum := sha256.Sum256(raw)
-	if run.PlanSHA256 != hex.EncodeToString(sum[:]) || !strings.Contains(run.JobsJSON, `"name":"Validate","stage":1,"needs":["Compile"]`) || strings.Contains(run.JobsJSON, "do-not-save-command") {
+	if run.PlanSHA256 != hex.EncodeToString(sum[:]) || !strings.Contains(run.JobsJSON, `"name":"Validate","stage":1,"stage_name":"test","needs":["Compile"]`) || strings.Contains(run.JobsJSON, "do-not-save-command") {
 		t.Fatalf("plan digest or metadata lost: %+v", run)
 	}
 	old, err := parsePinnedPipeline([]byte("version: 1\nsteps: [[echo, legacy]]\n"))

@@ -18,7 +18,7 @@ bash scripts/test-source-restore-drill.sh
 
 Use the official, unmodified binaries at the version pinned by
 `config/lore.version`. This drill builds the earlier SourceLab from
-[commit 1d01915](https://github.com/Open-VCS/SourceLab/commit/1d01915e8c9bbb2ca0025ff68d59cffc0dabf615)
+[commit b38ebd5](https://github.com/Open-VCS/SourceLab/commit/b38ebd532b9ed9b51061656c4fa67f5f7bc4805a)
 (the database CI matrix, before browser credentials were hashed at rest) and
 builds the new binary from the current checkout. Use a clean checkout for a
 reproducible comparison. An alternate `SOURCELAB_DRILL_BASELINE` must be an

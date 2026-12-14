@@ -22,6 +22,12 @@ func RequireMergeHeadRevision(manager *Manager) bool {
 	return manager != nil && manager.Value(RequireMergeHeadRevisionKey) == true
 }
 
+const RequireResolvedMergeThreadsKey = "repositories.require_resolved_merge_threads"
+
+func RequireResolvedMergeThreads(manager *Manager) bool {
+	return manager != nil && manager.Value(RequireResolvedMergeThreadsKey) == true
+}
+
 const RequiredWebMergeChecksKey = "repositories.required_web_merge_checks"
 
 func RequiredWebMergeChecks(manager *Manager) []string {

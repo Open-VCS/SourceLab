@@ -129,3 +129,19 @@ in the team's **Repository creation** section. The page displays the current
 effective value. This preference only initializes the issue setting of newly
 created repositories. It does not modify existing repositories, and repository
 admins retain their existing control of the issue feature.
+
+### Resolved review discussions
+
+Enable **Require resolved pull request discussions** in instance repository settings
+(`repositories.require_resolved_merge_threads`, with environment override
+`SOURCELAB_REQUIRE_RESOLVED_MERGE_THREADS`). Team owners and repository admins
+can enforce it for their own scope. Clearing a local checkbox restores inheritance;
+neither scope can turn off a parent requirement. The effective rule is visible
+before saving other settings.
+
+When enforced, SourceLab blocks direct and queued PR merges while any published
+inline review discussion remains unresolved, including discussions anchored to
+an older comparison. Unpublished review drafts and general comments do not count.
+The merge checklist reports the rule. If the policy tightens after a merge is
+prepared, existing discussions may still be resolved so the same candidate can
+be retried. Native Lore pushes and already-accepted merges are unchanged.

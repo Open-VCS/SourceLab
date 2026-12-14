@@ -26,6 +26,7 @@ func (s *Server) ciRunnerClaimsPaused() bool {
 
 func (s *Server) registerCIQueue(mux *http.ServeMux) {
 	s.registerCIPool(mux)
+	s.registerCIPipelineSchedule(mux)
 	mux.HandleFunc("POST "+CIWorkerPath, s.ciWorker)
 	mux.HandleFunc("PUT "+CIWorkerPath+"/{job_id}/output/{kind}", s.ciUploadJobOutput)
 	const base = "/api/v1/repos/{repo_id}/ci-runners"
@@ -35,6 +36,7 @@ func (s *Server) registerCIQueue(mux *http.ServeMux) {
 	mux.HandleFunc("GET "+base+"/{runner_id}/jobs", s.listCIJobs)
 	mux.HandleFunc("GET "+base+"/{runner_id}/jobs/{job_id}/output/{kind}", s.ciReadJobOutput)
 	mux.HandleFunc("POST "+base+"/{runner_id}/jobs/{job_id}/{action}", s.mutateCIJob)
+	s.registerCIRepositoryConcurrency(mux)
 }
 
 // Keep machine credentials distinct from status reporters, even though both
@@ -326,6 +328,16 @@ func (s *Server) ciWorker(w http.ResponseWriter, r *http.Request) {
 		if _, err := s.ciScope(ctx, tx, row, true); err != nil {
 			return err
 		}
+		if in.Action == "claim" {
+			if s.ciRunnerClaimsPaused() {
+				return nil
+			}
+			// Other admission paths acquire the repository fence before
+			// reading legacy runner rows. Keep the same lock ordering.
+			if _, err := cijob.LockRepositoryConcurrency(tx, row.RepositoryID); err != nil {
+				return err
+			}
+		}
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id=? AND revoked_at=0 AND expires_at>?", id, now).Take(&row).Error; err != nil {
 			return errStatusScope
 		}
@@ -345,6 +357,14 @@ func (s *Server) ciWorker(w http.ResponseWriter, r *http.Request) {
 				return nil
 			}
 			if err != nil {
+				return err
+			}
+			available, err := cijob.RepositoryHasCapacity(tx, row.RepositoryID, now)
+			if err != nil || !available || s.ciRunnerClaimsPaused() {
+				j = cijob.Job{}
+				return err
+			}
+			if _, err := s.ciScope(ctx, tx, row, false); err != nil {
 				return err
 			}
 			if err := tx.Where("job_id=?", j.ID).Delete(&cijob.Output{}).Error; err != nil {
@@ -396,7 +416,7 @@ func (s *Server) ciWorker(w http.ResponseWriter, r *http.Request) {
 			return &apiError{409, "job lease no longer valid"}
 		}
 		return ciReport(tx, row, j, in.Result, now)
-	})
+	}, cijob.RepositoryAdmissionOptions(db, in.Action == "claim")...)
 	if errors.Is(err, errStatusScope) || errors.Is(err, gorm.ErrRecordNotFound) {
 		deny()
 		return
@@ -443,6 +463,9 @@ func (s *Server) runCIObserver(ctx context.Context) {
 			nextGC = time.Now().Add(time.Minute)
 		}
 		s.scanCI(op)
+		cancel()
+		op, cancel = context.WithTimeout(ctx, 8*time.Second)
+		s.scanCIPipelineSchedule(op, time.Now().Unix())
 		cancel()
 	}
 }

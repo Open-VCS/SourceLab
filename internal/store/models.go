@@ -74,6 +74,7 @@ func (sessionModel) TableName() string { return "sessions" }
 
 type teamNamespaceModel struct {
 	RequireMergeHeadRevision       bool   `gorm:"not null;default:false"`
+	RequireResolvedMergeThreads    bool   `gorm:"not null;default:false"`
 	MinimumWebMergeApprovals       int    `gorm:"not null;default:0"`
 	ProfilePublic                  bool   `gorm:"column:profile_public;not null;default:false"`
 	ID                             string `gorm:"column:id;type:varchar(36);not null;primaryKey"`
@@ -137,9 +138,10 @@ type repositoryModel struct {
 	AccessGroupGrantGeneration int64 `gorm:"column:access_group_grant_generation;not null;default:0"`
 
 	// Web merge policy is optional and applies to this repository only.
-	RequireMergeHeadRevision bool    `gorm:"not null;default:false"`
-	MinimumPullApprovals     int     `gorm:"column:minimum_pull_approvals;not null;default:0"`
-	MergeMessageTemplate     *string `gorm:"column:merge_message_template;type:text"`
+	RequireMergeHeadRevision    bool    `gorm:"not null;default:false"`
+	RequireResolvedMergeThreads bool    `gorm:"not null;default:false"`
+	MinimumPullApprovals        int     `gorm:"column:minimum_pull_approvals;not null;default:0"`
+	MergeMessageTemplate        *string `gorm:"column:merge_message_template;type:text"`
 
 	InvalidateApprovalsOnSourceRefresh bool `gorm:"column:invalidate_approvals_on_source_refresh;type:boolean;not null;default:true"`
 
@@ -444,11 +446,13 @@ func schemaModels() []any {
 		ciRunnerModel(),
 		ciJobModel(),
 		ciOutputModel(),
+		ciRepositoryConcurrencyModel(),
 		ciPoolRunnerModel(),
 		ciSharedPoolRunnerModel(),
 		ciPoolShareGrantModel(),
 		ciPoolRunModel(),
 		ciDAGRunModel(),
+		ciPipelineScheduleModel(),
 		&civariable.Record{},
 		requiredRevisionCheckModel(),
 		teamRequiredRevisionCheckModel(),

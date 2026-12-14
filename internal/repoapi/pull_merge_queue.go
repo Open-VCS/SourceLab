@@ -116,12 +116,12 @@ const eligibleQueuedPull = `id=? AND repository_id=? AND state='open' AND draft=
 	AND NOT EXISTS (SELECT 1 FROM mirror_resolution_reviews WHERE pull_id=pull_requests.id)`
 
 func (s *Server) queuedPolicyArgs(j mergejob.Job) []any {
-	return append([]any{j.PullID, j.RepositoryID, j.Head, j.Base, j.SourceID, j.TargetID, j.ActorID, j.NativeID, s.instanceApprovalFloor()}, s.instanceRevisionCheckArgs()...)
+	return append([]any{j.PullID, j.RepositoryID, j.Head, j.Base, j.SourceID, j.TargetID, j.ActorID, j.NativeID}, s.instanceMergePolicyArgs()...)
 }
 
 // The second component binds the same immutable managed native repository.
 var queuedLivePolicies = mergeRepoPermission + ` AND EXISTS (SELECT 1 FROM repositories q
-	WHERE q.id=pull_requests.repository_id AND q.lore_repository_id=?) AND ` + mergeReviewPolicy + " AND " + mergeRevisionPolicy
+	WHERE q.id=pull_requests.repository_id AND q.lore_repository_id=?) AND ` + mergeReviewPolicy + " AND " + mergeDiscussionPolicy + " AND " + mergeRevisionPolicy
 
 func (s *Server) enqueueMergeJob(w http.ResponseWriter, r *http.Request) {
 	actor, repo, pull, ok := s.pullForMerge(w, r)

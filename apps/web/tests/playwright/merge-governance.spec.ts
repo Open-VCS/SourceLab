@@ -39,6 +39,7 @@ for (const [name, width, colorScheme] of [
       await page.getByLabel('Team approval minimum').fill('2');
       await page.getByLabel('Team required external check contexts').fill('ci/team');
       await page.getByLabel('Require the exact reviewed source revision for this team').check();
+      await page.getByLabel('Require resolved review discussions for this team').check();
       await expect(page.getByText('Unsaved changes')).toBeVisible();
       await page.getByRole('button', { name: 'Save policy' }).click();
       await expect(page.getByText('Effective team minimum: 2.')).toBeVisible();
@@ -51,6 +52,10 @@ for (const [name, width, colorScheme] of [
       await page.goto(`/${ownerName}/build-tools/settings/pulls`);
       await expect(page.getByText('Effective minimum: 2.')).toBeVisible();
       await expect(page.getByText('Saved effective rule: required.')).toBeVisible();
+      await expect(page.getByText('Saved effective discussion rule: required.')).toBeVisible();
+      const repoDiscussions = page.getByLabel('Require resolved review discussions for this repository');
+      await expect(repoDiscussions).not.toBeChecked();
+      await repoDiscussions.check();
       const repoPin = page.getByLabel('Require the exact reviewed source revision for this repository');
       await expect(repoPin).not.toBeChecked();
       await repoPin.check();
@@ -63,11 +68,14 @@ for (const [name, width, colorScheme] of [
       await expect(effectiveChecks.getByText('Saved effective checks: ci/repo, ci/team.')).toBeVisible();
       await repoChecks.fill('');
       await repoPin.uncheck();
+      await repoDiscussions.uncheck();
       await page.getByRole('button', { name: 'Use inherited minimum' }).click();
       await page.getByRole('button', { name: 'Save changes', exact: true }).click();
       await expect(page.getByText('Effective minimum: 2.')).toBeVisible();
       await expect(page.getByText('Saved effective rule: required.')).toBeVisible();
       await expect(effectiveChecks.getByText('Saved effective checks: ci/team.')).toBeVisible();
+      await expect(page.getByText('Saved effective discussion rule: required.')).toBeVisible();
+      await expect(repoDiscussions).not.toBeChecked();
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
     } finally {
       await owner.close();

@@ -1,10 +1,13 @@
 package main
 
 import (
+	"archive/tar"
+	"bytes"
 	"context"
 	"crypto/tls"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/http/httputil"
@@ -255,11 +258,21 @@ func TestOfficialSharedRunnerRealDockerParallelPipeline(t *testing.T) {
 		t.Skip("set SOURCELAB_TEST_SHARED_RUNNER to run the real Docker test")
 	}
 	for _, mode := range []string{"complete", "cancel"} {
-		t.Run(mode, func(t *testing.T) { runRealDockerParallelPipeline(t, runner, mode == "cancel") })
+		t.Run(mode, func(t *testing.T) { runRealDockerParallelPipeline(t, runner, mode == "cancel", false) })
 	}
 }
 
-func runRealDockerParallelPipeline(t *testing.T, runner string, cancelRunning bool) {
+func TestOfficialSharedRunnerRealDockerParallelOutputs(t *testing.T) {
+	runner := os.Getenv("SOURCELAB_TEST_SHARED_RUNNER")
+	if runner == "" {
+		t.Skip("set SOURCELAB_TEST_SHARED_RUNNER to run the real Docker test")
+	}
+	for _, mode := range []string{"complete", "cancel"} {
+		t.Run(mode, func(t *testing.T) { runRealDockerParallelPipeline(t, runner, mode == "cancel", true) })
+	}
+}
+
+func runRealDockerParallelPipeline(t *testing.T, runner string, cancelRunning, publishOutputs bool) {
 	t.Helper()
 	image, root := os.Getenv("SOURCELAB_TEST_SHARED_DOCKER_IMAGE"), os.Getenv("SOURCELAB_TEST_SHARED_CREDENTIAL_ROOT")
 	lore, daemon := os.Getenv("SOURCELAB_TEST_LORE"), os.Getenv("SOURCELAB_TEST_LORESERVER")
@@ -278,7 +291,7 @@ stages: [build, verify]
 jobs:
   - name: Left
     stage: build
-    steps: [[/bin/sh, -ec, 'test "$(cat proof-input.txt)" = "old tracked content"; test ! -e Right-private; test ! -e .lore; test -z "${LORE_TOKEN:-}"; touch Left-private; printf "dag-left-start\n"; sleep 40; test ! -e Right-private; printf "dag-left-finish\n"']]
+    steps: [[/bin/sh, -ec, 'test "$(cat proof-input.txt)" = "old tracked content"; test ! -e Right-private; test ! -e .lore; test -z "${LORE_TOKEN:-}"; touch Left-private; if test -n "${SOURCELAB_ARTIFACT_DIR:-}"; then cp proof-input.txt "$SOURCELAB_ARTIFACT_DIR/result.txt"; fi; printf "dag-left-start\n"; sleep 40; test ! -e Right-private; printf "dag-left-finish\n"']]
   - name: Right
     stage: build
     steps: [[/bin/sh, -ec, 'test "$(cat proof-input.txt)" = "old tracked content"; test ! -e Left-private; test ! -e .lore; test -z "${LORE_TOKEN:-}"; touch Right-private; printf "dag-right-start\n"; sleep 40; test ! -e Left-private; printf "dag-right-finish\n"']]
@@ -352,7 +365,7 @@ jobs:
 		state, token, config := filepath.Join(dir, "state"), filepath.Join(dir, "runner-token"), filepath.Join(dir, "runner.toml")
 		states = append(states, state)
 		mirrorWrite(t, token, []byte(reg.Token))
-		mirrorWrite(t, config, []byte(fmt.Sprintf(`
+		cfg := fmt.Sprintf(`
 trigger = "server_shared_jobs"
 repository_pipeline = true
 state_directory = %q
@@ -369,7 +382,11 @@ cpus = 1
 memory_mib = 512
 work_mib = 128
 timeout_seconds = 75
-`, state, root, machineURL, d.authURL, d.loreURL, lore, ca, token, docker, image)))
+`, state, root, machineURL, d.authURL, d.loreURL, lore, ca, token, docker, image)
+		if publishOutputs {
+			cfg += "\npublish_logs = true\npublish_artifacts = true\nartifact_mib = 2\nartifact_retained_mib = 8\n"
+		}
+		mirrorWrite(t, config, []byte(cfg))
 		cmd := exec.CommandContext(ctx, runner, "-config", config)
 		output := &lockedBuffer{}
 		outputs = append(outputs, output)
@@ -425,6 +442,21 @@ timeout_seconds = 75
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
+	outputPath := base + "/ci-pipelines/" + queued.ID + "/jobs/"
+	checkUnavailable := func() {
+		t.Helper()
+		for _, job := range []string{"Left", "Right", "Verify"} {
+			for _, kind := range []string{"log", "artifact"} {
+				code, _ := d.owner.request(t, http.MethodGet, outputPath+job+"/output/"+kind, nil)
+				if code != http.StatusNotFound {
+					t.Fatalf("unfinished or cancelled output %s/%s: HTTP %d", job, kind, code)
+				}
+			}
+		}
+	}
+	if publishOutputs {
+		checkUnavailable()
+	}
 	if cancelRunning {
 		code, body := d.owner.request(t, http.MethodPost, base+"/ci-pipelines/"+queued.ID+"/cancel", nil)
 		var r struct{ State string }
@@ -449,6 +481,9 @@ timeout_seconds = 75
 					if strings.Contains(log, "dag-left-finish") || strings.Contains(log, "dag-right-finish") || strings.Contains(log, "dag-verify-finish") {
 						t.Fatal("a cancelled workload or its dependent stage ran to completion")
 					}
+				}
+				if publishOutputs {
+					checkUnavailable()
 				}
 				return
 			}
@@ -480,6 +515,33 @@ timeout_seconds = 75
 			}
 			if len(markers) != 3 || markers["dag-left-finish"] == markers["dag-right-finish"] || markers["dag-verify-finish"] == markers["dag-right-finish"] || markers["dag-verify-finish"] == markers["dag-left-finish"] {
 				t.Fatal("three separate Docker job executions were not observed")
+			}
+			if publishOutputs {
+				for job, expected := range map[string]string{"Left": "dag-left-finish", "Right": "dag-right-finish", "Verify": "dag-verify-finish"} {
+					code, log := d.owner.request(t, http.MethodGet, outputPath+job+"/output/log", nil)
+					if code != http.StatusOK || !strings.Contains(string(log), expected) {
+						t.Fatalf("completed log for %s missing marker: HTTP %d", job, code)
+					}
+					for _, secret := range secrets {
+						if bytes.Contains(log, []byte(secret)) {
+							t.Fatal("downloaded job log contained a runner credential")
+						}
+					}
+				}
+				code, raw := d.owner.request(t, http.MethodGet, outputPath+"Left/output/artifact", nil)
+				tarReader := tar.NewReader(bytes.NewReader(raw))
+				entry, err := tarReader.Next()
+				if code != http.StatusOK || err != nil || entry.Name != "result.txt" {
+					t.Fatalf("completed log artifact missing expected file: HTTP %d (%v)", code, err)
+				}
+				result, err := io.ReadAll(io.LimitReader(tarReader, 1024))
+				if err != nil || string(result) != "old tracked content\n" {
+					t.Fatal("downloaded archive did not contain the exact pinned input")
+				}
+				code, _ = d.owner.request(t, http.MethodGet, outputPath+"Right/output/artifact", nil)
+				if code != http.StatusNotFound {
+					t.Fatalf("sibling artifact did not remain absent: HTTP %d", code)
+				}
 			}
 			return
 		}

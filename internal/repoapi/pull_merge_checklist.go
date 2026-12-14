@@ -40,6 +40,7 @@ func (s *Server) inspectMergeChecklist(ctx context.Context, user string, repo *r
 	sourceCheck := mergeCheck("source_revision", checkNotChecked, "The current source was not checked.")
 	targetCheck := mergeCheck("target_revision", checkNotChecked, "The current target was not checked.")
 	approvals := mergeCheck("approvals", checkNotChecked, "The approval rule was not checked.")
+	discussions := mergeCheck("review_discussions", checkNotChecked, "Discussions were not checked.")
 	changeRequests := mergeCheck("change_requests", checkNotChecked, "Change requests were not checked.")
 	previous := mergeCheck("previous_attempt", checkPassed, "No merge attempt is awaiting confirmation.")
 	conflicts := mergeCheck("native_conflicts", checkNotChecked, "Lore checks file conflicts when preparing the merge, not during this check.")
@@ -50,14 +51,14 @@ func (s *Server) inspectMergeChecklist(ctx context.Context, user string, repo *r
 	// SELECT is restricted to this already-authorised PR and exact observed
 	// state/pins; no row data is exposed except the checklist fields below.
 	var policy struct {
-		Draft, Changes     bool
-		Approved, Required int
+		Draft, Changes, DiscussionsRequired, DiscussionsUnresolved bool
+		Approved, Required                                         int
 	}
 	recorded := s.orm.WithContext(ctx).Raw("SELECT pull_requests.*, "+mergeBlockingReviews+" AS changes, "+
-		mergeApprovalCount+" AS approved, "+mergeApprovalsRequired+" AS required FROM pull_requests "+
+		mergeApprovalCount+" AS approved, "+mergeApprovalsRequired+" AS required, "+mergeRequiresResolvedDiscussions+" AS discussions_required, "+mergeUnresolvedDiscussions+" AS discussions_unresolved FROM pull_requests "+
 		"WHERE id = ? AND repository_id = ? AND state = ? AND COALESCE(base_revision,'') = ? "+
 		"AND COALESCE(head_revision,'') = ? AND COALESCE(merge_revision,'') = ?",
-		pull.ID, repo.ID, pull.State, pull.BaseRevision, pull.HeadRevision, pull.MergeRevision).Scan(&policy)
+		s.instanceRequiresResolvedDiscussions(), pull.ID, repo.ID, pull.State, pull.BaseRevision, pull.HeadRevision, pull.MergeRevision).Scan(&policy)
 	known := recorded.Error == nil && recorded.RowsAffected == 1
 	policy.Required = max(policy.Required, s.instanceApprovalFloor())
 
@@ -70,11 +71,25 @@ func (s *Server) inspectMergeChecklist(ctx context.Context, user string, repo *r
 	case !known:
 		pullCheck = mergeCheck("pull_state", checkUnavailable, "The pull request or review rules could not be read again.")
 		approvals = mergeCheck("approvals", checkUnavailable, "The approval rule could not be verified.")
+		discussions = mergeCheck("review_discussions", checkUnavailable, "Discussion requirements could not be verified.")
 		changeRequests = mergeCheck("change_requests", checkUnavailable, "Change requests could not be verified.")
 		if status.State == "ready" {
 			status = blockedMerge("Pull request state or review rules could not be verified again.")
 		}
 	default:
+		switch {
+		case summary.confirmed:
+			discussions = mergeCheck("review_discussions", checkNotChecked, "Discussion requirements do not affect an already accepted merge.")
+		case !policy.DiscussionsRequired:
+			discussions = mergeCheck("review_discussions", checkPassed, "Resolving all discussions is not required.")
+		case !policy.DiscussionsUnresolved:
+			discussions = mergeCheck("review_discussions", checkPassed, "All inline review discussions are resolved.")
+		default:
+			discussions = mergeCheck("review_discussions", checkFailed, unresolvedMergeDiscussionDetail)
+			if status.State == "ready" || status.State == "pending" && !summary.confirmed && strings.EqualFold(summary.target, pull.BaseRevision) {
+				status = blockedMerge(discussions.Detail)
+			}
+		}
 		if policy.Draft {
 			pullCheck = mergeCheck("pull_state", checkFailed, "Mark this draft ready for review before merging.")
 			if status.State == "ready" {
@@ -134,7 +149,7 @@ func (s *Server) inspectMergeChecklist(ctx context.Context, user string, repo *r
 			status = blockedMerge(external.Detail)
 		}
 	}
-	status.Checks = []mergeChecklistItem{pullCheck, sourceCheck, targetCheck, approvals, changeRequests, external, previous, conflicts}
+	status.Checks = []mergeChecklistItem{pullCheck, sourceCheck, targetCheck, approvals, changeRequests, discussions, external, previous, conflicts}
 	return status
 }
 

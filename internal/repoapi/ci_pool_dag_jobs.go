@@ -1,0 +1,72 @@
+package repoapi
+
+import (
+	"errors"
+	"net/http"
+	"time"
+
+	"github.com/Open-VCS/SourceLab/internal/cijob"
+	"gorm.io/gorm"
+)
+
+func (s *Server) listCIPoolDAGJobs(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "private, no-store")
+	repo, _, allowed := s.loadAdminRepository(w, r)
+	if !allowed {
+		return
+	}
+	id := r.PathValue("run_id")
+	if !isUUID(id) || !s.validStatusRepository(repo) {
+		fail(w, r, http.StatusNotFound, "pipeline jobs not found")
+		return
+	}
+	db := statusDB(s.orm, r.Context())
+	var run cijob.DAGRun
+	err := db.Where("id=? AND repository_id=? AND native_id=?", id, repo.ID, *repo.LoreRepositoryID).
+		Where("EXISTS (SELECT 1 FROM ci_pool_runs p WHERE p.id=ci_pipeline_dag_runs.id AND p.repository_id=ci_pipeline_dag_runs.repository_id AND p.native_id=ci_pipeline_dag_runs.native_id AND p.dag_role=?)", ciDAGRoot).Take(&run).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		fail(w, r, http.StatusNotFound, "pipeline jobs not found")
+		return
+	}
+	if err != nil {
+		fail(w, r, http.StatusServiceUnavailable, "could not read pipeline jobs")
+		return
+	}
+	now := time.Now().Unix()
+	jobs, err := run.JobStates(now)
+	if err != nil {
+		fail(w, r, http.StatusServiceUnavailable, "could not read pipeline jobs")
+		return
+	}
+	type jobView struct {
+		cijob.DAGJobState
+		Log      bool `json:"log_available,omitempty"`
+		Artifact bool `json:"artifact_available,omitempty"`
+	}
+	var outputs []struct{ DAGJob, Kind string }
+	err = db.Table("ci_job_outputs AS o").Select("j.dag_job,o.kind").
+		Joins("JOIN ci_pool_runs j ON j.id=o.job_id AND j.lease=o.lease AND j.repository_id=o.repository_id").
+		Joins("JOIN ci_shared_pool_runners w ON w.id=j.runner_id").
+		Where("j.repository_id=? AND j.dag_parent=? AND j.dag_role=? AND j.dag_output_capability=? AND j.finished>0 AND j.state IN ? AND o.expires_at>? AND w.revoked_at=0 AND w.expires_at>?", repo.ID, id, ciDAGJob, ciDAGOutputCapability, []string{"success", "failure"}, now, now).
+		Where("NOT EXISTS (SELECT 1 FROM ci_pool_runs n WHERE n.dag_parent=j.dag_parent AND n.repository_id=j.repository_id AND n.dag_job=j.dag_job AND (n.created>j.created OR (n.created=j.created AND n.id>j.id)))").
+		Scan(&outputs).Error
+	if err != nil {
+		fail(w, r, http.StatusServiceUnavailable, "could not read job output metadata")
+		return
+	}
+	flags := make(map[string]map[string]bool)
+	for _, output := range outputs {
+		if flags[output.DAGJob] == nil {
+			flags[output.DAGJob] = make(map[string]bool)
+		}
+		flags[output.DAGJob][output.Kind] = true
+	}
+	view := make([]jobView, 0, len(jobs))
+	for _, job := range jobs {
+		view = append(view, jobView{DAGJobState: job, Log: flags[job.Name]["log"], Artifact: flags[job.Name]["artifact"]})
+	}
+	writeJSON(w, http.StatusOK, struct {
+		ID   string    `json:"id"`
+		Jobs []jobView `json:"jobs"`
+	}{id, view})
+}

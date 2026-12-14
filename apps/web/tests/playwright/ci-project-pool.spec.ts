@@ -74,6 +74,21 @@ for (const { width, theme } of [{ width: 390, theme: 'dark' }, { width: 1440, th
       ...run, ...(parallelRequested ? { parallel: true, executor: 'docker' } : {}), state: runState, runner_id: runState === 'success' ? runner.id : undefined,
       attempts: runState === 'success' ? 1 : 0, finished_at: runState === 'success' ? run.created_at + 30 : 0,
     }] : [] } }));
+    let scheduled = false;
+    const pendingSchedule = { branch_id: b.id, interval_minutes: 30, next_at: run.created_at + 1800, last_at: 0 };
+    await page.route(`${api}/ci-pipeline-schedule`, (route) => {
+      const request = route.request();
+      if (request.method() === 'GET') return route.fulfill({ contentType: 'application/json', body: JSON.stringify(scheduled ? pendingSchedule : null) });
+      expect(request.headers()['x-csrf-token']).toBe(csrf);
+      if (request.method() === 'PUT') {
+        expect(request.postDataJSON()).toEqual({ branch_id: b.id, interval_minutes: 30 });
+        scheduled = true;
+        return route.fulfill({ json: pendingSchedule });
+      }
+      expect(request.method()).toBe('DELETE');
+      scheduled = false;
+      return route.fulfill({ status: 204 });
+    });
     await page.route(`${api}/ci-pipelines`, (route) => {
       const req = route.request();
       expect(req.headers()['x-csrf-token']).toBe(csrf);
@@ -84,6 +99,13 @@ for (const { width, theme } of [{ width: 390, theme: 'dark' }, { width: 1440, th
       }
       runState = 'queued';
       return route.fulfill({ status: 201, json: { ...run, ...(parallelRequested ? { executor: 'docker', parallel: true } : {}) } });
+    });
+    await page.route(`${api}/ci-pipelines/${run.id}/jobs`, (route) => {
+      expect(route.request().method()).toBe('GET');
+      return route.fulfill({ json: { id: run.id, jobs: [
+        { name: 'Build', stage: 0, stage_name: 'build', state: 'passed', attempts: 1, log_available: true, artifact_available: true },
+        { name: 'Verify', stage: 1, stage_name: 'test', needs: ['Build'], state: 'running', attempts: 1 },
+      ] } });
     });
     await page.route(`${api}/branch-catalog`, (route) => {
       branchReads++;
@@ -110,6 +132,18 @@ for (const { width, theme } of [{ width: 390, theme: 'dark' }, { width: 1440, th
       ] } });
     });
 
+    let capacity = 0;
+    let denyCapacitySave = false;
+    await page.route(`${api}/ci-concurrency`, (route) => {
+      const request = route.request();
+      if (request.method() === 'GET') return route.fulfill({ json: { max_active: capacity } });
+      expect(request.method()).toBe('PUT');
+      expect(request.headers()['x-csrf-token']).toBe(csrf);
+      if (denyCapacitySave) return route.fulfill({ status: 403, json: { error: 'Repository administration required.' } });
+      expect(request.postDataJSON()).toEqual({ max_active: 2 });
+      capacity = 2;
+      return route.fulfill({ json: { max_active: capacity } });
+    });
     await page.goto(`${repoHref}/settings/runners`);
     const navigation = page.getByRole('navigation', { name: 'Repository navigation' });
     const mobileMenu = page.getByRole('button', { name: /^Repository menu, current section:/ });
@@ -120,6 +154,21 @@ for (const { width, theme } of [{ width: 390, theme: 'dark' }, { width: 1440, th
     await expect(navigation.getByRole('link', { name: 'Runners', exact: true })).toHaveAttribute('aria-current', 'page');
     if (width === 390) await mobileMenu.click();
     await expect(page.getByText('No active project runner registrations.')).toBeVisible();
+    await page.getByRole('button', { name: 'Manage concurrency limit' }).click();
+    const concurrency = page.getByRole('region', { name: 'Repository CI concurrency' });
+    const limit = concurrency.getByLabel('Maximum active jobs');
+    await expect(limit).toHaveValue('0');
+    await limit.fill('2');
+    await concurrency.getByRole('button', { name: 'Save concurrency limit' }).click();
+    await expect(concurrency.getByRole('status')).toHaveText('Repository CI concurrency saved.');
+    expect(capacity).toBe(2);
+    denyCapacitySave = true;
+    await limit.fill('1');
+    await concurrency.getByRole('button', { name: 'Save concurrency limit' }).click();
+    await expect(concurrency.getByRole('alert')).toHaveText('Repository administration required.');
+    await expect(limit).toHaveCount(0);
+    await page.getByRole('button', { name: 'Hide concurrency limit' }).click();
+
     await expect(page.getByRole('combobox', { name: 'Branch', exact: true })).toHaveCount(0);
     expect(branchReads).toBe(0);
     await page.getByRole('region', { name: 'Legacy project runners' }).getByLabel('Runner name').fill(runner.name);
@@ -133,6 +182,18 @@ for (const { width, theme } of [{ width: 390, theme: 'dark' }, { width: 1440, th
     if (width === 390) await mobileMenu.click();
     await navigation.getByRole('link', { name: 'Pipelines', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Pipelines', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Manage pipeline schedule' }).click();
+    const schedule = page.getByRole('region', { name: 'Pipeline schedule' });
+    await schedule.getByLabel('Scheduled branch').selectOption(b.id);
+    await schedule.getByLabel('Interval in minutes').fill('30');
+    await schedule.getByRole('button', { name: 'Save schedule' }).click();
+    await expect(schedule.getByRole('status')).toHaveText('Pipeline schedule saved.');
+    await expect(schedule.getByText('Next run:', { exact: false })).toBeVisible();
+    expect(scheduled).toBe(true);
+    await schedule.getByRole('button', { name: 'Remove schedule' }).click();
+    await expect(schedule.getByRole('status')).toHaveText('Pipeline schedule removed. Existing runs are unchanged.');
+    expect(scheduled).toBe(false);
+    await page.getByRole('button', { name: 'Hide pipeline schedule' }).click();
     const dispatchNotice = page.getByText('New runner assignments are paused by instance policy.', { exact: false });
     await expect(dispatchNotice).toBeVisible();
     dispatchPaused = false;
@@ -172,6 +233,17 @@ for (const { width, theme } of [{ width: 390, theme: 'dark' }, { width: 1440, th
     await button.click();
     await expect(history.getByText('Parallel jobs', { exact: false })).toBeVisible();
     await expect(history.getByText('Executor: Docker', { exact: true })).toBeVisible();
+    await history.getByRole('button', { name: 'View jobs' }).click();
+    const jobStates = history.getByRole('region', { name: 'Pipeline jobs' });
+    await expect(jobStates.getByText('Build · Passed')).toBeVisible();
+    await expect(jobStates.getByText('Verify · Running')).toBeVisible();
+    await expect(jobStates.getByText('Needs Build')).toBeVisible();
+    await expect(jobStates.getByRole('link', { name: 'Open log' })).toHaveAttribute('href', `/api/v1/repos/${repo.id}/ci-pipelines/${run.id}/jobs/Build/output/log`);
+    await expect(jobStates.getByRole('link', { name: 'Download artifacts' })).toHaveAttribute('download', '');
+
+    await history.getByRole('button', { name: 'Hide jobs' }).click();
+    await expect(jobStates).toHaveCount(0);
+
 
     await page.getByRole('link', { name: 'runner', exact: true }).click();
     await expect(page.getByLabel('Runner token', { exact: true })).toHaveCount(0);

@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/Open-VCS/SourceLab/internal/httpjson"
+	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
 	"github.com/Open-VCS/SourceLab/internal/timeutil"
 	"github.com/Open-VCS/SourceLab/internal/uuidutil"
 )
@@ -29,9 +30,16 @@ import (
 // userID resolves the authenticated caller from the request. Returning an error
 // or an empty id is treated as unauthenticated.
 func Register(mux *http.ServeMux, db *sql.DB, userID func(*http.Request) (string, error)) {
+	RegisterWithConfiguration(mux, db, userID, nil)
+}
+
+// RegisterWithConfiguration uses the live instance policy for issue intake.
+func RegisterWithConfiguration(mux *http.ServeMux, db *sql.DB, userID func(*http.Request) (string, error), config *instanceconfig.Manager) {
 	st := newSQLStore(db)
+	st.newIssueRestriction = config.NewIssueRestriction
 	register(mux, st, userID)
 	registerIssueBoard(mux, st, userID)
+	registerTeamIssueBoard(mux, st, userID)
 }
 
 func register(mux *http.ServeMux, st store, userID func(*http.Request) (string, error)) {
@@ -705,7 +713,7 @@ func writeStoreError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusNotFound, err.Error())
 	case errors.Is(err, errForbidden):
 		writeError(w, http.StatusForbidden, err.Error())
-	case errors.Is(err, errIssuesDisabled):
+	case errors.Is(err, errIssuesDisabled), errors.Is(err, errNewIssuesPaused):
 		writeError(w, http.StatusConflict, err.Error())
 	case errors.Is(err, errConflict):
 		writeError(w, http.StatusConflict, err.Error())

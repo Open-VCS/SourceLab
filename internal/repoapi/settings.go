@@ -60,13 +60,14 @@ type repositorySettingsResponse struct {
 }
 
 type repositoryPermissionsResponse struct {
-	CanView        bool `json:"can_view"`
-	CanWrite       bool `json:"can_write"`
-	CanAdmin       bool `json:"can_admin"`
-	CanCreateIssue bool `json:"can_create_issue"`
-	Archived       bool `json:"archived"`
-	IssuesEnabled  bool `json:"issues_enabled"`
-	PullsEnabled   bool `json:"pulls_enabled"`
+	CanView                  bool   `json:"can_view"`
+	CanWrite                 bool   `json:"can_write"`
+	CanAdmin                 bool   `json:"can_admin"`
+	CanCreateIssue           bool   `json:"can_create_issue"`
+	IssueCreationRestriction string `json:"issue_creation_restriction,omitempty"`
+	Archived                 bool   `json:"archived"`
+	IssuesEnabled            bool   `json:"issues_enabled"`
+	PullsEnabled             bool   `json:"pulls_enabled"`
 }
 
 type transferRepositoryRequest struct {
@@ -132,12 +133,13 @@ func (s *Server) getRepositoryPermissions(w http.ResponseWriter, r *http.Request
 		IssuesEnabled: repo.IssuesEnabled,
 		PullsEnabled:  repo.PullsEnabled,
 	}
+	permissions.IssueCreationRestriction = s.configuration.NewIssueRestriction()
 	if callerID != "" {
 		if allowed, err := s.hasRepositoryPermission(r.Context(), repo, callerID, permPushRepository); err == nil {
 			permissions.CanWrite = allowed && !repo.Archived
 		}
 		if allowed, err := s.hasRepositoryPermission(r.Context(), repo, callerID, "create_issue"); err == nil {
-			permissions.CanCreateIssue = allowed && !repo.Archived
+			permissions.CanCreateIssue = allowed && !repo.Archived && permissions.IssueCreationRestriction == ""
 		}
 		if allowed, err := s.canAdmin(r.Context(), repo, callerID); err == nil {
 			permissions.CanAdmin = allowed
@@ -173,7 +175,7 @@ func (s *Server) getRepositorySettings(w http.ResponseWriter, r *http.Request) {
 		Collaborators:          collaborators,
 		Storage:                storage,
 		DefaultBranchSupported: false,
-		ManagedDeletionAllowed: s.configuration.AllowManagedRepositoryDeletion(),
+		ManagedDeletionAllowed: !s.configuration.ReadOnlyMode() && s.configuration.AllowManagedRepositoryDeletion(),
 	})
 }
 

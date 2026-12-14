@@ -125,3 +125,26 @@ export async function retryManualPipeline(original: ManualPipeline, signal?: Abo
   }
   return assertRepository(repo, result);
 }
+
+const dagJob = z.object({
+  name: z.string().regex(/^[a-zA-Z][a-zA-Z0-9_-]{0,31}$/),
+  stage: z.number().int().min(0).max(7),
+  stage_name: z.string().regex(/^[a-zA-Z][a-zA-Z0-9_-]{0,31}$/).optional(),
+  needs: z.array(z.string().regex(/^[a-zA-Z][a-zA-Z0-9_-]{0,31}$/)).max(15).optional(),
+  state: z.enum(['queued', 'running', 'passed', 'failed', 'skipped', 'cancelled']),
+  attempts: z.number().int().min(0).max(3),
+  log_available: z.boolean().optional(),
+  artifact_available: z.boolean().optional(),
+});
+export type PipelineJobState = z.infer<typeof dagJob>;
+
+export async function fetchPipelineJobs(repo: string, runId: string, signal?: AbortSignal) {
+  const result = z.object({ id: z.uuid(), jobs: z.array(dagJob).min(1).max(16) })
+    .parse(await requestJson(`${pipelines(repo)}/${encodeURIComponent(runId)}/jobs`, { cache: 'no-store', signal }));
+  if (result.id !== runId) throw new Error('Job status did not match this pipeline.');
+  return result.jobs;
+}
+
+export function pipelineJobOutputHref(repo: string, runId: string, name: string, kind: 'log' | 'artifact'): string {
+  return `${pipelines(repo)}/${encodeURIComponent(runId)}/jobs/${encodeURIComponent(name)}/output/${kind}`;
+}

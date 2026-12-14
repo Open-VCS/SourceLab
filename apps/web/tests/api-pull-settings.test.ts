@@ -36,6 +36,7 @@ describe('repository pull request settings', () => {
       ...payload,
       required_check_contexts: [],
       require_merge_head_revision: false,
+      require_resolved_merge_threads: false,
     });
     expect(transport).toHaveBeenCalledWith(
       '/api/v1/repos/example%20repo/pull-settings',
@@ -48,10 +49,14 @@ describe('repository pull request settings', () => {
       required_check_contexts: ['ci/build'],
       require_merge_head_revision: false,
       merge_head_revision_policy: { instance: false, team: true, effective: true },
+      require_resolved_merge_threads: false,
+      merge_discussion_policy: { instance: true, team: false, effective: true },
     };
     mockResponse(required);
     await expect(fetchPullSettings(id)).resolves.toEqual(required);
     mockResponse({ ...required, merge_head_revision_policy: { ...required.merge_head_revision_policy, effective: 'true' } });
+    await expect(fetchPullSettings(id)).rejects.toThrow();
+    mockResponse({ ...required, merge_discussion_policy: { ...required.merge_discussion_policy, effective: 'true' } });
     await expect(fetchPullSettings(id)).rejects.toThrow();
     mockResponse({ ...payload, required_check_contexts: Array(21).fill('ci/build') });
     await expect(fetchPullSettings(id)).rejects.toThrow();
@@ -81,7 +86,7 @@ describe('repository pull request settings', () => {
 });
 
 describe('team merge governance', () => {
-  it('parses the effective pin and sends only the local reset', async () => {
+  it('parses effective pin and discussion rules and sends only the local resets', async () => {
     const inherited = {
       minimum_approvals: 2,
       instance_minimum_approvals: 0,
@@ -89,6 +94,9 @@ describe('team merge governance', () => {
       require_merge_head_revision: false,
       instance_requires_merge_head_revision: true,
       effective_requires_merge_head_revision: true,
+      require_resolved_merge_threads: false,
+      instance_requires_resolved_merge_threads: true,
+      effective_requires_resolved_merge_threads: true,
       required_check_contexts: [],
       instance_required_check_contexts: ['ci/base'],
       effective_required_check_contexts: ['ci/base'],
@@ -97,14 +105,14 @@ describe('team merge governance', () => {
     await expect(fetchTeamMergeGovernance(id)).resolves.toEqual(inherited);
     const transport = mockResponse(inherited);
     document.cookie = 'sourcelab_csrf=test-token';
-    await expect(saveTeamMergeGovernance(id, { require_merge_head_revision: false })).resolves.toEqual(inherited);
+    await expect(saveTeamMergeGovernance(id, { require_merge_head_revision: false, require_resolved_merge_threads: false })).resolves.toEqual(inherited);
     expect(transport).toHaveBeenCalledWith(
       '/api/v1/teams/example%20repo/merge-governance',
       expect.objectContaining({
         credentials: 'same-origin',
         headers: expect.objectContaining({ 'X-CSRF-Token': 'test-token' }),
         method: 'PUT',
-        body: '{"require_merge_head_revision":false}',
+        body: '{"require_merge_head_revision":false,"require_resolved_merge_threads":false}',
       }),
     );
   });
