@@ -285,6 +285,31 @@ func decodeExpectedMergeHead(body io.Reader) (string, error) {
 	return revision, nil
 }
 
+func (s *Server) admitUnpinnedMerge(w http.ResponseWriter, r *http.Request, repoID string) bool {
+	owner := "instance"
+	if !instanceconfig.RequireMergeHeadRevision(s.configuration) {
+		var scopes struct {
+			RequireMergeHeadRevision bool
+			TeamHeadRevision         bool
+		}
+		res := s.orm.WithContext(r.Context()).Raw(`SELECT `+mergeHeadRevisionColumns+` `+mergeHeadRevisionScopes, repoID).Scan(&scopes)
+		if res.Error != nil || res.RowsAffected != 1 {
+			fail(w, r, http.StatusInternalServerError, "unable to verify merge source revision policy")
+			return false
+		}
+		switch {
+		case scopes.TeamHeadRevision:
+			owner = "team"
+		case scopes.RequireMergeHeadRevision:
+			owner = "repository"
+		default:
+			return true
+		}
+	}
+	fail(w, r, http.StatusPreconditionRequired, "this "+owner+" requires head_revision; reload the pull request and send its exact source revision")
+	return false
+}
+
 func (s *Server) mergePull(w http.ResponseWriter, r *http.Request) {
 	user, repo, pull, ok := s.pullForMerge(w, r)
 	if !ok {
@@ -299,8 +324,7 @@ func (s *Server) mergePull(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, http.StatusBadRequest, err.Error())
 		return
 	}
-	if expected == "" && s.configuration != nil && s.configuration.Value(instanceconfig.RequireMergeHeadRevisionKey) == true {
-		fail(w, r, http.StatusPreconditionRequired, "this instance requires head_revision; reload the pull request and send its exact source revision")
+	if expected == "" && !s.admitUnpinnedMerge(w, r, repo.ID) {
 		return
 	}
 	isMirror, err := s.isMirrorResolution(r.Context(), pull.ID)

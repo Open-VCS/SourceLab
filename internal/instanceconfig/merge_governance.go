@@ -14,3 +14,8 @@ func MinimumWebMergeApprovals(manager *Manager) int {
 	}
 	return int(manager.Value(MinimumWebMergeApprovalsKey).(int64))
 }
+
+// RequireMergeHeadRevision reads the currently enforced instance policy.
+func RequireMergeHeadRevision(manager *Manager) bool {
+	return manager != nil && manager.Value(RequireMergeHeadRevisionKey) == true
+}

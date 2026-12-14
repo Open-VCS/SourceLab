@@ -8,6 +8,12 @@ const approvalMinimum = z.number().int().min(0).max(20);
 const pullSettingsSchema = z.object({
   pulls_enabled: z.boolean(),
   invalidate_approvals_on_source_refresh: z.boolean().default(true),
+  require_merge_head_revision: z.boolean().default(false),
+  merge_head_revision_policy: z.object({
+    instance: z.boolean(),
+    team: z.boolean(),
+    effective: z.boolean(),
+  }).optional(),
   minimum_approvals: approvalMinimum,
   approval_policy: z.object({
     instance: approvalMinimum,
@@ -28,7 +34,7 @@ export const fetchPullSettings = async (
 ): Promise<PullSettings> =>
   pullSettingsSchema.parse(await requestJson(path(repositoryId)));
 
-export type PullSettingsChanges = Partial<Omit<PullSettings, 'approval_policy'>>;
+export type PullSettingsChanges = Partial<Omit<PullSettings, 'approval_policy' | 'merge_head_revision_policy'>>;
 
 export const savePullSettings = async (
   repositoryId: string,
@@ -46,6 +52,9 @@ const teamGovernanceSchema = z.object({
   minimum_approvals: approvalMinimum,
   instance_minimum_approvals: approvalMinimum,
   effective_minimum_approvals: approvalMinimum,
+  require_merge_head_revision: z.boolean().default(false),
+  instance_requires_merge_head_revision: z.boolean().default(false),
+  effective_requires_merge_head_revision: z.boolean().default(false),
 });
 
 export type TeamMergeGovernance = z.infer<typeof teamGovernanceSchema>;
@@ -56,9 +65,9 @@ const teamPath = (id: string): string =>
 export const fetchTeamMergeGovernance = async (id: string): Promise<TeamMergeGovernance> =>
   teamGovernanceSchema.parse(await requestJson(teamPath(id)));
 
-export const saveTeamMergeGovernance = async (id: string, minimum: number): Promise<TeamMergeGovernance> =>
+export const saveTeamMergeGovernance = async (id: string, changes: Partial<Pick<TeamMergeGovernance, 'minimum_approvals' | 'require_merge_head_revision'>>): Promise<TeamMergeGovernance> =>
   teamGovernanceSchema.parse(await requestJson(teamPath(id), {
     method: 'PUT',
     headers: mutationHeaders(),
-    body: JSON.stringify({ minimum_approvals: minimum }),
+    body: JSON.stringify(changes),
   }));

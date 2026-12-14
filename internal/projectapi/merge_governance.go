@@ -21,9 +21,12 @@ type mergeGovernanceAPI struct {
 }
 
 type mergeGovernanceView struct {
-	Minimum   int `json:"minimum_approvals"`
-	Instance  int `json:"instance_minimum_approvals"`
-	Effective int `json:"effective_minimum_approvals"`
+	RequireMergeHeadRevision           bool `json:"require_merge_head_revision"`
+	InstanceRequiresMergeHeadRevision  bool `json:"instance_requires_merge_head_revision"`
+	EffectiveRequiresMergeHeadRevision bool `json:"effective_requires_merge_head_revision"`
+	Minimum                            int  `json:"minimum_approvals"`
+	Instance                           int  `json:"instance_minimum_approvals"`
+	Effective                          int  `json:"effective_minimum_approvals"`
 }
 
 func (a mergeGovernanceAPI) register(mux *http.ServeMux) {
@@ -44,13 +47,14 @@ func (a mergeGovernanceAPI) handle(w http.ResponseWriter, r *http.Request) {
 	db := a.db.WithContext(r.Context())
 	if r.Method == http.MethodPut {
 		var body struct {
-			Minimum *int `json:"minimum_approvals"`
+			RequireMergeHeadRevision *bool `json:"require_merge_head_revision"`
+			Minimum                  *int  `json:"minimum_approvals"`
 		}
 		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024))
 		dec.DisallowUnknownFields()
-		if dec.Decode(&body) != nil || !errors.Is(dec.Decode(new(any)), io.EOF) || body.Minimum == nil ||
-			*body.Minimum < 0 || *body.Minimum > instanceconfig.MaxWebMergeApprovals {
-			writeError(w, errInvalidOperation("minimum approvals must be an integer between 0 and 20"))
+		if dec.Decode(&body) != nil || !errors.Is(dec.Decode(new(any)), io.EOF) || (body.Minimum == nil && body.RequireMergeHeadRevision == nil) ||
+			(body.Minimum != nil && (*body.Minimum < 0 || *body.Minimum > instanceconfig.MaxWebMergeApprovals)) {
+			writeError(w, errInvalidOperation("supply a merge policy change; minimum approvals must be an integer between 0 and 20"))
 			return
 		}
 		changed := false
@@ -58,11 +62,21 @@ func (a mergeGovernanceAPI) handle(w http.ResponseWriter, r *http.Request) {
 			if err := teamcreation.LockTeamNamespace(tx, org); err != nil {
 				return err
 			}
-			current, err := readGovernanceMinimum(tx, org, actor)
-			if err != nil || current == *body.Minimum {
+			current, err := readTeamMergeGovernance(tx, org, actor)
+			if err != nil {
 				return err
 			}
-			if err := tx.Table("teams").Where("id=?", org).UpdateColumn("minimum_web_merge_approvals", *body.Minimum).Error; err != nil {
+			updates := map[string]any{}
+			if body.Minimum != nil && current.Minimum != *body.Minimum {
+				updates["minimum_web_merge_approvals"] = *body.Minimum
+			}
+			if body.RequireMergeHeadRevision != nil && current.RequireMergeHeadRevision != *body.RequireMergeHeadRevision {
+				updates["require_merge_head_revision"] = *body.RequireMergeHeadRevision
+			}
+			if len(updates) == 0 {
+				return nil
+			}
+			if err := tx.Table("teams").Where("id=?", org).UpdateColumns(updates).Error; err != nil {
 				return err
 			}
 			changed = true
@@ -77,22 +91,26 @@ func (a mergeGovernanceAPI) handle(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	minimum, err := readGovernanceMinimum(db, org, actor)
+	view, err := readTeamMergeGovernance(db, org, actor)
 	if err != nil {
 		writeGovernanceError(w, err)
 		return
 	}
-	instance := instanceconfig.MinimumWebMergeApprovals(a.config)
-	writeJSON(w, http.StatusOK, mergeGovernanceView{Minimum: minimum, Instance: instance, Effective: max(minimum, instance)})
+	view.Instance = instanceconfig.MinimumWebMergeApprovals(a.config)
+	view.Effective = max(view.Minimum, view.Instance)
+	view.InstanceRequiresMergeHeadRevision = instanceconfig.RequireMergeHeadRevision(a.config)
+	view.EffectiveRequiresMergeHeadRevision = view.InstanceRequiresMergeHeadRevision || view.RequireMergeHeadRevision
+	w.Header().Set("Cache-Control", "private, no-store")
+	writeJSON(w, http.StatusOK, view)
 }
 
-func readGovernanceMinimum(db *gorm.DB, org, actor string) (int, error) {
-	var fields struct{ Minimum int }
-	found := db.Table("teams o").Select("o.minimum_web_merge_approvals AS minimum").
+func readTeamMergeGovernance(db *gorm.DB, org, actor string) (mergeGovernanceView, error) {
+	var fields mergeGovernanceView
+	found := db.Table("teams o").Select("o.minimum_web_merge_approvals AS minimum, o.require_merge_head_revision").
 		Joins("JOIN memberships m ON m.team_id=o.id AND m.user_id=? AND m.role='owner'", actor).
 		Joins("JOIN users u ON u.id=m.user_id AND u.suspended=FALSE").
 		Where("o.id=?", org).Take(&fields)
-	return fields.Minimum, found.Error
+	return fields, found.Error
 }
 
 func writeGovernanceError(w http.ResponseWriter, err error) {

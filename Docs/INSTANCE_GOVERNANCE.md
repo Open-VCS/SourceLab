@@ -84,8 +84,12 @@ by the browser.
 
 Set `repositories.require_merge_head_revision` to require direct pull request
 merge requests to include the exact reviewed, 64-character `head_revision`.
-An omitted pin is rejected with HTTP 428 when enabled. A stale supplied pin
-is always rejected with HTTP 409. The browser already sends the pin;
+Team owners and repository administrators can also require the pin under
+**Merge policies** or **Pull request settings**. Any of the three scopes can
+require it; a lower scope cannot turn off an inherited requirement. Uncheck
+and save to remove a local requirement. Settings show the inherited and
+saved effective rule. An omitted pin is rejected with HTTP 428 when required
+at admission. A stale supplied pin is always rejected with HTTP 409. The browser already sends the pin;
 background merge jobs require both source and target pins independently.
 This live setting defaults to off for API compatibility and does not
 change the official Lore protocol.
