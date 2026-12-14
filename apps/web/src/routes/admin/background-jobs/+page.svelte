@@ -1,5 +1,6 @@
 <script lang="ts">
   import RunnerDispatchNotice from '$lib/ci/RunnerDispatchNotice.svelte';
+  import { untrack } from 'svelte';
   import { resolve } from '$app/paths';
   import { fetchBackgroundJobs, type BackgroundJobs, type BackgroundQueue } from '$lib/api/background-jobs';
   import { isRequestAccessDenied } from '$lib/api/request';
@@ -60,28 +61,31 @@
   const exactStatus = $derived(queue === 'mirrors' && stateText === exactStatusOption);
   let search = $state('');
   let statusFilter = $state('');
-  let snapshot = $state<BackgroundJobs>();
   let cursors = $state(['']);
   const after = $derived(cursors.at(-1) ?? '');
+  const actor = $derived(authState.status === 'authenticated' && authState.isAdmin ? authState.user?.id : undefined);
+  const viewKey = $derived(JSON.stringify([actor, queue, search, statusFilter, after]));
+  let lastResult = $state.raw<{ key: string; snapshot: BackgroundJobs }>();
+  const snapshot = $derived(lastResult?.key === viewKey ? lastResult.snapshot : undefined);
   let refresh = $state(0);
   let loading = $state(true);
   let failed = $state(false);
   let accessDenied = $state(false);
 
-  async function load(selected: BackgroundQueue, query: string, status: string, cursor: string, actor: string, signal: AbortSignal) {
+  async function load(selected: BackgroundQueue, query: string, status: string, cursor: string, actorID: string, key: string, signal: AbortSignal) {
     const mayDisplay = () => !signal.aborted && authState.status === 'authenticated' &&
-      authState.isAdmin && authState.user?.id === actor;
-    snapshot = undefined;
+      authState.isAdmin && authState.user?.id === actorID;
     loading = true;
     failed = false;
     accessDenied = false;
     try {
       const result = await fetchBackgroundJobs(selected, query, status, cursor, signal);
-      if (mayDisplay()) snapshot = result;
+      if (mayDisplay()) lastResult = { key, snapshot: result };
     } catch (error) {
       if (mayDisplay()) {
         accessDenied = isRequestAccessDenied(error);
         failed = !accessDenied;
+        if (accessDenied) lastResult = undefined;
       }
     } finally {
       if (mayDisplay()) loading = false;
@@ -89,15 +93,15 @@
   }
 
   $effect(() => {
-    const actor = authState.status === 'authenticated' && authState.isAdmin ? authState.user?.id : undefined;
     if (!actor) {
-      snapshot = undefined;
+      lastResult = undefined;
       accessDenied = false;
       return;
     }
+    if (untrack(() => lastResult?.key) !== viewKey) lastResult = undefined;
     const controller = new AbortController();
     void refresh;
-    void load(queue, search, statusFilter, after, actor, controller.signal);
+    void load(queue, search, statusFilter, after, actor, viewKey, controller.signal);
     return () => controller.abort();
   });
 
@@ -194,18 +198,20 @@
     </form>
     {#if loading}
       <p role="status">Loading background jobs…</p>
-    {:else if failed}
+    {/if}
+    {#if failed}
       <p role="alert">Could not load the selected queue page.</p>
       <button class="retry" type="button" onclick={() => { refresh += 1; }}>Try again</button>
-    {:else if snapshot}
-      {#if snapshot.scheduling_paused}
+    {/if}
+    {#if !loading && snapshot}
+      {#if snapshot.scheduling_paused && !failed}
         {#if queue === 'mirrors'}
           <p>New mirror runs are paused by instance policy. Existing runs may still be finishing.</p>
         {:else}
           <RunnerDispatchNotice />
         {/if}
       {/if}
-      <p role="status">Collected <time datetime={snapshot.sampled_at}>{date.format(new Date(snapshot.sampled_at))} UTC</time>.</p>
+      <p role="status">{failed ? 'Showing last successful snapshot, collected ' : 'Collected '}<time datetime={snapshot.sampled_at}>{date.format(new Date(snapshot.sampled_at))} UTC</time>.</p>
       {#if snapshot.jobs.length === 0}
         <p>{search || statusFilter ? 'No jobs match these filters.' : 'No jobs recorded in this queue.'}</p>
       {:else}
@@ -231,7 +237,7 @@
       <nav class="toolbar" aria-label="Background jobs pages">
         <button type="button" disabled={loading || cursors.length === 1} onclick={() => { cursors = cursors.slice(0, -1); }}>Previous page</button>
         <span aria-live="polite">Page {cursors.length}</span>
-        <button type="button" disabled={loading || !snapshot?.next_after} onclick={() => {
+        <button type="button" disabled={loading || failed || !snapshot?.next_after} onclick={() => {
           if (snapshot?.next_after) cursors = [...cursors, snapshot.next_after];
         }}>Next page</button>
       </nav>
