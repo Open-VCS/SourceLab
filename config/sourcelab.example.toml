@@ -474,6 +474,11 @@ default_visibility = 'private'
 # Environment: SOURCELAB_DEFAULT_REPOSITORY_ISSUES_ENABLED.
 default_issues_enabled = true
 
+# Allow eligible users to submit new issues. Disabling this pauses intake across the instance without changing access to existing issues, comments or issue boards.
+# Default: true. Restart required: no (live).
+# Environment: SOURCELAB_ALLOW_NEW_ISSUES.
+allow_new_issues = true
+
 # Limit how many SourceLab-managed repositories each account can own. Repositories in ordinary Team projects count; team-governed repositories and reserved Team profile repositories do not. Archived repositories and in-progress reservations count. This does not limit storage or repositories created directly on Lore.
 # Default: 0. Restart required: no (live).
 # Supported: 0–100000 repositories per user; 0 is unlimited.

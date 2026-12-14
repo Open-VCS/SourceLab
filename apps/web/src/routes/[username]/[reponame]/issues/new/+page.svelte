@@ -94,6 +94,12 @@ const load = async (): Promise<void> => {
         </p>
         <a class="button button--primary" href={signInHref}>Sign in</a>
       </section>
+    {:else if permissions?.issue_creation_restriction}
+      <section class="issue-notice" role="status">
+        <h2>New issues are paused</h2>
+        <p>{permissions.issue_creation_restriction}</p>
+        <a class="button" href={issuesHref}>Back to issues</a>
+      </section>
     {:else if !canCreateIssue}
       <section class="issue-notice" role="status">
         <h2>You cannot create issues here</h2>
