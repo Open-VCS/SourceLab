@@ -95,6 +95,20 @@ for (const { width, theme } of [{ width: 390, theme: 'dark' }, { width: 1440, th
       return route.fulfill({ json: { revision: branch.revision, summary: 'Saved native revision', committed_at: repo.created_at } });
     });
 
+    let planReads = 0;
+    await page.route(`${api}/ci-pipeline-plan?*`, (route) => {
+      const params = new URL(route.request().url()).searchParams;
+      expect(route.request().method()).toBe('GET');
+      expect(params.get('branch')).toBe(b.id);
+      expect(params.get('revision')).toBe(b.revision);
+      planReads++;
+      if (planReads === 1) return route.fulfill({ status: 422, json: { error: 'The definition has a dependency cycle.' } });
+      return route.fulfill({ json: { branch_id: b.id, revision: b.revision, version: 2, jobs: [
+        { name: 'compile', stage: 'build', needs: [], step_count: 1 },
+        { name: 'checks', stage: 'test', needs: ['compile'], step_count: 2 },
+      ] } });
+    });
+
     await page.goto(`${repoHref}/settings/runners`);
     const navigation = page.getByRole('navigation', { name: 'Repository navigation' });
     const mobileMenu = page.getByRole('button', { name: /^Repository menu, current section:/ });
@@ -124,6 +138,19 @@ for (const { width, theme } of [{ width: 390, theme: 'dark' }, { width: 1440, th
     await page.getByRole('button', { name: 'Refresh pipelines' }).click();
     await expect(dispatchNotice).toHaveCount(0);
     await expect(page.getByRole('combobox', { name: 'Branch', exact: true })).toHaveValue(a.id);
+    await page.getByRole('combobox', { name: 'Branch', exact: true }).selectOption(b.id);
+    await expect(page.getByText(b.revision, { exact: true })).toBeVisible();
+    const preview = page.getByRole('region', { name: 'Pipeline plan' });
+    expect(planReads).toBe(0);
+    await preview.getByRole('button', { name: 'Preview pipeline plan' }).click();
+    await expect(preview.getByRole('alert')).toHaveText('The definition has a dependency cycle.');
+    await preview.getByRole('button', { name: 'Retry validation' }).click();
+    await expect(preview.getByRole('status')).toContainText('Nothing was queued or run.');
+    await expect(preview.getByRole('list', { name: 'test jobs' })).toContainText('Needs compile');
+    expect(runState).toBe('');
+    await page.getByRole('combobox', { name: 'Branch', exact: true }).selectOption(a.id);
+    await expect(page.getByText(a.revision, { exact: true })).toBeVisible();
+    await expect(preview.getByRole('list', { name: 'Pipeline stages' })).toHaveCount(0);
     await page.getByRole('combobox', { name: 'Branch', exact: true }).selectOption(b.id);
     await expect(page.getByText(b.revision, { exact: true })).toBeVisible();
     const button = page.getByRole('button', { name: 'Run pipeline', exact: true });

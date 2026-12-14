@@ -5,6 +5,7 @@
   import { branchName } from '$lib/repositories/branches';
   import RunnerDispatchNotice from '$lib/ci/RunnerDispatchNotice.svelte';
   import SettingsSection from '../settings/SettingsSection.svelte';
+  import CIPipelinePlan from '$lib/ci/CIPipelinePlan.svelte';
   import '$lib/ci/runner-controls.css';
 
   let { repoId, repoPath, canRun }: { repoId: string; repoPath: string; canRun: boolean } = $props();
@@ -247,7 +248,12 @@
           <button type="submit" disabled={!ready || mutating || Boolean(branchError)}>{submitting ? 'Queuing…' : 'Run pipeline'}</button>
         </form>
         {#if pinLoading}<p role="status">Verifying the selected Lore revision…</p>{/if}
-        {#if ready}<p>Exact revision: <code>{ready.revision}</code></p>{/if}
+        {#if ready}
+          <p>Exact revision: <code>{ready.revision}</code></p>
+          {#key `${repoId}:${ready.branchId}:${ready.revision}`}
+            <CIPipelinePlan repositoryId={repoId} branchId={ready.branchId} revision={ready.revision} />
+          {/key}
+        {/if}
       {:else if !branchError}<p>No active branch has a source revision.</p>{/if}
       <div class="pool-actions"><button type="button" disabled={submitting} onclick={() => { reloadBranches++; }}>Reload branches</button></div>
     {/if}
