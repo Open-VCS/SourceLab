@@ -163,11 +163,11 @@
             <p>Create reporting credentials in <a href={`${settingsHref}/revision-status`}>Revision status settings</a>. Checks that have not reported yet block web merges.</p>
           </div>
           {#if original?.required_check_policy}
-            <div class="check-policy" aria-label="Effective external check policy">
+            <section class="check-policy" aria-label="Effective external check policy">
               <p>Instance checks: {original.required_check_policy.instance.join(', ') || 'None'}.</p>
               <p>Team checks: {original.required_check_policy.team.join(', ') || 'None'}.</p>
               <p><strong>Saved effective checks: {original.required_check_policy.effective.join(', ') || 'None'}.</strong></p>
-            </div>
+            </section>
           {/if}
           {#if !checksValid}<p class="error" role="alert">Use unique lowercase names of up to 80 characters: letters, numbers, periods, underscores, hyphens, and single slashes.</p>{/if}
 

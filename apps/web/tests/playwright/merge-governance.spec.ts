@@ -59,14 +59,15 @@ for (const [name, width, colorScheme] of [
       await page.getByLabel('Repository approval minimum').fill('3');
       await page.getByRole('button', { name: 'Save changes', exact: true }).click();
       await expect(page.getByText('Effective minimum: 3.')).toBeVisible();
-      await expect(page.getByText('Saved effective checks: ci/repo, ci/team.')).toBeVisible();
+      const effectiveChecks = page.getByRole('region', { name: 'Effective external check policy' });
+      await expect(effectiveChecks.getByText('Saved effective checks: ci/repo, ci/team.')).toBeVisible();
       await repoChecks.fill('');
       await repoPin.uncheck();
       await page.getByRole('button', { name: 'Use inherited minimum' }).click();
       await page.getByRole('button', { name: 'Save changes', exact: true }).click();
       await expect(page.getByText('Effective minimum: 2.')).toBeVisible();
       await expect(page.getByText('Saved effective rule: required.')).toBeVisible();
-      await expect(page.getByText('Saved effective checks: ci/team.')).toBeVisible();
+      await expect(effectiveChecks.getByText('Saved effective checks: ci/team.')).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
     } finally {
       await owner.close();
