@@ -27,6 +27,7 @@ type repositoryCreation struct {
 	GoverningTeamID        *string
 	NativeAttempted        bool
 	fresh                  bool   `gorm:"-"`
+	previousInitialFiles   bool   `gorm:"-"`
 	RepositoryID           string `gorm:"primaryKey"`
 	ProjectID              string
 	Slug                   string
@@ -51,7 +52,7 @@ func retryableRepositoryState(state string) bool {
 // native name, but not a repository row. A timed lease prevents two requests
 // (or processes) from using the same workspace. Expiration lets a process
 // restart safely reuse the immutable native identity.
-func (s *Server) acquireRepositoryCreation(ctx context.Context, repo repository, legacy bool, initial []repositoryInitialFile, scope teamcreation.Scope) (repositoryCreation, error) {
+func (s *Server) acquireRepositoryCreation(ctx context.Context, repo repository, legacy bool, initial []repositoryInitialFile, scope teamcreation.Scope, previous []repositoryInitialFile) (repositoryCreation, error) {
 	var receipt repositoryCreation
 	limit := s.userOwnedRepositoryLimit()
 	counted := !legacy && countsUserOwnedRepository(repo.Slug, scope.AccessGroupID)
@@ -85,7 +86,7 @@ func (s *Server) acquireRepositoryCreation(ctx context.Context, repo repository,
 				return err
 			}
 		}
-		got, err := s.acquireRepositoryCreationLocked(ctx, tx, repo, legacy, initial, scope)
+		got, err := s.acquireRepositoryCreationLocked(ctx, tx, repo, legacy, initial, scope, previous)
 		if err != nil {
 			return err
 		}
@@ -120,7 +121,7 @@ func (s *Server) acquireRepositoryCreation(ctx context.Context, repo repository,
 	return receipt, err
 }
 
-func (s *Server) acquireRepositoryCreationLocked(ctx context.Context, tx *gorm.DB, repo repository, legacy bool, initial []repositoryInitialFile, scope teamcreation.Scope) (repositoryCreation, error) {
+func (s *Server) acquireRepositoryCreationLocked(ctx context.Context, tx *gorm.DB, repo repository, legacy bool, initial []repositoryInitialFile, scope teamcreation.Scope, previous []repositoryInitialFile) (repositoryCreation, error) {
 	loreID := ""
 	if repo.LoreRepositoryID != nil && validLoreRepositoryID(*repo.LoreRepositoryID) {
 		loreID = *repo.LoreRepositoryID
@@ -166,7 +167,10 @@ func (s *Server) acquireRepositoryCreationLocked(ctx context.Context, tx *gorm.D
 		return repositoryCreation{}, &apiError{http.StatusConflict, "retry repository creation under its original governing scope"}
 	}
 	if !sameInitialFingerprint(stored.InitialFiles, receipt.InitialFiles) {
-		return repositoryCreation{}, &apiError{status: http.StatusConflict, message: "retry repository creation using the original README, description, and license options"}
+		if len(previous) == 0 || !sameInitialFingerprint(stored.InitialFiles, fingerprintInitialFiles(previous)) {
+			return repositoryCreation{}, &apiError{status: http.StatusConflict, message: "retry repository creation using the original README, description, and license options"}
+		}
+		stored.previousInitialFiles = true
 	}
 	if stored.LeaseID == receipt.LeaseID {
 		stored.fresh = true
@@ -200,13 +204,16 @@ func (s *Server) releaseRepositoryCreation(ctx context.Context, receipt reposito
 	}
 }
 
-func (s *Server) createRepositorySafely(ctx context.Context, repo repository, legacy bool, initial []repositoryInitialFile, scope teamcreation.Scope) (*repository, error) {
+func (s *Server) createRepositorySafely(ctx context.Context, repo repository, legacy bool, initial []repositoryInitialFile, scope teamcreation.Scope, previous []repositoryInitialFile) (*repository, error) {
 	if !validLoreRemoteName(repo.LoreRemoteName) {
 		return nil, &apiError{status: http.StatusUnprocessableEntity, message: "invalid Lore remote name"}
 	}
-	receipt, err := s.acquireRepositoryCreation(ctx, repo, legacy, initial, scope)
+	receipt, err := s.acquireRepositoryCreation(ctx, repo, legacy, initial, scope, previous)
 	if err != nil {
 		return nil, err
+	}
+	if receipt.previousInitialFiles {
+		initial = previous
 	}
 	// A remote attempt can have committed even when its output or context was
 	// lost. Never delete by remote name on this path. Retain the same identity.

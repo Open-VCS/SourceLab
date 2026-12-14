@@ -109,7 +109,7 @@ func (s *Server) reserveWikiHome(ctx context.Context, parentID, actor string, fi
 		if existing != 0 {
 			return &apiError{http.StatusConflict, "an existing repository already uses the wiki name"}
 		}
-		receipt, err = s.acquireRepositoryCreationLocked(ctx, tx, next, false, files, teamcreation.Scope{})
+		receipt, err = s.acquireRepositoryCreationLocked(ctx, tx, next, false, files, teamcreation.Scope{}, nil)
 		if err != nil {
 			return err
 		}
