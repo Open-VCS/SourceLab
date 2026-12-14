@@ -101,6 +101,13 @@ func TestOfficialLoreReadOnlyDemoAfterRestart(t *testing.T) {
 	reader := newSessionClient(t, site.webURL)
 	drillJSON(t, reader, "POST", "/api/v1/auth/login", map[string]string{"email": "reader-demo@example.test", "password": password}, nil, 200)
 	drillJSON(t, reader, "GET", "/api/v1/user/default-project", nil, nil, 403)
+	drillJSON(t, reader, "GET", "/api/v1/user/repository-destinations", nil, nil, 403)
+	drillJSON(t, admin, "GET", "/api/v1/user/repository-destinations", nil, nil, 403)
+	var unseededProjects []struct{ ID string }
+	drillJSON(t, reader, "GET", "/api/v1/user/projects", nil, &unseededProjects, 200)
+	if len(unseededProjects) != 0 {
+		t.Fatal("destination discovery provisioned a project in read-only mode")
+	}
 	drillJSON(t, admin, "POST", "/api/v1/repos/"+repo.ID+"/commit", map[string]any{"message": "blocked", "files": []string{"README.md"}}, nil, 403)
 	drillJSON(t, admin, "POST", "/api/v1/projects/"+project.ID+"/repos", map[string]string{"slug": "blocked"}, nil, 403)
 

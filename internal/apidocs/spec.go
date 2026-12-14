@@ -2970,7 +2970,7 @@ const openAPISpecJSON = `{
       "get": {
         "tags": ["projects"],
         "summary": "List projects where the caller can create repositories",
-        "description": "Includes only projects in teams where the caller is a maintainer or owner. If the caller has no projects, the personal default project is created.",
+        "description": "Includes ordinary projects where the caller is a maintainer or owner and governed projects where the caller has a named creation grant. Only callers permitted by instance policy may load destinations or initialize a first personal project.",
         "operationId": "listRepositoryDestinations",
         "responses": {
           "200": { "description": "Available destinations.", "content": { "application/json": { "schema": { "type": "array", "items": {
@@ -2984,6 +2984,7 @@ const openAPISpecJSON = `{
             ]
           } } } } },
           "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "403": { "description": "Instance policy does not permit this caller to create repositories.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "500": { "description": "Internal error.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
         }
       }

@@ -4,6 +4,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createRepository } from '../src/lib/api/create-repo';
 import { repositoryResponseSchema } from '../src/lib/api/repos';
 
+vi.mock('$lib/instance-info.svelte', () => ({
+  instanceInfo: { ready: true, readOnly: false, canCreateRepository: true, canMakeRepositoryPublic: true, defaultRepositoryVisibility: 'private' },
+}));
+
 const projectId = '22222222-2222-4222-8222-222222222222';
 const repositoryId = '11111111-1111-4111-8111-111111111111';
 const validPayload = {
