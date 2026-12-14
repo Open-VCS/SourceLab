@@ -83,6 +83,7 @@ func (s *Server) registerCIPool(mux *http.ServeMux) {
 	const run = "/api/v1/repos/{repo_id}/ci-pipelines"
 	mux.HandleFunc("GET "+run, s.listCIPoolRuns)
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}/ci-pipeline-history", s.listCIPoolRunHistory)
+	mux.HandleFunc("GET /api/v1/repos/{repo_id}/ci-pipeline-plan", s.previewCIPipeline)
 	mux.HandleFunc("POST "+run, s.createCIPoolRun)
 	mux.HandleFunc("POST "+run+"/{run_id}/cancel", s.cancelCIPoolRun)
 	mux.HandleFunc("POST "+run+"/{run_id}/retry", s.retryCIPoolRun)

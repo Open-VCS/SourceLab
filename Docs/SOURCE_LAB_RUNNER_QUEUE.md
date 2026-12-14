@@ -109,6 +109,12 @@ an archive and can only view the log as plain text. Treat both as untrusted
 build output that may contain sensitive material. Failure to transfer an
 optional output does not alter the build result or remove local output.
 
+**Preview pipeline plan** on the Pipelines page checks the repository’s
+`.sourcelab-ci.yml` at the selected exact Lore revision. It shows the stages,
+jobs, dependencies and step counts without showing step arguments or running
+anything. This check applies to repository YAML mode; it does not verify
+operator-configured commands or guarantee runner availability.
+
 ### Example: check SourceLab itself
 
 For a trial against a disposable SourceLab mirror, add this
