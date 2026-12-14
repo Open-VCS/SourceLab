@@ -202,3 +202,43 @@ that registration, and add `ci/build` under the repository's required revision
 checks. This example runs the core SourceLab build/test group, not the separate
 browser, databases, or native binary integrations in GitHub CI. It is an
 operator setup example, not a published image or a production rollout.
+
+### Optional S3 artifact storage
+
+Output stays in SourceLab's database unless an instance operator configures
+`[ci_artifacts]`. S3 applies only to **new artifacts from named parallel CI
+jobs**. Logs, legacy CI outputs, and previously uploaded artifacts keep their
+existing storage and behavior. The runner does not get bucket credentials or
+upload/download URLs.
+
+Set `s3_bucket`, `s3_region`, and a dedicated `s3_prefix`; optionally set
+`s3_endpoint` to a trusted HTTPS origin and `s3_path_style = true` for providers
+that need it. Mount credentials through `s3_access_key_file` and
+`s3_secret_key_file`. Deployment environments can set
+`SOURCELAB_CI_ARTIFACT_S3_BUCKET`, `SOURCELAB_CI_ARTIFACT_S3_PREFIX`,
+`SOURCELAB_CI_ARTIFACT_S3_REGION`, `SOURCELAB_CI_ARTIFACT_S3_ENDPOINT`,
+`SOURCELAB_CI_ARTIFACT_S3_PATH_STYLE`, `SOURCELAB_CI_ARTIFACT_S3_ACCESS_KEY`,
+`SOURCELAB_CI_ARTIFACT_S3_SECRET_KEY` and an optional
+`SOURCELAB_CI_ARTIFACT_S3_SESSION_TOKEN`. Mount secret files instead of
+using inline credentials when possible. Restart SourceLab to apply settings.
+
+Provision a private bucket or isolated prefix with permissions to put, head,
+get, and delete objects only under that prefix. Do not nest it inside the
+package-storage prefix or share it between installations. The endpoint must
+support conditional immutable writes and S3 SHA-256 checksums. SourceLab checks
+sizes and SHA-256 before downloads and never serves an artifact while its job
+is running. The same 4 MiB regular artifact cap, shared 32 MiB repository
+output budget and seven-day download expiration apply. The retryable reaper
+only deletes objects tracked by this database after their output expires or
+is retired. Keep the namespace configured until all cleanup receipts drain;
+rotating credentials does not change the namespace.
+
+These are short-lived CI outputs, not package or release storage. SourceLab
+database and full instance backups contain their metadata, not the external
+object contents. If the artifacts must survive disaster recovery until their
+normal expiration, protect the bucket alongside the database with the
+provider's backup controls. To restore the database against that namespace,
+stop the original deployment first; never run two databases against the same
+prefix. Starting an independent copy with a different prefix while restored
+receipts remain is not supported. No S3-compatible vendor should be
+assumed compatible solely because it offers the S3 API.

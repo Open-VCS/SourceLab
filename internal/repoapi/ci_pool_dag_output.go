@@ -134,26 +134,37 @@ func (s *Server) ciUploadDAGOutput(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	err = db.Transaction(func(tx *gorm.DB) error {
-		// Same repository lock as legacy output uploads serializes the quota
-		// across concurrent workers and both output endpoints.
+	validate := func(tx *gorm.DB, now int64) (cijob.PoolRun, error) {
+		// Lock current repository scope first, then the runner and parent.
 		if _, _, err := s.checkStatusScope(ctx, tx, revisionstatus.Credential{RepositoryID: pre.RepositoryID, ActorID: pre.ActorID}, true); err != nil {
-			return err
+			return cijob.PoolRun{}, err
 		}
-		now := time.Now().Unix()
 		job, err := s.findDAGOutputAttempt(ctx, tx, runner, secret, id, lease, now, true)
 		if err != nil {
-			return err
+			return cijob.PoolRun{}, err
 		}
 		if job.RepositoryID != pre.RepositoryID || job.DAGParent != pre.DAGParent {
-			return errStatusScope
+			return cijob.PoolRun{}, errStatusScope
 		}
-		output := cijob.Output{JobID: job.ID, Kind: kind, RepositoryID: job.RepositoryID, Lease: lease, Position: position, Content: content}
-		if kind == ciDAGLiveLogKind {
-			return persistCILiveLog(tx, output, now)
-		}
-		return persistCIOutput(tx, output, now)
-	})
+		return job, nil
+	}
+	if kind == "artifact" && s.ciArtifactS3 != nil {
+		err = s.publishDAGArtifact(ctx, db, content, validate)
+	} else {
+		err = db.Transaction(func(tx *gorm.DB) error {
+			now := time.Now().Unix()
+			job, err := validate(tx, now)
+			if err != nil {
+				return err
+			}
+			output := cijob.Output{JobID: job.ID, Kind: kind, RepositoryID: job.RepositoryID, Lease: lease, Position: position, Content: content}
+			if kind == ciDAGLiveLogKind {
+				return persistCILiveLog(tx, output, now)
+			}
+			return persistCIOutput(tx, output, now)
+		})
+	}
+
 	if errors.Is(err, errStatusScope) {
 		fail(w, r, http.StatusUnauthorized, "valid shared runner credential required")
 		return
@@ -251,6 +262,23 @@ func (s *Server) ciReadDAGOutput(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		fail(w, r, http.StatusServiceUnavailable, "job output unavailable")
 		return
+	}
+	if output.ObjectID != "" {
+		if err := s.readDAGArtifact(r.Context(), &output); err != nil {
+			fail(w, r, http.StatusServiceUnavailable, "job output unavailable")
+			return
+		}
+		// A slow object transfer must not preserve a revoked browser grant,
+		// an expired output, or a cancelled/deleted/revoked worker relationship.
+		verifiedRepo, _, ok := s.loadAdminRepository(w, r)
+		if !ok {
+			return
+		}
+		if verifiedRepo.ID != repo.ID || verifiedRepo.LoreRepositoryID == nil || *verifiedRepo.LoreRepositoryID != job.NativeID ||
+			!s.authorizeDownloadedDAGArtifact(r.Context(), db, output, job, run, name) {
+			fail(w, r, http.StatusNotFound, "job output not found")
+			return
+		}
 	}
 	writeCIOutput(w, output)
 }

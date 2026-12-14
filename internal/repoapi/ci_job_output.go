@@ -249,4 +249,9 @@ func (s *Server) retireCIOutput(ctx context.Context) {
 	if err := db.Model(&cijob.Output{}).Where("expires_at<=?", now).Order("expires_at").Limit(128).Pluck("job_id", &expired).Error; err == nil && len(expired) > 0 {
 		_ = db.Where("job_id IN ? AND expires_at<=?", expired, now).Delete(&cijob.Output{}).Error
 	}
+	if s.ciArtifactS3 != nil {
+		cleanup, cancel := context.WithTimeout(ctx, 2*time.Second)
+		defer cancel()
+		s.retireDAGArtifacts(cleanup, db.WithContext(cleanup), now)
+	}
 }
