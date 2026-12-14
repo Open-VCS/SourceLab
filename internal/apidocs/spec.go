@@ -721,7 +721,7 @@ const openAPISpecJSON = `{
             }
           },
           "default_branch_supported": { "type": "boolean", "description": "False because stock Lore v0.15.0 exposes no supported default-branch API." },
-          "managed_deletion_allowed": { "type": "boolean", "description": "False when instance policy pauses deletion through SourceLab. Does not alter native Lore policy." }
+          "managed_deletion_allowed": { "type": "boolean", "description": "False when instance policy pauses deletion through SourceLab or the instance is read-only." }
         }
       },
       "RepositoryTransfer": {

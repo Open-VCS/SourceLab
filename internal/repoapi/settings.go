@@ -175,7 +175,7 @@ func (s *Server) getRepositorySettings(w http.ResponseWriter, r *http.Request) {
 		Collaborators:          collaborators,
 		Storage:                storage,
 		DefaultBranchSupported: false,
-		ManagedDeletionAllowed: s.configuration.AllowManagedRepositoryDeletion(),
+		ManagedDeletionAllowed: !s.configuration.ReadOnlyMode() && s.configuration.AllowManagedRepositoryDeletion(),
 	})
 }
 
