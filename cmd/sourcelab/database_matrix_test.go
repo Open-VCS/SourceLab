@@ -59,6 +59,7 @@ func TestDatabaseMatrix(t *testing.T) {
 
 	db, handler := start()
 	databaseMatrixAssertEngine(t, db, engine, dialect, major)
+	t.Run("repository CI lease fence", func(t *testing.T) { databaseMatrixCIConcurrency(t, db, dbURL, engine) })
 	present, total, err := store.SchemaStatus(ctx, db)
 	if err != nil || total == 0 || present != total {
 		t.Fatalf("schema tables = %d/%d, error = %v", present, total, err)

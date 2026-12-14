@@ -536,6 +536,10 @@ func (s *Server) ciPoolWorker(w http.ResponseWriter, r *http.Request) {
 }
 
 func claimCIPoolRun(tx *gorm.DB, worker cijob.PoolRunner, now int64) (cijob.PoolRun, error) {
+	available, err := cijob.RepositoryHasCapacity(tx, worker.RepositoryID, now)
+	if err != nil || !available {
+		return cijob.PoolRun{}, err
+	}
 	var running int64
 	if err := tx.Model(&cijob.PoolRun{}).Where("runner_id=? AND repository_id=? AND finished=0 AND lease_until>?", worker.ID, worker.RepositoryID, now).Count(&running).Error; err != nil || running != 0 {
 		return cijob.PoolRun{}, err

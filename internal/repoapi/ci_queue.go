@@ -35,6 +35,7 @@ func (s *Server) registerCIQueue(mux *http.ServeMux) {
 	mux.HandleFunc("GET "+base+"/{runner_id}/jobs", s.listCIJobs)
 	mux.HandleFunc("GET "+base+"/{runner_id}/jobs/{job_id}/output/{kind}", s.ciReadJobOutput)
 	mux.HandleFunc("POST "+base+"/{runner_id}/jobs/{job_id}/{action}", s.mutateCIJob)
+	s.registerCIRepositoryConcurrency(mux)
 }
 
 // Keep machine credentials distinct from status reporters, even though both
@@ -326,6 +327,16 @@ func (s *Server) ciWorker(w http.ResponseWriter, r *http.Request) {
 		if _, err := s.ciScope(ctx, tx, row, true); err != nil {
 			return err
 		}
+		if in.Action == "claim" {
+			if s.ciRunnerClaimsPaused() {
+				return nil
+			}
+			// Other admission paths acquire the repository fence before
+			// reading legacy runner rows. Keep the same lock ordering.
+			if _, err := cijob.LockRepositoryConcurrency(tx, row.RepositoryID); err != nil {
+				return err
+			}
+		}
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id=? AND revoked_at=0 AND expires_at>?", id, now).Take(&row).Error; err != nil {
 			return errStatusScope
 		}
@@ -345,6 +356,11 @@ func (s *Server) ciWorker(w http.ResponseWriter, r *http.Request) {
 				return nil
 			}
 			if err != nil {
+				return err
+			}
+			available, err := cijob.RepositoryHasCapacity(tx, row.RepositoryID, now)
+			if err != nil || !available {
+				j = cijob.Job{}
 				return err
 			}
 			if err := tx.Where("job_id=?", j.ID).Delete(&cijob.Output{}).Error; err != nil {

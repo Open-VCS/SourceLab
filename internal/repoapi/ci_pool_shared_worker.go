@@ -368,6 +368,13 @@ func (s *Server) claimSharedRun(ctx context.Context, tx *gorm.DB, worker cijob.S
 				}
 				continue
 			}
+			available, err := cijob.RepositoryHasCapacity(tx, run.RepositoryID, now)
+			if err != nil {
+				return cijob.PoolRun{}, err
+			}
+			if !available {
+				continue
+			}
 			run.RunnerID, run.GrantID, run.State, run.Lease = worker.ID, grant, "running", uuid.NewString()
 			run.LeaseUntil = min(now+ciLeaseSeconds, worker.ExpiresAt)
 			run.VariableProtocol = variableProtocol
