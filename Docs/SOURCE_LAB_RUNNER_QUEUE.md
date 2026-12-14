@@ -109,6 +109,15 @@ an archive and can only view the log as plain text. Treat both as untrusted
 build output that may contain sensitive material. Failure to transfer an
 optional output does not alter the build result or remove local output.
 
+**Run jobs in parallel** is an explicit opt-in for version 2 definitions and
+compatible repository-scoped shared Docker runners. Separate runner
+registrations can claim independent jobs from the same stage concurrently. All
+earlier stages and named dependencies must pass; failed prerequisites skip
+dependent jobs. Each job uses a fresh pinned checkout. Shared files, automatic
+artifact passing, other executor types and team/instance-wide workers are not
+part of this job protocol. Unselected pipelines retain their existing serial
+execution behavior.
+
 **Preview pipeline plan** on the Pipelines page checks the repository’s
 `.sourcelab-ci.yml` at the selected exact Lore revision. It shows the stages,
 jobs, dependencies and step counts without showing step arguments or running

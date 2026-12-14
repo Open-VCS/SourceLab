@@ -17,6 +17,7 @@
   let selection = $state('');
   let tagsText = $state('');
   let executor = $state<RunnerExecutor | ''>('');
+  let parallel = $state(false);
   let pin = $state<{ branchId: string; revision: string }>();
   let branchError = $state('');
   let pinError = $state('');
@@ -71,6 +72,7 @@
     cancelling = '';
     retrying = '';
     submitting = false;
+    parallel = false;
     cancelError = '';
     cancelNotice = '';
     void refreshRuns(id, controller.signal, '');
@@ -145,7 +147,7 @@
     runError = '';
     notice = '';
     try {
-      const result = await queueManualPipeline({ repositoryId: repoId, branchId: ready.branchId, pin: ready.revision, signal: current.signal, tags: parseRunnerTags(tagsText), executor: executor || undefined });
+      const result = await queueManualPipeline({ repositoryId: repoId, branchId: ready.branchId, pin: ready.revision, signal: current.signal, tags: parseRunnerTags(tagsText), executor: executor || undefined, parallel });
       if (current.signal.aborted) return;
       showQueuedRun(result, current, 'Pipeline queued.');
     } catch (cause) {
@@ -238,11 +240,16 @@
           <label>Branch <select bind:value={selection} disabled={submitting}>
             {#each branches as item (item.id)}<option value={item.id}>{branchName(item)}</option>{/each}
           </select></label>
-          <label for="pipeline-executor">Executor <select id="pipeline-executor" bind:value={executor} disabled={submitting}>
+          <label for="pipeline-executor">Executor <select id="pipeline-executor" bind:value={executor} disabled={submitting || parallel}>
             <option value="">Any eligible runner</option>
             <option value="docker">Docker</option>
             <option value="kubernetes">Kubernetes</option>
           </select></label>
+          <label>
+            <input type="checkbox" bind:checked={parallel} disabled={submitting || executor === 'kubernetes'} aria-describedby="pipeline-parallel-help" />
+            Run jobs in parallel
+          </label>
+          <p class="pool-help" id="pipeline-parallel-help">Requires a version 2 pipeline and compatible repository-scoped Docker runners. Each job starts with a fresh checkout, so files written by one job are not shared with another.</p>
           <label>Runner tags (optional) <input bind:value={tagsText} aria-describedby="pipeline-runner-tags-help" disabled={submitting} /></label>
           <p class="pool-help" id="pipeline-runner-tags-help">Separate tags with commas. Tags are case-sensitive, and a runner must match all requested tags. Legacy runners cannot take tagged jobs or jobs with an executor filter.</p>
           <button type="submit" disabled={!ready || mutating || Boolean(branchError)}>{submitting ? 'Queuing…' : 'Run pipeline'}</button>
@@ -276,7 +283,7 @@
             <div class="pool-stack">
               <strong>{branchLabel(item.branch_id)}</strong>
               <a href={revisionHref(item)} aria-label={`Open revision ${item.revision}`}><code>{item.revision.slice(0, 12)}</code></a>
-              <span class="pool-detail">Queued {date.format(new Date(item.created_at * 1000))} · Attempts {item.attempts}</span>
+              <span class="pool-detail">Queued {date.format(new Date(item.created_at * 1000))} · {item.parallel ? 'Parallel jobs' : `Attempts ${item.attempts}`}</span>
               {#if item.executor}<span class="pool-detail">Executor: {executorLabels[item.executor]}</span>{/if}
               {#if item.retry_of}<span class="pool-detail">Retry of <code title={item.retry_of}>{item.retry_of.slice(0, 8)}</code></span>{/if}
               {#if item.finished_at}<span class="pool-detail">Finished {date.format(new Date(item.finished_at * 1000))}</span>{/if}

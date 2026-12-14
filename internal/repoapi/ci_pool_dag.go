@@ -1,0 +1,154 @@
+package repoapi
+
+import (
+	"context"
+	"errors"
+	"net/http"
+
+	"github.com/Open-VCS/SourceLab/internal/cijob"
+	"github.com/google/uuid"
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+)
+
+const (
+	ciDAGProtocol = "dag-v1"
+	ciDAGRoot     = "root"
+	ciDAGJob      = "job"
+)
+
+func (s *Server) claimCIPoolDAG(ctx context.Context, tx *gorm.DB, worker cijob.SharedPoolRunner, now int64, variableProtocol int) (cijob.PoolRun, error) {
+	// Initial support is deliberately bound to a registered shared Docker
+	// runner for this exact repository; legacy, team and instance scheduling
+	// retain their current behavior.
+	var assignments int64
+	if err := tx.Model(&cijob.PoolRun{}).Where("runner_id=? AND finished=0 AND lease_until>?", worker.ID, now).Count(&assignments).Error; err != nil || assignments != 0 {
+		return cijob.PoolRun{}, err
+	}
+	var runs []cijob.PoolRun
+	candidates := tx.Where("repository_id=? AND native_id=? AND dag_role=? AND finished=0", worker.ScopeID, worker.NativeID, ciDAGRoot)
+	if variableProtocol != ciVariableProtocol {
+		candidates = candidates.Where(ciWithoutManagedVariables)
+	}
+	if err := candidates.Order("created,id").Limit(ciPoolMaxRuns).Find(&runs).Error; err != nil {
+		return cijob.PoolRun{}, err
+	}
+	for _, candidate := range runs {
+		parent, err := lockCIPoolDAG(tx, candidate.RepositoryID, candidate.ID)
+		if errors.Is(err, gorm.ErrRecordNotFound) || err == nil && parent.Finished != 0 {
+			continue
+		}
+		if err != nil {
+			return cijob.PoolRun{}, err
+		}
+		if _, _, err := s.ciSharedRunScope(ctx, tx, worker, parent, "", false); err != nil {
+			if errors.Is(err, errStatusScope) || errors.Is(err, gorm.ErrRecordNotFound) {
+				continue
+			}
+			return cijob.PoolRun{}, err
+		}
+		lease, err := cijob.ClaimDAGJob(ctx, tx, parent.RepositoryID, parent.ID, worker.ID, now, min(now+ciLeaseSeconds, worker.ExpiresAt))
+		if err != nil {
+			return cijob.PoolRun{}, err
+		}
+		if err := syncCIPoolDAGState(tx, parent, now); err != nil {
+			return cijob.PoolRun{}, err
+		}
+		if lease.Lease == "" {
+			continue
+		}
+		if lease.NativeID != parent.NativeID || lease.Branch != parent.Branch || lease.Revision != parent.Revision {
+			return cijob.PoolRun{}, errStatusScope
+		}
+		attempt := cijob.PoolRun{
+			ID: uuid.NewString(), RepositoryID: parent.RepositoryID, NativeID: parent.NativeID,
+			Branch: parent.Branch, Revision: parent.Revision, ActorID: parent.ActorID,
+			RunnerID: worker.ID, Lease: lease.Lease, LeaseUntil: lease.Until, State: "running",
+			DAGRole: ciDAGJob, DAGParent: parent.ID, DAGJob: lease.Job, DAGDigest: lease.PlanSHA256,
+			ProtectedVariablePin: parent.ProtectedVariablePin, VariableProtocol: variableProtocol,
+			Executor: parent.Executor, OS: parent.OS, Arch: parent.Arch, RequiredTags: parent.RequiredTags,
+			Attempts: 1, Created: now,
+		}
+		if err := tx.Create(&attempt).Error; err != nil {
+			return cijob.PoolRun{}, err
+		}
+		return attempt, nil
+	}
+	return cijob.PoolRun{}, nil
+}
+
+func lockCIPoolDAG(tx *gorm.DB, repository, id string) (cijob.PoolRun, error) {
+	var parent cijob.PoolRun
+	err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id=? AND repository_id=? AND dag_role=?", id, repository, ciDAGRoot).Take(&parent).Error
+	return parent, err
+}
+
+func syncCIPoolDAGState(tx *gorm.DB, parent cijob.PoolRun, now int64) error {
+	var graph cijob.DAGRun
+	if err := tx.Where("id=? AND repository_id=?", parent.ID, parent.RepositoryID).Take(&graph).Error; err != nil {
+		return err
+	}
+	state, err := graph.ExecutionState(now)
+	if err != nil {
+		return err
+	}
+	if state == parent.State {
+		return nil
+	}
+	next := map[string]any{"state": state}
+	if state == "success" || state == "failure" || state == "cancelled" {
+		next["finished"] = now
+	}
+	return tx.Model(&cijob.PoolRun{}).Where("id=? AND repository_id=? AND finished=0", parent.ID, parent.RepositoryID).Updates(next).Error
+}
+
+func mutateCIPoolDAGAttempt(ctx context.Context, tx *gorm.DB, run cijob.PoolRun, action, result string, now, until int64) error {
+	parent, err := lockCIPoolDAG(tx, run.RepositoryID, run.DAGParent)
+	stale := &apiError{http.StatusConflict, "job lease no longer valid"}
+	if errors.Is(err, gorm.ErrRecordNotFound) || err == nil && parent.Finished != 0 {
+		return stale
+	}
+	if err != nil {
+		return err
+	}
+	var transitionErr error
+	switch action {
+	case "heartbeat":
+		transitionErr = cijob.RenewDAGJob(ctx, tx, run.RepositoryID, parent.ID, run.DAGJob, run.RunnerID, run.Lease, now, until)
+	case "finish":
+		outcome := "failed"
+		if result == "success" {
+			outcome = "passed"
+		}
+		transitionErr = cijob.FinishDAGJob(ctx, tx, run.RepositoryID, parent.ID, run.DAGJob, run.RunnerID, run.Lease, outcome, now)
+	default:
+		return stale
+	}
+	if errors.Is(transitionErr, cijob.ErrDAGLease) || errors.Is(transitionErr, cijob.ErrDAGChanged) {
+		return stale
+	}
+	if transitionErr != nil {
+		return transitionErr
+	}
+	return syncCIPoolDAGState(tx, parent, now)
+}
+
+func cancelCIPoolDAG(tx *gorm.DB, parent cijob.PoolRun) error {
+	if err := cijob.CancelDAGRun(tx.Statement.Context, tx, parent.RepositoryID, parent.ID); err != nil {
+		return err
+	}
+	return tx.Model(&cijob.PoolRun{}).Where("repository_id=? AND dag_parent=? AND dag_role=? AND finished=0", parent.RepositoryID, parent.ID, ciDAGJob).
+		Updates(map[string]any{"state": "cancelled", "finished": parent.Finished, "lease": "", "lease_until": int64(0)}).Error
+}
+
+func deleteCIPoolRun(tx *gorm.DB, row cijob.PoolRun) error {
+	if row.DAGRole == ciDAGRoot {
+		if err := tx.Where("repository_id=? AND dag_parent=? AND dag_role=?", row.RepositoryID, row.ID, ciDAGJob).Delete(&cijob.PoolRun{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("repository_id=? AND id=?", row.RepositoryID, row.ID).Delete(&cijob.DAGRun{}).Error; err != nil {
+			return err
+		}
+	}
+	return tx.Delete(&row).Error
+}

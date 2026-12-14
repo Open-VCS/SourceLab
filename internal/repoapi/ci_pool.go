@@ -48,6 +48,7 @@ type ciPoolRunnerRegistrationView struct {
 
 // ciPoolRunView is the HTTP representation of a manual pipeline run.
 type ciPoolRunView struct {
+	Parallel     bool   `json:"parallel,omitempty"`
 	ID           string `json:"id"`
 	RepositoryID string `json:"repository_id"`
 	Branch       string `json:"branch_id"`
@@ -66,7 +67,7 @@ func ciPoolRunFrom(run cijob.PoolRun) ciPoolRunView {
 		ID: run.ID, RepositoryID: run.RepositoryID, Branch: run.Branch,
 		Revision: run.Revision, RunnerID: run.RunnerID, Attempts: run.Attempts,
 		State: run.State, Created: run.Created, Finished: run.Finished,
-		Executor: run.Executor, RetryOf: run.RetryOf,
+		Executor: run.Executor, RetryOf: run.RetryOf, Parallel: run.DAGRole == ciDAGRoot,
 	}
 }
 
@@ -225,18 +226,21 @@ func (s *Server) cancelCIPoolRun(w http.ResponseWriter, r *http.Request) {
 	var run cijob.PoolRun
 	err := s.auditMutation(r.Context(), actor, repo.ID, "cancel_ci_pool_run", func(tx *Server) error {
 		result := tx.orm.Model(&cijob.PoolRun{}).
-			Where("id=? AND repository_id=? AND finished=0 AND state IN ?", id, repo.ID, []string{"queued", "running"}).
+			Where("id=? AND repository_id=? AND finished=0 AND dag_role<>? AND state IN ?", id, repo.ID, ciDAGJob, []string{"queued", "running"}).
 			Updates(map[string]any{"state": "cancelled", "finished": time.Now().Unix(), "lease": "", "lease_until": 0})
 		if result.Error != nil {
 			return result.Error
 		}
-		if err := tx.orm.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id=? AND repository_id=?", id, repo.ID).Take(&run).Error; err != nil {
+		if err := tx.orm.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id=? AND repository_id=? AND dag_role<>?", id, repo.ID, ciDAGJob).Take(&run).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return &apiError{http.StatusNotFound, "pipeline not found"}
 			}
 			return err
 		}
 		if result.RowsAffected == 1 {
+			if run.DAGRole == ciDAGRoot {
+				return cancelCIPoolDAG(tx.orm, run)
+			}
 			return nil
 		}
 		if run.State == "cancelled" && run.Finished != 0 {
@@ -252,6 +256,7 @@ func (s *Server) cancelCIPoolRun(w http.ResponseWriter, r *http.Request) {
 }
 
 type ciPoolQueueInput struct {
+	Parallel bool     `json:"parallel,omitempty"`
 	Branch   string   `json:"branch_id"`
 	Revision string   `json:"revision"`
 	Tags     []string `json:"tags,omitempty"`
@@ -277,13 +282,24 @@ func (s *Server) createCIPoolRun(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, http.StatusUnprocessableEntity, "invalid pipeline tags")
 		return
 	}
-	s.queueCIPoolRun(w, r, repo, actor, cijob.PoolRun{Branch: in.Branch, Revision: in.Revision, RequiredTags: tags, Executor: in.Executor})
+	row := cijob.PoolRun{Branch: in.Branch, Revision: in.Revision, RequiredTags: tags, Executor: in.Executor}
+	if in.Parallel {
+		row.DAGRole = ciDAGRoot
+	}
+	s.queueCIPoolRun(w, r, repo, actor, row)
 }
 
 func (s *Server) queueCIPoolRun(w http.ResponseWriter, r *http.Request, repo *repository, actor string, row cijob.PoolRun) {
 	if !fullMergeHash(row.Branch, 32) || !fullMergeHash(row.Revision, 64) || row.Branch != strings.ToLower(row.Branch) || row.Revision != strings.ToLower(row.Revision) {
 		fail(w, r, http.StatusUnprocessableEntity, "choose an exact native branch and immutable revision")
 		return
+	}
+	if row.DAGRole == ciDAGRoot {
+		if (row.Executor != "" && row.Executor != "docker") || s.issueRunnerCheckoutToken == nil {
+			fail(w, r, http.StatusUnprocessableEntity, "parallel pipelines require shared Docker runners")
+			return
+		}
+		row.Executor = "docker"
 	}
 	if !cijob.SupportsExecutorRequirement(row.Executor) {
 		fail(w, r, http.StatusUnprocessableEntity, "choose Docker or Kubernetes, or leave the executor unfiltered")
@@ -327,6 +343,21 @@ func (s *Server) queueCIPoolRun(w http.ResponseWriter, r *http.Request, repo *re
 	}
 	row.ID, row.RepositoryID, row.NativeID, row.ActorID = uuid.NewString(), repo.ID, *repo.LoreRepositoryID, actor
 	row.State, row.Created, row.ProtectedVariablePin = "queued", time.Now().Unix(), pinProtected
+	var graph cijob.DAGRun
+	if row.DAGRole == ciDAGRoot {
+		plan, readErr := s.readPinnedPipeline(ctx, repo, actor, row.Revision)
+		if readErr != nil {
+			problem := normalizeError(readErr)
+			fail(w, r, problem.status, problem.message)
+			return
+		}
+		graph, readErr = plan.newDAGRun(row.ID, row.RepositoryID, row.NativeID, row.Branch, row.Revision)
+		if readErr != nil {
+			problem := normalizeError(readErr)
+			fail(w, r, problem.status, problem.message)
+			return
+		}
+	}
 	action := "queue_ci_pool_run"
 	if row.RetryOf != "" {
 		action = "retry_ci_pool_run"
@@ -355,22 +386,27 @@ func (s *Server) queueCIPoolRun(w http.ResponseWriter, r *http.Request, repo *re
 			}
 		}
 		var count int64
-		if err := tx.orm.Model(&cijob.PoolRun{}).Where("repository_id=?", repo.ID).Count(&count).Error; err != nil {
+		if err := tx.orm.Model(&cijob.PoolRun{}).Where("repository_id=? AND dag_role<>?", repo.ID, ciDAGJob).Count(&count).Error; err != nil {
 			return err
 		}
 		for count >= ciPoolMaxRuns {
 			var old cijob.PoolRun
-			e := tx.orm.Where("repository_id=? AND finished>0 AND id<>?", repo.ID, row.RetryOf).Order("finished,id").Take(&old).Error
+			e := tx.orm.Where("repository_id=? AND finished>0 AND id<>? AND dag_role<>?", repo.ID, row.RetryOf, ciDAGJob).Order("finished,id").Take(&old).Error
 			if errors.Is(e, gorm.ErrRecordNotFound) {
 				return &apiError{http.StatusConflict, "manual pipeline queue is full"}
 			}
 			if e != nil {
 				return e
 			}
-			if e = tx.orm.Delete(&old).Error; e != nil {
+			if e = deleteCIPoolRun(tx.orm, old); e != nil {
 				return e
 			}
 			count--
+		}
+		if graph.ID != "" {
+			if err := tx.orm.Create(&graph).Error; err != nil {
+				return err
+			}
 		}
 		return tx.orm.Create(&row).Error
 	})
@@ -442,7 +478,7 @@ func (s *Server) ciPoolWorker(w http.ResponseWriter, r *http.Request) {
 	if in.Action == "claim" {
 		// Quiet pollers need not hold an exclusive repository lock.
 		var waiting int64
-		if err := db.Model(&cijob.PoolRun{}).Where("repository_id=? AND native_id=? AND finished=0 AND lease_until<=? AND required_tags='' AND executor='' AND os='' AND arch=''", worker.RepositoryID, worker.NativeID, now).Where(ciWithoutManagedVariables).Count(&waiting).Error; err != nil {
+		if err := db.Model(&cijob.PoolRun{}).Where("repository_id=? AND native_id=? AND finished=0 AND lease_until<=? AND dag_role='' AND required_tags='' AND executor='' AND os='' AND arch=''", worker.RepositoryID, worker.NativeID, now).Where(ciWithoutManagedVariables).Count(&waiting).Error; err != nil {
 			fail(w, r, http.StatusServiceUnavailable, "project runner queue unavailable")
 			return
 		}
@@ -506,7 +542,7 @@ func claimCIPoolRun(tx *gorm.DB, worker cijob.PoolRunner, now int64) (cijob.Pool
 	}
 	for {
 		var row cijob.PoolRun
-		err := tx.Where("repository_id=? AND native_id=? AND finished=0 AND lease_until<=? AND required_tags='' AND executor='' AND os='' AND arch=''", worker.RepositoryID, worker.NativeID, now).Where(ciWithoutManagedVariables).
+		err := tx.Where("repository_id=? AND native_id=? AND finished=0 AND lease_until<=? AND dag_role='' AND required_tags='' AND executor='' AND os='' AND arch=''", worker.RepositoryID, worker.NativeID, now).Where(ciWithoutManagedVariables).
 			Order("created,id").Take(&row).Error
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return cijob.PoolRun{}, nil

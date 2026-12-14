@@ -39,7 +39,7 @@ func (s *Server) retryCIPoolRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var original cijob.PoolRun
-	if err := statusDB(s.orm, r.Context()).Where("id=? AND repository_id=? AND native_id=?", id, repo.ID, *repo.LoreRepositoryID).Take(&original).Error; err != nil {
+	if err := statusDB(s.orm, r.Context()).Where("id=? AND repository_id=? AND native_id=? AND dag_role<>?", id, repo.ID, *repo.LoreRepositoryID, ciDAGJob).Take(&original).Error; err != nil {
 		statusMutationError(w, r, ciPoolRetryError(err), "could not read the pipeline to retry")
 		return
 	}
@@ -52,6 +52,6 @@ func (s *Server) retryCIPoolRun(w http.ResponseWriter, r *http.Request) {
 	s.queueCIPoolRun(w, r, repo, actor, cijob.PoolRun{
 		Branch: original.Branch, Revision: original.Revision,
 		Executor: original.Executor, OS: original.OS, Arch: original.Arch,
-		RequiredTags: original.RequiredTags, RetryOf: original.ID,
+		RequiredTags: original.RequiredTags, RetryOf: original.ID, DAGRole: original.DAGRole,
 	})
 }
