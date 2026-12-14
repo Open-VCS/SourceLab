@@ -43,6 +43,13 @@ include `minimum_approvals`, `instance_minimum_approvals` and
 existing `minimum_approvals` field and add `approval_policy` with the
 instance, team and effective values.
 
+## Required external revision checks
+
+The instance, owning Team and repository can each add check contexts. The
+strict union is required to report success for the reviewed Lore revision.
+Lower scopes cannot waive inherited checks. Readiness, merge admission and
+final publication use the effective policy. See [required revision checks](REQUIRED_REVISION_CHECKS.md).
+
 ## Terms of Service and Privacy Policy
 
 Instance administrators can publish a versioned Markdown policy and require
@@ -61,7 +68,7 @@ by the browser.
 | Administration workspace | [Categorised and searchable settings](ADMIN_SETTINGS_NAVIGATION.md), [background job inspection](ADMIN_BACKGROUND_JOBS.md), [resource stats](INSTANCE_STATS.md), [daily observations](INSTANCE_USAGE_TRENDS.md), and instance-wide Users, Access groups and Repositories views | Make operational failures and data freshness clear without inventing missing series or claiming worker health from a stored job state. |
 | Accounts and access | [Registration email policy](ADMIN_REGISTRATION_EMAIL_POLICY.md), [invitations](ADMIN_REGISTRATION_INVITATIONS.md), [password rules](ADMIN_LOCAL_PASSWORD_POLICY.md), [browser sessions](WEB_SESSION_POLICY.md), [passkeys](BROWSER_PASSKEYS.md), [external OIDC](EXTERNAL_WEB_OIDC.md), and [machine identities](INSTANCE_SERVICE_ACCOUNTS.md) | Identify which account actions require verified email and prove lockout-safe recovery; document what each action does to web and native credentials. |
 | Teams, repositories and issues | [Team governance](TEAM_GOVERNED_REPOSITORIES.md), [public visibility restrictions](REPOSITORY_VISIBILITY_POLICY.md), [personal repository quotas](USER_OWNED_REPOSITORY_QUOTA.md), and the issue default described below | Add policy inheritance only where server checks can enforce it. Prove that overrides and resets preserve existing repositories and that native and background operations respect the documented boundary. |
-| Pull requests and branches | Approval floors described above, [native branch protection](NATIVE_BRANCH_PROTECTION.md), [required checks](REQUIRED_REVISION_CHECKS.md), [background merges](BACKGROUND_PULL_MERGES.md), and [source commit limits](PULL_COMMIT_POLICY.md) | Extend effective policies for required checks and merge strategies. Changes made after a merge is queued must be enforced before publication. |
+| Pull requests and branches | Approval floors described above, [native branch protection](NATIVE_BRANCH_PROTECTION.md), [required checks](REQUIRED_REVISION_CHECKS.md), [background merges](BACKGROUND_PULL_MERGES.md), and [source commit limits](PULL_COMMIT_POLICY.md) | Extend effective policies for merge strategies. Changes made after a merge is queued must be enforced before publication. |
 | CI/CD and storage | [Runner scopes](SOURCE_LAB_SHARED_RUNNER_DESIGN.md), [CI variables](CI_VARIABLES.md), and [package storage](repository-packages.md) | Introduce scoped concurrency or capacity limits only with matching lease or admission enforcement. Distinguish logical tracked bytes from physical storage. |
 | Mirrors, webhooks and extensions | [Managed mirror policy](MANAGED_MIRROR_POLICY.md), [system hooks](SYSTEM_HOOKS.md), and [preview plugins](PREVIEW_PLUGINS.md) | Define enforceable integration availability policies, including revalidation in scheduled workers; never put credentials in inspection results. |
 | Backups and recovery | [Scheduling, archive retention, verification and confirmed offline restore](BACKUP_RESTORE.md) | Show verified recovery status only when backed by real results. Restore remains explicit and must preserve existing archives and data. |

@@ -449,6 +449,7 @@ func schemaModels() []any {
 		ciPoolRunModel(),
 		&civariable.Record{},
 		requiredRevisionCheckModel(),
+		teamRequiredRevisionCheckModel(),
 		ciServiceIdentityModel(),
 		&mirrorjob.Job{},
 		&mirrorconfig.ManagedPeer{},

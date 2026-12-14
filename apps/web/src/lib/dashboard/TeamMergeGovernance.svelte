@@ -1,16 +1,21 @@
 <script lang="ts">
   import { fetchTeamMergeGovernance, type TeamMergeGovernance, saveTeamMergeGovernance } from '$lib/api/pull-settings';
 
+  import { readCheckContexts, validCheckContexts } from '$lib/repositories/required-check-contexts';
+
   let { teamId }: { teamId: string } = $props();
   let policy = $state<TeamMergeGovernance>();
   let requireHeadRevision = $state(false);
   let minimum = $state<number>();
+  let requiredChecks = $state('');
+  const checkNames = $derived(readCheckContexts(requiredChecks));
+  const checksValid = $derived(validCheckContexts(checkNames));
   let loading = $state(true);
   let saving = $state(false);
   let error = $state('');
   let saved = $state(false);
-  const valid = $derived(minimum !== undefined && Number.isInteger(minimum) && minimum >= 0 && minimum <= 20);
-  const changed = $derived(policy !== undefined && (minimum !== policy.minimum_approvals || requireHeadRevision !== policy.require_merge_head_revision));
+  const valid = $derived(minimum !== undefined && Number.isInteger(minimum) && minimum >= 0 && minimum <= 20 && checksValid);
+  const changed = $derived(policy !== undefined && (minimum !== policy.minimum_approvals || requireHeadRevision !== policy.require_merge_head_revision || checkNames.join('\n') !== policy.required_check_contexts.join('\n')));
 
   $effect(() => {
     const id = teamId;
@@ -20,6 +25,7 @@
       policy = result;
       minimum = result.minimum_approvals;
       requireHeadRevision = result.require_merge_head_revision;
+      requiredChecks = result.required_check_contexts.join('\n');
     }).catch((cause: unknown) => {
       if (current) error = cause instanceof Error ? cause.message : 'Could not load merge policy.';
     }).finally(() => {
@@ -36,10 +42,12 @@
     saved = false;
     try {
       policy = await saveTeamMergeGovernance(teamId, {
+        ...(checkNames.join('\n') !== policy?.required_check_contexts.join('\n') ? { required_check_contexts: checkNames } : {}),
         ...(minimum !== policy?.minimum_approvals ? { minimum_approvals: minimum } : {}),
         ...(requireHeadRevision !== policy?.require_merge_head_revision ? { require_merge_head_revision: requireHeadRevision } : {}),
       });
       requireHeadRevision = policy.require_merge_head_revision;
+      requiredChecks = policy.required_check_contexts.join('\n');
       minimum = policy.minimum_approvals;
       saved = true;
     } catch (cause: unknown) {
@@ -65,6 +73,12 @@
         Require the exact reviewed source revision for this team
       </label>
       <p id="team-merge-head-revision-help">Uncheck to inherit the instance rule. Instance: {policy.instance_requires_merge_head_revision ? 'required' : 'optional'}. <strong>Saved effective rule: {policy.effective_requires_merge_head_revision ? 'required' : 'optional'}.</strong> Repositories cannot opt out of a requirement set here.</p>
+      <label for="team-required-checks">Team required external check contexts</label>
+      <textarea id="team-required-checks" rows="4" maxlength="1800" aria-describedby="team-check-help" aria-invalid={!checksValid} disabled={saving} bind:value={requiredChecks} oninput={() => { saved = false; }}></textarea>
+      <p id="team-check-help">Enter up to 20 unique lowercase names, one per line. Leave blank to inherit without adding Team checks. Repositories can add checks but cannot remove these.</p>
+      <p>Instance checks: {policy.instance_required_check_contexts.join(', ') || 'None'}.</p>
+      <p><strong>Saved effective Team checks: {policy.effective_required_check_contexts.join(', ') || 'None'}.</strong></p>
+      {#if !checksValid}<p role="alert">Use unique lowercase names of up to 80 characters: letters, numbers, periods, underscores, hyphens, and single slashes.</p>{/if}
       <div class="actions">
         <button type="submit" disabled={!changed || !valid || saving}>{saving ? 'Saving…' : 'Save policy'}</button>
         <button type="button" disabled={saving || minimum === 0} onclick={() => { minimum = 0; saved = false; }}>Use inherited minimum</button>
@@ -79,6 +93,8 @@
   section, form { display: grid; gap: var(--space-3); min-width: 0; }
   h2, p { margin: 0; }
   input { max-width: 10rem; padding: var(--space-2); }
+  textarea { max-width: 32rem; padding: var(--space-2); overflow-wrap: anywhere; }
+  p { overflow-wrap: anywhere; }
   .actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
   button { padding: var(--space-2) var(--space-3); }
 </style>

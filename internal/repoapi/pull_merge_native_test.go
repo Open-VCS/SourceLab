@@ -154,6 +154,7 @@ func TestOfficialRemotePlainPushRejectsMovedMergeTarget(t *testing.T) {
 }
 
 func TestOfficialRemoteWebMergeRecordsNativeResult(t *testing.T) {
+	t.Setenv("SOURCELAB_REQUIRED_WEB_MERGE_CHECKS", "")
 	f := newNativeMergeTrial(t)
 	db, err := store.Open(t.Context(), "sqlite:"+filepath.Join(t.TempDir(), "merge.db"))
 	if err != nil {
@@ -387,6 +388,50 @@ func TestOfficialRemoteWebMergeRecordsNativeResult(t *testing.T) {
 	}
 	if rec := request(t, mux, http.MethodPatch, settingsPath, seed.OwnerID, checks); rec.Code != http.StatusOK {
 		t.Fatalf("restore policy: %d %s", rec.Code, rec.Body)
+	}
+
+	for _, inherited := range []struct {
+		add    func()
+		remove func()
+	}{
+		{
+			add: func() {
+				if _, err := db.Exec(`INSERT INTO team_required_revision_checks (team_id,status_context) VALUES (?,'ci/team-late')`, seed.TeamNamespaceID); err != nil {
+					t.Fatal(err)
+				}
+			},
+			remove: func() {
+				if _, err := db.Exec(`DELETE FROM team_required_revision_checks WHERE team_id=?`, seed.TeamNamespaceID); err != nil {
+					t.Fatal(err)
+				}
+			},
+		},
+		{
+			add: func() {
+				if _, err := manager.Update(manager.Snapshot().Revision, map[string]json.RawMessage{instanceconfig.RequiredWebMergeChecksKey: json.RawMessage(`["ci/instance-late"]`)}); err != nil {
+					t.Fatal(err)
+				}
+			},
+			remove: func() {
+				if _, err := manager.Update(manager.Snapshot().Revision, map[string]json.RawMessage{instanceconfig.RequiredWebMergeChecksKey: json.RawMessage(`[]`)}); err != nil {
+					t.Fatal(err)
+				}
+			},
+		},
+	} {
+		remainingBranchReads = 3
+		probe.beforePushAuthorization = func() {
+			remainingBranchReads--
+			if remainingBranchReads == 0 {
+				probe.beforePushAuthorization = nil
+				inherited.add()
+			}
+		}
+		assertBlocked("No push was attempted")
+		if remainingBranchReads != 0 {
+			t.Fatal("did not simulate late inherited check before final authorization")
+		}
+		inherited.remove()
 	}
 
 	// The old reviewed pin is rejected even with the policy off. Switching

@@ -641,7 +641,7 @@ const openAPISpecJSON = `{
       },
       "RepositoryPullSettings": {
         "type": "object",
-        "required": ["pulls_enabled", "minimum_approvals", "invalidate_approvals_on_source_refresh", "merge_message_template", "required_check_contexts", "require_merge_head_revision", "merge_head_revision_policy"],
+        "required": ["pulls_enabled", "minimum_approvals", "invalidate_approvals_on_source_refresh", "merge_message_template", "required_check_contexts", "required_check_policy", "require_merge_head_revision", "merge_head_revision_policy"],
         "additionalProperties": false,
         "properties": {
           "invalidate_approvals_on_source_refresh": { "type": "boolean", "default": true },
@@ -650,7 +650,16 @@ const openAPISpecJSON = `{
           "merge_head_revision_policy": { "type": "object", "required": ["instance", "team", "effective"], "properties": { "instance": {"type":"boolean"}, "team": {"type":"boolean"}, "effective": {"type":"boolean"} } },
           "pulls_enabled": { "type": "boolean", "default": true },
           "minimum_approvals": { "type": "integer", "minimum": 0, "maximum": 20, "default": 0, "description": "Number of distinct current participants (other than the author) who must approve a SourceLab web merge." },
-          "required_check_contexts": { "type": "array", "uniqueItems": true, "maxItems": 20, "items": { "type": "string", "maxLength": 80 }, "description": "Contexts that must report success for the current source pin before a SourceLab web merge. An empty array clears this rule." },
+          "required_check_policy": {
+            "type": "object",
+            "required": ["instance", "team", "effective"],
+            "properties": {
+              "instance": { "type": "array", "uniqueItems": true, "maxItems": 20, "items": { "type": "string", "maxLength": 80 } },
+              "team": { "type": "array", "uniqueItems": true, "maxItems": 20, "items": { "type": "string", "maxLength": 80 } },
+              "effective": { "type": "array", "uniqueItems": true, "maxItems": 60, "items": { "type": "string", "maxLength": 80 } }
+            }
+          },
+          "required_check_contexts": { "type": "array", "uniqueItems": true, "maxItems": 20, "items": { "type": "string", "maxLength": 80 }, "description": "Repository-added checks. Empty removes only the repository requirements." },
           "merge_message_template": { "type": "string", "maxLength": 1000, "default": "", "description": "Default message for new SourceLab web merges. Blank uses the built-in message. Variables: %{title}, %{id}, %{source_branch}, %{target_branch}." }
         }
       },
@@ -663,7 +672,7 @@ const openAPISpecJSON = `{
           "require_merge_head_revision": { "type": "boolean", "description": "Require an exact reviewed source revision; false removes the repository requirement without overriding a parent." },
           "pulls_enabled": { "type": "boolean", "default": true },
           "minimum_approvals": { "type": "integer", "minimum": 0, "maximum": 20, "default": 0, "description": "Number of distinct current participants (other than the author) who must approve a SourceLab web merge." },
-          "required_check_contexts": { "type": "array", "uniqueItems": true, "maxItems": 20, "items": { "type": "string", "maxLength": 80 }, "description": "Contexts that must report success for the current source pin before a SourceLab web merge. An empty array clears this rule." },
+          "required_check_contexts": { "type": "array", "uniqueItems": true, "maxItems": 20, "items": { "type": "string", "maxLength": 80 }, "description": "Repository-added checks. An empty array removes these local requirements without overriding inherited rules." },
           "merge_message_template": { "type": "string", "maxLength": 1000, "default": "", "description": "Default message for new SourceLab web merges. Blank uses the built-in message. Variables: %{title}, %{id}, %{source_branch}, %{target_branch}." }
         }
       },

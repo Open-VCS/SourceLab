@@ -498,6 +498,12 @@ pull_max_diff_versions = 0
 # Environment: SOURCELAB_MINIMUM_WEB_MERGE_APPROVALS.
 minimum_web_merge_approvals = 0
 
+# Every named check must report success for the pinned source revision. Team and repository policies can add requirements but cannot remove these. Direct native Lore pushes are governed separately.
+# Default: []. Restart required: no (live).
+# Supported: Up to 20 unique lowercase revision status contexts.
+# Environment: SOURCELAB_REQUIRED_WEB_MERGE_CHECKS.
+required_web_merge_checks = []
+
 # Require direct pull request merge requests to send the exact reviewed Lore source revision. Stale revisions are always rejected when supplied. The browser and background merge queue already send revision pins. Native Lore operations are unchanged.
 # Default: false. Restart required: no (live).
 # Environment: SOURCELAB_REQUIRE_MERGE_HEAD_REVISION.

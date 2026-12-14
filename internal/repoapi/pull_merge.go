@@ -427,7 +427,7 @@ func (s *Server) mergePull(w http.ResponseWriter, r *http.Request) {
 			WHERE id = ? AND repository_id = ? AND state = 'open' AND draft=FALSE AND COALESCE(merge_revision,'') = ''
 			AND base_revision = ? AND head_revision = ? AND source_branch_id = ? AND target_branch_id = ?
 			AND `+mergeRepoPermission+" AND "+mergeReviewPolicy+" AND "+mergeRevisionPolicy+queueFence,
-			revision, pull.ID, repo.ID, pull.BaseRevision, pull.HeadRevision, pull.SourceBranchID, pull.TargetBranchID, user, s.instanceApprovalFloor())
+			append([]any{revision, pull.ID, repo.ID, pull.BaseRevision, pull.HeadRevision, pull.SourceBranchID, pull.TargetBranchID, user, s.instanceApprovalFloor()}, s.instanceRevisionCheckArgs()...)...)
 		if claim.Error != nil {
 			fail(w, r, 500, "unable to reserve the verified merge revision")
 			return
@@ -462,7 +462,7 @@ func (s *Server) mergePull(w http.ResponseWriter, r *http.Request) {
 	// mutable is read before initiating the push after authorization.
 	err = s.orm.WithContext(ctx).Raw("SELECT "+mergeRepoPermission+" AND "+mergeReviewPolicy+", "+mergeRevisionPolicy+
 		" FROM pull_requests WHERE id = ? AND repository_id = ? AND state = 'open' AND draft=FALSE AND merge_revision = ? AND head_revision = ? AND base_revision = ? AND source_branch_id = ? AND target_branch_id = ?",
-		user, s.instanceApprovalFloor(), pull.ID, repo.ID, pull.MergeRevision, pull.HeadRevision, pull.BaseRevision, pull.SourceBranchID, pull.TargetBranchID).Row().Scan(&allowed, &revisionChecksPassed)
+		append(append([]any{user, s.instanceApprovalFloor()}, s.instanceRevisionCheckArgs()...), pull.ID, repo.ID, pull.MergeRevision, pull.HeadRevision, pull.BaseRevision, pull.SourceBranchID, pull.TargetBranchID)...).Row().Scan(&allowed, &revisionChecksPassed)
 	if err != nil || !allowed {
 		fail(w, r, 403, "repository access or reviews changed before the push")
 		return

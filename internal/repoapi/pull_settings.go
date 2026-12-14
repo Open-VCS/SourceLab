@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
+	"github.com/Open-VCS/SourceLab/internal/revisionstatus"
 )
 
 const (
@@ -19,6 +20,7 @@ const (
 )
 
 type pullSettings struct {
+	RequiredCheckPolicy                *requiredCheckPolicy     `json:"required_check_policy,omitempty" gorm:"-"`
 	RequiredCheckContexts              []string                 `json:"required_check_contexts" gorm:"-"`
 	PullsEnabled                       bool                     `json:"pulls_enabled"`
 	InvalidateApprovalsOnSourceRefresh bool                     `json:"invalidate_approvals_on_source_refresh"`
@@ -62,11 +64,9 @@ func (s *Server) readPullSettings(ctx context.Context, repoID string) (pullSetti
 	}
 	instancePin := instanceconfig.RequireMergeHeadRevision(s.configuration)
 	settings.MergeHeadRevisionPolicy = &mergeHeadRevisionPolicy{Instance: instancePin, TeamNamespace: row.TeamHeadRevision, Effective: instancePin || row.TeamHeadRevision || settings.RequireMergeHeadRevision}
-	checks, err := s.requiredRevisionChecks(ctx, repoID, "")
-	settings.RequiredCheckContexts = make([]string, 0, len(checks))
-	for _, check := range checks {
-		settings.RequiredCheckContexts = append(settings.RequiredCheckContexts, check.Context)
-	}
+	local, policy, err := s.readRequiredCheckPolicy(ctx, repoID)
+	settings.RequiredCheckContexts = local
+	settings.RequiredCheckPolicy = &policy
 	return settings, err
 }
 
@@ -130,7 +130,7 @@ func (s *Server) patchPullSettings(w http.ResponseWriter, r *http.Request) {
 		updates["merge_message_template"] = template
 	}
 	if body.RequiredCheckContexts != nil {
-		if err := validateRequiredRevisionChecks(*body.RequiredCheckContexts); err != nil {
+		if err := revisionstatus.ValidateRequiredContexts(*body.RequiredCheckContexts); err != nil {
 			fail(w, r, http.StatusUnprocessableEntity, err.Error())
 			return
 		}
