@@ -10,11 +10,12 @@
 
   let visibility = $state(untrack(() => settings.repository.visibility));
   let issuesEnabled = $state(untrack(() => settings.repository.issues_enabled));
-  const publicBlocked = $derived(settings.repository.visibility !== 'public' && !instanceInfo.canMakeRepositoryPublic);
+  const readOnly = $derived(instanceInfo.readOnly);
+  const publicBlocked = $derived(!readOnly && settings.repository.visibility !== 'public' && !instanceInfo.canMakeRepositoryPublic);
   const dirty = $derived(visibility !== settings.repository.visibility || issuesEnabled !== settings.repository.issues_enabled);
 
   const save = createSettingsSave(async () => {
-    if (!dirty || (publicBlocked && visibility === 'public')) return;
+    if (!dirty || readOnly || (publicBlocked && visibility === 'public')) return;
     const current = settings.repository;
     const draft = { visibility, issuesEnabled };
     const updated = await session.update({
@@ -27,10 +28,13 @@
 </script>
 
 <SettingsSection id="visibility" title="Visibility and features">
+  {#if readOnly}
+    <p id="repository-visibility-readonly" class="section-intro" role="status">This SourceLab instance is read-only. Repository visibility and features cannot be changed.</p>
+  {/if}
   <form class="settings-form" onsubmit={(event) => { event.preventDefault(); void save.submit(); }}>
     <label class="field">
       <span id="repository-visibility-label">Visibility</span>
-      <select aria-labelledby="repository-visibility-label" aria-describedby={publicBlocked ? 'repository-visibility-policy' : undefined} bind:value={visibility}>
+      <select aria-labelledby="repository-visibility-label" aria-describedby={readOnly ? 'repository-visibility-readonly' : publicBlocked ? 'repository-visibility-policy' : undefined} disabled={readOnly} bind:value={visibility}>
         <option value="public" disabled={publicBlocked}>Public — visible to everyone</option>
         <option value="private">Private — visible to authorised users</option>
       </select>
@@ -39,12 +43,12 @@
       {/if}
     </label>
 
-    <fieldset class="field field--checks">
+    <fieldset class="field field--checks" disabled={readOnly} aria-describedby={readOnly ? 'repository-visibility-readonly' : undefined}>
       <legend>Repository features</legend>
       <label class="check"><input type="checkbox" bind:checked={issuesEnabled} /> Issues enabled</label>
     </fieldset>
 
-    <SettingsSave {save} disabled={!dirty || (publicBlocked && visibility === 'public')} label="Save visibility and features" />
+    <SettingsSave {save} disabled={!dirty || readOnly || (publicBlocked && visibility === 'public')} label="Save visibility and features" />
   </form>
 </SettingsSection>
 

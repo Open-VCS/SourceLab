@@ -97,6 +97,13 @@ func TestOfficialLoreReadOnlyDemoAfterRestart(t *testing.T) {
 	if len(branches.Branches) != 1 || branches.Branches[0].Name != "main" {
 		t.Fatalf("public demo branch unreadable: %+v", branches)
 	}
+	var readOnlySettings struct {
+		ManagedDeletionAllowed *bool `json:"managed_deletion_allowed"`
+	}
+	drillJSON(t, admin, "GET", "/api/v1/repos/"+repo.ID+"/settings?include_storage=false", nil, &readOnlySettings, 200)
+	if readOnlySettings.ManagedDeletionAllowed == nil || *readOnlySettings.ManagedDeletionAllowed {
+		t.Fatal("repository settings advertised deletion on a read-only instance")
+	}
 	drillJSON(t, guest, "POST", "/api/v1/auth/register", map[string]string{"username": "blocked", "email": "blocked@example.test", "password": password}, nil, 403)
 	reader := newSessionClient(t, site.webURL)
 	drillJSON(t, reader, "POST", "/api/v1/auth/login", map[string]string{"email": "reader-demo@example.test", "password": password}, nil, 200)

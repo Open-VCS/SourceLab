@@ -35,12 +35,14 @@ for (const [width, colorScheme] of [
         },
       }),
     );
+    let readOnly = false;
     await page.route('**/api/v1/instance', (route) =>
       route.fulfill({
         json: {
           name: 'SourceLab',
           allow_public_registration: true,
           default_repository_visibility: 'private',
+          read_only: readOnly,
         },
       }),
     );
@@ -147,6 +149,26 @@ for (const [width, colorScheme] of [
     await expect(opener).toBeDisabled();
     await expect(page.getByText('Instance policy pauses repository deletion through SourceLab.', { exact: false })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Archive', exact: true })).toBeEnabled();
+    await expect(dialog).toBeHidden();
+    await expect(page.getByRole('combobox', { name: 'Visibility', exact: true })).toBeEnabled();
+    await expect(page.getByRole('checkbox', { name: 'Issues enabled' })).toBeEnabled();
+
+    readOnly = true;
+    await page.reload();
+    const settingsReason = page.getByRole('status').filter({ hasText: 'Repository visibility and features cannot be changed.' });
+    const lifecycleReason = page.getByRole('status').filter({ hasText: 'Repositories cannot be archived, transferred, or deleted.' });
+    await expect(settingsReason).toBeVisible();
+    await expect(lifecycleReason).toBeVisible();
+    const visibility = page.getByRole('combobox', { name: 'Visibility', exact: true });
+    await expect(visibility).toBeDisabled();
+    await expect(visibility).toHaveAccessibleDescription(/read-only/);
+    await expect(page.getByRole('checkbox', { name: 'Issues enabled' })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Save visibility and features' })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Archive', exact: true })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Transfer', exact: true })).toBeDisabled();
+    await expect(opener).toBeDisabled();
+    await expect(page.getByText('Only instance administrators can make repositories public on this instance.')).toHaveCount(0);
+    await expect(page.getByText('You can still archive this repository.', { exact: false })).toHaveCount(0);
     await expect(dialog).toBeHidden();
     expect(mutations).toBe(0);
   });
