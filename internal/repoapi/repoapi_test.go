@@ -52,7 +52,7 @@ func newTestDB(t *testing.T) *sql.DB {
 	for _, statement := range []string{
 		`CREATE TABLE username_aliases (name_key TEXT PRIMARY KEY, user_id TEXT NOT NULL)`,
 		`CREATE TABLE users (id TEXT PRIMARY KEY, username TEXT NOT NULL UNIQUE, email TEXT NOT NULL, password_hash TEXT NOT NULL, created_at TEXT NOT NULL, suspended BOOLEAN NOT NULL DEFAULT FALSE)`,
-		`CREATE TABLE teams (id TEXT PRIMARY KEY, minimum_web_merge_approvals INTEGER NOT NULL DEFAULT 0, slug TEXT NOT NULL UNIQUE, name TEXT NOT NULL, created_at TEXT NOT NULL)`,
+		`CREATE TABLE teams (id TEXT PRIMARY KEY, default_repository_issues_enabled BOOLEAN NULL, minimum_web_merge_approvals INTEGER NOT NULL DEFAULT 0, slug TEXT NOT NULL UNIQUE, name TEXT NOT NULL, created_at TEXT NOT NULL)`,
 		`CREATE TABLE memberships (id TEXT PRIMARY KEY, team_id TEXT NOT NULL, user_id TEXT NOT NULL, role TEXT NOT NULL, created_at TEXT NOT NULL)`,
 		`CREATE TABLE access_groups (id TEXT PRIMARY KEY, team_id TEXT)`,
 		`CREATE TABLE access_group_members (access_group_id TEXT, membership_id TEXT)`,
