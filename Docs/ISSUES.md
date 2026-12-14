@@ -20,6 +20,14 @@ issue in one transaction. Reporters can still create a title and description
 without setting metadata they cannot edit. Archived repositories do not
 accept new issues.
 
+An instance administrator can turn **Allow new issues** off under
+**Administration → Repository policies** to pause submissions across all teams
+and repositories. Existing issues and comments remain usable, and the setting
+does not change what features are enabled on any repository. Repository or team
+owners cannot bypass the pause. Turn the control back on to restore existing
+submission permissions without a restart. For deployments managed through
+environment variables, set `SOURCELAB_ALLOW_NEW_ISSUES=false` instead.
+
 To exercise the composer in a browser, run
 `npx playwright test --project=preview tests/playwright/issue-composer.spec.ts`
 from `apps/web` after installing Playwright Chromium.
