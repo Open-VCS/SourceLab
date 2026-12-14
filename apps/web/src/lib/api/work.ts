@@ -296,6 +296,13 @@ export async function findPullPeople(id: string, query: string): Promise<WorkPer
   return parsed.users;
 }
 
+export async function findPinnedCodeOwners(id: string, base: string, head: string): Promise<{ configured: boolean; users: WorkPerson[] }> {
+  return z.object({ configured: z.boolean(), users: z.array(workPerson).max(30) }).parse(await requestJson(
+    `${endpoint}/pulls/${encodeURIComponent(id)}/people/code-owner-suggestions?${new URLSearchParams({ base_revision: base, head_revision: head })}`,
+    { cache: 'no-store', errorLabel: 'Code Owner suggestions API' },
+  ));
+}
+
 export async function setPullPerson(id: string, role: WorkPersonRole, userID: string, enabled: boolean): Promise<void> {
   await requestJson(`${endpoint}/pulls/${encodeURIComponent(id)}/people/${role}/${encodeURIComponent(userID)}`, {
     method: enabled ? 'PUT' : 'DELETE',

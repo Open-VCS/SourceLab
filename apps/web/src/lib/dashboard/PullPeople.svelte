@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { findPullPeople, setPullPerson, type WorkPullDetail, type WorkPerson, type WorkPersonRole } from '$lib/api/work';
+  import { findPinnedCodeOwners, findPullPeople, setPullPerson, type WorkPullDetail, type WorkPerson, type WorkPersonRole } from '$lib/api/work';
 
   const { pull, changed }: { pull: WorkPullDetail; changed: () => Promise<void> } = $props();
 
@@ -10,6 +10,10 @@
   let busy = $state(false);
   let error = $state('');
   let note = $state('');
+  let suggestionsKey = $state('');
+  const comparisonKey = $derived(`${pull.id}:${pull.base_revision ?? ''}:${pull.head_revision ?? ''}`);
+  const currentSuggestions = $derived(!suggestionsKey || suggestionsKey === comparisonKey);
+
 
   async function find(event: SubmitEvent) {
     event.preventDefault();
@@ -17,6 +21,7 @@
     error = '';
     note = '';
     try {
+      suggestionsKey = '';
       candidates = await findPullPeople(pull.id, query.trim());
       candidate = candidates[0]?.id ?? '';
       if (!candidate) note = 'No repository participants match.';
@@ -25,7 +30,35 @@
     } finally { busy = false; }
   }
 
+  async function findCodeOwners() {
+    const { id, base_revision: base, head_revision: head } = pull;
+    if (busy || !base || !head) return;
+    const requestKey = comparisonKey;
+    busy = true;
+    error = '';
+    note = '';
+    candidates = [];
+    candidate = '';
+    suggestionsKey = requestKey;
+    role = 'reviewer';
+    try {
+      const result = await findPinnedCodeOwners(id, base, head);
+      if (requestKey !== comparisonKey || !pull.can_manage_people) return;
+      candidates = result.users;
+      candidate = candidates[0]?.id ?? '';
+      if (!result.configured) note = 'No root CODEOWNERS file exists at the reviewed target revision.';
+      else if (!candidate) note = 'No eligible code owners were found for these changes.';
+      else note = 'Code owners from the reviewed target revision. Select a person and save to request a review.';
+    } catch (cause: unknown) {
+      if (requestKey === comparisonKey) error = cause instanceof Error ? cause.message : 'Unable to find code owners.';
+    } finally { busy = false; }
+  }
+
   async function update(target: string, kind: WorkPersonRole, enable: boolean) {
+    if (enable && !currentSuggestions) {
+      error = 'The reviewed revisions changed. Find code owners again.';
+      return;
+    }
     busy = true;
     error = '';
     note = '';
@@ -62,15 +95,20 @@
         <button type="submit" disabled={busy}>Find</button>
       </div>
     </form>
-    {#if candidates.length}
+    {#if pull.base_revision && pull.head_revision}
+      <button type="button" disabled={busy} onclick={() => { void findCodeOwners(); }}>Find code owners</button>
+    {/if}
+    {#if candidates.length && currentSuggestions}
       <div class="fields">
-        <label>Person
-          <select bind:value={candidate}>
+        <label>
+          <span id={`pull-person-label-${pull.id}`}>Person</span>
+          <select aria-labelledby={`pull-person-label-${pull.id}`} bind:value={candidate}>
             {#each candidates as person (person.id)}<option value={person.id}>{person.username}</option>{/each}
           </select>
         </label>
-        <label>Action
-          <select bind:value={role}>
+        <label>
+          <span id={`pull-action-label-${pull.id}`}>Action</span>
+          <select aria-labelledby={`pull-action-label-${pull.id}`} bind:value={role}>
             <option value="reviewer">Request a review</option>
             <option value="assignee">Assign pull request</option>
           </select>
@@ -80,7 +118,7 @@
     {/if}
   {/if}
   {#if error}<p role="alert">{error}</p>{/if}
-  {#if note}<p role="status">{note}</p>{/if}
+  {#if note && currentSuggestions}<p role="status">{note}</p>{/if}
 </section>
 
 <style>
