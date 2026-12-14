@@ -12,8 +12,8 @@ for binary in "$SOURCELAB_TEST_LORE" "$SOURCELAB_TEST_LORESERVER"; do
   fi
 done
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
-# Dev just before the web session-at-rest conversion, on the same Lore release.
-reference="${SOURCELAB_DRILL_BASELINE:-1d01915e8c9bbb2ca0025ff68d59cffc0dabf615}"
+# SourceLab just before the web session-at-rest conversion, on the same Lore release.
+reference="${SOURCELAB_DRILL_BASELINE:-b38ebd532b9ed9b51061656c4fa67f5f7bc4805a}"
 baseline="$(git rev-parse --verify --end-of-options "${reference}^{commit}")"
 head="$(git rev-parse HEAD)"
 if [[ "$baseline" == "$head" ]] || ! git merge-base --is-ancestor "$baseline" "$head"; then
