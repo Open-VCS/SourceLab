@@ -13,7 +13,7 @@ import (
 
 const (
 	ciDAGProtocol = "dag-v1"
-	ciDAGRoot     = "root"
+	ciDAGRoot     = cijob.PoolDAGRootRole
 	ciDAGJob      = "job"
 )
 
@@ -32,6 +32,12 @@ func (s *Server) claimCIPoolDAG(ctx context.Context, tx *gorm.DB, worker cijob.S
 	}
 	if err := candidates.Order("created,id").Limit(ciPoolMaxRuns).Find(&runs).Error; err != nil {
 		return cijob.PoolRun{}, err
+	}
+	if len(runs) > 0 {
+		available, err := cijob.RepositoryHasCapacity(tx, worker.ScopeID, now)
+		if err != nil || !available || s.ciRunnerClaimsPaused() {
+			return cijob.PoolRun{}, err
+		}
 	}
 	for _, candidate := range runs {
 		parent, err := lockCIPoolDAG(tx, candidate.RepositoryID, candidate.ID)

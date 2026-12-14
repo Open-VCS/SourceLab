@@ -445,6 +445,7 @@ func schemaModels() []any {
 		ciRunnerModel(),
 		ciJobModel(),
 		ciOutputModel(),
+		ciRepositoryConcurrencyModel(),
 		ciPoolRunnerModel(),
 		ciSharedPoolRunnerModel(),
 		ciPoolShareGrantModel(),

@@ -91,6 +91,16 @@ grants and CI/CD variable policy, not the previous run’s credentials or
 variable values. An already queued or running retry from the same entry is
 reused. Normal pipeline history retention still applies.
 
+### Cap simultaneous jobs
+
+Under **Repository Settings → Runners → CI concurrency**, a repository
+administrator can set a limit of 1–64 simultaneously active job leases, or
+0 for no additional repository-wide limit. The same limit covers legacy
+branch checks, project pool runners, shared serial pipelines, and individual
+parallel pipeline jobs. A full repository leaves other work queued; it does
+not revoke existing leases. Lowering the cap waits for active jobs to finish,
+be cancelled, or expire. The cap governs admission, not runner CPU or RAM.
+
 ### Optional managed output
 
 On a compatible standalone runner set `publish_logs = true` and/or

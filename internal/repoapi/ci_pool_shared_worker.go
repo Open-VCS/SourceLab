@@ -276,7 +276,7 @@ func (s *Server) ciSharedWorker(w http.ResponseWriter, r *http.Request) {
 			return result.Error
 		}
 		return stale
-	})
+	}, cijob.RepositoryAdmissionOptions(db, in.Action == "claim")...)
 	if errors.Is(err, errStatusScope) || errors.Is(err, gorm.ErrRecordNotFound) {
 		deny()
 		return
@@ -374,6 +374,25 @@ func (s *Server) claimSharedRun(ctx context.Context, tx *gorm.DB, worker cijob.S
 					return cijob.PoolRun{}, err
 				}
 				continue
+			}
+			available, err := cijob.RepositoryHasCapacity(tx, run.RepositoryID, now)
+			if err != nil {
+				return cijob.PoolRun{}, err
+			}
+			if !available {
+				continue
+			}
+			if s.ciRunnerClaimsPaused() {
+				return cijob.PoolRun{}, nil
+			}
+			// The candidate may have waited at the capacity fence; confirm
+			// the actor and exact consent still authorize it before leasing.
+			_, _, err = s.ciSharedRunScope(ctx, tx, worker, run, grant, false)
+			if errors.Is(err, errStatusScope) || errors.Is(err, gorm.ErrRecordNotFound) {
+				continue
+			}
+			if err != nil {
+				return cijob.PoolRun{}, err
 			}
 			run.RunnerID, run.GrantID, run.State, run.Lease = worker.ID, grant, "running", uuid.NewString()
 			run.LeaseUntil = min(now+ciLeaseSeconds, worker.ExpiresAt)

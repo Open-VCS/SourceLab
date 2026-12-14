@@ -132,6 +132,18 @@ for (const { width, theme } of [{ width: 390, theme: 'dark' }, { width: 1440, th
       ] } });
     });
 
+    let capacity = 0;
+    let denyCapacitySave = false;
+    await page.route(`${api}/ci-concurrency`, (route) => {
+      const request = route.request();
+      if (request.method() === 'GET') return route.fulfill({ json: { max_active: capacity } });
+      expect(request.method()).toBe('PUT');
+      expect(request.headers()['x-csrf-token']).toBe(csrf);
+      if (denyCapacitySave) return route.fulfill({ status: 403, json: { error: 'Repository administration required.' } });
+      expect(request.postDataJSON()).toEqual({ max_active: 2 });
+      capacity = 2;
+      return route.fulfill({ json: { max_active: capacity } });
+    });
     await page.goto(`${repoHref}/settings/runners`);
     const navigation = page.getByRole('navigation', { name: 'Repository navigation' });
     const mobileMenu = page.getByRole('button', { name: /^Repository menu, current section:/ });
@@ -142,6 +154,21 @@ for (const { width, theme } of [{ width: 390, theme: 'dark' }, { width: 1440, th
     await expect(navigation.getByRole('link', { name: 'Runners', exact: true })).toHaveAttribute('aria-current', 'page');
     if (width === 390) await mobileMenu.click();
     await expect(page.getByText('No active project runner registrations.')).toBeVisible();
+    await page.getByRole('button', { name: 'Manage concurrency limit' }).click();
+    const concurrency = page.getByRole('region', { name: 'Repository CI concurrency' });
+    const limit = concurrency.getByLabel('Maximum active jobs');
+    await expect(limit).toHaveValue('0');
+    await limit.fill('2');
+    await concurrency.getByRole('button', { name: 'Save concurrency limit' }).click();
+    await expect(concurrency.getByRole('status')).toHaveText('Repository CI concurrency saved.');
+    expect(capacity).toBe(2);
+    denyCapacitySave = true;
+    await limit.fill('1');
+    await concurrency.getByRole('button', { name: 'Save concurrency limit' }).click();
+    await expect(concurrency.getByRole('alert')).toHaveText('Repository administration required.');
+    await expect(limit).toHaveCount(0);
+    await page.getByRole('button', { name: 'Hide concurrency limit' }).click();
+
     await expect(page.getByRole('combobox', { name: 'Branch', exact: true })).toHaveCount(0);
     expect(branchReads).toBe(0);
     await page.getByRole('region', { name: 'Legacy project runners' }).getByLabel('Runner name').fill(runner.name);
