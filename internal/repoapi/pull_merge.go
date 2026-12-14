@@ -23,13 +23,14 @@ type mergePullRecord struct {
 }
 
 type pullMergeResponse struct {
-	Checks           []mergeChecklistItem `json:"checks,omitempty"`
-	State            string               `json:"state"`
-	Reason           string               `json:"reason,omitempty"`
-	Revision         string               `json:"revision,omitempty"`
-	CanRefreshSource bool                 `json:"can_refresh_source,omitempty"`
-	CanRefreshMirror bool                 `json:"can_refresh_mirror,omitempty"`
-	HeadRevision     string               `json:"head_revision,omitempty"`
+	Checks                   []mergeChecklistItem `json:"checks,omitempty"`
+	State                    string               `json:"state"`
+	Reason                   string               `json:"reason,omitempty"`
+	Revision                 string               `json:"revision,omitempty"`
+	CanRefreshSource         bool                 `json:"can_refresh_source,omitempty"`
+	CanRefreshMirror         bool                 `json:"can_refresh_mirror,omitempty"`
+	HeadRevision             string               `json:"head_revision,omitempty"`
+	CanWaitForRequiredChecks bool                 `json:"can_wait_for_required_checks,omitempty"`
 }
 
 func blockedMerge(reason string) pullMergeResponse {
@@ -433,7 +434,7 @@ func (s *Server) mergePull(w http.ResponseWriter, r *http.Request) {
 		}
 		queueFence := ""
 		if s.mergeQueueWorker {
-			queueFence = " AND NOT EXISTS (SELECT 1 FROM web_merge_jobs w WHERE w.pull_id=pull_requests.id AND w.state IN ('queued','preparing','publishing','indeterminate'))"
+			queueFence = " AND NOT EXISTS (SELECT 1 FROM web_merge_jobs w WHERE w.pull_id=pull_requests.id AND w.state IN ('queued','preparing','publishing','indeterminate','waiting_checks'))"
 		}
 		ownerSQL, ownerArgs := check.codeOwners.condition()
 		claimArgs := append([]any{revision, pull.ID, repo.ID, pull.BaseRevision, pull.HeadRevision, pull.SourceBranchID, pull.TargetBranchID, user}, s.instanceMergePolicyArgs()...)

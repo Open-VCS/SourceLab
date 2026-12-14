@@ -137,6 +137,7 @@ const pullMergeStatus = z.object({
   revision: z.string().min(1).optional(),
   can_refresh_mirror: z.boolean().optional(),
   can_refresh_source: z.boolean().optional(),
+  can_wait_for_required_checks: z.boolean().optional(),
   head_revision: z.string().min(1).optional(),
 });
 export type WorkPullMergeStatus = z.infer<typeof pullMergeStatus>;
@@ -148,7 +149,7 @@ const mergeJobEnvelope = z.object({
   enabled: z.boolean(),
   job: z.object({
     id: z.string().min(1),
-    state: z.enum(['queued', 'preparing', 'publishing', 'merged', 'cancelled', 'failed', 'indeterminate']),
+    state: z.enum(['waiting_checks', 'queued', 'preparing', 'publishing', 'merged', 'cancelled', 'failed', 'indeterminate']),
     reason: z.string().optional(),
     revision: z.string().optional(),
     can_cancel: z.boolean(),
@@ -158,7 +159,7 @@ export type WorkPullMergeJob = z.infer<typeof mergeJobEnvelope>;
 
 type MergeJobRequest =
   | { method: 'GET' }
-  | { method: 'POST'; head_revision: string; base_revision: string }
+  | { method: 'POST'; head_revision: string; base_revision: string; wait_for_required_checks?: true }
   | { method: 'DELETE'; job_id: string };
 
 export async function pullMergeJob(
@@ -173,7 +174,7 @@ export async function pullMergeJob(
     signal,
     headers: request.method === 'GET' ? undefined : mutationHeaders(),
     body: request.method === 'POST'
-      ? JSON.stringify({ head_revision: request.head_revision, base_revision: request.base_revision })
+      ? JSON.stringify({ head_revision: request.head_revision, base_revision: request.base_revision, wait_for_required_checks: request.wait_for_required_checks })
       : undefined,
     cache: 'no-store',
     errorLabel: 'Background merge status',

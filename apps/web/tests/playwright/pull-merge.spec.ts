@@ -503,6 +503,58 @@ for (const width of [390, 1440]) {
   });
 }
 
+for (const width of [390, 1440]) {
+  test(`explicitly waits for exact required checks and cancels at ${width}px`, async ({ page, context, baseURL }) => {
+    if (!baseURL) throw new Error('Preview URL required');
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ colorScheme: width === 390 ? 'dark' : 'light' });
+    await context.addCookies([{ name: 'sourcelab_csrf', value: 'fixture-csrf', url: baseURL }]);
+    await workspace(page);
+    let job: { id: string; state: string; can_cancel: boolean } | null = null;
+    let posts = 0;
+    let deletes = 0;
+    await page.route(mergeURL, (route) => {
+      expect(route.request().method()).toBe('GET');
+      return route.fulfill({ json: { state: 'blocked', reason: 'Required check is pending.', can_wait_for_required_checks: true } });
+    });
+    await page.route(`${mergeJobURL}**`, (route) => {
+      const req = route.request();
+      switch (req.method()) {
+        case 'POST':
+          expect(req.headers()['x-csrf-token']).toBe('fixture-csrf');
+          expect(req.postDataJSON()).toEqual({ head_revision: source, base_revision: target, wait_for_required_checks: true });
+          posts++;
+          job = { id: 'explicit-wait', state: 'waiting_checks', can_cancel: true };
+          return route.fulfill({ status: 202, json: { enabled: true, job } });
+        case 'DELETE':
+          expect(new URL(req.url()).searchParams.get('job_id')).toBe('explicit-wait');
+          deletes++;
+          job = { id: 'explicit-wait', state: 'cancelled', can_cancel: false };
+          break;
+        default:
+          expect(req.method()).toBe('GET');
+      }
+      return route.fulfill({ json: { enabled: true, job } });
+    });
+    await page.goto(location);
+    const merge = page.getByRole('region', { name: 'Merge', exact: true });
+    await expect(merge.getByRole('button', { name: 'Merge when checks pass' })).toHaveCount(0);
+    await merge.getByRole('button', { name: 'Check merge', exact: true }).click();
+    await merge.getByRole('button', { name: 'Merge when checks pass', exact: true }).click();
+    await expect(page.getByRole('dialog')).toContainText('up to 24 hours');
+    expect(posts).toBe(0);
+    await page.getByRole('button', { name: 'Confirm merge when checks pass' }).click();
+    await expect(merge.getByRole('status')).toContainText('Waiting for required checks');
+    await page.reload();
+    await expect(merge.getByRole('status')).toContainText('Waiting for required checks');
+    await merge.getByRole('button', { name: 'Cancel queued merge' }).click();
+    await expect(merge.getByRole('status').filter({ hasText: 'Background merge cancelled.' })).toBeVisible();
+    expect(posts).toBe(1);
+    expect(deletes).toBe(1);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  });
+}
+
 test('production surface scopes cancellation and refuses retry after an indeterminate outcome', async ({ page, context, baseURL }) => {
   if (!baseURL) throw new Error('Preview URL required');
   await context.addCookies([{ name: 'sourcelab_csrf', value: 'fixture-csrf', url: baseURL }]);
