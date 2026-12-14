@@ -1,0 +1,60 @@
+<script lang="ts">
+  import { fetchPipelineJobs, type PipelineJobState } from '$lib/api/ci-pool';
+
+  let { repositoryId, runId, active }: { repositoryId: string; runId: string; active: boolean } = $props();
+  let jobs = $state<PipelineJobState[]>([]);
+  let problem = $state('');
+  let loading = $state(true);
+  let refresh = $state(0);
+  const labels = { queued: 'Queued', running: 'Running', passed: 'Passed', failed: 'Failed', skipped: 'Skipped', cancelled: 'Cancelled' };
+
+  $effect(() => {
+    const repo = repositoryId;
+    const id = runId;
+    const shouldRefresh = active;
+    void refresh;
+    const controller = new AbortController();
+    let busy = false;
+    async function reload() {
+      if (busy || controller.signal.aborted) return;
+      busy = true;
+      try {
+        const result = await fetchPipelineJobs(repo, id, controller.signal);
+        if (!controller.signal.aborted) { jobs = result; problem = ''; }
+      } catch (cause) {
+        if (!controller.signal.aborted) {
+          jobs = [];
+          problem = cause instanceof Error ? cause.message : 'Could not load pipeline jobs.';
+        }
+      } finally {
+        busy = false;
+        if (!controller.signal.aborted) loading = false;
+      }
+    }
+    void reload();
+    const timer = shouldRefresh ? window.setInterval(() => {
+      if (!document.hidden) void reload();
+    }, 7000) : undefined;
+    return () => { if (timer !== undefined) window.clearInterval(timer); controller.abort(); };
+  });
+</script>
+
+<section class="pool-stack" aria-label="Pipeline jobs">
+  {#if loading}
+    <p role="status">Loading jobs…</p>
+  {:else if problem}
+    <p role="alert">{problem}</p>
+    <button type="button" onclick={() => { refresh++; }}>Retry job status</button>
+  {:else}
+    <ol>
+      {#each jobs as job (job.name)}
+        <li class="pool-stack">
+          <strong>{job.name} · {labels[job.state]}</strong>
+          <span class="pool-detail">{job.stage_name ?? `Stage ${job.stage + 1}`} · Attempts {job.attempts}</span>
+          {#if job.needs?.length}<span class="pool-detail">Needs {job.needs.join(', ')}</span>{/if}
+        </li>
+      {/each}
+    </ol>
+    <button type="button" onclick={() => { refresh++; }}>Refresh job status</button>
+  {/if}
+</section>

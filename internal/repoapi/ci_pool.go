@@ -88,6 +88,7 @@ func (s *Server) registerCIPool(mux *http.ServeMux) {
 	mux.HandleFunc("POST "+run, s.createCIPoolRun)
 	mux.HandleFunc("POST "+run+"/{run_id}/cancel", s.cancelCIPoolRun)
 	mux.HandleFunc("POST "+run+"/{run_id}/retry", s.retryCIPoolRun)
+	mux.HandleFunc("GET "+run+"/{run_id}/jobs", s.listCIPoolDAGJobs)
 }
 
 func (s *Server) ciPoolScope(ctx context.Context, db *gorm.DB, repoID, nativeID, actor string, lock bool) error {

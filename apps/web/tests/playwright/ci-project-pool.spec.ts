@@ -85,6 +85,13 @@ for (const { width, theme } of [{ width: 390, theme: 'dark' }, { width: 1440, th
       runState = 'queued';
       return route.fulfill({ status: 201, json: { ...run, ...(parallelRequested ? { executor: 'docker', parallel: true } : {}) } });
     });
+    await page.route(`${api}/ci-pipelines/${run.id}/jobs`, (route) => {
+      expect(route.request().method()).toBe('GET');
+      return route.fulfill({ json: { id: run.id, jobs: [
+        { name: 'Build', stage: 0, stage_name: 'build', state: 'passed', attempts: 1 },
+        { name: 'Verify', stage: 1, stage_name: 'test', needs: ['Build'], state: 'running', attempts: 1 },
+      ] } });
+    });
     await page.route(`${api}/branch-catalog`, (route) => {
       branchReads++;
       return route.fulfill({ json: { branches: [a, b], default_id: a.id, can_publish: true } });
@@ -172,6 +179,14 @@ for (const { width, theme } of [{ width: 390, theme: 'dark' }, { width: 1440, th
     await button.click();
     await expect(history.getByText('Parallel jobs', { exact: false })).toBeVisible();
     await expect(history.getByText('Executor: Docker', { exact: true })).toBeVisible();
+    await history.getByRole('button', { name: 'View jobs' }).click();
+    const jobStates = history.getByRole('region', { name: 'Pipeline jobs' });
+    await expect(jobStates.getByText('Build · Passed')).toBeVisible();
+    await expect(jobStates.getByText('Verify · Running')).toBeVisible();
+    await expect(jobStates.getByText('Needs Build')).toBeVisible();
+    await history.getByRole('button', { name: 'Hide jobs' }).click();
+    await expect(jobStates).toHaveCount(0);
+
 
     await page.getByRole('link', { name: 'runner', exact: true }).click();
     await expect(page.getByLabel('Runner token', { exact: true })).toHaveCount(0);

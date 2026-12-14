@@ -6,6 +6,7 @@
   import RunnerDispatchNotice from '$lib/ci/RunnerDispatchNotice.svelte';
   import SettingsSection from '../settings/SettingsSection.svelte';
   import CIPipelinePlan from '$lib/ci/CIPipelinePlan.svelte';
+  import PipelineJobs from '$lib/ci/PipelineJobs.svelte';
   import '$lib/ci/runner-controls.css';
 
   let { repoId, repoPath, canRun }: { repoId: string; repoPath: string; canRun: boolean } = $props();
@@ -26,6 +27,7 @@
   let cancelError = $state('');
   let cancelNotice = $state('');
   let confirming = $state('');
+  let openJobs = $state('');
   let cancelling = $state('');
   let retrying = $state('');
   let notice = $state('');
@@ -69,6 +71,7 @@
     dispatchPaused = false;
     older = undefined;
     confirming = '';
+    openJobs = '';
     cancelling = '';
     retrying = '';
     submitting = false;
@@ -133,6 +136,7 @@
     rows = [];
     older = undefined;
     confirming = '';
+    openJobs = '';
     cancelError = '';
     cancelNotice = '';
     historyCursors = cursors;
@@ -287,9 +291,17 @@
               {#if item.executor}<span class="pool-detail">Executor: {executorLabels[item.executor]}</span>{/if}
               {#if item.retry_of}<span class="pool-detail">Retry of <code title={item.retry_of}>{item.retry_of.slice(0, 8)}</code></span>{/if}
               {#if item.finished_at}<span class="pool-detail">Finished {date.format(new Date(item.finished_at * 1000))}</span>{/if}
+              {#if item.parallel && openJobs === item.id}
+                <PipelineJobs repositoryId={repoId} runId={item.id} active={item.state === 'queued' || item.state === 'running'} />
+              {/if}
             </div>
             <div class="pool-actions">
               <span class={`pool-state pool-state--${item.state}`}>{states[item.state]}</span>
+              {#if item.parallel}
+                <button type="button" aria-expanded={openJobs === item.id} onclick={() => { openJobs = openJobs === item.id ? '' : item.id; }}>
+                  {openJobs === item.id ? 'Hide jobs' : 'View jobs'}
+                </button>
+              {/if}
               {#if item.state === 'queued' || item.state === 'running'}
                 {#if confirming === item.id}
                   <button type="button" disabled={mutating} onclick={() => void cancel(item)}>
