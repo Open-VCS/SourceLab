@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
 	"github.com/Open-VCS/SourceLab/internal/store"
 )
 
@@ -99,8 +100,10 @@ func TestOfficialLoreQueuedProtectedMergeAfterRestart(t *testing.T) {
 
 	// Prevent claims while the first browser request disconnects and SourceLab
 	// restarts, making the durable queue prerequisite deterministic.
-	if _, err = db.Exec(`CREATE TRIGGER hold_disposable_merge_claim BEFORE UPDATE ON web_merge_jobs
-		WHEN NEW.state='preparing' BEGIN SELECT RAISE(ABORT,'fixture worker hold'); END`); err != nil {
+	const holdClaim = `CREATE TRIGGER hold_disposable_merge_claim BEFORE UPDATE ON web_merge_jobs
+		WHEN NEW.state='preparing' BEGIN SELECT RAISE(ABORT,'fixture worker hold'); END`
+	const releaseClaim = "DROP TRIGGER hold_disposable_merge_claim"
+	if _, err = db.Exec(holdClaim); err != nil {
 		t.Fatal(err)
 	}
 	read(d.owner, "POST", path, map[string]string{"head_revision": strings.Repeat("a", 64), "base_revision": base}, 409)
@@ -116,6 +119,65 @@ func TestOfficialLoreQueuedProtectedMergeAfterRestart(t *testing.T) {
 	cancelled := read(d.owner, "DELETE", path+"?job_id="+first.Job.ID, nil, 200)
 	if cancelled.Job == nil || cancelled.Job.State != "cancelled" {
 		t.Fatal("queued cancellation was not persisted")
+	}
+	// Tightening the live instance policy after admission must be observed by
+	// the actual background worker, not just by the HTTP server.
+	setInstancePolicy := func(t *testing.T, key string, value any) {
+		t.Helper()
+		const endpoint = "/api/v1/admin/configuration"
+		var snapshot instanceconfig.Snapshot
+		drillJSON(t, d.owner, http.MethodGet, endpoint, nil, &snapshot, http.StatusOK)
+		drillJSON(t, d.owner, http.MethodPatch, endpoint, map[string]any{
+			"revision": snapshot.Revision, "changes": map[string]any{key: value},
+		}, nil, http.StatusOK)
+	}
+	for _, change := range []struct {
+		key           string
+		enable, reset any
+	}{
+		{instanceconfig.MinimumWebMergeApprovalsKey, 1, 0},
+		{instanceconfig.RequiredWebMergeChecksKey, []string{"ci/instance-required"}, []string{}},
+	} {
+		t.Run(change.key, func(t *testing.T) {
+			var requested jobResponse
+			drillJSON(t, d.owner, http.MethodPost, path, pins, &requested, http.StatusAccepted)
+			if requested.Job == nil || requested.Job.State != "queued" {
+				t.Fatalf("policy regression fixture did not queue: %+v", requested)
+			}
+			setInstancePolicy(t, change.key, change.enable)
+			if _, err = db.Exec(releaseClaim); err != nil {
+				t.Fatal(err)
+			}
+			deadline := time.Now().Add(12 * time.Second)
+			for {
+				var result jobResponse
+				drillJSON(t, d.owner, http.MethodGet, path, nil, &result, http.StatusOK)
+				if result.Job == nil || result.Job.ID != requested.Job.ID {
+					t.Fatal("worker replaced durable identity")
+				}
+				if result.Job.State == "failed" {
+					if result.Job.Revision != "" || !strings.Contains(result.Job.Reason, "review requirements changed") {
+						t.Fatalf("policy change was not enforced before publication: %+v", result.Job)
+					}
+					break
+				}
+				if result.Job.State != "queued" && result.Job.State != "preparing" || time.Now().After(deadline) {
+					t.Fatalf("worker did not stop on changed instance policy: %+v", result.Job)
+				}
+				time.Sleep(100 * time.Millisecond)
+			}
+			raw := mirrorCLI(t, bin, dir, home, d.ca, "--remote", "branch", "info", branch)
+			if actual := mirrorField(t, raw, "branchInfo", "latestRemote"); actual != base {
+				t.Fatal("native target advanced despite changed instance policy")
+			}
+			if _, err = db.Exec(holdClaim); err != nil {
+				t.Fatal(err)
+			}
+			setInstancePolicy(t, change.key, change.reset)
+		})
+		if t.Failed() {
+			t.FailNow()
+		}
 	}
 	second := read(d.owner, "POST", path, pins, 202)
 	if second.Job == nil || second.Job.ID == first.Job.ID {
@@ -135,7 +197,7 @@ func TestOfficialLoreQueuedProtectedMergeAfterRestart(t *testing.T) {
 		WHEN NEW.state='merged' BEGIN SELECT RAISE(ABORT,'fixture receipt hold'); END`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = db.Exec("DROP TRIGGER hold_disposable_merge_claim"); err != nil {
+	if _, err = db.Exec(releaseClaim); err != nil {
 		t.Fatal(err)
 	}
 	// This independent owner request uses the pre-existing synchronous
