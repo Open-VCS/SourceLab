@@ -2,12 +2,15 @@ package repoapi
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"io"
 	"net/http"
 	"os"
 	"strings"
 	"time"
 
+	"github.com/Open-VCS/SourceLab/internal/cijob"
 	"github.com/Open-VCS/sourcelab-runner/pipeline"
 )
 
@@ -48,44 +51,10 @@ func (s *Server) previewCIPipeline(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, http.StatusUnprocessableEntity, "could not verify this revision on the active native branch")
 		return
 	}
-	workspace, err := s.repositoryWorkspace(ctx, repo)
-	if err != nil || !mergeCloneMatches(workspace, repo) {
-		fail(w, r, http.StatusServiceUnavailable, "pipeline workspace could not be verified")
-		return
-	}
-	size, err := s.pinnedOwnTreeFileSize(ctx, workspace, actor, repo, pipeline.Filename, rev)
+	plan, err := s.readPinnedPipeline(ctx, repo, actor, rev)
 	if err != nil {
 		problem := normalizeError(err)
-		if problem.status == http.StatusNotFound {
-			problem.message = "no repository YAML pipeline could be found at this revision"
-		}
 		fail(w, r, problem.status, problem.message)
-		return
-	}
-	if size > pipeline.MaxBytes {
-		fail(w, r, http.StatusRequestEntityTooLarge, "repository pipeline exceeds the 32 KiB limit")
-		return
-	}
-	temp, err := s.fetchFileTemp(ctx, workspace, actor, pipeline.Filename, rev)
-	if err != nil {
-		fail(w, r, http.StatusServiceUnavailable, "could not read the pinned pipeline definition")
-		return
-	}
-	defer temp.cleanup()
-	info, err := os.Lstat(temp.path)
-	if err != nil || !info.Mode().IsRegular() || info.Size() != size {
-		fail(w, r, http.StatusServiceUnavailable, "pinned pipeline file could not be verified")
-		return
-	}
-	f, err := os.Open(temp.path)
-	if err != nil {
-		fail(w, r, http.StatusServiceUnavailable, "could not open the pinned pipeline definition")
-		return
-	}
-	defer f.Close()
-	raw, err := io.ReadAll(io.LimitReader(f, pipeline.MaxBytes+1))
-	if err != nil || int64(len(raw)) != size {
-		fail(w, r, http.StatusServiceUnavailable, "could not read the complete pinned pipeline definition")
 		return
 	}
 	// Check repository administration again after native I/O and before
@@ -98,13 +67,8 @@ func (s *Server) previewCIPipeline(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, http.StatusNotFound, "pipeline repository is no longer available")
 		return
 	}
-	plan, err := pipeline.Parse(raw)
-	if err != nil {
-		fail(w, r, http.StatusUnprocessableEntity, err.Error())
-		return
-	}
-	jobs := make([]ciPipelinePlanJob, 0, len(plan.Jobs))
-	for _, job := range plan.Jobs {
+	jobs := make([]ciPipelinePlanJob, 0, len(plan.Plan.Jobs))
+	for _, job := range plan.Plan.Jobs {
 		jobs = append(jobs, ciPipelinePlanJob{job.Name, job.Stage, append([]string{}, job.Needs...), len(job.Steps)})
 	}
 	writeJSON(w, http.StatusOK, struct {
@@ -112,5 +76,77 @@ func (s *Server) previewCIPipeline(w http.ResponseWriter, r *http.Request) {
 		Revision string              `json:"revision"`
 		Version  int                 `json:"version"`
 		Jobs     []ciPipelinePlanJob `json:"jobs"`
-	}{branch, rev, plan.Version, jobs})
+	}{branch, rev, plan.Plan.Version, jobs})
+}
+
+// pinnedPipeline is never sent to the browser or a worker. Digest binds
+// both the graph and the exact commands to the same bounded native file.
+type pinnedPipeline struct {
+	Plan   pipeline.Plan
+	Digest string
+}
+
+func (s *Server) readPinnedPipeline(ctx context.Context, repo *repository, actor, rev string) (pinnedPipeline, error) {
+	workspace, err := s.repositoryWorkspace(ctx, repo)
+	if err != nil || !mergeCloneMatches(workspace, repo) {
+		return pinnedPipeline{}, &apiError{http.StatusServiceUnavailable, "pipeline workspace could not be verified"}
+	}
+	size, err := s.pinnedOwnTreeFileSize(ctx, workspace, actor, repo, pipeline.Filename, rev)
+	if err != nil {
+		problem := normalizeError(err)
+		if problem.status == http.StatusNotFound {
+			problem.message = "no repository YAML pipeline could be found at this revision"
+		}
+		return pinnedPipeline{}, &apiError{problem.status, problem.message}
+	}
+	if size > pipeline.MaxBytes {
+		return pinnedPipeline{}, &apiError{http.StatusRequestEntityTooLarge, "repository pipeline exceeds the 32 KiB limit"}
+	}
+	temp, err := s.fetchFileTemp(ctx, workspace, actor, pipeline.Filename, rev)
+	if err != nil {
+		return pinnedPipeline{}, &apiError{http.StatusServiceUnavailable, "could not read the pinned pipeline definition"}
+	}
+	defer temp.cleanup()
+	info, err := os.Lstat(temp.path)
+	if err != nil || !info.Mode().IsRegular() || info.Size() != size {
+		return pinnedPipeline{}, &apiError{http.StatusServiceUnavailable, "pinned pipeline file could not be verified"}
+	}
+	f, err := os.Open(temp.path)
+	if err != nil {
+		return pinnedPipeline{}, &apiError{http.StatusServiceUnavailable, "could not open the pinned pipeline definition"}
+	}
+	defer f.Close()
+	raw, err := io.ReadAll(io.LimitReader(f, pipeline.MaxBytes+1))
+	if err != nil || int64(len(raw)) != size {
+		return pinnedPipeline{}, &apiError{http.StatusServiceUnavailable, "could not read the complete pinned pipeline definition"}
+	}
+	return parsePinnedPipeline(raw)
+}
+
+func parsePinnedPipeline(raw []byte) (pinnedPipeline, error) {
+	plan, err := pipeline.Parse(raw)
+	if err != nil {
+		return pinnedPipeline{}, &apiError{http.StatusUnprocessableEntity, err.Error()}
+	}
+	sum := sha256.Sum256(raw)
+	return pinnedPipeline{Plan: plan, Digest: hex.EncodeToString(sum[:])}, nil
+}
+
+// newDAGRun derives persisted metadata exclusively from the validated
+// pinned file. Version 1 is not migrated to isolated execution.
+func (p pinnedPipeline) newDAGRun(id, repository, nativeID, branch, revision string) (cijob.DAGRun, error) {
+	if p.Plan.Version != 2 {
+		return cijob.DAGRun{}, &apiError{http.StatusUnprocessableEntity, "parallel execution requires a version 2 pipeline"}
+	}
+	stageByName := make(map[string]int)
+	specs := make([]cijob.DAGJobSpec, 0, len(p.Plan.Jobs))
+	for _, job := range p.Plan.Jobs {
+		stage, found := stageByName[job.Stage]
+		if !found {
+			stage = len(stageByName)
+			stageByName[job.Stage] = stage
+		}
+		specs = append(specs, cijob.DAGJobSpec{Name: job.Name, Stage: stage, Needs: job.Needs})
+	}
+	return cijob.NewDAGRun(id, repository, nativeID, branch, revision, p.Digest, specs)
 }

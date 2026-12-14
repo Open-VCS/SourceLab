@@ -164,6 +164,7 @@ func (s *Server) ciSharedWorker(w http.ResponseWriter, r *http.Request) {
 		OS               string `json:"os,omitempty"`
 		Arch             string `json:"arch,omitempty"`
 		VariablesVersion int    `json:"variables_version,omitempty"`
+		PipelineProtocol string `json:"pipeline_protocol,omitempty"`
 	}
 	if !decodeStatusRequest(w, r, &in) {
 		return
@@ -179,6 +180,11 @@ func (s *Server) ciSharedWorker(w http.ResponseWriter, r *http.Request) {
 	if in.VariablesVersion != 0 && (in.VariablesVersion != ciVariableProtocol ||
 		(in.Action != "claim" && in.Action != "checkout") || worker.Executor != "docker" || worker.OS != "linux") {
 		fail(w, r, http.StatusUnprocessableEntity, "unsupported CI/CD variable protocol")
+		return
+	}
+
+	if in.PipelineProtocol != "" && (in.Action != "claim" || in.PipelineProtocol != ciDAGProtocol || worker.Executor != "docker" || worker.OS != "linux") {
+		fail(w, r, http.StatusUnprocessableEntity, "unsupported pipeline job protocol")
 		return
 	}
 
@@ -204,6 +210,12 @@ func (s *Server) ciSharedWorker(w http.ResponseWriter, r *http.Request) {
 				return nil
 			}
 			var err error
+			if in.PipelineProtocol == ciDAGProtocol && worker.Scope == ciSharedRepository {
+				run, err = s.claimCIPoolDAG(ctx, tx, worker, now, in.VariablesVersion)
+				if err != nil || run.ID != "" {
+					return err
+				}
+			}
 			run, err = s.claimSharedRun(ctx, tx, worker, now, in.VariablesVersion)
 			return err
 		}
@@ -238,8 +250,19 @@ func (s *Server) ciSharedWorker(w http.ResponseWriter, r *http.Request) {
 			path, checkoutRepo = repo.LoreRemoteName, repo
 			return nil
 		case "heartbeat":
-			return active.Update("lease_until", min(now+ciLeaseSeconds, worker.ExpiresAt)).Error
+			until := min(now+ciLeaseSeconds, worker.ExpiresAt)
+			if run.DAGRole == ciDAGJob {
+				if err := mutateCIPoolDAGAttempt(ctx, tx, run, in.Action, "", now, until); err != nil {
+					return err
+				}
+			}
+			return active.Update("lease_until", until).Error
 		case "finish":
+			if run.DAGRole == ciDAGJob {
+				if err := mutateCIPoolDAGAttempt(ctx, tx, run, in.Action, in.Result, now, 0); err != nil {
+					return err
+				}
+			}
 			result := active.Updates(map[string]any{"state": in.Result, "finished": now})
 			if result.Error == nil && result.RowsAffected != 1 {
 				return stale
@@ -282,7 +305,14 @@ func (s *Server) ciSharedWorker(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	protocol := ""
+	if run.DAGRole == ciDAGJob {
+		protocol = ciDAGProtocol
+	}
 	writeJSON(w, http.StatusOK, struct {
+		PipelineProtocol string                `json:"pipeline_protocol,omitempty"`
+		PipelineJob      string                `json:"pipeline_job,omitempty"`
+		PipelineDigest   string                `json:"pipeline_digest,omitempty"`
 		ID               string                `json:"id"`
 		Lease            string                `json:"lease"`
 		RepositoryID     string                `json:"repository_id"`
@@ -293,7 +323,7 @@ func (s *Server) ciSharedWorker(w http.ResponseWriter, r *http.Request) {
 		LoreToken        string                `json:"lore_token,omitempty"`
 		VariablesVersion int                   `json:"variables_version,omitempty"`
 		Variables        *[]civariable.Payload `json:"variables,omitempty"`
-	}{run.ID, run.Lease, run.RepositoryID, run.NativeID, run.Branch, run.Revision, path, token, run.VariableProtocol, variables})
+	}{protocol, run.DAGJob, run.DAGDigest, run.ID, run.Lease, run.RepositoryID, run.NativeID, run.Branch, run.Revision, path, token, run.VariableProtocol, variables})
 }
 
 func (s *Server) claimSharedRun(ctx context.Context, tx *gorm.DB, worker cijob.SharedPoolRunner, now int64, variableProtocol int) (cijob.PoolRun, error) {
@@ -301,7 +331,7 @@ func (s *Server) claimSharedRun(ctx context.Context, tx *gorm.DB, worker cijob.S
 	if err := tx.Model(&cijob.PoolRun{}).Where("runner_id=? AND finished=0 AND lease_until>?", worker.ID, now).Count(&active).Error; err != nil || active != 0 {
 		return cijob.PoolRun{}, err
 	}
-	candidates := tx.Where("finished=0 AND lease_until<=? AND actor_id<>''", now)
+	candidates := tx.Where("finished=0 AND lease_until<=? AND actor_id<>'' AND dag_role=''", now)
 	if variableProtocol != ciVariableProtocol {
 		candidates = candidates.Where(ciWithoutManagedVariables)
 	}

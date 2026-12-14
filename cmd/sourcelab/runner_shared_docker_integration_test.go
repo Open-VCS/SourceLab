@@ -245,3 +245,245 @@ func sharedRunnerHTTPSFixture(t *testing.T, d mirrorInstance) (string, []byte) {
 	t.Cleanup(proxy.Close)
 	return proxy.URL, proxyCA
 }
+
+// The opt-in graph is exercised through two separate Runner registrations,
+// genuine Docker jobs, and official Lore. Merely reporting two running
+// leases cannot satisfy this test: both container markers must overlap.
+func TestOfficialSharedRunnerRealDockerParallelPipeline(t *testing.T) {
+	runner := os.Getenv("SOURCELAB_TEST_SHARED_RUNNER")
+	if runner == "" {
+		t.Skip("set SOURCELAB_TEST_SHARED_RUNNER to run the real Docker test")
+	}
+	for _, mode := range []string{"complete", "cancel"} {
+		t.Run(mode, func(t *testing.T) { runRealDockerParallelPipeline(t, runner, mode == "cancel") })
+	}
+}
+
+func runRealDockerParallelPipeline(t *testing.T, runner string, cancelRunning bool) {
+	t.Helper()
+	image, root := os.Getenv("SOURCELAB_TEST_SHARED_DOCKER_IMAGE"), os.Getenv("SOURCELAB_TEST_SHARED_CREDENTIAL_ROOT")
+	lore, daemon := os.Getenv("SOURCELAB_TEST_LORE"), os.Getenv("SOURCELAB_TEST_LORESERVER")
+	docker, err := exec.LookPath("docker")
+	if err != nil || image == "" || root == "" || lore == "" || daemon == "" {
+		t.Fatal("parallel Docker proof requires Docker, official Lore, image and no-swap credential root")
+	}
+	t.Setenv("NO_PROXY", "localhost,127.0.0.1,::1")
+	t.Setenv("no_proxy", "localhost,127.0.0.1,::1")
+	d := startMirrorInstanceWithAuth(t, lore, daemon, true)
+	machineURL, proxyCA := sharedRunnerHTTPSFixture(t, d)
+	repo := d.create(t, "parallel-docker")
+	d.seed(t, repo, "proof-input.txt", []byte("old tracked content\n"))
+	pin := d.seed(t, repo, ".sourcelab-ci.yml", []byte(`version: 2
+stages: [build, verify]
+jobs:
+  - name: Left
+    stage: build
+    steps: [[/bin/sh, -ec, 'test "$(cat proof-input.txt)" = "old tracked content"; test ! -e Right-private; test ! -e .lore; test -z "${LORE_TOKEN:-}"; touch Left-private; printf "dag-left-start\n"; sleep 40; test ! -e Right-private; printf "dag-left-finish\n"']]
+  - name: Right
+    stage: build
+    steps: [[/bin/sh, -ec, 'test "$(cat proof-input.txt)" = "old tracked content"; test ! -e Left-private; test ! -e .lore; test -z "${LORE_TOKEN:-}"; touch Right-private; printf "dag-right-start\n"; sleep 40; test ! -e Left-private; printf "dag-right-finish\n"']]
+  - name: Verify
+    stage: verify
+    needs: [Left, Right]
+    steps: [[/bin/sh, -ec, 'test ! -e Left-private; test ! -e Right-private; printf "dag-verify-finish\n"']]
+`))
+	nativeRoots, err := os.ReadFile(d.ca)
+	if err != nil {
+		t.Fatal(err)
+	}
+	authRoot, err := os.ReadFile(d.authCA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nativeRoots = append(nativeRoots, authRoot...)
+	dir := t.TempDir()
+	ca := filepath.Join(dir, "ca.pem")
+	mirrorWrite(t, ca, append(nativeRoots, proxyCA...))
+	remote := d.loreURL + "/" + repo.Native
+	owner := filepath.Join(dir, "native-owner")
+	mirrorLogin(t, lore, dir, owner, ca, d.authURL, remote, d.owner.createManagedToken(t, "parallel-docker-owner"))
+	branch := mirrorField(t, mirrorCLI(t, lore, dir, owner, ca, "repository", "info", remote), "repositoryData", "defaultBranch")
+	if d.seed(t, repo, "proof-input.txt", []byte("new branch tip\n")) == pin {
+		t.Fatal("native branch did not advance")
+	}
+	base := "/api/v1/repos/" + repo.ID
+	code, body := d.owner.request(t, http.MethodPost, base+"/ci-pipelines", map[string]any{"branch_id": branch, "revision": pin, "parallel": true})
+	var queued struct {
+		ID       string
+		Parallel bool
+	}
+	if code != 201 || json.Unmarshal(body, &queued) != nil || queued.ID == "" || !queued.Parallel {
+		t.Fatalf("queue exact parallel pin: HTTP %d", code)
+	}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	var done []chan error
+	defer func() {
+		cancel()
+		for _, ch := range done {
+			<-ch
+		}
+	}()
+	var states []string
+	var outputs []*lockedBuffer
+	var secrets []string
+	t.Cleanup(func() {
+		if !t.Failed() {
+			return
+		}
+		jwt := regexp.MustCompile(`eyJ[A-Za-z0-9_-]+[.][A-Za-z0-9_-]+[.][A-Za-z0-9_-]+`)
+		for _, output := range outputs {
+			log := output.String()
+			for _, token := range secrets {
+				log = strings.ReplaceAll(log, token, "[redacted]")
+			}
+			t.Log(jwt.ReplaceAllString(log, "[redacted-jwt]"))
+		}
+	})
+	for _, name := range []string{"Left runner", "Right runner"} {
+		code, body := d.owner.request(t, http.MethodPost, base+"/ci-shared-runners", map[string]any{
+			"name": name, "executor": "docker", "os": "linux", "arch": runtime.GOARCH, "run_untagged": true, "expires_in_days": 1,
+		})
+		var reg struct{ Token string }
+		if code != 201 || json.Unmarshal(body, &reg) != nil || !strings.HasPrefix(reg.Token, "sl_shared_runner_") {
+			t.Fatalf("register repository worker: HTTP %d", code)
+		}
+		dir := t.TempDir()
+		state, token, config := filepath.Join(dir, "state"), filepath.Join(dir, "runner-token"), filepath.Join(dir, "runner.toml")
+		states = append(states, state)
+		mirrorWrite(t, token, []byte(reg.Token))
+		mirrorWrite(t, config, []byte(fmt.Sprintf(`
+trigger = "server_shared_jobs"
+repository_pipeline = true
+state_directory = %q
+checkout_credential_directory = %q
+sourcelab_url = %q
+lore_auth_url = %q
+lore_url = %q
+lore_binary = %q
+ca_file = %q
+runner_token_file = %q
+docker_binary = %q
+image = %q
+cpus = 1
+memory_mib = 512
+work_mib = 128
+timeout_seconds = 75
+`, state, root, machineURL, d.authURL, d.loreURL, lore, ca, token, docker, image)))
+		cmd := exec.CommandContext(ctx, runner, "-config", config)
+		output := &lockedBuffer{}
+		outputs = append(outputs, output)
+		secrets = append(secrets, reg.Token)
+		cmd.Stdout, cmd.Stderr = output, output
+		cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
+		cmd.WaitDelay = 15 * time.Second
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		ch := make(chan error, 1)
+		done = append(done, ch)
+		go func() { ch <- cmd.Wait() }()
+	}
+	logs := func() map[string]string {
+		out := map[string]string{}
+		for _, dir := range states {
+			files, _ := filepath.Glob(filepath.Join(dir, "*.log"))
+			for _, file := range files {
+				raw, err := os.ReadFile(file)
+				if err == nil && len(raw) < 16384 {
+					out[file] = string(raw)
+				}
+			}
+		}
+		return out
+	}
+	readOverlap := func() bool {
+		left, right := "", ""
+		for file, log := range logs() {
+			if strings.Contains(log, "dag-left-start") {
+				left = file
+			}
+			if strings.Contains(log, "dag-right-start") {
+				right = file
+			}
+			if strings.Contains(log, "dag-left-finish") || strings.Contains(log, "dag-right-finish") || strings.Contains(log, "dag-verify-finish") {
+				t.Fatal("a Docker job finished before observing two independent active jobs")
+			}
+		}
+		if left != "" && right != "" {
+			if filepath.Dir(left) == filepath.Dir(right) {
+				t.Fatal("both jobs were executed by the same worker")
+			}
+			return true
+		}
+		return false
+	}
+	deadline := time.Now().Add(50 * time.Second)
+	for !readOverlap() {
+		if time.Now().After(deadline) {
+			t.Fatal("two genuine Docker job start markers did not overlap")
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	if cancelRunning {
+		code, body := d.owner.request(t, http.MethodPost, base+"/ci-pipelines/"+queued.ID+"/cancel", nil)
+		var r struct{ State string }
+		if code != 200 || json.Unmarshal(body, &r) != nil || r.State != "cancelled" {
+			t.Fatalf("cancel active parallel workers: HTTP %d", code)
+		}
+		deadline = time.Now().Add(60 * time.Second)
+		for time.Now().Before(deadline) {
+			cancelled := 0
+			for _, dir := range states {
+				files, _ := filepath.Glob(filepath.Join(dir, "*.json"))
+				for _, file := range files {
+					var receipt struct{ Result, State string }
+					raw, err := os.ReadFile(file)
+					if err == nil && json.Unmarshal(raw, &receipt) == nil && receipt.Result == "cancelled" && receipt.State == "report_failed" {
+						cancelled++
+					}
+				}
+			}
+			if cancelled == 2 {
+				for _, log := range logs() {
+					if strings.Contains(log, "dag-left-finish") || strings.Contains(log, "dag-right-finish") || strings.Contains(log, "dag-verify-finish") {
+						t.Fatal("a cancelled workload or its dependent stage ran to completion")
+					}
+				}
+				return
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+		t.Fatal("both Docker workers did not confirm cancellation on revoked leases")
+	}
+	deadline = time.Now().Add(120 * time.Second)
+	for time.Now().Before(deadline) {
+		code, body := d.owner.request(t, http.MethodGet, base+"/ci-pipelines", nil)
+		var rows []struct{ ID, State, Revision string }
+		if code != 200 || json.Unmarshal(body, &rows) != nil || len(rows) != 1 || rows[0].ID != queued.ID || rows[0].Revision != pin {
+			t.Fatalf("invalid parallel run history: HTTP %d", code)
+		}
+		if rows[0].State == "failure" || rows[0].State == "cancelled" {
+			t.Fatalf("parallel pipeline did not pass: %s", rows[0].State)
+		}
+		if rows[0].State == "success" {
+			markers := make(map[string]string)
+			for file, log := range logs() {
+				for _, marker := range []string{"dag-left-finish", "dag-right-finish", "dag-verify-finish"} {
+					if strings.Contains(log, marker) {
+						if markers[marker] != "" {
+							t.Fatalf("named job executed more than once: %s", marker)
+						}
+						markers[marker] = file
+					}
+				}
+			}
+			if len(markers) != 3 || markers["dag-left-finish"] == markers["dag-right-finish"] || markers["dag-verify-finish"] == markers["dag-right-finish"] || markers["dag-verify-finish"] == markers["dag-left-finish"] {
+				t.Fatal("three separate Docker job executions were not observed")
+			}
+			return
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	t.Fatal("parallel pipeline did not complete")
+}

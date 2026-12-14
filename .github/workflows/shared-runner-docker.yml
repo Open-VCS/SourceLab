@@ -27,6 +27,7 @@ jobs:
       - name: Prepare exact runner and official Lore artifacts
         env:
           RUNNER_REVISION: 23c9ee57960cce3a7f009817a41b3ef4b2cb5872
+          RUNNER_DAG_REVISION: 31ba24add708b0d821b177bf0008110ff1619864
         run: |
           set -euo pipefail
           dir="$RUNNER_TEMP/shared-runner-source"
@@ -36,6 +37,11 @@ jobs:
           git -C "$dir" checkout --detach FETCH_HEAD
           test "$(git -C "$dir" rev-parse HEAD)" = "$RUNNER_REVISION"
           (cd "$dir" && CGO_ENABLED=0 go build -trimpath -o "$RUNNER_TEMP/shared-runner" ./cmd/sourcelab-runner)
+          git -C "$dir" fetch -q --depth=1 \
+            https://github.com/Open-VCS/sourcelab-runner.git "$RUNNER_DAG_REVISION"
+          git -C "$dir" checkout --detach FETCH_HEAD
+          test "$(git -C "$dir" rev-parse HEAD)" = "$RUNNER_DAG_REVISION"
+          (cd "$dir" && CGO_ENABLED=0 go build -trimpath -o "$RUNNER_TEMP/shared-dag-runner" ./cmd/sourcelab-runner)
           scripts/lore-release-archives.sh download amd64 "$RUNNER_TEMP/shared-lore/archives"
           scripts/lore-release-archives.sh install amd64 "$RUNNER_TEMP/shared-lore/archives" "$RUNNER_TEMP/shared-lore/bin"
       - name: Verify actual no-swap checkout and Docker job
@@ -53,3 +59,6 @@ jobs:
           export SOURCELAB_TEST_LORE="$RUNNER_TEMP/shared-lore/bin/lore"
           export SOURCELAB_TEST_LORESERVER="$RUNNER_TEMP/shared-lore/bin/loreserver"
           go test -count=1 -v -run '^TestOfficialSharedRunnerRealDocker$' ./cmd/sourcelab
+          export SOURCELAB_TEST_SHARED_RUNNER="$RUNNER_TEMP/shared-dag-runner"
+          test -x "$SOURCELAB_TEST_SHARED_RUNNER"
+          go test -count=1 -v -run '^TestOfficialSharedRunnerRealDockerParallelPipeline$' ./cmd/sourcelab

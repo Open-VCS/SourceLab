@@ -56,6 +56,7 @@ for (const { width, theme } of [{ width: 390, theme: 'dark' }, { width: 1440, th
     let dispatchPaused = true;
     let failQueue = true;
     let branchReads = 0;
+    let parallelRequested = false;
     await page.route(`${api}/ci-pool-runners**`, (route) => {
       const req = route.request();
       if (req.method() === 'GET') return route.fulfill({ json: active ? [runner] : [] });
@@ -70,19 +71,19 @@ for (const { width, theme } of [{ width: 390, theme: 'dark' }, { width: 1440, th
       return route.fulfill({ status: 201, json: { ...runner, token } });
     });
     await page.route(`${api}/ci-pipeline-history`, (route) => route.fulfill({ json: { dispatch_paused: dispatchPaused, items: runState ? [{
-      ...run, state: runState, runner_id: runState === 'success' ? runner.id : undefined,
+      ...run, ...(parallelRequested ? { parallel: true, executor: 'docker' } : {}), state: runState, runner_id: runState === 'success' ? runner.id : undefined,
       attempts: runState === 'success' ? 1 : 0, finished_at: runState === 'success' ? run.created_at + 30 : 0,
     }] : [] } }));
     await page.route(`${api}/ci-pipelines`, (route) => {
       const req = route.request();
       expect(req.headers()['x-csrf-token']).toBe(csrf);
-      expect(req.postDataJSON()).toEqual({ branch_id: b.id, revision: b.revision });
+      expect(req.postDataJSON()).toEqual({ branch_id: b.id, revision: b.revision, ...(parallelRequested ? { executor: 'docker', parallel: true } : {}) });
       if (failQueue) {
         failQueue = false;
         return route.fulfill({ status: 422, json: { error: 'could not verify this revision on the active native branch' } });
       }
       runState = 'queued';
-      return route.fulfill({ status: 201, json: run });
+      return route.fulfill({ status: 201, json: { ...run, ...(parallelRequested ? { executor: 'docker', parallel: true } : {}) } });
     });
     await page.route(`${api}/branch-catalog`, (route) => {
       branchReads++;
@@ -153,6 +154,8 @@ for (const { width, theme } of [{ width: 390, theme: 'dark' }, { width: 1440, th
     await expect(preview.getByRole('list', { name: 'Pipeline stages' })).toHaveCount(0);
     await page.getByRole('combobox', { name: 'Branch', exact: true }).selectOption(b.id);
     await expect(page.getByText(b.revision, { exact: true })).toBeVisible();
+    const parallelChoice = page.getByRole('checkbox', { name: 'Run jobs in parallel' });
+    await expect(parallelChoice).not.toBeChecked();
     const button = page.getByRole('button', { name: 'Run pipeline', exact: true });
     await button.click();
     await expect(page.getByRole('alert')).toContainText('could not verify this revision');
@@ -164,6 +167,11 @@ for (const { width, theme } of [{ width: 390, theme: 'dark' }, { width: 1440, th
     await expect(history.getByText('Passed', { exact: true })).toBeVisible();
     await expect(history.getByRole('link', { name: `Open revision ${b.revision}` })).toHaveAttribute('href', `${repoHref}?branch=${b.id}&revision=${b.revision}`);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    await parallelChoice.check();
+    parallelRequested = true;
+    await button.click();
+    await expect(history.getByText('Parallel jobs', { exact: false })).toBeVisible();
+    await expect(history.getByText('Executor: Docker', { exact: true })).toBeVisible();
 
     await page.getByRole('link', { name: 'runner', exact: true }).click();
     await expect(page.getByLabel('Runner token', { exact: true })).toHaveCount(0);
