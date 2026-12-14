@@ -82,6 +82,7 @@ type teamNamespaceModel struct {
 	Name                           string `gorm:"column:name;type:varchar(255);not null"`
 	CreatedAt                      string `gorm:"column:created_at;type:varchar(64);not null"`
 	DefaultRepositoryIssuesEnabled *bool
+	DefaultRepositoryVisibility    *string `gorm:"type:varchar(16)"`
 }
 
 func (teamNamespaceModel) TableName() string { return "teams" }
@@ -180,6 +181,7 @@ type repositoryCreationModel struct {
 	LeaseUntil             int64   `gorm:"column:lease_until;not null;index:idx_repo_creation_owner_lease,priority:2"`
 	InitialFiles           *string `gorm:"column:initial_files;type:varchar(64)"`
 	InitialRevision        *string `gorm:"column:initial_revision;type:varchar(64)"`
+	Visibility             *string `gorm:"type:varchar(16)"`
 }
 
 func (repositoryCreationModel) TableName() string { return "repository_creations" }

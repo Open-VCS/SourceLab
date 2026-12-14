@@ -16,15 +16,17 @@
   let description = $state('');
   let initializeReadme = $state(false);
   let license = $state<RepositoryLicense>('');
-  let chosenVisibility = $state<'public' | 'private'>();
-  const visibility = $derived(
-    instanceInfo.canMakeRepositoryPublic ? (chosenVisibility ?? instanceInfo.defaultRepositoryVisibility) : 'private',
-  );
+  let chosenVisibility = $state<{ project: string; value: 'public' | 'private' }>();
   let loading = $state(false);
   let error = $state<string | null>(null);
   let destinations = $state<RepositoryDestination[]>([]);
   let projectId = $state('');
   const selectedProject = $derived(destinations.find((item) => item.id === projectId));
+  const destinationVisibility = $derived(selectedProject?.default_visibility ?? instanceInfo.defaultRepositoryVisibility);
+  const visibility = $derived(instanceInfo.canMakeRepositoryPublic
+    ? (chosenVisibility?.project === projectId ? chosenVisibility?.value : undefined) ?? destinationVisibility
+    : 'private');
+
   let destinationState = $state<'loading' | 'ready' | 'error'>('loading');
   let destinationError = $state('');
   let retry = $state(0);
@@ -170,14 +172,14 @@
           <label class="config-row">
             <span class="config-label">
               <strong>Choose visibility *</strong>
-              <span>{profileVisibility ? `This reserved team README repository is always ${profileVisibility}.` : 'Choose who can see this repository.'}</span>
+              <span>{profileVisibility ? `This reserved team README repository is always ${profileVisibility}.` : selectedProject ? `Default for this destination: ${destinationVisibility}. Choose who can see this repository.` : 'Choose who can see this repository.'}</span>
               {#if !instanceInfo.canMakeRepositoryPublic}
                 <span id="repository-public-policy">Only instance administrators can make repositories public on this instance.</span>
               {/if}
             </span>
             <select value={profileVisibility ?? visibility} disabled={Boolean(profileVisibility)} aria-label="Repository visibility"
               aria-describedby={instanceInfo.canMakeRepositoryPublic ? undefined : 'repository-public-policy'} onchange={(event) => {
-              chosenVisibility = event.currentTarget.value === 'public' ? 'public' : 'private';
+              chosenVisibility = { project: projectId, value: event.currentTarget.value === 'public' ? 'public' : 'private' };
             }}>
               <option value="public" disabled={!instanceInfo.canMakeRepositoryPublic}>Public</option>
               <option value="private">Private</option>

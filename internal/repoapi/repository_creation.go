@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/Open-VCS/SourceLab/internal/instance"
 	"github.com/Open-VCS/SourceLab/internal/store"
 	"github.com/Open-VCS/SourceLab/internal/teamcreation"
 	"github.com/google/uuid"
@@ -37,6 +38,7 @@ type repositoryCreation struct {
 	LeaseUntil             int64
 	InitialFiles           *string
 	InitialRevision        *string
+	Visibility             *string
 }
 
 func (repositoryCreation) TableName() string { return "repository_creations" }
@@ -65,13 +67,51 @@ func (s *Server) acquireRepositoryCreation(ctx context.Context, repo repository,
 		if err := s.checkTeamCreation(tx, scope, repo.OwnerID, repo.Slug); err != nil {
 			return err
 		}
-		if repo.Visibility == "public" {
-			if err := s.checkPublicVisibility(tx, repo.OwnerID); err != nil {
+		requested := repo.Visibility
+		if !legacy && requested == "" {
+			var instanceDefault string
+			if s.configuration == nil {
+				instanceDefault = instance.DefaultRepositoryVisibility(ctx, tx)
+			} else {
+				settings, err := instance.Policy(ctx, tx, s.configuration)
+				if err != nil {
+					return &apiError{http.StatusServiceUnavailable, "instance settings unavailable"}
+				}
+				instanceDefault = settings.DefaultRepositoryVisibility
+			}
+			var err error
+			repo.Visibility, err = teamcreation.ResolveRepositoryVisibility(tx, scope.TeamID, instanceDefault)
+			if err != nil {
 				return err
 			}
 		}
 		got, err := s.acquireRepositoryCreationLocked(ctx, tx, repo, legacy, initial, scope)
-		if err == nil && counted {
+		if err != nil {
+			return err
+		}
+		if !legacy {
+			if got.Visibility == nil {
+				// Older receipts did not pin the intended visibility. Do not silently
+				// adopt a different default for one that may already exist natively.
+				if requested == "" {
+					return &apiError{http.StatusConflict, "retry this interrupted creation with its originally selected visibility"}
+				}
+				if err = tx.Model(&repositoryCreation{}).Where("repository_id=? AND lease_id=? AND visibility IS NULL", got.RepositoryID, got.LeaseID).
+					Update("visibility", requested).Error; err != nil {
+					return err
+				}
+				got.Visibility = &requested
+			} else if requested != "" && requested != *got.Visibility {
+				return &apiError{http.StatusConflict, "retry repository creation using its originally selected visibility"}
+			}
+			repo.Visibility = *got.Visibility
+		}
+		if repo.Visibility == "public" {
+			if err = s.checkPublicVisibility(tx, repo.OwnerID); err != nil {
+				return err
+			}
+		}
+		if counted {
 			err = checkRepositoryQuota(tx, repo.OwnerID, got.RepositoryID, limit)
 		}
 		receipt = got
@@ -97,6 +137,9 @@ func (s *Server) acquireRepositoryCreationLocked(ctx context.Context, tx *gorm.D
 		RepositoryID: repo.ID, ProjectID: repo.ProjectID, Slug: repo.Slug, OwnerID: repo.OwnerID,
 		StorageID: repo.StorageID, LoreID: loreID, RemoteName: repo.LoreRemoteName,
 		LeaseID: uuid.NewString(), LeaseUntil: now.Add(repositoryCreationLease).Unix(), InitialFiles: fingerprintInitialFiles(initial),
+	}
+	if !legacy && scope.TeamID != "" {
+		receipt.Visibility = &repo.Visibility
 	}
 	if scope.AccessGroupID != "" {
 		receipt.GoverningAccessGroupID = &scope.AccessGroupID
@@ -191,6 +234,9 @@ func (s *Server) createRepositorySafely(ctx context.Context, repo repository, le
 		return nil, &apiError{status: http.StatusConflict, message: "repository name is no longer available"}
 	}
 	repo.ID, repo.StorageID = receipt.RepositoryID, receipt.StorageID
+	if !legacy && receipt.Visibility != nil {
+		repo.Visibility = *receipt.Visibility
+	}
 	workspace, err := s.workspacePath(repo.StorageID)
 	if err != nil {
 		return nil, &apiError{status: http.StatusInternalServerError, message: "invalid repository storage path"}
