@@ -43,4 +43,22 @@ func TestOfficialNewRepositoryIssueDefault(t *testing.T) {
 	drillJSON(t, d.owner, http.MethodPatch, fresh, map[string]bool{"issues_enabled": true}, nil, http.StatusOK)
 	drillJSON(t, d.owner, http.MethodPost, fresh+"/issues", issue, nil, http.StatusCreated)
 	create("default-remains-disabled-after-override", false)
+	teamPath := "/api/v1/teams/" + mirrorTeamNamespaceID + "/issue-defaults"
+	var current struct {
+		Default          string `json:"default"`
+		InstanceEnabled  bool   `json:"instance_enabled"`
+		EffectiveEnabled bool   `json:"effective_enabled"`
+	}
+	drillJSON(t, d.owner, http.MethodGet, teamPath, nil, &current, http.StatusOK)
+	if current.Default != "inherit" || current.InstanceEnabled || current.EffectiveEnabled {
+		t.Fatalf("unexpected inherited default: %+v", current)
+	}
+	drillJSON(t, d.owner, http.MethodPut, teamPath, map[string]string{"default": "enabled"}, &current, http.StatusOK)
+	if current.Default != "enabled" || current.InstanceEnabled || !current.EffectiveEnabled {
+		t.Fatalf("unexpected team override: %+v", current)
+	}
+	newTeamRepo := create("team-default-enabled", true)
+	drillJSON(t, d.owner, http.MethodPut, teamPath, map[string]string{"default": "inherit"}, &current, http.StatusOK)
+	create("team-default-reset", false)
+	drillJSON(t, d.owner, http.MethodPost, newTeamRepo+"/issues", issue, nil, http.StatusCreated)
 }

@@ -304,10 +304,22 @@ func (s *Server) createRepository(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	issuesEnabled := s.configuration.DefaultRepositoryIssuesEnabled()
+	if existing == nil {
+		var override *bool
+		if err := s.orm.WithContext(r.Context()).Table("teams").Select("default_repository_issues_enabled").Where("id=?", orgID).Row().Scan(&override); err != nil {
+			fail(w, r, http.StatusInternalServerError, "unable to read team issue defaults")
+			return
+		}
+		if override != nil {
+			issuesEnabled = *override
+		}
+	}
+
 	repo := repository{
 		ID: uuid.NewString(), ProjectID: projectID, StorageID: uuid.NewString(), OwnerID: callerID, Slug: slug,
 		Description: strings.TrimSpace(body.Description), Visibility: body.Visibility,
-		IssuesEnabled: s.configuration.DefaultRepositoryIssuesEnabled(), PullsEnabled: true, LoreRemoteName: owner + "/" + slug, CreatedAt: nowTimestamp(),
+		IssuesEnabled: issuesEnabled, PullsEnabled: true, LoreRemoteName: owner + "/" + slug, CreatedAt: nowTimestamp(),
 	}
 	if special {
 		repo.LoreRemoteName = teamprofile.RemoteName(orgID, slug)

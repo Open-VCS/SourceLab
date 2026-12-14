@@ -11,6 +11,7 @@
   import TeamMergeGovernance from './TeamMergeGovernance.svelte';
   import AccessGroups from './AccessGroups.svelte';
   import RepositoryCreationPolicy from './RepositoryCreationPolicy.svelte';
+  import TeamIssueDefaults from './TeamIssueDefaults.svelte';
 
   let { id, children, standalone = false, createAccessGroup = false, onAccessGroupRequestHandled }:
     { id: string; children: Snippet; standalone?: boolean; createAccessGroup?: boolean; onAccessGroupRequestHandled?: () => void } = $props();
@@ -231,6 +232,7 @@
     {:else if section === 'webhooks' && canManage}
       {#key id}<WebhookSettings webhookScope={{ kind: 'team', id }} />{/key}
     {:else if section === 'creation' && (canManage || hasOwnedTeams)}
+      {#if canManage}{#key id}<TeamIssueDefaults teamId={id} />{/key}{/if}
       {#key id}<RepositoryCreationPolicy teamId={id} />{/key}
     {:else if section === 'teams' && (canManage || hasOwnedTeams)}
       <AccessGroups {id} {members} ownedOnly={!canManage} {createAccessGroup} onCreateRequestHandled={onAccessGroupRequestHandled} />

@@ -32,6 +32,7 @@ func Register(mux *http.ServeMux, db *sql.DB, userID func(*http.Request) (string
 	invitationAPI{server: s, store: store}.register(mux)
 	teamProfileAPI{server: s, db: store.orm}.register(mux)
 	mergeGovernanceAPI{server: s, db: store.orm, config: manager}.register(mux)
+	teamIssueDefaultsAPI{server: s, db: store.orm}.register(mux)
 }
 
 type server struct {

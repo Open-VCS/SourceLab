@@ -73,13 +73,14 @@ type sessionModel struct {
 func (sessionModel) TableName() string { return "sessions" }
 
 type teamNamespaceModel struct {
-	RequireMergeHeadRevision bool   `gorm:"not null;default:false"`
-	MinimumWebMergeApprovals int    `gorm:"not null;default:0"`
-	ProfilePublic            bool   `gorm:"column:profile_public;not null;default:false"`
-	ID                       string `gorm:"column:id;type:varchar(36);not null;primaryKey"`
-	Slug                     string `gorm:"column:slug;type:varchar(255);not null;uniqueIndex:idx_teams_slug"`
-	Name                     string `gorm:"column:name;type:varchar(255);not null"`
-	CreatedAt                string `gorm:"column:created_at;type:varchar(64);not null"`
+	RequireMergeHeadRevision       bool   `gorm:"not null;default:false"`
+	MinimumWebMergeApprovals       int    `gorm:"not null;default:0"`
+	ProfilePublic                  bool   `gorm:"column:profile_public;not null;default:false"`
+	ID                             string `gorm:"column:id;type:varchar(36);not null;primaryKey"`
+	Slug                           string `gorm:"column:slug;type:varchar(255);not null;uniqueIndex:idx_teams_slug"`
+	Name                           string `gorm:"column:name;type:varchar(255);not null"`
+	CreatedAt                      string `gorm:"column:created_at;type:varchar(64);not null"`
+	DefaultRepositoryIssuesEnabled *bool
 }
 
 func (teamNamespaceModel) TableName() string { return "teams" }

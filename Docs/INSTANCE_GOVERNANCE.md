@@ -121,3 +121,11 @@ revision-check attempts and webhook sends with expired leases appear as queued. 
 checks, the assigned runner stays visible because the assignment persists
 across attempts. It does not expose job
 payloads, credentials or worker leases, or retry or cancel jobs.
+
+### Issue defaults for new team repositories
+
+Team owners can choose **Inherit instance default**, **Enabled**, or **Disabled**
+in the team's **Repository creation** section. The page displays the current
+effective value. This preference only initializes the issue setting of newly
+created repositories. It does not modify existing repositories, and repository
+admins retain their existing control of the issue feature.
