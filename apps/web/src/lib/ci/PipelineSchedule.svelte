@@ -79,7 +79,7 @@
   }
 </script>
 
-<div class="pool-content" aria-label="Pipeline schedule" role="region">
+<section class="pool-content" aria-label="Pipeline schedule">
   <p>Run a pipeline from the current verified revision of a protected Lore branch. After downtime, at most one missed run is queued. Schedules never cancel existing runs.</p>
   {#if problem}<p role="alert">{problem}</p>{/if}
   {#if notice}<p role="status">{notice}</p>{/if}
@@ -105,4 +105,4 @@
       </div>
     </form>
   {/if}
-</div>
+</section>
