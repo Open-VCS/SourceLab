@@ -12,6 +12,7 @@ import (
 
 	"github.com/Open-VCS/SourceLab/internal/cijob"
 	"github.com/Open-VCS/SourceLab/internal/civariable"
+	"github.com/Open-VCS/SourceLab/internal/revisionstatus"
 	"github.com/google/uuid"
 )
 
@@ -110,6 +111,44 @@ func TestCIPoolDAGHTTPRunsIndependentJobsAndFencesLeases(t *testing.T) {
 			t.Fatalf("upload %s got HTTP %d want %d: %s", kind, rec.Code, want, rec.Body)
 		}
 	}
+	live := func(token string, job assignment, body, offset string, want int) {
+		t.Helper()
+		req := httptest.NewRequest("PUT", CIPoolWorkerPath+"/"+job.ID+"/output/live-log", strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+token)
+		req.Header.Set(ciOutputLeaseHeader, job.Lease)
+		req.Header.Set(ciDAGLogOffsetHeader, offset)
+		rec := httptest.NewRecorder()
+		f.mux.ServeHTTP(rec, req)
+		if rec.Code != want {
+			t.Fatalf("live upload: HTTP %d want %d: %s", rec.Code, want, rec.Body)
+		}
+	}
+	livePath := outpath + "Lint/output/live-log"
+	f.request(t, "GET", livePath, f.seed.OwnerID, nil, 404)
+	live(second, lint, "wrong worker", "100", 409)
+	live(outsider, lint, "other repository", "100", 409)
+	live(first, lint, strings.Repeat("z", (64<<10)+1), "65537", 413)
+	live(first, lint, "excess position", "4194305", 400)
+	live(first, lint, "impossible offset", "1", 400)
+	live(first, lint, "live logged output\x00\n", "100", 204)
+	live(first, lint, "stale content", "99", 204)
+	live(first, lint, "too fast", "101", 429)
+	if got := f.request(t, "GET", livePath, f.seed.OwnerID, nil, 200); got != "live logged output\n" {
+		t.Fatalf("unexpected initial live log: %q", got)
+	}
+	f.request(t, "GET", livePath, f.seed.OutsiderID, nil, 403)
+	f.request(t, "GET", outpath+"Build/output/live-log", f.seed.OwnerID, nil, 404)
+	f.request(t, "GET", strings.Replace(livePath, f.repoID, f.siblingID, 1), f.seed.OwnerID, nil, 404)
+	jobState := f.request(t, "GET", strings.TrimSuffix(outpath, "/"), f.seed.OwnerID, nil, 200)
+	if !strings.Contains(jobState, `"live_log_available":true`) {
+		t.Fatalf("running receipt did not advertise live log: %s", jobState)
+	}
+	now := time.Now().Unix()
+	f.s.orm.Model(&cijob.Output{}).Where("job_id=? AND kind=?", lint.ID, ciDAGLiveLogKind).Update("expires_at", now+ciDAGLiveLogTTL-3)
+	live(first, lint, "newer logged output\n", "102", 204)
+	if got := f.request(t, "GET", livePath, f.seed.OwnerID, nil, 200); got != "newer logged output\n" {
+		t.Fatalf("unexpected updated live log: %q", got)
+	}
 	upload(second, lint, "log", "wrong worker", 409)
 	upload(first, lint, "log", strings.Repeat("z", (64<<10)+1), 413)
 	upload(first, lint, "log", "safe logged output\x00\n", 204)
@@ -134,6 +173,9 @@ func TestCIPoolDAGHTTPRunsIndependentJobsAndFencesLeases(t *testing.T) {
 	}
 	action(first, "heartbeat", lint, "", 204)
 	action(first, "finish", lint, "success", 204)
+	f.request(t, "GET", livePath, f.seed.OwnerID, nil, 404)
+	live(first, lint, "late output", "104", 409)
+
 	if got := f.request(t, "GET", outpath+"Lint/output/log", f.seed.OwnerID, nil, 200); got != "safe logged output\n" {
 		t.Fatalf("unexpected log output: %q", got)
 	}
@@ -172,9 +214,12 @@ func TestCIPoolDAGHTTPRunsIndependentJobsAndFencesLeases(t *testing.T) {
 		"visibility": "masked_and_hidden", "kind": "variable", "protected": true, "expand": false, "value": "disposable-output-variable",
 	}, 200)
 	upload(first, deploy, "log", "with injected variables", 409)
+	live(first, deploy, "variables also prohibit live logs", "110", 409)
 	action(first, "checkout", deploy, "", 409)
 	f.request(t, "DELETE", varPath, f.seed.OwnerID, nil, 204)
 	upload(first, deploy, "log", "cancelled log", 204)
+	live(first, deploy, "last log before cancellation", "111", 204)
+	f.request(t, "GET", outpath+"Integration/output/live-log", f.seed.OwnerID, nil, 200)
 	cancel := f.request(t, "POST", "/api/v1/repos/"+f.repoID+"/ci-pipelines/"+parent.ID+"/cancel", f.seed.OwnerID, nil, 200)
 	if !strings.Contains(cancel, `"state":"cancelled"`) {
 		t.Fatal("incorrect cancellation view")
@@ -183,8 +228,37 @@ func TestCIPoolDAGHTTPRunsIndependentJobsAndFencesLeases(t *testing.T) {
 	action(first, "heartbeat", deploy, "", 409)
 	action(first, "finish", deploy, "success", 409)
 	f.request(t, "GET", outpath+"Integration/output/log", f.seed.OwnerID, nil, 404)
+	f.request(t, "GET", outpath+"Integration/output/live-log", f.seed.OwnerID, nil, 404)
 	claim(second, 204)
 	if _, found, err := f.s.FindRunnerCheckout(t.Context(), deploy.Lease); err != nil || found {
 		t.Fatalf("cancelled lease still authorizes native read: %v", err)
 	}
+	revokedGraph, err := cijob.NewDAGRun(uuid.NewString(), f.repoID, f.nativeID, f.nativeID, pin, digest, []cijob.DAGJobSpec{{Name: "Deploy"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	revokedParent := cijob.PoolRun{ID: revokedGraph.ID, RepositoryID: f.repoID, NativeID: f.nativeID, ActorID: f.seed.OwnerID, Branch: f.nativeID, Revision: pin, State: "queued", Created: time.Now().Unix(), Executor: "docker", DAGRole: ciDAGRoot}
+	if err := f.orm.Create(&revokedGraph).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := f.orm.Create(&revokedParent).Error; err != nil {
+		t.Fatal(err)
+	}
+	job := claim(second, 200)
+	live(second, job, "private before expiry", "100", 204)
+	revokedPath := strings.Replace(outpath, parent.ID, revokedParent.ID, 1) + "Deploy/output/live-log"
+	f.request(t, "GET", revokedPath, f.seed.OwnerID, nil, 200)
+	if err := f.orm.Model(&cijob.Output{}).Where("job_id=? AND kind=?", job.ID, ciDAGLiveLogKind).Update("expires_at", time.Now().Unix()-1).Error; err != nil {
+		t.Fatal(err)
+	}
+	f.request(t, "GET", revokedPath, f.seed.OwnerID, nil, 404)
+	live(second, job, "private before revocation", "101", 204)
+	f.request(t, "GET", revokedPath, f.seed.OwnerID, nil, 200)
+	secondID, _, ok := revisionstatus.ParseBearer("Bearer " + strings.Replace(second, ciSharedRunnerPrefix, "sl_status_", 1))
+	if !ok {
+		t.Fatal("could not parse runner fixture")
+	}
+	f.request(t, "DELETE", "/api/v1/repos/"+f.repoID+"/ci-shared-runners/"+secondID, f.seed.OwnerID, nil, 204)
+	f.request(t, "GET", revokedPath, f.seed.OwnerID, nil, 404)
+	live(second, job, "output after revocation", "102", 401)
 }

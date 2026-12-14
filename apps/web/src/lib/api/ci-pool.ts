@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { mutationHeaders } from './csrf';
-import { requestJson } from './request';
+import { requestJson, requestResponse } from './request';
 import { repositoryEndpoint } from './repository-endpoint';
 import { runnerExecutor, runnerTagsSchema, type RunnerExecutor } from './shared-ci';
 
@@ -135,6 +135,7 @@ const dagJob = z.object({
   attempts: z.number().int().min(0).max(3),
   log_available: z.boolean().optional(),
   artifact_available: z.boolean().optional(),
+  live_log_available: z.boolean().optional(),
 });
 export type PipelineJobState = z.infer<typeof dagJob>;
 
@@ -145,6 +146,12 @@ export async function fetchPipelineJobs(repo: string, runId: string, signal?: Ab
   return result.jobs;
 }
 
-export function pipelineJobOutputHref(repo: string, runId: string, name: string, kind: 'log' | 'artifact'): string {
+export function pipelineJobOutputHref(repo: string, runId: string, name: string, kind: 'log' | 'artifact' | 'live-log'): string {
   return `${pipelines(repo)}/${encodeURIComponent(runId)}/jobs/${encodeURIComponent(name)}/output/${kind}`;
+}
+
+export async function fetchPipelineLiveJobLog(repo: string, runId: string, name: string, signal?: AbortSignal): Promise<string> {
+  const response = await requestResponse(pipelineJobOutputHref(repo, runId, name, 'live-log'), { cache: 'no-store', signal, redirect: 'error' });
+  if (!response.ok) throw new Error(response.status === 404 ? 'Live log unavailable.' : 'Could not read the live job log.');
+  return response.text();
 }
