@@ -100,15 +100,15 @@ func (h handler) pullPeople(r *http.Request, pullID string) ([]person, []request
 }
 
 type pullContext struct {
-	repositoryID, authorID string
+	repositoryID, authorID, baseRevision, headRevision string
 }
 
 func (h handler) manageablePull(w http.ResponseWriter, r *http.Request, q queryer, userID string) (pullContext, bool) {
 	ctx := r.Context()
 	var pull pullContext
 	var state string
-	err := q.QueryRowContext(ctx, "SELECT r.id, work.author_id, work.state"+pullScope+" AND work.id = ?",
-		userID, userID, userID, r.PathValue("id")).Scan(&pull.repositoryID, &pull.authorID, &state)
+	err := q.QueryRowContext(ctx, "SELECT r.id, work.author_id, work.state, COALESCE(work.base_revision,''), COALESCE(work.head_revision,'')"+pullScope+" AND work.id = ?",
+		userID, userID, userID, r.PathValue("id")).Scan(&pull.repositoryID, &pull.authorID, &state, &pull.baseRevision, &pull.headRevision)
 	if errors.Is(err, sql.ErrNoRows) {
 		writeError(w, http.StatusNotFound, "pull request not found")
 		return pull, false

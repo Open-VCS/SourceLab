@@ -168,6 +168,26 @@ const coverageSpecPaths = `
     "/api/v1/repos/{repo_id}/revision-status-identities/{identity_id}/disable": {
       "post": {"tags": ["repositories"], "summary": "Disable a CI service identity", "operationId": "disableCIServiceIdentity", "parameters": [{"$ref": "#/components/parameters/RepoID"}, {"$ref": "#/components/parameters/CSRFToken"}, {"name": "identity_id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}], "responses": {"204": {"description": "Identity disabled."}, "401": {"description": "Authentication required."}, "403": {"description": "Repository administration required."}, "404": {"description": "CI service identity not found."}, "409": {"description": "Identity already disabled."}}}
     },
+    "/api/v1/user/work/pulls/{id}/people/code-owner-suggestions": {
+      "get": {
+        "tags": ["work"],
+        "operationId": "suggestCodeOwners",
+        "summary": "Suggest eligible reviewers from CODEOWNERS at the pinned target",
+        "parameters": [
+          {"name": "id", "in": "path", "required": true, "schema": {"type": "string"}},
+          {"name": "base_revision", "in": "query", "required": true, "schema": {"type": "string"}},
+          {"name": "head_revision", "in": "query", "required": true, "schema": {"type": "string"}}
+        ],
+        "responses": {
+          "200": {"description": "Whether the rules file was present, and the eligible reviewer candidates. No assignments are changed."},
+          "401": {"description": "Sign-in required."},
+          "403": {"description": "Repository write access required."},
+          "404": {"description": "Pull request unavailable."},
+          "409": {"description": "Pull request is closed or reviewed pins no longer match."},
+          "503": {"description": "Could not verify a complete pinned comparison or supported CODEOWNERS file."}
+        }
+      }
+    },
     "/api/v1/teams/{team_id}/merge-governance": {
       "get": {"tags": ["teams"], "summary": "Read team merge governance", "operationId": "getTeamMergeGovernance", "parameters": [{"$ref": "#/components/parameters/TeamNamespaceID"}], "responses": {"200": {"description": "Local, inherited and effective approval minimums, exact source revision rules, and external check context lists."}, "401": {"description": "Authentication required."}, "403": {"description": "Team management permission required."}, "404": {"description": "Team not found."}}},
       "put": {"tags": ["teams"], "summary": "Set Team web-merge rules", "operationId": "updateTeamMergeGovernance", "parameters": [{"$ref": "#/components/parameters/TeamNamespaceID"}, {"$ref": "#/components/parameters/CSRFToken"}], "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "minProperties": 1, "additionalProperties": false, "properties": {"minimum_approvals": {"type": "integer", "minimum": 0, "maximum": 20}, "require_merge_head_revision": {"type": "boolean", "description": "Require an exact source revision; false inherits the instance rule."}, "required_check_contexts": {"type": "array", "uniqueItems": true, "maxItems": 20, "items": {"type": "string", "maxLength": 80}, "description": "Team-added contexts. An empty array removes only the Team requirements."}}}}}}, "responses": {"200": {"description": "Updated governance view."}, "400": {"description": "Malformed request."}, "401": {"description": "Authentication required."}, "403": {"description": "Team management permission required."}, "404": {"description": "Team not found."}, "422": {"description": "Approval count outside 0–20."}}}
