@@ -509,7 +509,9 @@ required_web_merge_checks = []
 # Environment: SOURCELAB_REQUIRE_MERGE_HEAD_REVISION.
 require_merge_head_revision = false
 
-# Require published inline review discussions to be resolved before SourceLab merges.
+# Block SourceLab merges until every published inline review discussion is resolved. Teams and repositories cannot opt out. Native Lore operations are unchanged.
+# Default: false. Restart required: no (live).
+# Environment: SOURCELAB_REQUIRE_RESOLVED_MERGE_THREADS.
 require_resolved_merge_threads = false
 
 # Omit the text patch when a file exceeds this UTF-8 byte limit; its name and change counts remain visible. Applies to comparisons, pull request Changes and commit diffs, not native Lore operations.
