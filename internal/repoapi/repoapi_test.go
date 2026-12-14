@@ -52,7 +52,7 @@ func newTestDB(t *testing.T) *sql.DB {
 	for _, statement := range []string{
 		`CREATE TABLE username_aliases (name_key TEXT PRIMARY KEY, user_id TEXT NOT NULL)`,
 		`CREATE TABLE users (id TEXT PRIMARY KEY, username TEXT NOT NULL UNIQUE, email TEXT NOT NULL, password_hash TEXT NOT NULL, created_at TEXT NOT NULL, suspended BOOLEAN NOT NULL DEFAULT FALSE)`,
-		`CREATE TABLE teams (id TEXT PRIMARY KEY, default_repository_issues_enabled BOOLEAN NULL, minimum_web_merge_approvals INTEGER NOT NULL DEFAULT 0, slug TEXT NOT NULL UNIQUE, name TEXT NOT NULL, created_at TEXT NOT NULL)`,
+		`CREATE TABLE teams (id TEXT PRIMARY KEY, default_repository_issues_enabled BOOLEAN NULL, minimum_web_merge_approvals INTEGER NOT NULL DEFAULT 0, default_repository_visibility TEXT, slug TEXT NOT NULL UNIQUE, name TEXT NOT NULL, created_at TEXT NOT NULL)`,
 		`CREATE TABLE memberships (id TEXT PRIMARY KEY, team_id TEXT NOT NULL, user_id TEXT NOT NULL, role TEXT NOT NULL, created_at TEXT NOT NULL)`,
 		`CREATE TABLE access_groups (id TEXT PRIMARY KEY, team_id TEXT)`,
 		`CREATE TABLE access_group_members (access_group_id TEXT, membership_id TEXT)`,
@@ -75,7 +75,7 @@ func newTestDB(t *testing.T) *sql.DB {
 		`CREATE TABLE revision_status_credentials (repository_id TEXT NOT NULL)`,
 		`CREATE TABLE revision_status_service_identities (repository_id TEXT NOT NULL)`,
 		`CREATE TABLE repository_icons (repository_id TEXT PRIMARY KEY, version TEXT NOT NULL, content_type TEXT NOT NULL, data BLOB NOT NULL)`,
-		`CREATE TABLE repository_creations (
+		`CREATE TABLE repository_creations (visibility TEXT,
 			repository_id TEXT PRIMARY KEY, project_id TEXT NOT NULL, slug TEXT NOT NULL, owner_id TEXT NOT NULL,
 			storage_id TEXT NOT NULL, lore_id TEXT NOT NULL, remote_name TEXT NOT NULL UNIQUE, lease_id TEXT NOT NULL,
 			lease_until INTEGER NOT NULL, initial_files TEXT, initial_revision TEXT, governing_access_group_id TEXT, governing_team_id TEXT, native_attempted BOOL NOT NULL DEFAULT FALSE, UNIQUE(project_id, slug))`,

@@ -1,7 +1,7 @@
 import { expect, test } from './fixture';
 
 for (const [view, width, colorScheme] of [['desktop', 1440, 'light'], ['mobile', 390, 'dark']] as const) {
-  test(`team owner can set and reset the issue default on ${view}`, async ({ browser, baseURL }, info) => {
+  test(`team owner can set and reset repository defaults on ${view}`, async ({ browser, baseURL }, info) => {
     test.skip(info.project.name !== 'api', 'Requires a real SourceLab and native Lore server.');
     if (!baseURL) throw new Error('No SourceLab origin');
     const context = await browser.newContext({ baseURL, viewport: { width, height: 900 }, colorScheme });
@@ -40,6 +40,48 @@ for (const [view, width, colorScheme] of [['desktop', 1440, 'light'], ['mobile',
       await page.getByRole('button', { name: 'Save issue default' }).click();
       await expect(page.getByText('Effective team default: enabled.')).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+      const policyPath = `/api/v1/teams/${team.id}/visibility-defaults`;
+      expect((await outsider.request.get(policyPath)).status()).toBe(403);
+      const outsiderToken = (await outsider.cookies()).find(({ name }) => name === 'sourcelab_csrf')?.value;
+      expect((await outsider.request.put(policyPath, { headers: { Origin: baseURL, 'X-CSRF-Token': outsiderToken ?? '' }, data: { default: 'public' } })).status()).toBe(403);
+      const projectRes = await context.request.post(`/api/v1/teams/${team.id}/projects`, {
+        headers, data: { slug: 'visibility-project', name: 'Visibility Project' },
+      });
+      expect(projectRes.status()).toBe(201);
+      const project: { id: string } = await projectRes.json();
+      const visibility = page.getByLabel('Default repository visibility');
+      await expect(visibility).toHaveValue('inherit');
+      await visibility.selectOption('public');
+      await page.getByRole('button', { name: 'Save visibility default' }).click();
+      await expect(page.getByRole('status').filter({ hasText: 'Team visibility default saved.' })).toBeVisible();
+      const destination = await context.request.get('/api/v1/user/repository-destinations');
+      expect(destination.status()).toBe(200);
+      expect(await destination.json()).toEqual(expect.arrayContaining([expect.objectContaining({ id: project.id, default_visibility: 'public' })]));
+      const omitted = await context.request.post(`/api/v1/projects/${project.id}/repos`, {
+        headers, data: { slug: 'inherit-public' },
+      });
+      expect(omitted.status()).toBe(201);
+      expect(await omitted.json()).toEqual(expect.objectContaining({ visibility: 'public' }));
+
+      await page.goto(`/repositories/new?project=${project.id}`);
+      const repositoryVisibility = page.getByLabel('Repository visibility', { exact: true });
+      await expect(repositoryVisibility).toHaveValue('public');
+      await repositoryVisibility.selectOption('private');
+      await page.getByLabel('Repository name *').fill('explicit-private');
+      const response = page.waitForResponse((r) => r.url().endsWith(`/api/v1/projects/${project.id}/repos`) && r.request().method() === 'POST');
+      await page.getByRole('button', { name: 'Create repository', exact: true }).click();
+      const created = await response;
+      expect(created.status()).toBe(201);
+      expect(await created.json()).toEqual(expect.objectContaining({ visibility: 'private' }));
+      await page.goto(`/dashboard/directory?view=team&id=${team.id}`);
+      await page.getByRole('button', { name: 'Repository creation', exact: true }).click();
+      await expect(visibility).toHaveValue('public');
+      await visibility.selectOption('inherit');
+      await page.getByRole('button', { name: 'Save visibility default' }).click();
+      await expect(page.getByRole('status').filter({ hasText: 'Team visibility default saved.' })).toBeVisible();
+      const reset = await context.request.get(policyPath);
+      expect(await reset.json()).toEqual({ default: 'inherit', instance_visibility: 'private', effective_visibility: 'private' });
+
     } finally {
       await context.close();
       await outsider.close();

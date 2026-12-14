@@ -14,7 +14,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Open-VCS/SourceLab/internal/instance"
 	"github.com/Open-VCS/SourceLab/internal/repositoryacl"
 	"github.com/Open-VCS/SourceLab/internal/repositorywiki"
 	"github.com/Open-VCS/SourceLab/internal/teamcreation"
@@ -217,21 +216,7 @@ func (s *Server) createRepository(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, http.StatusUnprocessableEntity, "team profile repositories require "+requiredVisibility+" visibility")
 		return
 	}
-	if body.Visibility == "" {
-		// The administrator-configurable instance default applies when a
-		// client omits visibility; an explicit value always wins.
-		if s.configuration == nil {
-			body.Visibility = instance.DefaultRepositoryVisibility(r.Context(), s.orm)
-		} else {
-			settings, err := instance.Policy(r.Context(), s.orm, s.configuration)
-			if err != nil {
-				fail(w, r, http.StatusServiceUnavailable, "instance settings unavailable")
-				return
-			}
-			body.Visibility = settings.DefaultRepositoryVisibility
-		}
-	}
-	if !validVisibility(body.Visibility) {
+	if body.Visibility != "" && !validVisibility(body.Visibility) {
 		fail(w, r, http.StatusUnprocessableEntity, "invalid visibility")
 		return
 	}

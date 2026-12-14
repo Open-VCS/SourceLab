@@ -116,4 +116,15 @@ func TestPublicVisibilityPolicyRechecksBeforePublishingNativeProvision(t *testin
 	if published != 0 || receipt != 1 {
 		t.Fatalf("published=%d retained receipts=%d", published, receipt)
 	}
+	var visibility string
+	if err := db.QueryRow("SELECT visibility FROM repository_creations WHERE slug='in-flight-public'").Scan(&visibility); err != nil || visibility != "public" {
+		t.Fatalf("interrupted creation did not pin visibility: %q %v", visibility, err)
+	}
+	if _, err := db.Exec("UPDATE teams SET default_repository_visibility='private' WHERE id=?", seed.TeamNamespaceID); err != nil {
+		t.Fatal(err)
+	}
+	result = request(t, mux, "POST", "/api/v1/projects/"+seed.ProjectID+"/repos", seed.OwnerID, map[string]string{"slug": "in-flight-public"})
+	if result.Code != 403 || !strings.Contains(result.Body.String(), "only instance administrators") || len(cli.calls) != 1 {
+		t.Fatalf("omitted retry ignored its pinned visibility: %d %s calls %v", result.Code, result.Body, cli.calls)
+	}
 }

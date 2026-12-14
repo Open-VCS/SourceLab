@@ -267,6 +267,7 @@ type repositoryDestination struct {
 	TeamName               string `json:"team_name"`
 	TeamSlug               string `json:"team_slug"`
 	PersonalDefault        bool   `json:"personal_default"`
+	DefaultVisibility      string `json:"default_visibility"`
 	GoverningAccessGroupID string `json:"governing_access_group_id,omitempty"`
 	GoverningTeamName      string `json:"governing_access_group_name,omitempty"`
 }
@@ -302,9 +303,22 @@ func (s *server) listRepositoryDestinations(w http.ResponseWriter, r *http.Reque
 	out := make([]repositoryDestination, 0)
 	hasProjects := false
 	defaultOrgSlug := accountnamespace.DefaultNamespaceSlug(callerID)
-	add := func(p project, org teamNamespace, d teamcreation.Destination) {
+	instanceDefault := instance.DefaultSettings().DefaultRepositoryVisibility
+	if storage, ok := s.store.(*sqlStore); ok {
+		if s.configuration == nil {
+			instanceDefault = instance.DefaultRepositoryVisibility(ctx, storage.orm)
+		} else {
+			settings, err := instance.Policy(ctx, storage.orm, s.configuration)
+			if err != nil {
+				writeInternal(w, err)
+				return
+			}
+			instanceDefault = settings.DefaultRepositoryVisibility
+		}
+	}
+	add := func(p project, org teamNamespace, d teamcreation.Destination, defaultVisibility string) {
 		out = append(out, repositoryDestination{projectResponse: p.response(), TeamName: org.Name, TeamSlug: org.Slug, PersonalDefault: org.Slug == defaultOrgSlug && p.Slug == "default",
-			GoverningAccessGroupID: d.AccessGroupID, GoverningTeamName: d.AccessGroupName})
+			GoverningAccessGroupID: d.AccessGroupID, GoverningTeamName: d.AccessGroupName, DefaultVisibility: defaultVisibility})
 	}
 	for _, m := range memberships {
 		canCreate := repositoryacl.MembershipAllows(string(m.Role), repositoryacl.ManageProject)
@@ -329,6 +343,7 @@ func (s *server) listRepositoryDestinations(w http.ResponseWriter, r *http.Reque
 		}
 		hasProjects = true
 		var org *teamNamespace
+		defaultVisibility := instanceDefault
 		for _, p := range projects {
 			d, governed := scoped[p.ID]
 			if (governed && !d.Allowed) || (!governed && !canCreate) {
@@ -340,8 +355,15 @@ func (s *server) listRepositoryDestinations(w http.ResponseWriter, r *http.Reque
 					writeInternal(w, err)
 					return
 				}
+				if storage, ok := s.store.(*sqlStore); ok {
+					defaultVisibility, err = teamcreation.ResolveRepositoryVisibility(storage.orm.WithContext(ctx), org.ID, instanceDefault)
+					if err != nil {
+						writeInternal(w, err)
+						return
+					}
+				}
 			}
-			add(p, *org, d)
+			add(p, *org, d, defaultVisibility)
 		}
 	}
 	// Preserve the existing first-time setup when no project exists.
@@ -351,7 +373,7 @@ func (s *server) listRepositoryDestinations(w http.ResponseWriter, r *http.Reque
 			writeInternal(w, err)
 			return
 		}
-		add(p, org, teamcreation.Destination{})
+		add(p, org, teamcreation.Destination{}, instanceDefault)
 	}
 	writeJSON(w, http.StatusOK, out)
 }
