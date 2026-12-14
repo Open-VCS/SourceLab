@@ -11,8 +11,11 @@ import (
 // It does not authorize assigning those accounts to review.
 type CodeOwnerMatcher func(ctx context.Context, user, repository, base, head string) ([]string, bool, error)
 
-func RegisterCodeOwnerSuggestions(mux *http.ServeMux, db *sql.DB, userID func(*http.Request) (string, error), match CodeOwnerMatcher, authError func(http.ResponseWriter, error)) {
+func RegisterCodeOwnerSuggestions(mux *http.ServeMux, db *sql.DB, userID func(*http.Request) (string, error), match CodeOwnerMatcher, authError func(http.ResponseWriter, error), prepared ...PreparedCodeOwnerMatcher) {
 	h := handler{db: db, userID: userID, writeAuthError: authError}
+	if len(prepared) > 0 && prepared[0] != nil {
+		registerPreparedOwnerApproval(mux, h, prepared[0])
+	}
 	mux.HandleFunc("GET /api/v1/user/work/pulls/{id}/people/code-owner-suggestions", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "private, no-store")
 		user := h.signedIn(w, r)

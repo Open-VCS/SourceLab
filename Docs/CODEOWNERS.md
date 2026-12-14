@@ -26,3 +26,21 @@ Use the existing reviewer picker and **Save** to make an explicit request.
 The match is bounded to a 64 KiB rules file, 256 rules, 2,048 changed paths,
 512 KiB of changed path text, and 30 distinct matched names. SourceLab reports unavailable data when a
 limit is exceeded or Lore cannot prove the pinned comparison.
+
+## Require approvals
+
+Repository administrators can opt in under **Settings → Pull requests**.
+SourceLab requires a current non-author reviewer to approve the exact source
+revision for each applicable last-match owner set. One eligible owner in a rule
+is enough for that rule; separate rules may require different reviewers.
+Matching evidence comes from the pinned target file. A missing or unreadable
+file, unverifiable comparison, or applicable rule with no eligible owner
+blocks the merge. A verified file with no applicable rules does not.
+
+The rule applies to SourceLab direct and queued merges without changing native
+Lore pushes. If a direct merge is already prepared and requires a new owner
+approval, a Code Owner who still has permission to review can use **Approve
+prepared merge as Code Owner**. This checks live source and target revisions
+and records only an approval for the exact candidate and source pin, without
+editing the candidate, changing a branch, publishing drafts or reopening a
+discussion.

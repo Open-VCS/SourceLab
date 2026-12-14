@@ -31,6 +31,7 @@ type pullSettings struct {
 	MergeDiscussionPolicy              *mergeRequirementPolicy `json:"merge_discussion_policy,omitempty" gorm:"-"`
 	MinimumApprovals                   int                     `json:"minimum_approvals" gorm:"column:minimum_pull_approvals"`
 	MergeMessageTemplate               string                  `json:"merge_message_template" gorm:"column:merge_message_template"`
+	RequireCodeOwnerApproval           bool                    `json:"require_code_owner_approval"`
 }
 
 type approvalPolicy struct {
@@ -56,7 +57,7 @@ func (s *Server) readPullSettings(ctx context.Context, repoID string) (pullSetti
 		TeamHeadRevision         bool
 		TeamResolvedMergeThreads bool
 	}
-	res := s.orm.WithContext(ctx).Raw(`SELECT r.pulls_enabled, r.invalidate_approvals_on_source_refresh, r.minimum_pull_approvals,
+	res := s.orm.WithContext(ctx).Raw(`SELECT r.pulls_enabled, r.invalidate_approvals_on_source_refresh, r.minimum_pull_approvals, r.require_code_owner_approval,
 		COALESCE(r.merge_message_template, '') AS merge_message_template, COALESCE(o.minimum_web_merge_approvals, 0) AS team_namespace, `+mergeHeadRevisionColumns+` `+mergeHeadRevisionScopes, repoID).Scan(&row)
 	settings := row.Settings
 	instance := s.instanceApprovalFloor()
@@ -97,6 +98,7 @@ func (s *Server) patchPullSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	var body struct {
 		RequireResolvedMergeThreads        *bool     `json:"require_resolved_merge_threads"`
+		RequireCodeOwnerApproval           *bool     `json:"require_code_owner_approval"`
 		RequiredCheckContexts              *[]string `json:"required_check_contexts"`
 		PullsEnabled                       *bool     `json:"pulls_enabled"`
 		InvalidateApprovalsOnSourceRefresh *bool     `json:"invalidate_approvals_on_source_refresh"`
@@ -111,6 +113,9 @@ func (s *Server) patchPullSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	updates := make(map[string]any)
+	if body.RequireCodeOwnerApproval != nil {
+		updates["require_code_owner_approval"] = *body.RequireCodeOwnerApproval
+	}
 	if body.PullsEnabled != nil {
 		updates["pulls_enabled"] = *body.PullsEnabled
 	}

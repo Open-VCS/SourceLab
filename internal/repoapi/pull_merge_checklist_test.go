@@ -33,7 +33,7 @@ func readChecklist(t *testing.T, mux *http.ServeMux, actor, path string, expecte
 func checklistStatus(t *testing.T, response *httptest.ResponseRecorder, want map[string]string) pullMergeResponse {
 	t.Helper()
 	got := decode[pullMergeResponse](t, response)
-	if len(got.Checks) != 9 {
+	if len(got.Checks) != 10 {
 		t.Fatalf("incomplete checklist: %+v", got)
 	}
 	for key, itemStatus := range want {

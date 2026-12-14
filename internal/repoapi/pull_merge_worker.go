@@ -154,6 +154,11 @@ func (s *Server) prepareQueuedMerge(ctx context.Context, j mergejob.Job) error {
 	if err != nil || !s.queuedNativePins(ctx, j, dir) {
 		return s.stopMergeBeforePublish(ctx, j, "changed")
 	}
+	ownerProof, ownerCheck := s.inspectQueuedCodeOwners(ctx, j, pull, dir)
+	if ownerCheck.Status != checkPassed {
+		return s.stopMergeBeforePublish(ctx, j, "changed")
+	}
+
 	jobRoot := s.queuedWorkspace(j.ID)
 	if !mergeScratchAvailable || !isUUID(j.ID) {
 		return s.stopMergeBeforePublish(ctx, j, "capacity")
@@ -185,7 +190,7 @@ func (s *Server) prepareQueuedMerge(ctx context.Context, j mergejob.Job) error {
 	defer done()
 	// Final admission is one DB transaction. The native push is initiated
 	// immediately after commit with the separately fenced native credential.
-	if err = s.admitQueuedPublish(ctx, j, revision); err != nil {
+	if err = s.admitQueuedPublish(ctx, j, revision, ownerProof); err != nil {
 		// A commit error can conceal a committed transaction. Do not
 		// attempt native publication; a committed receipt is read-back only.
 		if errors.Is(err, errMergeJobConflict) {
@@ -212,11 +217,17 @@ func (s *Server) prepareQueuedMerge(ctx context.Context, j mergejob.Job) error {
 	return s.reconcileQueuedMerge(ctx, j)
 }
 
-func (s *Server) admitQueuedPublish(ctx context.Context, j mergejob.Job, revision string) error {
+func (s *Server) admitQueuedPublish(ctx context.Context, j mergejob.Job, revision string, evidence ...codeOwnerEvidence) error {
+	var proof codeOwnerEvidence
+	if len(evidence) != 0 {
+		proof = evidence[0]
+	}
+	ownerSQL, ownerArgs := proof.condition()
 	return s.orm.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		args := append([]any{revision}, s.queuedPolicyArgs(j)...)
+		args = append(args, ownerArgs...)
 		args = append(args, j.ID, j.Lease, time.Now().Unix())
-		pin := tx.Exec("UPDATE pull_requests SET merge_revision=? WHERE "+eligibleQueuedPull+" AND COALESCE(merge_revision,'')='' AND "+queuedLivePolicies+
+		pin := tx.Exec("UPDATE pull_requests SET merge_revision=? WHERE "+eligibleQueuedPull+" AND COALESCE(merge_revision,'')='' AND "+queuedLivePolicies+" AND "+ownerSQL+
 			" AND EXISTS (SELECT 1 FROM web_merge_jobs w WHERE w.pull_id=pull_requests.id AND w.id=? AND w.lease=? AND w.state='preparing' AND w.next_at>?)", args...)
 		if pin.Error != nil {
 			return pin.Error

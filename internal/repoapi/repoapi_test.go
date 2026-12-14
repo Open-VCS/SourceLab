@@ -62,6 +62,7 @@ func newTestDB(t *testing.T) *sql.DB {
 		`CREATE TABLE access_group_repositories (access_group_id TEXT, repository_id TEXT, generation INTEGER)`,
 		`CREATE TABLE projects (id TEXT PRIMARY KEY, team_id TEXT NOT NULL, slug TEXT NOT NULL, name TEXT NOT NULL, created_at TEXT NOT NULL)`,
 		`CREATE TABLE repositories (
+			require_code_owner_approval BOOLEAN NOT NULL DEFAULT FALSE,
 			id TEXT PRIMARY KEY, project_id TEXT NOT NULL, storage_id TEXT NOT NULL UNIQUE,
 			owner_id TEXT NOT NULL, slug TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', website TEXT NOT NULL DEFAULT '', topics_data TEXT NOT NULL DEFAULT '',
 			visibility TEXT NOT NULL, archived INTEGER NOT NULL DEFAULT 0, access_group_grant_generation INTEGER NOT NULL DEFAULT 0,

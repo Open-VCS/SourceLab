@@ -51,12 +51,15 @@ describe('repository pull request settings', () => {
       merge_head_revision_policy: { instance: false, team: true, effective: true },
       require_resolved_merge_threads: false,
       merge_discussion_policy: { instance: true, team: false, effective: true },
+      require_code_owner_approval: true,
     };
     mockResponse(required);
     await expect(fetchPullSettings(id)).resolves.toEqual(required);
     mockResponse({ ...required, merge_head_revision_policy: { ...required.merge_head_revision_policy, effective: 'true' } });
     await expect(fetchPullSettings(id)).rejects.toThrow();
     mockResponse({ ...required, merge_discussion_policy: { ...required.merge_discussion_policy, effective: 'true' } });
+    await expect(fetchPullSettings(id)).rejects.toThrow();
+    mockResponse({ ...required, require_code_owner_approval: 'true' });
     await expect(fetchPullSettings(id)).rejects.toThrow();
     mockResponse({ ...payload, required_check_contexts: Array(21).fill('ci/build') });
     await expect(fetchPullSettings(id)).rejects.toThrow();

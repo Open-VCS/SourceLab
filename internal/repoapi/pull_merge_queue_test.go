@@ -26,6 +26,7 @@ func TestQueuedMergeFencesCancellationAndLatePolicyChanges(t *testing.T) {
 		{"late Team required CI", "INSERT INTO team_required_revision_checks (team_id,status_context) VALUES (?,'ci/exact')", false},
 		{"late instance required CI", "", false},
 		{"late unresolved discussion", "", false},
+		{"late Code Owner policy without evidence", "UPDATE repositories SET require_code_owner_approval=TRUE WHERE id=?", false},
 		{"late required CI", "INSERT INTO required_revision_checks (repository_id,status_context) VALUES (?,'ci/exact')", false},
 		{"actor suspended", "UPDATE users SET suspended=TRUE WHERE id=?", false},
 		{"draft", "UPDATE pull_requests SET draft=TRUE WHERE id=?", false},

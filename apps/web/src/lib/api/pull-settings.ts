@@ -14,6 +14,7 @@ const pullSettingsSchema = z.object({
   merge_head_revision_policy: mergeRequirement.optional(),
   require_resolved_merge_threads: z.boolean().default(false),
   merge_discussion_policy: mergeRequirement.optional(),
+  require_code_owner_approval: z.boolean().optional(),
   minimum_approvals: approvalMinimum,
   approval_policy: z.object({
     instance: approvalMinimum,

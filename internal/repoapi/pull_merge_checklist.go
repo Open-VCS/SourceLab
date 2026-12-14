@@ -149,7 +149,12 @@ func (s *Server) inspectMergeChecklist(ctx context.Context, user string, repo *r
 			status = blockedMerge(external.Detail)
 		}
 	}
-	status.Checks = []mergeChecklistItem{pullCheck, sourceCheck, targetCheck, approvals, changeRequests, discussions, external, previous, conflicts}
+
+	owners := summary.codeOwnerCheck
+	if owners.Key == "" {
+		owners = mergeCheck("code_owner_approval", checkNotChecked, "Code Owner approvals were not checked.")
+	}
+	status.Checks = []mergeChecklistItem{pullCheck, sourceCheck, targetCheck, approvals, changeRequests, discussions, external, owners, previous, conflicts}
 	return status
 }
 

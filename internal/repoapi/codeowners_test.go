@@ -151,15 +151,20 @@ func TestCodeOwnersSuggestionsRejectStaleOrUnavailableResults(t *testing.T) {
 
 func checkCodeOwnersBrowser(t *testing.T, mux *http.ServeMux, actor, pull string) {
 	t.Helper()
-	script, root := os.Getenv("SOURCELAB_TEST_CODEOWNERS_BROWSER"), os.Getenv("SOURCELAB_TEST_CODEOWNERS_WEB_ROOT")
+	runOwnerBrowser(t, mux, actor, "owner", pull, os.Getenv("SOURCELAB_TEST_CODEOWNERS_BROWSER"))
+}
+
+func runOwnerBrowser(t *testing.T, mux *http.ServeMux, actor, username, pull, script string) bool {
+	t.Helper()
+	root := os.Getenv("SOURCELAB_TEST_CODEOWNERS_WEB_ROOT")
 	if script == "" || root == "" {
-		return
+		return false
 	}
 	t.Run("DesktopAndMobileBrowser", func(t *testing.T) {
 		mux.Handle("GET /_app/", http.FileServer(http.Dir(root)))
 		mux.HandleFunc("GET /api/v1/auth/me", func(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusOK, map[string]any{"user": map[string]string{
-				"id": actor, "username": "owner", "email": "owner@example.test",
+				"id": actor, "username": username, "email": "owner@example.test",
 			}})
 		})
 		mux.HandleFunc("GET /api/v1/instance", func(w http.ResponseWriter, _ *http.Request) {
@@ -179,4 +184,19 @@ func checkCodeOwnersBrowser(t *testing.T, mux *http.ServeMux, actor, pull string
 			t.Fatal(err)
 		}
 	})
+	return true
+}
+
+func TestMatchedCodeOwnerGroupsKeepIndependentOwnershipCoverage(t *testing.T) {
+	rules := []byte("*.go @general\n/engine/ @alice @bob\n/docs/ @carol\n/tools/ @BOB @ALICE @bob\n")
+	paths := []string{"engine/core.go", "engine/renderer.go", "docs/start.md", "tools/build", "misc/file.bin"}
+	got, err := matchedCodeOwnerGroups(rules, paths)
+	want := [][]string{{"alice", "bob"}, {"carol"}}
+	if err != nil || len(got) != len(want) || !slices.Equal(got[0], want[0]) || !slices.Equal(got[1], want[1]) {
+		t.Fatalf("owner coverage groups: %#v; want %#v: %v", got, want, err)
+	}
+	union, err := matchedCodeOwnerUsernames(rules, paths)
+	if err != nil || !slices.Equal(union, []string{"alice", "bob", "carol"}) {
+		t.Fatalf("existing advisory union changed: %#v: %v", union, err)
+	}
 }

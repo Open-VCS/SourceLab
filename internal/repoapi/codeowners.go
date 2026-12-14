@@ -30,6 +30,14 @@ var errCodeOwnersUnavailable = errors.New("unable to verify the pinned Code Owne
 // pins. Names are untrusted hints; the assignment API still resolves users
 // through its normal ACL and never creates assignments from these hints.
 func (s *Server) CodeOwnerUsernames(parent context.Context, user, repository, base, head string) ([]string, bool, error) {
+	groups, present, err := s.codeOwnerGroups(parent, user, repository, base, head)
+	if err != nil {
+		return nil, present, err
+	}
+	return codeOwnerNameUnion(groups), present, nil
+}
+
+func (s *Server) codeOwnerGroups(parent context.Context, user, repository, base, head string) ([][]string, bool, error) {
 	if user == "" || !isUUID(repository) || !fullMergeHash(base, 64) || !fullMergeHash(head, 64) || base == head {
 		return nil, false, errCodeOwnersUnavailable
 	}
@@ -50,15 +58,22 @@ func (s *Server) CodeOwnerUsernames(parent context.Context, user, repository, ba
 		}
 		return events, err
 	}
+	return readCodeOwnerGroups(*repo.LoreRepositoryID, base, head, run, func() (*loreFileRead, error) {
+		return s.fetchFileTemp(ctx, workspace, user, codeOwnersFilename, base)
+	})
+}
+
+func readCodeOwnerGroups(nativeID, base, head string, run func(...string) ([]loreEvent, error), fetch func() (*loreFileRead, error)) ([][]string, bool, error) {
+
 	events, err := run("repository", "dump", "--revision", base, "--max-depth=1")
 	if err != nil {
 		return nil, false, errCodeOwnersUnavailable
 	}
-	size, present, err := codeOwnersRootFile(events, *repo.LoreRepositoryID, base)
+	size, present, err := codeOwnersRootFile(events, nativeID, base)
 	if err != nil || !present {
 		return nil, present, err
 	}
-	file, err := s.fetchFileTemp(ctx, workspace, user, codeOwnersFilename, base)
+	file, err := fetch()
 	if err != nil {
 		return nil, true, errCodeOwnersUnavailable
 	}
@@ -75,8 +90,8 @@ func (s *Server) CodeOwnerUsernames(parent context.Context, user, repository, ba
 	if err != nil {
 		return nil, true, err
 	}
-	names, err := matchedCodeOwnerUsernames(data, paths)
-	return names, true, err
+	groups, err := matchedCodeOwnerGroups(data, paths)
+	return groups, true, err
 }
 
 // The complete base root metadata stream distinguishes a missing CODEOWNERS
@@ -179,6 +194,27 @@ func codeOwnerChangedPaths(events []loreEvent) ([]string, error) {
 }
 
 func matchedCodeOwnerUsernames(contents []byte, paths []string) ([]string, error) {
+	groups, err := matchedCodeOwnerGroups(contents, paths)
+	if err != nil {
+		return nil, err
+	}
+	return codeOwnerNameUnion(groups), nil
+}
+
+func codeOwnerNameUnion(groups [][]string) []string {
+	names := map[string]struct{}{}
+	for _, group := range groups {
+		for _, name := range group {
+			names[name] = struct{}{}
+		}
+	}
+	return slices.Sorted(maps.Keys(names))
+}
+
+// A matched rule's owners are alternatives for that path. Distinct sets must
+// not be collapsed into one union when evaluating coverage. Equivalent owner
+// sets coalesce regardless of rule order or username casing.
+func matchedCodeOwnerGroups(contents []byte, paths []string) ([][]string, error) {
 	if len(contents) > maxCodeOwnersBytes || !utf8.Valid(contents) || bytes.IndexByte(contents, 0) >= 0 {
 		return nil, errCodeOwnersUnavailable
 	}
@@ -189,20 +225,30 @@ func matchedCodeOwnerUsernames(contents []byte, paths []string) ([]string, error
 		return nil, errCodeOwnersUnavailable
 	}
 	names := map[string]struct{}{}
+	groups := map[string][]string{}
 	for _, path := range paths {
 		rule, err := rules.Match(path)
 		if err != nil {
 			return nil, errCodeOwnersUnavailable
 		}
-		if rule == nil {
+		if rule == nil || len(rule.Owners) == 0 {
 			continue
 		}
+		unique := map[string]struct{}{}
 		for _, owner := range rule.Owners {
-			names[strings.ToLower(owner.Value)] = struct{}{}
+			name := strings.ToLower(owner.Value)
+			unique[name] = struct{}{}
+			names[name] = struct{}{}
 			if len(names) > maxCodeOwnerCandidates {
 				return nil, errCodeOwnersUnavailable
 			}
 		}
+		group := slices.Sorted(maps.Keys(unique))
+		groups[strings.Join(group, "\x00")] = group
 	}
-	return slices.Sorted(maps.Keys(names)), nil
+	out := make([][]string, 0, len(groups))
+	for _, key := range slices.Sorted(maps.Keys(groups)) {
+		out = append(out, groups[key])
+	}
+	return out, nil
 }
