@@ -4502,7 +4502,7 @@ const openAPISpecJSON = `{
       "post": {
         "tags": ["repositories"],
         "summary": "Provision a native companion and its initial Home.md",
-        "description": "A repository administrator can publish the first Markdown page. The wiki appears only after verifying the exact native identity and revision. Retry an interrupted request with the original Markdown.",
+        "description": "A repository administrator can publish the first Markdown page when instance repository creation policy permits it. The wiki appears only after verifying the exact native identity and revision. Retry an interrupted request with the original Markdown once creation is permitted.",
         "operationId": "createWikiHome",
         "parameters": [
           {"name":"repo_id","in":"path","required":true,"schema":{"type":"string","format":"uuid"}},
@@ -4513,7 +4513,7 @@ const openAPISpecJSON = `{
           "201":{"description":"Verified Home.md path, revision and configured native clone URL."},
           "400":{"description":"Malformed request."},
           "401":{"description":"Authentication required."},
-          "403":{"description":"Repository administration and CSRF proof required."},
+          "403":{"description":"Repository administration, instance permission to create repositories, and CSRF proof required."},
           "404":{"description":"Native wiki provisioning or repository is unavailable."},
           "409":{"description":"Repository state, existing wiki, or a conflicting reservation."},
           "422":{"description":"Empty or oversized Markdown."}
