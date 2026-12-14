@@ -154,6 +154,7 @@ func TestOfficialRemotePlainPushRejectsMovedMergeTarget(t *testing.T) {
 }
 
 func TestOfficialRemoteWebMergeRecordsNativeResult(t *testing.T) {
+	t.Setenv("SOURCELAB_REQUIRE_RESOLVED_MERGE_THREADS", "")
 	t.Setenv("SOURCELAB_REQUIRED_WEB_MERGE_CHECKS", "")
 	f := newNativeMergeTrial(t)
 	db, err := store.Open(t.Context(), "sqlite:"+filepath.Join(t.TempDir(), "merge.db"))
@@ -178,6 +179,7 @@ func TestOfficialRemoteWebMergeRecordsNativeResult(t *testing.T) {
 	}
 	RegisterWithOptions(mux, db, testUserID, probe, Options{Configuration: manager, Root: f.root, RemoteBaseURL: strings.TrimSuffix(f.remoteURL, "/owner/native-merge")})
 	workqueue.RegisterManaged(mux, db, testUserID, true)
+	workqueue.RegisterReviewThreads(mux, db, testUserID, nil, nil)
 	t.Setenv("HOME", f.home)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(f.home, ".config"))
 	t.Setenv("XDG_DATA_HOME", filepath.Join(f.home, ".local", "share"))
@@ -255,6 +257,36 @@ func TestOfficialRemoteWebMergeRecordsNativeResult(t *testing.T) {
 	}
 	if check := request(t, mux, http.MethodGet, endpoint, seed.OwnerID, nil); check.Code != http.StatusOK || decode[pullMergeResponse](t, check).State != "ready" {
 		t.Fatalf("approved readiness: %d %s", check.Code, check.Body)
+	}
+	earlyThread := uuid.NewString()
+	if _, err := db.Exec(`INSERT INTO pull_review_threads (id,pull_id,author_id,body,base,head,file_path,side,start_line,end_line,occurred_at)
+VALUES (?,?,?,'Please resolve before merging',?,?,'src.txt','head',1,1,?)`, earlyThread, id, seed.OwnerID, target.Latest, source.Latest, nowTimestamp()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec("UPDATE teams SET require_resolved_merge_threads=TRUE WHERE id=?", seed.TeamNamespaceID); err != nil {
+		t.Fatal(err)
+	}
+	reset := request(t, mux, http.MethodPatch, settingsPath, seed.OwnerID, map[string]bool{"require_resolved_merge_threads": false})
+	settings := decode[pullSettings](t, reset)
+	if reset.Code != http.StatusOK || settings.RequireResolvedMergeThreads || settings.MergeDiscussionPolicy == nil ||
+		*settings.MergeDiscussionPolicy != (mergeRequirementPolicy{TeamNamespace: true, Effective: true}) {
+		t.Fatalf("repository reset bypassed inherited discussion policy: %d %s", reset.Code, reset.Body)
+	}
+	for _, method := range []string{http.MethodGet, http.MethodPost} {
+		rec := request(t, mux, method, endpoint, seed.OwnerID, nil)
+		want := http.StatusOK
+		if method == http.MethodPost {
+			want = http.StatusConflict
+		}
+		if rec.Code != want || decode[pullMergeResponse](t, rec).Reason != unresolvedMergeDiscussionDetail {
+			t.Fatalf("%s bypassed unresolved discussion: %d %s", method, rec.Code, rec.Body)
+		}
+	}
+	if rec := request(t, mux, http.MethodPatch, "/api/v1/user/work/pulls/"+id+"/review-threads/"+earlyThread, seed.OwnerID, map[string]bool{"resolved": true}); rec.Code != http.StatusOK {
+		t.Fatalf("resolve discussion before reservation: %d %s", rec.Code, rec.Body)
+	}
+	if _, err := db.Exec("UPDATE teams SET require_resolved_merge_threads=FALSE WHERE id=?", seed.TeamNamespaceID); err != nil {
+		t.Fatal(err)
 	}
 	draftEndpoint := "/api/v1/user/work/pulls/" + id + "/draft"
 	if rec := request(t, mux, http.MethodPatch, draftEndpoint, seed.OwnerID, map[string]bool{"draft": true}); rec.Code != http.StatusNoContent {
@@ -432,6 +464,35 @@ func TestOfficialRemoteWebMergeRecordsNativeResult(t *testing.T) {
 			t.Fatal("did not simulate late inherited check before final authorization")
 		}
 		inherited.remove()
+	}
+
+	// A thread published while policy was off must block a prepared merge if
+	// the team enforces resolution before the final publication check.
+	thread := uuid.NewString()
+	if _, err := db.Exec(`INSERT INTO pull_review_threads (id,pull_id,author_id,body,base,head,file_path,side,start_line,end_line,occurred_at)
+VALUES (?,?,?,'Unresolved discussion',?,?,'src.txt','head',1,1,?)`, thread, id, seed.OwnerID, target.Latest, source.Latest, nowTimestamp()); err != nil {
+		t.Fatal(err)
+	}
+	remainingBranchReads = 3
+	probe.beforePushAuthorization = func() {
+		remainingBranchReads--
+		if remainingBranchReads == 0 {
+			probe.beforePushAuthorization = nil
+			if _, err := db.Exec("UPDATE teams SET require_resolved_merge_threads=TRUE WHERE id=?", seed.TeamNamespaceID); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	assertBlocked(unresolvedMergeDiscussionDetail)
+	if remainingBranchReads != 0 {
+		t.Fatal("did not simulate late discussion policy")
+	}
+	threadURL := "/api/v1/user/work/pulls/" + id + "/review-threads/" + thread
+	if rec := request(t, mux, http.MethodPatch, threadURL, seed.OwnerID, map[string]bool{"resolved": true}); rec.Code != http.StatusOK {
+		t.Fatalf("resolve discussion on prepared candidate: %d %s", rec.Code, rec.Body)
+	}
+	if rec := request(t, mux, http.MethodPatch, threadURL, seed.OwnerID, map[string]bool{"resolved": false}); rec.Code != http.StatusConflict {
+		t.Fatalf("reopen during reservation: %d %s", rec.Code, rec.Body)
 	}
 
 	// The old reviewed pin is rejected even with the policy off. Switching

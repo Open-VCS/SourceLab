@@ -32,6 +32,10 @@ func samePullSettings(got, want pullSettings) bool {
 		return false
 	}
 	got.MergeHeadRevisionPolicy = nil
+	if got.MergeDiscussionPolicy == nil || got.MergeDiscussionPolicy.Effective != want.RequireResolvedMergeThreads {
+		return false
+	}
+	got.MergeDiscussionPolicy = nil
 	if got.RequiredCheckPolicy == nil || !slices.Equal(got.RequiredCheckPolicy.Effective, want.RequiredCheckContexts) {
 		return false
 	}
@@ -47,7 +51,7 @@ func TestPullSettingsPersistenceAndPermissions(t *testing.T) {
 	seed := seedBase(t, db)
 	repoID, _ := insertActiveRepository(t, db, seed, "public")
 	otherID, _ := insertActiveRepository(t, db, seed, "private")
-	for _, column := range []string{"minimum_pull_approvals", "merge_message_template", "invalidate_approvals_on_source_refresh", "require_merge_head_revision"} {
+	for _, column := range []string{"minimum_pull_approvals", "merge_message_template", "invalidate_approvals_on_source_refresh", "require_merge_head_revision", "require_resolved_merge_threads"} {
 		if _, err := db.Exec("ALTER TABLE repositories DROP COLUMN " + column); err != nil {
 			t.Fatal(err)
 		}

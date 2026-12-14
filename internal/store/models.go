@@ -73,13 +73,14 @@ type sessionModel struct {
 func (sessionModel) TableName() string { return "sessions" }
 
 type teamNamespaceModel struct {
-	RequireMergeHeadRevision bool   `gorm:"not null;default:false"`
-	MinimumWebMergeApprovals int    `gorm:"not null;default:0"`
-	ProfilePublic            bool   `gorm:"column:profile_public;not null;default:false"`
-	ID                       string `gorm:"column:id;type:varchar(36);not null;primaryKey"`
-	Slug                     string `gorm:"column:slug;type:varchar(255);not null;uniqueIndex:idx_teams_slug"`
-	Name                     string `gorm:"column:name;type:varchar(255);not null"`
-	CreatedAt                string `gorm:"column:created_at;type:varchar(64);not null"`
+	RequireMergeHeadRevision    bool   `gorm:"not null;default:false"`
+	RequireResolvedMergeThreads bool   `gorm:"not null;default:false"`
+	MinimumWebMergeApprovals    int    `gorm:"not null;default:0"`
+	ProfilePublic               bool   `gorm:"column:profile_public;not null;default:false"`
+	ID                          string `gorm:"column:id;type:varchar(36);not null;primaryKey"`
+	Slug                        string `gorm:"column:slug;type:varchar(255);not null;uniqueIndex:idx_teams_slug"`
+	Name                        string `gorm:"column:name;type:varchar(255);not null"`
+	CreatedAt                   string `gorm:"column:created_at;type:varchar(64);not null"`
 }
 
 func (teamNamespaceModel) TableName() string { return "teams" }
@@ -136,9 +137,10 @@ type repositoryModel struct {
 	AccessGroupGrantGeneration int64 `gorm:"column:access_group_grant_generation;not null;default:0"`
 
 	// Web merge policy is optional and applies to this repository only.
-	RequireMergeHeadRevision bool    `gorm:"not null;default:false"`
-	MinimumPullApprovals     int     `gorm:"column:minimum_pull_approvals;not null;default:0"`
-	MergeMessageTemplate     *string `gorm:"column:merge_message_template;type:text"`
+	RequireMergeHeadRevision    bool    `gorm:"not null;default:false"`
+	RequireResolvedMergeThreads bool    `gorm:"not null;default:false"`
+	MinimumPullApprovals        int     `gorm:"column:minimum_pull_approvals;not null;default:0"`
+	MergeMessageTemplate        *string `gorm:"column:merge_message_template;type:text"`
 
 	InvalidateApprovalsOnSourceRefresh bool `gorm:"column:invalidate_approvals_on_source_refresh;type:boolean;not null;default:true"`
 

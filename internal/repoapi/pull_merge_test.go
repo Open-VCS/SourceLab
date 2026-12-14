@@ -110,7 +110,7 @@ func TestRequireMergeHeadRevisionLiveAPI(t *testing.T) {
 	assert(seed.OwnerID, nil, http.StatusPreconditionRequired, "this team requires head_revision")
 	rec := set(http.MethodPatch, settingsPath, seed.OwnerID, false, http.StatusOK)
 	if settings := decode[pullSettings](t, rec); settings.RequireMergeHeadRevision ||
-		settings.MergeHeadRevisionPolicy == nil || *settings.MergeHeadRevisionPolicy != (mergeHeadRevisionPolicy{TeamNamespace: true, Effective: true}) {
+		settings.MergeHeadRevisionPolicy == nil || *settings.MergeHeadRevisionPolicy != (mergeRequirementPolicy{TeamNamespace: true, Effective: true}) {
 		t.Fatalf("unexpected inherited policy: %+v", settings.MergeHeadRevisionPolicy)
 	}
 	set(http.MethodPatch, settingsPath, seed.OwnerID, true, http.StatusOK)

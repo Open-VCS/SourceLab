@@ -5,15 +5,15 @@ import { requestJson } from './request';
 
 const approvalMinimum = z.number().int().min(0).max(20);
 
+const mergeRequirement = z.object({ instance: z.boolean(), team: z.boolean(), effective: z.boolean() });
+
 const pullSettingsSchema = z.object({
   pulls_enabled: z.boolean(),
   invalidate_approvals_on_source_refresh: z.boolean().default(true),
   require_merge_head_revision: z.boolean().default(false),
-  merge_head_revision_policy: z.object({
-    instance: z.boolean(),
-    team: z.boolean(),
-    effective: z.boolean(),
-  }).optional(),
+  merge_head_revision_policy: mergeRequirement.optional(),
+  require_resolved_merge_threads: z.boolean().default(false),
+  merge_discussion_policy: mergeRequirement.optional(),
   minimum_approvals: approvalMinimum,
   approval_policy: z.object({
     instance: approvalMinimum,
@@ -39,7 +39,7 @@ export const fetchPullSettings = async (
 ): Promise<PullSettings> =>
   pullSettingsSchema.parse(await requestJson(path(repositoryId)));
 
-export type PullSettingsChanges = Partial<Omit<PullSettings, 'approval_policy' | 'merge_head_revision_policy' | 'required_check_policy'>>;
+export type PullSettingsChanges = Partial<Omit<PullSettings, 'approval_policy' | 'merge_head_revision_policy' | 'merge_discussion_policy' | 'required_check_policy'>>;
 
 export const savePullSettings = async (
   repositoryId: string,
@@ -61,6 +61,9 @@ const teamGovernanceSchema = z.object({
   instance_required_check_contexts: z.array(z.string()).max(20).default([]),
   effective_required_check_contexts: z.array(z.string()).max(40).default([]),
   require_merge_head_revision: z.boolean().default(false),
+  require_resolved_merge_threads: z.boolean().default(false),
+  instance_requires_resolved_merge_threads: z.boolean().default(false),
+  effective_requires_resolved_merge_threads: z.boolean().default(false),
   instance_requires_merge_head_revision: z.boolean().default(false),
   effective_requires_merge_head_revision: z.boolean().default(false),
 });
@@ -73,7 +76,7 @@ const teamPath = (id: string): string =>
 export const fetchTeamMergeGovernance = async (id: string): Promise<TeamMergeGovernance> =>
   teamGovernanceSchema.parse(await requestJson(teamPath(id)));
 
-export const saveTeamMergeGovernance = async (id: string, changes: Partial<Pick<TeamMergeGovernance, 'minimum_approvals' | 'require_merge_head_revision' | 'required_check_contexts'>>): Promise<TeamMergeGovernance> =>
+export const saveTeamMergeGovernance = async (id: string, changes: Partial<Pick<TeamMergeGovernance, 'minimum_approvals' | 'require_merge_head_revision' | 'require_resolved_merge_threads' | 'required_check_contexts'>>): Promise<TeamMergeGovernance> =>
   teamGovernanceSchema.parse(await requestJson(teamPath(id), {
     method: 'PUT',
     headers: mutationHeaders(),
