@@ -321,6 +321,7 @@ func TestMirrorFailureReportsSafeStage(t *testing.T) {
 		{name: "local", local: errors.New("do not expose local error"), want: "local_read_failed"},
 		{name: "remote", remote: errors.New("do not expose remote error"), want: "remote_read_failed"},
 		{name: "Git DNS", remote: mirrorbridge.ErrGitDNS, want: "git_dns_failed"},
+		{name: "Git LFS DNS", remote: mirrorbridge.ErrLFSDNS, want: "lfs_dns_failed"},
 		{name: "LFS", remote: mirrorbridge.ErrLFSOrigin, want: "lfs_origin_required"},
 		{name: "prepare failed", publish: errors.Join(ErrLocalCandidateFailed, errors.New("private fixture path")), want: "local_publish_candidate_failed"},
 		{name: "candidate pin", publish: errors.Join(ErrLocalCandidateFailed, mirrorbridge.ErrLoreCandidatePinned, errors.New("private fixture path")), want: "local_publish_candidate_pin_failed"},

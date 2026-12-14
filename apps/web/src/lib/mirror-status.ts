@@ -47,6 +47,7 @@ const mirrorStatuses: Record<string, string> = {
   lfs_origin_required: 'Git LFS storage origin is not configured on the destination',
   lfs_tracking_removed: 'Git LFS tracking changed; check .gitattributes',
   lfs_object_invalid: 'Git LFS pointer or object could not be verified',
+  lfs_dns_failed: 'SourceLab could not resolve a Git LFS host; check DNS and any additional LFS storage origins',
   lfs_transfer_failed: 'Git LFS transfer failed; check peer access and storage',
   awaiting_resolution: 'Paused for conflict review',
   destination_changed: 'Paused: destination changed',

@@ -105,7 +105,7 @@ func (l operationalLog) mirrorFailed(status string, stage mirrorbridge.LoreStage
 	// statuses get a generic value rather than leaking arbitrary text.
 	switch status {
 	case "mirror_setup_failed", "network_policy_blocked", "lfs_origin_required",
-		"lfs_tracking_removed", "lfs_object_invalid", "lfs_transfer_failed",
+		"lfs_tracking_removed", "lfs_object_invalid", "lfs_transfer_failed", "lfs_dns_failed",
 		"git_dns_failed", "git_tls_failed", "git_http_rejected", "git_https_failed",
 		"git_tree_unsupported", "local_read_failed", "local_tip_unavailable",
 		"local_checkout_failed", "local_empty_directory_conflict",

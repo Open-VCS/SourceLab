@@ -278,16 +278,23 @@ func checkLegacyManagedLiteral(p mirrorconfig.Peer) error {
 	return nil
 }
 func checkLegacyManagedDNS(ctx context.Context, p mirrorconfig.Peer) error {
+	return checkLegacyManagedDNSWithResolver(ctx, p, net.DefaultResolver.LookupNetIP)
+}
+
+func checkLegacyManagedDNSWithResolver(ctx context.Context, p mirrorconfig.Peer, resolve func(context.Context, string, string) ([]netip.Addr, error)) error {
 	if err := checkLegacyManagedLiteral(p); err != nil {
 		return err
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	for _, raw := range append([]string{p.URL}, p.LFSAllowedOrigins...) {
+	for i, raw := range append([]string{p.URL}, p.LFSAllowedOrigins...) {
 		u, _ := url.Parse(raw)
-		ips, err := net.DefaultResolver.LookupNetIP(ctx, "ip", u.Hostname())
+		ips, err := resolve(ctx, "ip", u.Hostname())
 		if err != nil || len(ips) == 0 {
 			if p.Kind == "git" {
+				if i > 0 {
+					return mirrorbridge.ErrLFSDNS
+				}
 				return mirrorbridge.ErrGitDNS
 			}
 			return errors.New("managed mirror host could not be resolved")

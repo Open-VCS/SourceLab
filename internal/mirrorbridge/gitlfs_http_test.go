@@ -9,6 +9,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -155,5 +156,22 @@ func TestHostedProviderLFSDefaultsAreBoundToExactGitBatchOrigin(t *testing.T) {
 				t.Fatalf("an unapproved storage action was not blocked: %v, %d object requests", err, objectsFetched)
 			}
 		})
+	}
+}
+
+func TestLFSReportsDNSWithoutLeakingResolverError(t *testing.T) {
+	for _, failure := range []error{ErrGitDNS, &net.DNSError{Name: "private-resolver-detail.test", Err: "resolver fixture"}} {
+		tr := &http.Transport{DialContext: func(context.Context, string, string) (net.Conn, error) {
+			return nil, failure
+		}}
+		h := lfsHTTP{client: &http.Client{Transport: tr}}
+		t.Cleanup(h.close)
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "https://storage.example.test/file?signature=fixture", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.do(req); err != ErrLFSDNS {
+			t.Fatalf("wrong or unsafe LFS diagnostic: %v", err)
+		}
 	}
 }

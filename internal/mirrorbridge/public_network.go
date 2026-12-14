@@ -93,7 +93,10 @@ func mirrorAddresses(ctx context.Context, host string, trustPrivate bool, resolv
 	defer cancel()
 	// A final dot makes this an absolute query (no DNS search suffixes).
 	addresses, err := resolve(ctx, "ip", strings.ToLower(host)+".")
-	if err != nil || len(addresses) == 0 || len(addresses) > 64 {
+	if err != nil || len(addresses) == 0 {
+		return nil, ErrGitDNS
+	}
+	if len(addresses) > 64 {
 		return nil, ErrGitRemoteTransfer
 	}
 	for i, ip := range addresses {
