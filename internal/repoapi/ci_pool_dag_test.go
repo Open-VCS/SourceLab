@@ -24,6 +24,7 @@ func TestCIPoolDAGHTTPRunsIndependentJobsAndFencesLeases(t *testing.T) {
 	}
 	f.mux.HandleFunc("POST "+CIPoolWorkerPath, f.s.dispatchCIPoolWorker)
 	f.mux.HandleFunc("GET /api/v1/repos/{repo_id}/ci-pipeline-history", f.s.listCIPoolRunHistory)
+	f.mux.HandleFunc("GET /api/v1/repos/{repo_id}/ci-pipelines/{run_id}/jobs", f.s.listCIPoolDAGJobs)
 	f.mux.HandleFunc("POST /api/v1/repos/{repo_id}/ci-pipelines/{run_id}/cancel", f.s.cancelCIPoolRun)
 	register := func(repo string) string {
 		t.Helper()
@@ -119,6 +120,18 @@ func TestCIPoolDAGHTTPRunsIndependentJobsAndFencesLeases(t *testing.T) {
 	if !strings.Contains(history, parent.ID) || strings.Contains(history, lint.ID) || strings.Contains(history, deploy.Lease) {
 		t.Fatalf("child leaked into history: %s", history)
 	}
+	jobPath := "/api/v1/repos/" + f.repoID + "/ci-pipelines/" + parent.ID + "/jobs"
+	view := f.request(t, "GET", jobPath, f.seed.OwnerID, nil, 200)
+	for _, secret := range []string{lint.Lease, build.Lease, deploy.Lease, digest, lint.ID, build.ID, deploy.ID} {
+		if strings.Contains(view, secret) {
+			t.Fatal("job status leaked internal lease, digest, or attempt id")
+		}
+	}
+	if !strings.Contains(view, `"name":"Integration","stage":1,"needs":["Build"],"state":"running"`) {
+		t.Fatalf("wrong logical job state: %s", view)
+	}
+	f.request(t, "GET", jobPath, f.seed.OutsiderID, nil, 403)
+	f.request(t, "GET", "/api/v1/repos/"+f.siblingID+"/ci-pipelines/"+parent.ID+"/jobs", f.seed.OwnerID, nil, 404)
 	cancel := f.request(t, "POST", "/api/v1/repos/"+f.repoID+"/ci-pipelines/"+parent.ID+"/cancel", f.seed.OwnerID, nil, 200)
 	if !strings.Contains(cancel, `"state":"cancelled"`) {
 		t.Fatal("incorrect cancellation view")
