@@ -13,5 +13,5 @@
   options={[{ value: 'inherit', label: 'Inherit instance default' }, { value: 'public', label: 'Public' }, { value: 'private', label: 'Private' }]}
   fetchDefault={getTeamVisibilityDefaults}
   updateDefault={updateTeamVisibilityDefaults}
-  describe={(view) => ({ instance: view.instance_visibility, effective: view.effective_visibility })}
+  formatPolicy={(view) => ({ instance: view.instance_visibility, effective: view.effective_visibility })}
 />

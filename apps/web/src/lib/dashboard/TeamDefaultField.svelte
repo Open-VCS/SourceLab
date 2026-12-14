@@ -1,6 +1,6 @@
 <script lang="ts" generics="Snapshot extends { default: string }">
   let {
-    teamId, title, description, label, noun, options, fetchDefault, updateDefault, describe,
+    teamId, title, description, label, noun, options, fetchDefault, updateDefault, formatPolicy,
   }: {
     teamId: string;
     title: string;
@@ -10,7 +10,7 @@
     options: readonly { value: Snapshot['default']; label: string }[];
     fetchDefault: (id: string) => Promise<Snapshot>;
     updateDefault: (id: string, value: Snapshot['default']) => Promise<Snapshot>;
-    describe: (snapshot: Snapshot) => { instance: string; effective: string };
+    formatPolicy: (snapshot: Snapshot) => { instance: string; effective: string };
   } = $props();
 
   let snapshot = $state<Snapshot>();
@@ -74,7 +74,7 @@
   {#if error}<p role="alert">{error}</p>{/if}
   {#if !loading && !snapshot && error}<button type="button" onclick={() => void load(teamId)}>Retry</button>{/if}
   {#if snapshot}
-    {@const policy = describe(snapshot)}
+    {@const policy = formatPolicy(snapshot)}
     <form onsubmit={save}>
       <label for={`${id}-choice`}>{label}</label>
       <select id={`${id}-choice`} bind:value={choice} disabled={saving} onchange={() => { saved = false; }}>

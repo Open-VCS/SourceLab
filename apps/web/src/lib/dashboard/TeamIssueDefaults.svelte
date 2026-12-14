@@ -13,5 +13,5 @@
   options={[{ value: 'inherit', label: 'Inherit instance default' }, { value: 'enabled', label: 'Enabled' }, { value: 'disabled', label: 'Disabled' }]}
   fetchDefault={getTeamIssueDefaults}
   updateDefault={updateTeamIssueDefaults}
-  describe={(view) => ({ instance: view.instance_enabled ? 'enabled' : 'disabled', effective: view.effective_enabled ? 'enabled' : 'disabled' })}
+  formatPolicy={(view) => ({ instance: view.instance_enabled ? 'enabled' : 'disabled', effective: view.effective_enabled ? 'enabled' : 'disabled' })}
 />
