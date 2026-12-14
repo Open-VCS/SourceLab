@@ -20,7 +20,10 @@ import (
 
 const lfsMedia = "application/vnd.git-lfs+json"
 
-var ErrLFSRemote = errors.New("Git LFS transfer failed")
+var (
+	ErrLFSRemote = errors.New("Git LFS transfer failed")
+	ErrLFSDNS    = errors.New("could not resolve a Git LFS host")
+)
 var ErrLFSOrigin = errors.New("Git LFS action used an unapproved HTTPS origin")
 var ErrLFSIntegrity = errors.New("Git LFS object length or SHA-256 does not match its pointer")
 
@@ -144,6 +147,10 @@ func (h *lfsHTTP) do(req *http.Request) (*http.Response, error) {
 		}
 		if errors.Is(err, ErrPublicMirror) {
 			return nil, ErrPublicMirror
+		}
+		var dns *net.DNSError
+		if errors.Is(err, ErrGitDNS) || errors.As(err, &dns) {
+			return nil, ErrLFSDNS
 		}
 		return nil, ErrLFSRemote
 	}

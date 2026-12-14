@@ -172,6 +172,8 @@ func (r Runner) ProcessDue(ctx context.Context) (bool, error) {
 		state.status = "lfs_tracking_removed"
 	case errors.Is(runErr, mirrorbridge.ErrLFSPointer), errors.Is(runErr, mirrorbridge.ErrLFSMismatch), errors.Is(runErr, mirrorbridge.ErrLFSIntegrity):
 		state.status = "lfs_object_invalid"
+	case errors.Is(runErr, mirrorbridge.ErrLFSDNS):
+		state.status = "lfs_dns_failed"
 	case errors.Is(runErr, mirrorbridge.ErrLFSRemote):
 		state.status = "lfs_transfer_failed"
 	case errors.Is(runErr, mirrorbridge.ErrGitDNS):
