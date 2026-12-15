@@ -3,11 +3,17 @@ import { z } from 'zod';
 import { mutationHeaders } from './csrf';
 import { requestJson } from './request';
 
+export const maxPullCommits = 1000;
+const commitLimit = z.number().int().min(0).max(maxPullCommits);
+export const validPullCommitLimit = (value: number | undefined): boolean => commitLimit.safeParse(value).success;
+
 const approvalMinimum = z.number().int().min(0).max(20);
 
 const mergeRequirement = z.object({ instance: z.boolean(), team: z.boolean(), effective: z.boolean() });
 
 const pullSettingsSchema = z.object({
+  pull_max_commits: commitLimit.default(0),
+  pull_commit_policy: z.object({ instance: commitLimit, team: commitLimit, repository: commitLimit, effective: commitLimit }).optional(),
   pulls_enabled: z.boolean(),
   invalidate_approvals_on_source_refresh: z.boolean().default(true),
   require_merge_head_revision: z.boolean().default(false),
@@ -41,7 +47,7 @@ export const fetchPullSettings = async (
 ): Promise<PullSettings> =>
   pullSettingsSchema.parse(await requestJson(path(repositoryId)));
 
-export type PullSettingsChanges = Partial<Omit<PullSettings, 'approval_policy' | 'merge_head_revision_policy' | 'merge_discussion_policy' | 'required_check_policy' | 'code_owner_approval_policy'>>;
+export type PullSettingsChanges = Partial<Omit<PullSettings, 'approval_policy' | 'merge_head_revision_policy' | 'merge_discussion_policy' | 'required_check_policy' | 'code_owner_approval_policy' | 'pull_commit_policy'>>;
 
 export const savePullSettings = async (
   repositoryId: string,
@@ -56,6 +62,9 @@ export const savePullSettings = async (
   );
 
 const teamGovernanceSchema = z.object({
+  pull_max_commits: commitLimit.default(0),
+  instance_pull_max_commits: commitLimit.optional(),
+  effective_pull_max_commits: commitLimit.optional(),
   minimum_approvals: approvalMinimum,
   instance_minimum_approvals: approvalMinimum,
   effective_minimum_approvals: approvalMinimum,
@@ -81,7 +90,7 @@ const teamPath = (id: string): string =>
 export const fetchTeamMergeGovernance = async (id: string): Promise<TeamMergeGovernance> =>
   teamGovernanceSchema.parse(await requestJson(teamPath(id)));
 
-export const saveTeamMergeGovernance = async (id: string, changes: Partial<Pick<TeamMergeGovernance, 'minimum_approvals' | 'require_merge_head_revision' | 'require_resolved_merge_threads' | 'required_check_contexts' | 'require_code_owner_approval'>>): Promise<TeamMergeGovernance> =>
+export const saveTeamMergeGovernance = async (id: string, changes: Partial<Pick<TeamMergeGovernance, 'minimum_approvals' | 'require_merge_head_revision' | 'require_resolved_merge_threads' | 'required_check_contexts' | 'require_code_owner_approval' | 'pull_max_commits'>>): Promise<TeamMergeGovernance> =>
   teamGovernanceSchema.parse(await requestJson(teamPath(id), {
     method: 'PUT',
     headers: mutationHeaders(),

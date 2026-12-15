@@ -82,7 +82,7 @@ func (s *Server) refreshMirrorResolution(w http.ResponseWriter, r *http.Request)
 		}
 		errChanged := errors.New("mirror resolution changed before it could be refreshed")
 		err = s.orm.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-			if err := commitCount.permit(s.configuration.PullMaxCommits()); err != nil {
+			if err := s.admitPullCommitCount(tx, repo.ID, commitCount); err != nil {
 				return err
 			}
 			now := nowTimestamp()

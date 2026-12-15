@@ -14,7 +14,7 @@ var ErrUnverified = errors.New("could not verify the pull request's complete Lor
 type LimitError struct{ Limit int64 }
 
 func (e *LimitError) Error() string {
-	return fmt.Sprintf("This comparison has more than the instance limit of %d source-only commits. Split the changes into smaller pull requests or ask an instance administrator to raise the limit.", e.Limit)
+	return fmt.Sprintf("This comparison has more than the effective limit of %d source-only commits. Split the changes into smaller pull requests or ask an administrator to review the policy.", e.Limit)
 }
 
 // ReadParents returns all parents of a verified pin, with no zero sentinels.
@@ -133,4 +133,16 @@ func Count(ctx context.Context, base, head string, limit int64, budget int, read
 		return 0, &LimitError{limit}
 	}
 	return exclusive, nil
+}
+
+// A positive value is a ceiling. Zero contributes no ceiling and can never
+// relax a restrictive policy from another scope.
+func EffectiveLimit(limits ...int64) int64 {
+	var effective int64
+	for _, limit := range limits {
+		if limit > 0 && (effective == 0 || limit < effective) {
+			effective = limit
+		}
+	}
+	return effective
 }

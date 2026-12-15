@@ -34,6 +34,7 @@ describe('repository pull request settings', () => {
     const transport = mockResponse(payload);
     await expect(fetchPullSettings(id)).resolves.toEqual({
       ...payload,
+      pull_max_commits: 0,
       required_check_contexts: [],
       require_merge_head_revision: false,
       require_resolved_merge_threads: false,
@@ -46,6 +47,8 @@ describe('repository pull request settings', () => {
     await expect(fetchPullSettings(id)).rejects.toThrow();
     const required = {
       ...payload,
+      pull_max_commits: 80,
+      pull_commit_policy: { instance: 100, team: 50, repository: 80, effective: 50 },
       required_check_contexts: ['ci/build'],
       require_merge_head_revision: false,
       merge_head_revision_policy: { instance: false, team: true, effective: true },
@@ -58,6 +61,8 @@ describe('repository pull request settings', () => {
     mockResponse({ ...required, merge_head_revision_policy: { ...required.merge_head_revision_policy, effective: 'true' } });
     await expect(fetchPullSettings(id)).rejects.toThrow();
     mockResponse({ ...required, merge_discussion_policy: { ...required.merge_discussion_policy, effective: 'true' } });
+    await expect(fetchPullSettings(id)).rejects.toThrow();
+    mockResponse({ ...required, pull_max_commits: 1001 });
     await expect(fetchPullSettings(id)).rejects.toThrow();
     mockResponse({ ...required, require_code_owner_approval: 'true' });
     await expect(fetchPullSettings(id)).rejects.toThrow();
@@ -91,6 +96,9 @@ describe('repository pull request settings', () => {
 describe('team merge governance', () => {
   it('parses effective pin and discussion rules and sends only the local resets', async () => {
     const inherited = {
+      pull_max_commits: 6,
+      instance_pull_max_commits: 10,
+      effective_pull_max_commits: 6,
       minimum_approvals: 2,
       instance_minimum_approvals: 0,
       effective_minimum_approvals: 2,

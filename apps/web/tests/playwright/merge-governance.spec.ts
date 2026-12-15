@@ -36,6 +36,8 @@ for (const [name, width, colorScheme] of [
       const page = await owner.newPage();
       await page.goto(`/dashboard/directory?view=team&id=${org.id}`);
       await page.getByRole('button', { name: 'Merge policies' }).click();
+      const commitCap = page.getByLabel('Maximum source-only commits per pull request');
+      await commitCap.fill('50');
       await page.getByLabel('Team approval minimum').fill('2');
       await page.getByLabel('Team required external check contexts').fill('ci/team');
       await page.getByLabel('Require the exact reviewed source revision for this team').check();
@@ -44,6 +46,7 @@ for (const [name, width, colorScheme] of [
       await expect(page.getByText('Unsaved changes')).toBeVisible();
       await page.getByRole('button', { name: 'Save policy' }).click();
       await expect(page.getByText('Effective team minimum: 2.')).toBeVisible();
+      await expect(page.getByText('Saved effective limit: 50.')).toBeVisible();
       await expect(page.getByText('Saved effective Team checks: ci/team.')).toBeVisible();
       await expect(page.getByText('Saved effective rule: required.')).toBeVisible();
       await expect(page.getByText('Saved effective Code Owner rule: required.')).toBeVisible();
@@ -53,6 +56,7 @@ for (const [name, width, colorScheme] of [
 
       await page.goto(`/${ownerName}/build-tools/settings/pulls`);
       await expect(page.getByText('Effective minimum: 2.')).toBeVisible();
+      await expect(page.getByText('Saved effective limit: 50.')).toBeVisible();
       await expect(page.getByText('Saved effective rule: required.')).toBeVisible();
       await expect(page.getByText('Saved effective discussion rule: required.')).toBeVisible();
       const repoDiscussions = page.getByLabel('Require resolved review discussions for this repository');
@@ -67,20 +71,24 @@ for (const [name, width, colorScheme] of [
       await repoPin.check();
       const repoChecks = page.getByLabel('Repository required external check contexts');
       await repoChecks.fill('ci/repo');
+      await commitCap.fill('30');
       await page.getByLabel('Repository approval minimum').fill('3');
       await page.getByRole('button', { name: 'Save changes', exact: true }).click();
       await expect(page.getByText('Effective minimum: 3.')).toBeVisible();
+      await expect(page.getByText('Saved effective limit: 30.')).toBeVisible();
       await page.reload();
       await expect(codeOwner).toBeChecked();
       await codeOwner.uncheck();
       const effectiveChecks = page.getByRole('region', { name: 'Effective external check policy' });
       await expect(effectiveChecks.getByText('Saved effective checks: ci/repo, ci/team.')).toBeVisible();
       await repoChecks.fill('');
+      await commitCap.fill('0');
       await repoPin.uncheck();
       await repoDiscussions.uncheck();
       await page.getByRole('button', { name: 'Use inherited minimum' }).click();
       await page.getByRole('button', { name: 'Save changes', exact: true }).click();
       await expect(page.getByText('Effective minimum: 2.')).toBeVisible();
+      await expect(page.getByText('Saved effective limit: 50.')).toBeVisible();
       await expect(page.getByText('Saved effective rule: required.')).toBeVisible();
       await expect(effectiveChecks.getByText('Saved effective checks: ci/team.')).toBeVisible();
       await expect(page.getByText('Saved effective discussion rule: required.')).toBeVisible();

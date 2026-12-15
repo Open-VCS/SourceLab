@@ -1,6 +1,7 @@
 <script lang="ts">
-  import { fetchTeamMergeGovernance, type TeamMergeGovernance, saveTeamMergeGovernance } from '$lib/api/pull-settings';
+  import { fetchTeamMergeGovernance, type TeamMergeGovernance, saveTeamMergeGovernance, validPullCommitLimit } from '$lib/api/pull-settings';
 
+  import PullCommitLimitField from '$lib/repositories/PullCommitLimitField.svelte';
   import { readCheckContexts, validCheckContexts } from '$lib/repositories/required-check-contexts';
 
   let { teamId }: { teamId: string } = $props();
@@ -8,6 +9,7 @@
   let requireResolvedDiscussions = $state(false);
   let requireCodeOwners = $state(false);
   let requireHeadRevision = $state(false);
+  let commitLimit = $state<number | undefined>(0);
   let minimum = $state<number>();
   let requiredChecks = $state('');
   const checkNames = $derived(readCheckContexts(requiredChecks));
@@ -16,8 +18,8 @@
   let saving = $state(false);
   let error = $state('');
   let saved = $state(false);
-  const valid = $derived(minimum !== undefined && Number.isInteger(minimum) && minimum >= 0 && minimum <= 20 && checksValid);
-  const changed = $derived(policy !== undefined && (minimum !== policy.minimum_approvals || requireResolvedDiscussions !== policy.require_resolved_merge_threads || requireCodeOwners !== (policy.require_code_owner_approval ?? false) || requireHeadRevision !== policy.require_merge_head_revision || checkNames.join('\n') !== policy.required_check_contexts.join('\n')));
+  const valid = $derived(minimum !== undefined && Number.isInteger(minimum) && minimum >= 0 && minimum <= 20 && checksValid && validPullCommitLimit(commitLimit));
+  const changed = $derived(policy !== undefined && (commitLimit !== policy.pull_max_commits || minimum !== policy.minimum_approvals || requireResolvedDiscussions !== policy.require_resolved_merge_threads || requireCodeOwners !== (policy.require_code_owner_approval ?? false) || requireHeadRevision !== policy.require_merge_head_revision || checkNames.join('\n') !== policy.required_check_contexts.join('\n')));
 
   $effect(() => {
     const id = teamId;
@@ -26,6 +28,7 @@
       if (!current) return;
       policy = result;
       minimum = result.minimum_approvals;
+      commitLimit = result.pull_max_commits;
       requireHeadRevision = result.require_merge_head_revision;
       requireCodeOwners = result.require_code_owner_approval ?? false;
       requireResolvedDiscussions = result.require_resolved_merge_threads;
@@ -40,13 +43,14 @@
 
   async function save(event: SubmitEvent) {
     event.preventDefault();
-    if (!changed || !valid || minimum === undefined || saving) return;
+    if (!changed || !valid || minimum === undefined || commitLimit === undefined || saving) return;
     saving = true;
     error = '';
     saved = false;
     try {
       policy = await saveTeamMergeGovernance(teamId, {
         ...(checkNames.join('\n') !== policy?.required_check_contexts.join('\n') ? { required_check_contexts: checkNames } : {}),
+        ...(commitLimit !== policy?.pull_max_commits ? { pull_max_commits: commitLimit } : {}),
         ...(minimum !== policy?.minimum_approvals ? { minimum_approvals: minimum } : {}),
         ...(requireResolvedDiscussions !== policy?.require_resolved_merge_threads ? { require_resolved_merge_threads: requireResolvedDiscussions } : {}),
         ...(requireCodeOwners !== (policy?.require_code_owner_approval ?? false) ? { require_code_owner_approval: requireCodeOwners } : {}),
@@ -57,6 +61,7 @@
       requireResolvedDiscussions = policy.require_resolved_merge_threads;
       requiredChecks = policy.required_check_contexts.join('\n');
       minimum = policy.minimum_approvals;
+      commitLimit = policy.pull_max_commits;
       saved = true;
     } catch (cause: unknown) {
       error = cause instanceof Error ? cause.message : 'Could not save merge policy.';
@@ -73,6 +78,10 @@
   {#if error}<p role="alert">{error}</p>{/if}
   {#if policy}
     <form onsubmit={save}>
+      {#if policy.instance_pull_max_commits !== undefined && policy.effective_pull_max_commits !== undefined}
+        <PullCommitLimitField bind:value={commitLimit} instance={policy.instance_pull_max_commits} effective={policy.effective_pull_max_commits}
+          disabled={saving} onedit={() => { saved = false; }} />
+      {/if}
       <label for="team-merge-approvals">Team approval minimum</label>
       <input id="team-merge-approvals" type="number" min="0" max="20" step="1" required aria-describedby="merge-inheritance" bind:value={minimum} disabled={saving} oninput={() => { saved = false; }} />
       <p id="merge-inheritance">Instance minimum: {policy.instance_minimum_approvals}. <strong>Effective team minimum: {policy.effective_minimum_approvals}.</strong> Repositories can require more approvals, never fewer. Use 0 to inherit.</p>

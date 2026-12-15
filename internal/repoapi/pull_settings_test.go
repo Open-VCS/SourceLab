@@ -28,6 +28,10 @@ func newPullSettingsDB(t *testing.T) *sql.DB {
 
 func samePullSettings(got, want pullSettings) bool {
 	got.ApprovalPolicy = nil
+	if got.PullCommitPolicy == nil || *got.PullCommitPolicy != (pullCommitLimits{Repository: want.PullMaxCommits, Effective: want.PullMaxCommits}) {
+		return false
+	}
+	got.PullCommitPolicy = nil
 	if got.MergeHeadRevisionPolicy == nil || got.MergeHeadRevisionPolicy.Effective != want.RequireMergeHeadRevision {
 		return false
 	}
@@ -56,7 +60,7 @@ func TestPullSettingsPersistenceAndPermissions(t *testing.T) {
 	seed := seedBase(t, db)
 	repoID, _ := insertActiveRepository(t, db, seed, "public")
 	otherID, _ := insertActiveRepository(t, db, seed, "private")
-	for _, column := range []string{"minimum_pull_approvals", "merge_message_template", "invalidate_approvals_on_source_refresh", "require_merge_head_revision", "require_resolved_merge_threads"} {
+	for _, column := range []string{"pull_max_commits", "minimum_pull_approvals", "merge_message_template", "invalidate_approvals_on_source_refresh", "require_merge_head_revision", "require_resolved_merge_threads"} {
 		if _, err := db.Exec("ALTER TABLE repositories DROP COLUMN " + column); err != nil {
 			t.Fatal(err)
 		}
