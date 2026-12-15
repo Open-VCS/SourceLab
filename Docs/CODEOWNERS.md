@@ -23,6 +23,8 @@ and new path can match a rule.
 
 Suggestions never assign a reviewer, change permissions or enforce an approval.
 Use the existing reviewer picker and **Save** to make an explicit request.
+If the comparison changed while you were selecting a reviewer, the server
+rejects the save. Reload and find code owners again for the new comparison.
 The match is bounded to a 64 KiB rules file, 256 rules, 2,048 changed paths,
 512 KiB of changed path text, and 30 distinct matched names. SourceLab reports unavailable data when a
 limit is exceeded or Lore cannot prove the pinned comparison.
