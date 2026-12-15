@@ -5,7 +5,7 @@
   import { tick } from 'svelte';
   import type { PullConflictReport } from '$lib/api/pull-conflicts';
   import { type CompareResponse, fetchCompare } from '$lib/api/lore';
-  import { fetchWorkPull, recordWorkVisit, setPullDraft, setPullState, type WorkPullDetail } from '$lib/api/work';
+  import { fetchWorkPull, pullNativeCheckKey, recordWorkVisit, setPullDraft, setPullState, type WorkPullDetail } from '$lib/api/work';
   import { authState, initialiseAuth } from '$lib/auth.svelte';
   import PullComparisonHistory from '$lib/dashboard/PullComparisonHistory.svelte';
   import PullReviewChanges from '$lib/dashboard/PullReviewChanges.svelte';
@@ -30,6 +30,9 @@
   let showChanges = $state(false);
   let changes = $state<CompareResponse>();
   let conflicts = $state<PullConflictReport>();
+  let conflictCheckKey = $state<string>();
+  let sourceCheckKey = $state<string>();
+  const nativeChecksReady = $derived(Boolean(detail && conflictCheckKey === pullNativeCheckKey(detail) && sourceCheckKey === conflictCheckKey));
   let changesLoading = $state(false);
   let changesError = $state('');
   let stateError = $state('');
@@ -190,9 +193,9 @@
       </div>
       {#if detail.can_change_state || detail.can_change_draft}
         <div class="state-actions">
-          {#if detail.can_change_draft && detail.state === 'open'}
+          {#if detail.can_change_draft && detail.state === 'open' && !detail.draft}
             <button type="button" disabled={stateBusy || mergeBusy} onclick={() => { if (detail) void changeReadiness(detail); }}>
-              {detail.draft ? 'Mark ready for review' : 'Convert to draft'}
+              Convert to draft
             </button>
           {/if}
           {#if detail.can_change_state && (detail.state === 'open' || detail.state === 'closed')}
@@ -203,18 +206,32 @@
         </div>
       {/if}
     </div>
-    {#if detail.draft && detail.state === 'open'}<p class="draft-banner">Work in progress. Mark this pull request ready before merging.</p>{/if}
+    {#if detail.draft && detail.state === 'open'}
+      <section class="draft-banner" aria-label="Draft pull request">
+        <div><strong>Draft</strong><p>Work in progress. Mark this pull request ready when you want reviews.</p></div>
+        {#if detail.can_change_draft}
+          <button type="button" disabled={stateBusy || mergeBusy} onclick={() => { if (detail) void changeReadiness(detail); }}>Mark ready for review</button>
+        {/if}
+      </section>
+    {/if}
     {#if readinessMessage}<p role="status">{readinessMessage}</p>{/if}
     {#if stateError}<p role="alert">{stateError}</p>{/if}
-    <PullConflictStatus pull={detail} bind:result={conflicts} />
+    <PullConflictStatus pull={detail} bind:result={conflicts} bind:settledKey={conflictCheckKey} />
     <fieldset aria-label="Pull request view" class="views">
       <button type="button" aria-pressed={!showChanges} onclick={() => switchView(false)}>{repositoryId ? 'Overview' : 'Conversation'}</button>
       {#if detail.base_revision && detail.head_revision}
         <button type="button" aria-pressed={showChanges} onclick={() => switchView(true)}>Changes</button>
       {/if}
     </fieldset>
+    <div hidden={showChanges}>
+      {#key detail.id}
+        {#if !detail.draft || detail.state !== 'open'}
+          <PullMerge pull={detail} refresh={refreshDetail} busyChanged={(busy) => mergeBusy = busy} externalBusy={stateBusy} {nativeChecksReady} />
+        {/if}
+      {/key}
+    </div>
     {#key detail.id}
-      <PullSourceStatus pull={detail} showRefreshOptions={openRefreshOptions} />
+      <PullSourceStatus pull={detail} showRefreshOptions={openRefreshOptions} bind:settledKey={sourceCheckKey} />
     {/key}
     {#if detail.head_revision}
       <RevisionStatuses repoId={detail.repository_id} revision={detail.head_revision} title="Source revision statuses" />
@@ -243,7 +260,6 @@
           {#if detail.description}<MarkdownView source={detail.description} />{:else}<p>No description provided.</p>{/if}
         </section>
         {#key detail.id}
-          <PullMerge pull={detail} refresh={refreshDetail} busyChanged={(busy) => mergeBusy = busy} externalBusy={stateBusy} />
           <PullDiscussion pullId={detail.id} refreshToken={reviewRefresh} pullState={detail.state} headRevision={detail.head_revision} externalBusy={mergeBusy} />
         {/key}
       </div>
@@ -285,7 +301,8 @@
   .state.open, .state.merged { color: var(--color-signal-1); background: var(--color-surface-selected); }
   time { color: var(--color-ink-2); font: var(--type-caption) var(--font-ui); }
   .state.draft, .draft-banner { background: var(--color-surface-2); }
-  .draft-banner { padding: var(--space-3); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); }
+  .draft-banner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-3); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); }
+  .draft-banner p { margin: var(--space-1) 0 0; color: var(--color-ink-2); }
   .branches { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--space-1); min-width: 0; color: var(--color-ink-2); font: var(--type-meta) var(--font-ui); }
   .branches code { padding: 2px var(--space-1); border-radius: var(--radius-control); background: var(--color-surface-2); color: var(--color-ink-1); overflow-wrap: anywhere; }
   .description, .changes { margin-block: var(--space-3); min-width: 0; overflow-wrap: anywhere; border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-panel); }

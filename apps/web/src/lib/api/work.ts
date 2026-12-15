@@ -181,12 +181,18 @@ export async function pullMergeJob(
   }));
 }
 
+export function pullNativeCheckKey(pull: Pick<WorkPullDetail, 'repository_id' | 'id' | 'base_revision' | 'head_revision'>): string {
+  return JSON.stringify([pull.repository_id, pull.id, pull.base_revision, pull.head_revision]);
+}
+
 export async function checkPullMerge(
   repositoryId: string,
   pullId: string,
+  signal?: AbortSignal,
 ): Promise<WorkPullMergeStatus> {
   return pullMergeStatus.parse(
     await requestJson(pullMergePath(repositoryId, pullId), {
+      signal,
       cache: 'no-store',
       errorLabel: 'Pull merge check',
       headers: { 'X-SourceLab-Merge-Checklist': '1' },

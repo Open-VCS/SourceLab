@@ -17,7 +17,6 @@ try {
     const page = await session.newPage();
     await page.goto(`/${repository}/pulls/${pullID}`);
     if (phase === 'cap-blocked') {
-      await page.getByRole('button', { name: 'Check merge', exact: true }).click();
       await page.getByRole('button', { name: 'Refresh source revision', exact: true }).click();
       await expect(page.getByRole('alert').filter({ hasText: 'instance limit of 1 diff version' })).toBeVisible();
       console.log(`The cap refusal was visible on the actual PR at ${width}px ${colorScheme}.`);
@@ -25,7 +24,6 @@ try {
       continue;
     }
     if (width === 1440) {
-      await page.getByRole('button', { name: 'Check merge', exact: true }).click();
       await page.getByRole('button', { name: 'Merge pull request', exact: true }).click();
       const merge = page.waitForResponse(response =>
         response.request().method() === 'POST' && new URL(response.url()).pathname.endsWith('/merge'));

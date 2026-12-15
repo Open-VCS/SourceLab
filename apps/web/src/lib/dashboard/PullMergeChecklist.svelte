@@ -1,11 +1,7 @@
 <script lang="ts">
   import type { WorkPullMergeChecklistItem } from '$lib/api/work';
 
-  let { checks, failed = false, checking = false }: {
-    checks?: WorkPullMergeChecklistItem[];
-    failed?: boolean;
-    checking?: boolean;
-  } = $props();
+  let { checks }: { checks: WorkPullMergeChecklistItem[] } = $props();
   const labels: Partial<Record<WorkPullMergeChecklistItem['key'], string>> = {
     pull_state: 'Pull request state',
     source_revision: 'Source revision',
@@ -20,13 +16,13 @@
   const states: Record<WorkPullMergeChecklistItem['status'], string> = {
     passed: 'Passed', failed: 'Blocked', unavailable: 'Unavailable', not_checked: 'Not checked', pending: 'Pending',
   };
-  const rows = $derived(Object.entries(labels).map(([key, label]) => {
-    const check = checks?.find((row) => row.key === key);
-    return { key, label, status: check?.status ?? (failed ? 'unavailable' : 'not_checked'), detail: check?.detail ?? '' };
+  const rows = $derived(checks.flatMap((item) => {
+    const label = labels[item.key];
+    return label ? [{ ...item, label }] : [];
   }));
 </script>
 
-<section class="checklist" aria-labelledby="pr-readiness-title" aria-busy={checking}>
+<section class="checklist" aria-labelledby="pr-readiness-title">
   <h3 id="pr-readiness-title">Merge readiness checklist</h3>
   <ul>
     {#each rows as item (item.key)}
