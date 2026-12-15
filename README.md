@@ -20,18 +20,39 @@
   <a href="#contribute">Contribute</a>
 </p>
 
-SourceLab gives [Lore](https://github.com/EpicGames/lore) a web home for browsing code and assets, reviewing changes, tracking work, and running CI. The official Lore CLI and Desktop connect directly to the bundled, unmodified `loreserver`. SourceLab manages accounts, permissions, and collaboration; Lore remains the repository engine.
+Host your [Lore](https://github.com/EpicGames/lore) repositories, review source code and game assets together, and run builds from the exact revision you reviewed. The official Lore CLI and Desktop connect directly to the bundled, unmodified `loreserver`. Git repositories can sync through mirrors; SourceLab does not host Git repositories.
 
 ## Features
 
-| | What you can do |
-| --- | --- |
-| **Browse and review** | Navigate branches and immutable revisions, search code, read Markdown, and compare changes with unified or side-by-side diffs. Review pull requests with inline threads, suggested changes, approvals, and merge checks. |
-| **Plan and collaborate** | Organise repositories with teams and permissions. Track issues with labels, assignees, milestones, and an issue board. |
-| **Work with game assets** | Compare images, preview supported media and 3D models, and inspect supported Unreal packages. See [Unreal Asset Inspector](Docs/UNREAL_METADATA_PREVIEW.md) for editor graphs, authored material overrides, and UMG widget hierarchies. These are inspections of supported assets, not an Unreal Editor renderer. |
-| **Build and release** | Queue jobs at exact Lore revisions with [SourceLab Runner](https://github.com/Open-VCS/sourcelab-runner), using instance, team, or repository scopes, tags, and Docker or Kubernetes executors. Publish [releases](Docs/repository-releases.md) and [generic packages](Docs/repository-packages.md), or integrate external CI with [webhooks](Docs/REPOSITORY_WEBHOOKS.md) and [revision status checks](Docs/REVISION_STATUS_REPORTING.md). |
-| **Mirror repositories** | Schedule push, pull, or two-way [Git and Lore mirrors](Docs/REPOSITORY_MIRROR_CONFIGURATION.md). Git mirroring supports LFS and multiple branch mappings per destination. Conflicting syncs can open a resolution pull request. Git/Lore mirroring synchronises tracked contents without claiming to preserve equivalent cross-system history. |
-| **Operate your own instance** | Manage settings through the web UI and a persistent TOML file. Choose SQLite, PostgreSQL, MySQL, or MariaDB, and configure [backups and restores](Docs/BACKUP_RESTORE.md) and optional [external OIDC web sign-in](Docs/EXTERNAL_WEB_OIDC.md). |
+These highlights describe the current `main` branch. The stable image may not include every feature yet.
+
+### Browse code and review changes
+
+- Browse branches, immutable revisions, and file history. [Search code](Docs/CODE_SEARCH.md), read Markdown, and compare changes side by side or inline.
+- Review pull requests with inline discussions, [suggested changes](Docs/REVIEW_SUGGESTIONS.md), [Code Owners](Docs/CODEOWNERS.md), and [required checks](Docs/REQUIRED_REVISION_CHECKS.md). Use the [merge queue](Docs/BACKGROUND_PULL_MERGES.md) to manage merges.
+
+### Review Unreal Engine and other game assets
+
+- Enable the [Unreal Engine Asset Inspector](Docs/UNREAL_METADATA_PREVIEW.md) to inspect supported `.uasset` and `.umap` packages, including Blueprint graphs, authored material overrides, UMG widget hierarchies, and recorded dependencies. Compare supported changes directly in pull requests.
+- See saved [Texture2D and Blueprint thumbnails](Docs/UNREAL_TEXTURE_PREVIEWS.md), [compare images](Docs/RASTER_ASSET_COMPARISONS.md), or preview supported [audio and video](Docs/MEDIA_PREVIEWS.md) and [GLB models](Docs/GLB_GEOMETRY_PREVIEWS.md). These are file previews and inspections, not live Unreal Editor renders.
+- Coordinate edits to binary assets using Lore’s [advisory file locks](Docs/NATIVE_FILE_LOCKS.md).
+
+### Track work and document projects
+
+- Organise repositories into [teams](Docs/TEAM_MANAGEMENT.md) and manage who can read, contribute, or administer them.
+- Track [issues](Docs/ISSUES.md) with labels, assignees, and milestones. Use [repository issue boards and team project boards](Docs/TEAM_ISSUE_BOARD.md) to see what’s in progress.
+- Keep documentation beside the project in a [wiki backed by its own cloneable Lore repository](Docs/WIKI_NATIVE_REPOSITORY.md).
+
+### Build, release, and mirror
+
+- Run [pipelines](Docs/SOURCE_LAB_RUNNER_QUEUE.md) pinned to exact Lore revisions with the separate [SourceLab Runner](https://github.com/Open-VCS/sourcelab-runner). Scope runners to an instance, team, or repository. Choose Docker or Kubernetes. Supported Docker setups add parallel jobs, per-job output, deployment approvals, and opt-in caching.
+- Publish [releases](Docs/repository-releases.md) and [generic packages](Docs/repository-packages.md), or connect a separate [OCI registry](Docs/OCI_REGISTRY.md). Integrate external CI with [webhooks](Docs/REPOSITORY_WEBHOOKS.md) and [revision status checks](Docs/REVISION_STATUS_REPORTING.md).
+- Schedule push, pull, or two-way [Git and Lore mirrors](Docs/REPOSITORY_MIRROR_CONFIGURATION.md), with Git LFS and multiple branch mappings. Conflicting syncs can open a resolution pull request. Cross-system mirrors sync tracked contents, not identical history.
+
+### Run it on your infrastructure
+
+- Manage a self-hosted instance through [Administration and TOML](Docs/INSTANCE_CONFIGURATION.md), with SQLite, PostgreSQL, MySQL, or MariaDB. Configure [backups and restores](Docs/BACKUP_RESTORE.md), [resource monitoring](Docs/INSTANCE_STATS.md), and [audit retention](Docs/REPOSITORY_AUDIT_LOG.md).
+- Offer [passkeys](Docs/BROWSER_PASSKEYS.md), [authenticator codes](Docs/BROWSER_TOTP.md), or optional [external OIDC sign-in](Docs/EXTERNAL_WEB_OIDC.md) for the forge. Enable a separate [read-only instance](Docs/INSTANCE_WEB_POLICY.md) for a demo or showcase.
 
 ## Get started
 
