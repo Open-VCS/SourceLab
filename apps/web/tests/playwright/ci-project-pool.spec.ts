@@ -75,10 +75,14 @@ for (const { width, theme, cache } of [{ width: 390, theme: 'dark', cache: false
       attempts: runState === 'success' ? 1 : 0, finished_at: runState === 'success' ? run.created_at + 30 : 0,
     }] : [] } }));
     let scheduled = false;
+    let requiresScheduledApproval = false;
     const pendingSchedule = { branch_id: b.id, interval_minutes: 30, next_at: run.created_at + 1800, last_at: 0 };
     await page.route(`${api}/ci-pipeline-schedule`, (route) => {
       const request = route.request();
-      if (request.method() === 'GET') return route.fulfill({ contentType: 'application/json', body: JSON.stringify(scheduled ? pendingSchedule : null) });
+      if (request.method() === 'GET') {
+        const approvalResult = requiresScheduledApproval ? { last_result: 'approval_required', last_at: run.created_at } : {};
+        return route.fulfill({ contentType: 'application/json', body: JSON.stringify(scheduled ? { ...pendingSchedule, ...approvalResult } : null) });
+      }
       expect(request.headers()['x-csrf-token']).toBe(csrf);
       if (request.method() === 'PUT') {
         expect(request.postDataJSON()).toEqual({ branch_id: b.id, interval_minutes: 30 });
@@ -200,6 +204,10 @@ for (const { width, theme, cache } of [{ width: 390, theme: 'dark', cache: false
     await expect(schedule.getByRole('status')).toHaveText('Pipeline schedule saved.');
     await expect(schedule.getByText('Next run:', { exact: false })).toBeVisible();
     expect(scheduled).toBe(true);
+    requiresScheduledApproval = true;
+    await schedule.getByRole('button', { name: 'Refresh schedule' }).click();
+    await expect(schedule.getByText('Last attempt: This revision requires deployment approval. Queue it manually as a parallel pipeline.')).toBeVisible();
+    await expect(schedule.getByText('Next run:', { exact: false })).toBeVisible();
     await schedule.getByRole('button', { name: 'Remove schedule' }).click();
     await expect(schedule.getByRole('status')).toHaveText('Pipeline schedule removed. Existing runs are unchanged.');
     expect(scheduled).toBe(false);

@@ -212,7 +212,10 @@ backfilling every interval. An outstanding scheduled run also absorbs the
 next occurrence. The current schedule is independent of queued or completed
 runs: removing it stops future scheduling, but does not cancel them.
 Read-only mode and the instance pause for new runner assignments both defer
-scheduling. Scheduled runs use the existing serial pipeline path.
+scheduling. Scheduled runs use the existing serial pipeline path. If the
+current revision requires deployment approval, the schedule reports that
+reason and leaves the next occurrence intact. Queue the protected revision
+manually as a parallel pipeline for approval.
 
 ### Example: check SourceLab itself
 

@@ -10,7 +10,7 @@ const schedule = z.object({
   next_at: z.number().int().positive(),
   last_at: z.number().int().nonnegative(),
   last_run_id: z.uuid().optional(),
-  last_result: z.enum(['queued', 'already_queued', 'administrator_unavailable', 'branch_unavailable', 'queue_full']).optional(),
+  last_result: z.enum(['queued', 'already_queued', 'administrator_unavailable', 'branch_unavailable', 'approval_required', 'queue_full']).optional(),
 });
 export type PipelineSchedule = z.infer<typeof schedule>;
 
