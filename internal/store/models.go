@@ -109,15 +109,16 @@ type projectModel struct {
 func (projectModel) TableName() string { return "projects" }
 
 type repositoryModel struct {
-	ID          string `gorm:"column:id;type:varchar(36);not null;primaryKey"`
-	ProjectID   string `gorm:"column:project_id;type:varchar(36);not null;uniqueIndex:idx_repositories_project_slug,priority:1"`
-	StorageID   string `gorm:"column:storage_id;type:varchar(36);not null;uniqueIndex:idx_repositories_storage_id"`
-	OwnerID     string `gorm:"column:owner_id;type:varchar(36);not null;index:idx_repositories_owner_id"`
-	Slug        string `gorm:"column:slug;type:varchar(255);not null;uniqueIndex:idx_repositories_project_slug,priority:2"`
-	Description string `gorm:"column:description;type:varchar(350);not null;default:''"`
-	Website     string `gorm:"column:website;type:varchar(2048);not null;default:''"`
-	TopicsData  string `gorm:"column:topics_data;type:varchar(700);not null;default:''"`
-	Visibility  string `gorm:"column:visibility;type:varchar(32);not null"`
+	TemplateSharingGeneration string `gorm:"column:template_sharing_generation;type:varchar(36);not null;default:''"`
+	ID                        string `gorm:"column:id;type:varchar(36);not null;primaryKey"`
+	ProjectID                 string `gorm:"column:project_id;type:varchar(36);not null;uniqueIndex:idx_repositories_project_slug,priority:1"`
+	StorageID                 string `gorm:"column:storage_id;type:varchar(36);not null;uniqueIndex:idx_repositories_storage_id"`
+	OwnerID                   string `gorm:"column:owner_id;type:varchar(36);not null;index:idx_repositories_owner_id"`
+	Slug                      string `gorm:"column:slug;type:varchar(255);not null;uniqueIndex:idx_repositories_project_slug,priority:2"`
+	Description               string `gorm:"column:description;type:varchar(350);not null;default:''"`
+	Website                   string `gorm:"column:website;type:varchar(2048);not null;default:''"`
+	TopicsData                string `gorm:"column:topics_data;type:varchar(700);not null;default:''"`
+	Visibility                string `gorm:"column:visibility;type:varchar(32);not null"`
 
 	Archived          bool    `gorm:"column:archived;type:boolean;not null;default:false"`
 	IssuesEnabled     bool    `gorm:"column:issues_enabled;type:boolean;not null;default:true"`
@@ -181,6 +182,7 @@ type repositoryCreationModel struct {
 	LeaseID                string  `gorm:"column:lease_id;type:varchar(36);not null"`
 	LeaseUntil             int64   `gorm:"column:lease_until;not null;index:idx_repo_creation_owner_lease,priority:2"`
 	InitialFiles           *string `gorm:"column:initial_files;type:varchar(64)"`
+	TemplateBinding        *string `gorm:"type:varchar(512)"`
 	InitialRevision        *string `gorm:"column:initial_revision;type:varchar(64)"`
 	Visibility             *string `gorm:"type:varchar(16)"`
 }

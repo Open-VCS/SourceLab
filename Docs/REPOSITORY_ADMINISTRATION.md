@@ -3,7 +3,7 @@
 Expand **Settings** in the repository sidebar. Each item is a separate page in
 the shared repository layout and affects only the selected repository:
 
-- **General:** repository description.
+- **General:** naming, About details, repository icon and template sharing.
 - **Repository:** visibility, enabled features, branch management and the Danger zone.
 - **Collaborators:** repository access roles.
 - **Access tokens:** repository-scoped, read-only native Lore credentials. See
@@ -14,6 +14,35 @@ the shared repository layout and affects only the selected repository:
 **Milestones** lives under **Plan**, not in Settings. Administrators can manage
 milestones there, and issues can still be attached to a milestone. **Usage** is
 its own repository page.
+
+## Repository templates
+
+In **Settings → General → Repository template**, an administrator can
+explicitly share an active public Lore repository as a template. Sharing is
+off by default. Making the source private, archiving it, changing its owner
+or turning off sharing invalidates prior template selections. Making it public again does not automatically enable sharing.
+
+A signed-in user who can create repositories can choose **Use template** on
+the source's Code page. The create form displays the exact default-branch
+revision it will use. It never silently follows later pushes. The new
+repository gets its own Lore identity and initial commit with the selected
+files, including an existing README or license. It does not inherit history,
+issues, reviews, settings, runner registrations or managed CI secrets. Review the tracked
+files and license before sharing. Destination project, visibility and quota
+rules still apply.
+
+Templates copy a bounded portable tree of regular, non-executable files.
+Links, empty directories and ambiguous paths are rejected rather than
+skipped. The maximum is 8 MiB of tracked content and 256 paths including
+directories, or the instance's smaller configured snapshot limits. Fix
+unsupported paths or use a smaller source revision rather than expecting
+SourceLab to omit files.
+
+If sharing is turned off during creation, the destination stays unpublished.
+If the source is shared again, explicitly selecting the same revision and
+retrying the same name can resume the verified creation without overwriting
+its files. A different revision must use a different destination name; the
+original reservation is not silently reassigned or deleted.
 
 ## Pull requests
 

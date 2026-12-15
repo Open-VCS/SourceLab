@@ -17,23 +17,24 @@ import (
 )
 
 type repository struct {
-	ID                string
-	ProjectID         string
-	StorageID         string
-	OwnerID           string
-	Slug              string
-	Description       string
-	Website           string
-	Topics            []string
-	Visibility        string
-	Archived          bool
-	IssuesEnabled     bool
-	PullsEnabled      bool
-	LoreRepositoryID  *string
-	LoreRemoteName    string
-	ProvisioningState string
-	IconVersion       string
-	CreatedAt         string
+	TemplateSharingGeneration string
+	ID                        string
+	ProjectID                 string
+	StorageID                 string
+	OwnerID                   string
+	Slug                      string
+	Description               string
+	Website                   string
+	Topics                    []string
+	Visibility                string
+	Archived                  bool
+	IssuesEnabled             bool
+	PullsEnabled              bool
+	LoreRepositoryID          *string
+	LoreRemoteName            string
+	ProvisioningState         string
+	IconVersion               string
+	CreatedAt                 string
 }
 
 func (r repository) isPublic() bool { return r.Visibility == "public" }
@@ -57,23 +58,24 @@ type collaborator struct {
 // varchar(64); the surrounding domain types normalize them at the DTO edge.
 
 type repositoryRow struct {
-	ID                string  `gorm:"column:id;primaryKey"`
-	ProjectID         string  `gorm:"column:project_id"`
-	StorageID         string  `gorm:"column:storage_id"`
-	OwnerID           string  `gorm:"column:owner_id"`
-	Slug              string  `gorm:"column:slug"`
-	Description       string  `gorm:"column:description"`
-	Website           string  `gorm:"column:website"`
-	TopicsData        string  `gorm:"column:topics_data"`
-	Visibility        string  `gorm:"column:visibility"`
-	Archived          bool    `gorm:"column:archived"`
-	IssuesEnabled     bool    `gorm:"column:issues_enabled"`
-	PullsEnabled      bool    `gorm:"column:pulls_enabled"`
-	LoreRepositoryID  *string `gorm:"column:lore_repository_id"`
-	LoreRemoteName    string  `gorm:"column:lore_remote_name"`
-	ProvisioningState string  `gorm:"column:provisioning_state"`
-	IconVersion       string  `gorm:"column:icon_version"`
-	CreatedAt         string  `gorm:"column:created_at"`
+	TemplateSharingGeneration string  `gorm:"column:template_sharing_generation"`
+	ID                        string  `gorm:"column:id;primaryKey"`
+	ProjectID                 string  `gorm:"column:project_id"`
+	StorageID                 string  `gorm:"column:storage_id"`
+	OwnerID                   string  `gorm:"column:owner_id"`
+	Slug                      string  `gorm:"column:slug"`
+	Description               string  `gorm:"column:description"`
+	Website                   string  `gorm:"column:website"`
+	TopicsData                string  `gorm:"column:topics_data"`
+	Visibility                string  `gorm:"column:visibility"`
+	Archived                  bool    `gorm:"column:archived"`
+	IssuesEnabled             bool    `gorm:"column:issues_enabled"`
+	PullsEnabled              bool    `gorm:"column:pulls_enabled"`
+	LoreRepositoryID          *string `gorm:"column:lore_repository_id"`
+	LoreRemoteName            string  `gorm:"column:lore_remote_name"`
+	ProvisioningState         string  `gorm:"column:provisioning_state"`
+	IconVersion               string  `gorm:"column:icon_version"`
+	CreatedAt                 string  `gorm:"column:created_at"`
 }
 
 func (repositoryRow) TableName() string { return "repositories" }
@@ -394,6 +396,10 @@ func repositoryRowFor(repo repository) *repositoryRow {
 func (s *Server) updateRepositorySettings(ctx context.Context, id string, updates map[string]any) error {
 	db := s.orm.WithContext(ctx)
 	_, transfer := updates["owner_id"]
+	visibility, changingVisibility := updates["visibility"]
+	if updates["archived"] == true || transfer || changingVisibility && visibility != "public" {
+		updates["template_sharing_generation"] = ""
+	}
 	if updates["archived"] == true || transfer {
 		updates["access_group_grant_generation"] = gorm.Expr("access_group_grant_generation + 1")
 		if err := db.Model(&repositoryRow{}).Where("id = ?", id).Updates(updates).Error; err != nil {
@@ -561,23 +567,24 @@ func (s *Server) deleteCollaboratorRow(ctx context.Context, repoID, userID strin
 
 func repositoryFromRow(row repositoryRow) repository {
 	return repository{
-		ID:                row.ID,
-		ProjectID:         row.ProjectID,
-		StorageID:         row.StorageID,
-		OwnerID:           row.OwnerID,
-		Slug:              row.Slug,
-		Description:       row.Description,
-		Website:           row.Website,
-		Topics:            storedRepositoryTopics(row.TopicsData),
-		Visibility:        row.Visibility,
-		Archived:          row.Archived,
-		IssuesEnabled:     row.IssuesEnabled,
-		PullsEnabled:      row.PullsEnabled,
-		LoreRepositoryID:  row.LoreRepositoryID,
-		LoreRemoteName:    row.LoreRemoteName,
-		ProvisioningState: row.ProvisioningState,
-		IconVersion:       row.IconVersion,
-		CreatedAt:         row.CreatedAt,
+		TemplateSharingGeneration: row.TemplateSharingGeneration,
+		ID:                        row.ID,
+		ProjectID:                 row.ProjectID,
+		StorageID:                 row.StorageID,
+		OwnerID:                   row.OwnerID,
+		Slug:                      row.Slug,
+		Description:               row.Description,
+		Website:                   row.Website,
+		Topics:                    storedRepositoryTopics(row.TopicsData),
+		Visibility:                row.Visibility,
+		Archived:                  row.Archived,
+		IssuesEnabled:             row.IssuesEnabled,
+		PullsEnabled:              row.PullsEnabled,
+		LoreRepositoryID:          row.LoreRepositoryID,
+		LoreRemoteName:            row.LoreRemoteName,
+		ProvisioningState:         row.ProvisioningState,
+		IconVersion:               row.IconVersion,
+		CreatedAt:                 row.CreatedAt,
 	}
 }
 
