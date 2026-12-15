@@ -2,6 +2,7 @@
   import { fetchPipelineSchedule, removePipelineSchedule, savePipelineSchedule, type PipelineSchedule } from '$lib/api/ci-schedule';
   import { pipelineScheduleStatusLabels } from '$lib/ci/pipeline-schedule-status';
   import type { RepositoryBranch } from '$lib/api/lore';
+  import { isRequestAccessDenied } from '$lib/api/request';
   import { branchName } from '$lib/repositories/branches';
 
   let { repositoryId, branches }: { repositoryId: string; branches: RepositoryBranch[] } = $props();
@@ -25,6 +26,8 @@
     lifetime = lifetimeForRepo;
     row = null;
     problem = '';
+    notice = '';
+    busy = false;
     loading = true;
     loaded = false;
     void fetchPipelineSchedule(repo, lifetimeForRepo.signal).then((saved) => {
@@ -43,17 +46,29 @@
     return () => lifetimeForRepo.abort();
   });
 
+  function reportMutationFailure(error: unknown, fallback: string) {
+    problem = error instanceof Error ? error.message : fallback;
+    if (isRequestAccessDenied(error)) {
+      // The last known schedule is no longer an authorized view.
+      row = null;
+      selected = '';
+      interval = 60;
+      parallel = false;
+      loaded = false;
+    }
+  }
+
   async function save(event: SubmitEvent) {
     event.preventDefault();
     const current = lifetime;
-    if (!current || busy || !selected || interval === undefined) return;
+    if (!current || !loaded || busy || !selected || interval === undefined) return;
     busy = true;
     problem = ''; notice = '';
     try {
       const next = await savePipelineSchedule(repositoryId, selected, interval, parallel, current.signal);
       if (!current.signal.aborted) { row = next; parallel = next.parallel ?? false; notice = 'Pipeline schedule saved.'; }
     } catch (err) {
-      if (!current.signal.aborted) problem = err instanceof Error ? err.message : 'Could not save the pipeline schedule.';
+      if (!current.signal.aborted) reportMutationFailure(err, 'Could not save the pipeline schedule.');
     } finally {
       if (!current.signal.aborted) busy = false;
     }
@@ -61,14 +76,14 @@
 
   async function remove() {
     const current = lifetime;
-    if (!current || busy || !row) return;
+    if (!current || !loaded || busy || !row) return;
     busy = true;
     problem = ''; notice = '';
     try {
       await removePipelineSchedule(repositoryId, current.signal);
       if (!current.signal.aborted) { row = null; notice = 'Pipeline schedule removed. Existing runs are unchanged.'; }
     } catch (err) {
-      if (!current.signal.aborted) problem = err instanceof Error ? err.message : 'Could not remove the pipeline schedule.';
+      if (!current.signal.aborted) reportMutationFailure(err, 'Could not remove the pipeline schedule.');
     } finally {
       if (!current.signal.aborted) busy = false;
     }
