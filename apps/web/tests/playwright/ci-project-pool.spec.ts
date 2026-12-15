@@ -104,7 +104,9 @@ for (const { width, theme } of [{ width: 390, theme: 'dark' }, { width: 1440, th
       expect(route.request().method()).toBe('GET');
       return route.fulfill({ json: { id: run.id, jobs: [
         { name: 'Build', stage: 0, stage_name: 'build', state: 'passed', attempts: 1, log_available: true, artifact_available: true },
+        { name: 'Assets', stage: 0, stage_name: 'build', state: 'passed', attempts: 1 },
         { name: 'Verify', stage: 1, stage_name: 'test', needs: ['Build'], state: 'running', attempts: 1, live_log_available: true },
+        { name: 'Package', stage: 1, stage_name: 'test', needs: ['Verify'], state: 'queued', attempts: 0 },
       ] } });
     });
     let liveLogReads = 0;
@@ -246,6 +248,16 @@ for (const { width, theme } of [{ width: 390, theme: 'dark' }, { width: 1440, th
     await expect(jobStates.getByText('Build · Passed')).toBeVisible();
     await expect(jobStates.getByText('Verify · Running')).toBeVisible();
     await expect(jobStates.getByText('Needs Build')).toBeVisible();
+    await jobStates.getByRole('button', { name: 'View dependency graph' }).click();
+    const graph = jobStates.getByRole('region', { name: 'Job dependency graph' });
+    await expect(graph.getByText('Depends on: None')).toBeVisible();
+    await graph.getByRole('button', { name: 'Verify · Running' }).press('Enter');
+    await expect(graph.getByRole('button', { name: 'Verify · Running' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(graph.getByText('Depends on: Build, Assets')).toBeVisible();
+    await expect(graph.getByText('Required by: Package')).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    await jobStates.getByRole('button', { name: 'Hide dependency graph' }).click();
+    await expect(graph).toHaveCount(0);
     await expect(jobStates.getByRole('link', { name: 'Open log' })).toHaveAttribute('href', `/api/v1/repos/${repo.id}/ci-pipelines/${run.id}/jobs/Build/output/log`);
     await expect(jobStates.getByRole('link', { name: 'Download artifacts' })).toHaveAttribute('download', '');
 

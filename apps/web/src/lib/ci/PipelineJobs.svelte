@@ -40,6 +40,10 @@
     }, 7000) : undefined;
     return () => { if (timer !== undefined) window.clearInterval(timer); controller.abort(); };
   });
+
+  import PipelineJobGraph from '$lib/ci/PipelineJobGraph.svelte';
+
+  let showGraph = $state(false);
 </script>
 
 <section class="pool-stack" aria-label="Pipeline jobs">
@@ -49,6 +53,12 @@
     <p role="alert">{problem}</p>
     <button type="button" onclick={() => { refresh++; }}>Retry job status</button>
   {:else}
+    <div class="pool-actions">
+      <button type="button" aria-expanded={showGraph} onclick={() => { showGraph = !showGraph; }}>
+        {showGraph ? 'Hide dependency graph' : 'View dependency graph'}
+      </button>
+    </div>
+    {#if showGraph}<PipelineJobGraph {jobs} {labels} />{/if}
     <ol>
       {#each jobs as job (job.name)}
         <li class="pool-stack">
