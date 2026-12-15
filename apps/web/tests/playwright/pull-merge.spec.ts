@@ -758,6 +758,14 @@ for (const [width, theme] of [[390, 'dark'], [1440, 'light']] as const) {
       } });
     });
     let submitted = false;
+    let mergeReads = 0;
+    await page.route(mergeURL, (route) => {
+      expect(submitted).toBe(true);
+      expect(route.request().method()).toBe('GET');
+      expect(route.request().headers()['x-sourcelab-merge-checklist']).toBe('1');
+      mergeReads++;
+      return route.fulfill({ json: { state: 'ready' } });
+    });
     await page.route(`${api}/pulls`, (route) => {
       const request = route.request();
       expect(request.method()).toBe('POST');
@@ -791,5 +799,7 @@ for (const [width, theme] of [[390, 'dark'], [1440, 'light']] as const) {
     await create.click();
     await expect(page).toHaveURL(`${baseURL}${repo}/pulls/${pullId}`);
     expect(submitted).toBe(true);
+    await expect(page.getByRole('region', { name: 'Merge', exact: true }).getByText('Merge requirements met', { exact: true })).toBeVisible();
+    expect(mergeReads).toBe(1);
   });
 }
