@@ -108,6 +108,7 @@ for (const width of [390, 1440]) {
   test(`signed SourceLab shares and copies a Lore template end to end at ${width}px`, async ({ browser, baseURL }, info) => {
     test.skip(info.project.name !== 'api', 'Requires disposable SourceLab with its stock Lore authorization callback.');
     if (!baseURL) throw Error('SourceLab URL is required');
+    const origin = baseURL;
     const ownerContext = await browser.newContext({ baseURL, viewport: { width, height: 900 } });
     const visitorContext = await browser.newContext({ baseURL, viewport: { width, height: 900 } });
     const tag = `${Date.now().toString(36)}-${width}`;
@@ -115,13 +116,13 @@ for (const width of [390, 1440]) {
     const description = 'A pinned template starter.';
     async function register(ctx: typeof ownerContext, name: string) {
       const result = await ctx.request.post('/api/v1/auth/register', {
-        headers: { Origin: baseURL },
+        headers: { Origin: origin },
         data: { username: name, email: `${name}@example.test`, password: 'disposable-template-test-passphrase' },
       });
       expect(result.status(), await result.text()).toBe(201);
       const csrf = (await ctx.cookies()).find((cookie) => cookie.name === 'sourcelab_csrf')?.value;
       if (!csrf) throw Error('Expected a CSRF cookie.');
-      return { Origin: baseURL, 'X-CSRF-Token': csrf };
+      return { Origin: origin, 'X-CSRF-Token': csrf };
     }
     try {
       const headers = await register(ownerContext, owner);
