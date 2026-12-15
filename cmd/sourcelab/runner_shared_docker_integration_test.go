@@ -224,13 +224,16 @@ runner_token_file = %q
 
 // This TLS proxy serves only the runner machine API. Stock Lore uses the
 // endpoint advertised by the native fixture, with SourceLab's managed TLS.
-func sharedRunnerHTTPSFixture(t *testing.T, d mirrorInstance) (string, []byte) {
+func sharedRunnerHTTPSFixture(t *testing.T, d mirrorInstance, observe ...func(*http.Response) error) (string, []byte) {
 	t.Helper()
 	target, err := url.Parse(d.webURL)
 	if err != nil {
 		t.Fatal(err)
 	}
 	reverse := httputil.NewSingleHostReverseProxy(target)
+	if len(observe) > 0 {
+		reverse.ModifyResponse = observe[0]
+	}
 	proxy := httptest.NewUnstartedServer(reverse)
 	proxy.EnableHTTP2 = true
 	certDir := t.TempDir()

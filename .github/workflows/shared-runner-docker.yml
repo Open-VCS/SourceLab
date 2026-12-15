@@ -5,6 +5,8 @@ on:
     paths:
       - '.github/workflows/shared-runner-docker.yml'
       - 'cmd/sourcelab/runner_shared_docker_integration_test.go'
+      - 'cmd/sourcelab/runner_approval_docker_fixture_test.go'
+      - 'cmd/sourcelab/ci_pipeline_approval_native_test.go'
       - 'internal/repoapi/ci_pool*'
       - 'internal/cijob/**'
       - 'internal/loreauth/runner_checkout*'
@@ -31,6 +33,7 @@ jobs:
           RUNNER_REVISION: 23c9ee57960cce3a7f009817a41b3ef4b2cb5872
           RUNNER_DAG_REVISION: 31ba24add708b0d821b177bf0008110ff1619864
           RUNNER_OUTPUT_REVISION: adc15df24d7059ae8f6bb51af8a3e993a5311782
+          RUNNER_APPROVAL_REVISION: e89caa297849a814d3753a94bbd18f036f764d64
           RUNNER_LIVE_LOG_REVISION: f313c907d4f0e08048329591109996a31b7b8d8d
         run: |
           set -euo pipefail
@@ -48,6 +51,7 @@ jobs:
           build_runner "$RUNNER_DAG_REVISION" "$RUNNER_TEMP/shared-dag-runner"
           build_runner "$RUNNER_OUTPUT_REVISION" "$RUNNER_TEMP/shared-output-runner"
           build_runner "$RUNNER_LIVE_LOG_REVISION" "$RUNNER_TEMP/shared-live-log-runner"
+          build_runner "$RUNNER_APPROVAL_REVISION" "$RUNNER_TEMP/shared-approval-runner"
           scripts/lore-release-archives.sh download amd64 "$RUNNER_TEMP/shared-lore/archives"
           scripts/lore-release-archives.sh install amd64 "$RUNNER_TEMP/shared-lore/archives" "$RUNNER_TEMP/shared-lore/bin"
       - name: Verify actual no-swap checkout and Docker job
@@ -71,6 +75,9 @@ jobs:
           export SOURCELAB_TEST_SHARED_RUNNER="$RUNNER_TEMP/shared-output-runner"
           test -x "$SOURCELAB_TEST_SHARED_RUNNER"
           go test -count=1 -v -run '^TestOfficialSharedRunnerRealDockerParallelOutputs$' ./cmd/sourcelab
+          export SOURCELAB_TEST_APPROVAL_DOCKER_RUNNER="$RUNNER_TEMP/shared-approval-runner"
+          test -x "$SOURCELAB_TEST_APPROVAL_DOCKER_RUNNER"
+          go test -count=1 -v -run '^TestOfficialLoreApprovalCheckoutBoundary$' ./cmd/sourcelab
       - name: Verify live output while exact named Docker jobs are still running
         env:
           SOURCELAB_TEST_SHARED_DOCKER_IMAGE: docker.io/library/debian@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e

@@ -21,7 +21,7 @@ func PoolRunListing(db *gorm.DB, nowUnix int64) *gorm.DB {
 	// are not independent pipeline runs. A DAG root has no single lease.
 	const expiredPoolAttempt = "dag_role='' AND " + expiredAttempt
 	return db.Model(&PoolRun{}).Where("dag_role<>'job'").Select(
-		"id, repository_id, branch, revision, attempts, created, finished, executor, os, arch, retry_of, dag_role, "+
+		"id, repository_id, branch, revision, attempts, created, finished, executor, os, arch, retry_of, dag_role, actor_id, lease_until, serial_approval_policy, "+
 			"CASE WHEN "+expiredPoolAttempt+" THEN 'queued' ELSE state END AS state, "+
 			"CASE WHEN "+expiredPoolAttempt+" THEN '' ELSE runner_id END AS runner_id",
 		nowUnix, nowUnix)

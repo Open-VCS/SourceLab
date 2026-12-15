@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"io"
 	"net/http"
 	"os"
@@ -15,10 +16,11 @@ import (
 )
 
 type ciPipelinePlanJob struct {
-	Name      string   `json:"name"`
-	Stage     string   `json:"stage"`
-	Needs     []string `json:"needs"`
-	StepCount int      `json:"step_count"`
+	Name             string   `json:"name"`
+	Stage            string   `json:"stage"`
+	Needs            []string `json:"needs"`
+	StepCount        int      `json:"step_count"`
+	RequiresApproval bool     `json:"requires_approval,omitempty"`
 }
 
 // previewCIPipeline validates a repository YAML plan without queuing or executing it.
@@ -69,14 +71,19 @@ func (s *Server) previewCIPipeline(w http.ResponseWriter, r *http.Request) {
 	}
 	jobs := make([]ciPipelinePlanJob, 0, len(plan.Plan.Jobs))
 	for _, job := range plan.Plan.Jobs {
-		jobs = append(jobs, ciPipelinePlanJob{job.Name, job.Stage, append([]string{}, job.Needs...), len(job.Steps)})
+		jobs = append(jobs, ciPipelinePlanJob{Name: job.Name, Stage: job.Stage, Needs: append([]string{}, job.Needs...), StepCount: len(job.Steps), RequiresApproval: job.RequiresApproval})
+	}
+	var approvalDigest string
+	if plan.Plan.RequiresApproval() {
+		approvalDigest = plan.Digest
 	}
 	writeJSON(w, http.StatusOK, struct {
-		Branch   string              `json:"branch_id"`
-		Revision string              `json:"revision"`
-		Version  int                 `json:"version"`
-		Jobs     []ciPipelinePlanJob `json:"jobs"`
-	}{branch, rev, plan.Plan.Version, jobs})
+		ApprovalPlanSHA256 string              `json:"approval_plan_sha256,omitempty"`
+		Branch             string              `json:"branch_id"`
+		Revision           string              `json:"revision"`
+		Version            int                 `json:"version"`
+		Jobs               []ciPipelinePlanJob `json:"jobs"`
+	}{approvalDigest, branch, rev, plan.Plan.Version, jobs})
 }
 
 // pinnedPipeline is never sent to the browser or a worker. Digest binds
@@ -160,9 +167,35 @@ func parsePinnedPipeline(raw []byte) (pinnedPipeline, error) {
 	return pinnedPipeline{Plan: plan, Digest: hex.EncodeToString(sum[:])}, nil
 }
 
+var errCIPipelineApprovalRequired = &apiError{http.StatusUnprocessableEntity, "this pipeline requires deployment approvals"}
+
+func (s *Server) checkSerialPipelineApproval(ctx context.Context, repo *repository, actor, revision string) error {
+	plan, err := s.readPinnedPipeline(ctx, repo, actor, revision)
+	if err != nil {
+		var problem *apiError
+		if errors.As(err, &problem) && problem.status == http.StatusNotFound {
+			// Only readPinnedPipeline's independently verified absence can
+			// admit an ordinary trusted command without a repository plan.
+			return nil
+		}
+		return err
+	}
+	if plan.Plan.RequiresApproval() {
+		return errCIPipelineApprovalRequired
+	}
+	return nil
+}
+
 // newDAGRun derives persisted metadata exclusively from the validated
 // pinned file. Version 1 is not migrated to isolated execution.
 func (p pinnedPipeline) newDAGRun(id, repository, nativeID, branch, revision string) (cijob.DAGRun, error) {
+	if p.Plan.RequiresApproval() {
+		return cijob.DAGRun{}, errCIPipelineApprovalRequired
+	}
+	return p.dagGraph(id, repository, nativeID, branch, revision)
+}
+
+func (p pinnedPipeline) dagGraph(id, repository, nativeID, branch, revision string) (cijob.DAGRun, error) {
 	if p.Plan.Version != 2 {
 		return cijob.DAGRun{}, &apiError{http.StatusUnprocessableEntity, "parallel execution requires a version 2 pipeline"}
 	}
@@ -174,7 +207,7 @@ func (p pinnedPipeline) newDAGRun(id, repository, nativeID, branch, revision str
 			stage = len(stageByName)
 			stageByName[job.Stage] = stage
 		}
-		specs = append(specs, cijob.DAGJobSpec{Name: job.Name, Stage: stage, StageName: job.Stage, Needs: job.Needs})
+		specs = append(specs, cijob.DAGJobSpec{Name: job.Name, Stage: stage, StageName: job.Stage, Needs: job.Needs, RequiresApproval: job.RequiresApproval})
 	}
 	return cijob.NewDAGRun(id, repository, nativeID, branch, revision, p.Digest, specs)
 }

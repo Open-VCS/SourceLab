@@ -41,7 +41,7 @@ func TestSharedPoolSelectsEligibleTaggedWorkAndFencesOldConsent(t *testing.T) {
 		exec("UPDATE repositories SET lore_repository_id=? WHERE id=?", native, repo)
 		r := cijob.PoolRun{ID: uuid.NewString(), RepositoryID: repo, NativeID: native,
 			Branch: strings.Repeat("a", 32), Revision: strings.Repeat("b", 64), ActorID: seed.OwnerID,
-			RequiredTags: tags, State: "queued", Created: created}
+			RequiredTags: tags, State: "queued", SerialApprovalPolicy: ciSerialApprovalPolicy, Created: created}
 		if e := db.Create(&r).Error; e != nil {
 			t.Fatal(e)
 		}
