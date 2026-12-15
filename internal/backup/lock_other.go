@@ -11,3 +11,5 @@ func Lock(string) (func(), error) {
 }
 
 func LockShared(string) (func(), error) { return func() {}, nil }
+
+func observeRunLock(string) BackupAttemptActivity { return backupLockUnknown }
