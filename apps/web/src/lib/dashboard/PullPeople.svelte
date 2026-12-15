@@ -10,19 +10,25 @@
   let busy = $state(false);
   let error = $state('');
   let note = $state('');
-  let suggestionsKey = $state('');
+  let suggestions = $state<{ key: string; base: string; head: string }>();
   const comparisonKey = $derived(`${pull.id}:${pull.base_revision ?? ''}:${pull.head_revision ?? ''}`);
-  const currentSuggestions = $derived(!suggestionsKey || suggestionsKey === comparisonKey);
+  const currentSuggestions = $derived(!suggestions || suggestions.key === comparisonKey);
 
 
   async function find(event: SubmitEvent) {
     event.preventDefault();
+    if (busy) return;
+    const id = pull.id;
     busy = true;
     error = '';
     note = '';
     try {
-      suggestionsKey = '';
-      candidates = await findPullPeople(pull.id, query.trim());
+      suggestions = undefined;
+      candidates = [];
+      candidate = '';
+      const found = await findPullPeople(id, query.trim());
+      if (pull.id !== id || !pull.can_manage_people) return;
+      candidates = found;
       candidate = candidates[0]?.id ?? '';
       if (!candidate) note = 'No repository participants match.';
     } catch (cause: unknown) {
@@ -39,7 +45,7 @@
     note = '';
     candidates = [];
     candidate = '';
-    suggestionsKey = requestKey;
+    suggestions = { key: requestKey, base, head };
     role = 'reviewer';
     try {
       const result = await findPinnedCodeOwners(id, base, head);
@@ -63,7 +69,7 @@
     error = '';
     note = '';
     try {
-      await setPullPerson(pull.id, kind, target, enable);
+      await setPullPerson(pull.id, kind, target, enable, suggestions);
       await changed();
     } catch (cause: unknown) {
       error = cause instanceof Error ? cause.message : 'Unable to save the assignment.';
