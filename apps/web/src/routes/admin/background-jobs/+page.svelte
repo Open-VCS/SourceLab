@@ -229,7 +229,9 @@
             <li>
               <dl>
                 <div><dt>{queue === 'pipeline_schedules' ? 'Last scheduling result' : 'Status'}</dt><dd><span class="job-state" data-state={job.state} title={job.state}>{statusLabel(job.state)}</span></dd></div>
-                {#if queue !== 'pipeline_schedules'}
+                {#if queue === 'pipeline_schedules'}
+                  <div><dt>Last scheduling decision</dt><dd>{#if job.last_decision_unix}<time datetime={new Date(job.last_decision_unix * 1000).toISOString()}>{timeLabel(job.last_decision_unix)}</time>{:else}Not recorded{/if}</dd></div>
+                {:else}
                   <div><dt>{queue === 'ci' ? 'Pipeline run' : 'Job'}</dt><dd><code>{job.id}</code></dd></div>
                 {/if}
                 <div><dt>Repository</dt><dd>{#if job.repository}<span title={job.repository_id}>{job.repository}</span>{:else if job.repository_id}<code>{job.repository_id}</code>{:else}Not recorded{/if}</dd></div>

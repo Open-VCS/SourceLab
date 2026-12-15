@@ -12,6 +12,7 @@ const snapshotSchema = z.object({
     runner_id: z.string(),
     state: z.string().min(1),
     time_unix: z.int().nonnegative(),
+    last_decision_unix: z.int().positive().optional(),
   })).max(25),
   sampled_at: z.iso.datetime(),
   has_more: z.boolean(),
