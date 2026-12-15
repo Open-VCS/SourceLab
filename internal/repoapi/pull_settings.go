@@ -21,6 +21,8 @@ const (
 
 type pullSettings struct {
 	CodeOwnerApprovalPolicy            *mergeRequirementPolicy `json:"code_owner_approval_policy,omitempty" gorm:"-"`
+	PullMaxCommits                     int64                   `json:"pull_max_commits"`
+	PullCommitPolicy                   *pullCommitLimits       `json:"pull_commit_policy,omitempty" gorm:"-"`
 	RequiredCheckPolicy                *requiredCheckPolicy    `json:"required_check_policy,omitempty" gorm:"-"`
 	RequiredCheckContexts              []string                `json:"required_check_contexts" gorm:"-"`
 	PullsEnabled                       bool                    `json:"pulls_enabled"`
@@ -75,6 +77,11 @@ func (s *Server) readPullSettings(ctx context.Context, repoID string) (pullSetti
 	settings.MergeHeadRevisionPolicy = &mergeRequirementPolicy{Instance: instancePin, TeamNamespace: row.TeamHeadRevision, Effective: instancePin || row.TeamHeadRevision || settings.RequireMergeHeadRevision}
 	instanceThreads := instanceconfig.RequireResolvedMergeThreads(s.configuration)
 	settings.MergeDiscussionPolicy = &mergeRequirementPolicy{Instance: instanceThreads, TeamNamespace: row.TeamResolvedMergeThreads, Effective: instanceThreads || row.TeamResolvedMergeThreads || settings.RequireResolvedMergeThreads}
+	limits, err := s.readPullCommitLimits(s.orm.WithContext(ctx), repoID)
+	if err != nil {
+		return settings, err
+	}
+	settings.PullMaxCommits, settings.PullCommitPolicy = limits.Repository, &limits
 	local, policy, err := s.readRequiredCheckPolicy(ctx, repoID)
 	settings.RequiredCheckContexts = local
 	settings.RequiredCheckPolicy = &policy
@@ -102,6 +109,7 @@ func (s *Server) patchPullSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
+		PullMaxCommits                     *int64    `json:"pull_max_commits"`
 		RequireResolvedMergeThreads        *bool     `json:"require_resolved_merge_threads"`
 		RequireCodeOwnerApproval           *bool     `json:"require_code_owner_approval"`
 		RequiredCheckContexts              *[]string `json:"required_check_contexts"`
@@ -118,6 +126,13 @@ func (s *Server) patchPullSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	updates := make(map[string]any)
+	if body.PullMaxCommits != nil {
+		if *body.PullMaxCommits < 0 || *body.PullMaxCommits > instanceconfig.MaxPullCommitLimit {
+			fail(w, r, http.StatusUnprocessableEntity, "maximum source-only commits must be between 0 and 1000")
+			return
+		}
+		updates["pull_max_commits"] = *body.PullMaxCommits
+	}
 	if body.RequireCodeOwnerApproval != nil {
 		updates["require_code_owner_approval"] = *body.RequireCodeOwnerApproval
 	}

@@ -6,9 +6,11 @@
     type PullSettings,
     type PullSettingsChanges,
     savePullSettings,
+    validPullCommitLimit,
   } from '$lib/api/pull-settings';
   import type { Repository } from '$lib/api/repos';
   import { authState } from '$lib/auth.svelte';
+  import PullCommitLimitField from '$lib/repositories/PullCommitLimitField.svelte';
   import { readCheckContexts, validCheckContexts } from '$lib/repositories/required-check-contexts';
   import { useRepositoryWorkspace } from '$lib/repositories/workspace.svelte';
 
@@ -23,6 +25,7 @@
   let requireResolvedDiscussions = $state(false);
   let requireCodeOwners = $state(false);
   let requireHeadRevision = $state(false);
+  let commitLimit = $state<number | undefined>(0);
   let minimumApprovals = $state<number | undefined>(0);
   let invalidateApprovals = $state(true);
   let requiredChecks = $state('');
@@ -33,10 +36,10 @@
   let saveError = $state('');
   let saved = $state(false);
   let saving = $state(false);
-  const valid = $derived(minimumApprovals !== undefined && Number.isInteger(minimumApprovals) && minimumApprovals >= 0 && minimumApprovals <= 20 && checksValid);
+  const valid = $derived(minimumApprovals !== undefined && Number.isInteger(minimumApprovals) && minimumApprovals >= 0 && minimumApprovals <= 20 && checksValid && validPullCommitLimit(commitLimit));
 
   const changed = $derived(original !== undefined && (
-    requireHeadRevision !== original.require_merge_head_revision || requireResolvedDiscussions !== original.require_resolved_merge_threads || requireCodeOwners !== (original.require_code_owner_approval ?? false) || pullsEnabled !== original.pulls_enabled || minimumApprovals !== original.minimum_approvals ||
+    commitLimit !== original.pull_max_commits || requireHeadRevision !== original.require_merge_head_revision || requireResolvedDiscussions !== original.require_resolved_merge_threads || requireCodeOwners !== (original.require_code_owner_approval ?? false) || pullsEnabled !== original.pulls_enabled || minimumApprovals !== original.minimum_approvals ||
     invalidateApprovals !== original.invalidate_approvals_on_source_refresh || template !== original.merge_message_template || checkNames.join('\n') !== original.required_check_contexts.join('\n')
   ));
 
@@ -58,6 +61,7 @@
       if (!current) return;
       pullsEnabled = settings.pulls_enabled;
       minimumApprovals = settings.minimum_approvals;
+      commitLimit = settings.pull_max_commits;
       requireHeadRevision = settings.require_merge_head_revision;
       requireResolvedDiscussions = settings.require_resolved_merge_threads;
       requireCodeOwners = settings.require_code_owner_approval ?? false;
@@ -76,13 +80,14 @@
   const save = async (event: SubmitEvent): Promise<void> => {
     event.preventDefault();
     const id = repositoryId;
-    if (!repository || !original || minimumApprovals === undefined || !valid || saving || !changed) return;
+    if (!repository || !original || minimumApprovals === undefined || commitLimit === undefined || !valid || saving || !changed) return;
     const previous = original;
     saving = true;
     saved = false;
     saveError = '';
     try {
       const changes: PullSettingsChanges = {};
+      if (commitLimit !== previous.pull_max_commits) changes.pull_max_commits = commitLimit;
       if (pullsEnabled !== previous.pulls_enabled) changes.pulls_enabled = pullsEnabled;
       if (requireResolvedDiscussions !== previous.require_resolved_merge_threads) changes.require_resolved_merge_threads = requireResolvedDiscussions;
       if (requireCodeOwners !== (previous.require_code_owner_approval ?? false)) changes.require_code_owner_approval = requireCodeOwners;
@@ -100,6 +105,7 @@
       pullsEnabled = settings.pulls_enabled;
       original = settings;
       minimumApprovals = settings.minimum_approvals;
+      commitLimit = settings.pull_max_commits;
       requireHeadRevision = settings.require_merge_head_revision;
       requireResolvedDiscussions = settings.require_resolved_merge_threads;
       requireCodeOwners = settings.require_code_owner_approval ?? false;
@@ -141,6 +147,13 @@
           </label>
           <p id="availability-help">Disabling pull requests hides their repository navigation and prevents opening or merging them. Existing pull requests and reviews are kept.</p>
         </div>
+        {#if original?.pull_commit_policy}
+          <div class="panel">
+            <h2>Comparison policy</h2>
+            <PullCommitLimitField bind:value={commitLimit} instance={original.pull_commit_policy.instance}
+              team={original.pull_commit_policy.team} effective={original.pull_commit_policy.effective} onedit={() => { saved = false; }} />
+          </div>
+        {/if}
         <div class="panel">
           <h2>Merge checks</h2>
           <p>These checks apply to web merges in SourceLab. They do not restrict direct pushes from native Lore clients.</p>

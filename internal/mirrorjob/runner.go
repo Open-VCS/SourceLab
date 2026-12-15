@@ -16,7 +16,7 @@ import (
 )
 
 var (
-	ErrReviewCommitPolicy     = errors.New("mirror resolution pull request blocked by instance commit policy")
+	ErrReviewCommitPolicy     = errors.New("mirror resolution pull request blocked by pull request commit policy")
 	ErrLocalTipUnavailable    = errors.New("SourceLab mirror branch tip unavailable")
 	ErrLocalCheckoutFailed    = errors.New("SourceLab mirror checkout could not be opened")
 	ErrLocalManifestFailed    = errors.New("SourceLab mirror could not verify pinned tree metadata")

@@ -99,7 +99,7 @@ func (s *Server) refreshPullSource(w http.ResponseWriter, r *http.Request) {
 	}
 	sendWebhook := s.nativePullHooks(ctx, repo)
 	err = s.orm.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := commitCount.permit(s.configuration.PullMaxCommits()); err != nil {
+		if err := s.admitPullCommitCount(tx, repo.ID, commitCount); err != nil {
 			return err
 		}
 		now := nowTimestamp()

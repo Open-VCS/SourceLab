@@ -242,7 +242,7 @@ func (m localMirrorReviews) Ensure(ctx context.Context, conflict mirrorjob.Confl
 	}
 	now := nowTimestamp()
 	err = m.server.orm.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := commitCount.permit(m.server.configuration.PullMaxCommits()); err != nil {
+		if err := m.server.admitPullCommitCount(tx, repo.ID, commitCount); err != nil {
 			return err
 		}
 		r := tx.Exec(`INSERT INTO pull_requests

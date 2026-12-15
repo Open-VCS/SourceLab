@@ -676,7 +676,7 @@ const openAPISpecJSON = `{
       },
       "RepositoryPullSettings": {
         "type": "object",
-        "required": ["pulls_enabled", "minimum_approvals", "invalidate_approvals_on_source_refresh", "merge_message_template", "required_check_contexts", "required_check_policy", "require_merge_head_revision", "merge_head_revision_policy", "require_resolved_merge_threads", "merge_discussion_policy", "require_code_owner_approval", "code_owner_approval_policy"],
+        "required": ["pull_max_commits", "pull_commit_policy", "pulls_enabled", "minimum_approvals", "invalidate_approvals_on_source_refresh", "merge_message_template", "required_check_contexts", "required_check_policy", "require_merge_head_revision", "merge_head_revision_policy", "require_resolved_merge_threads", "merge_discussion_policy", "require_code_owner_approval", "code_owner_approval_policy"],
         "additionalProperties": false,
         "properties": {
           "invalidate_approvals_on_source_refresh": { "type": "boolean", "default": true },
@@ -688,6 +688,13 @@ const openAPISpecJSON = `{
           "merge_discussion_policy": { "type": "object", "required": ["instance", "team", "effective"], "properties": { "instance": {"type":"boolean"}, "team": {"type":"boolean"}, "effective": {"type":"boolean"} } },
           "merge_head_revision_policy": { "type": "object", "required": ["instance", "team", "effective"], "properties": { "instance": {"type":"boolean"}, "team": {"type":"boolean"}, "effective": {"type":"boolean"} } },
           "pulls_enabled": { "type": "boolean", "default": true },
+          "pull_commit_policy": { "type": "object", "required": ["instance", "team", "repository", "effective"], "properties": {
+            "instance": { "type": "integer", "minimum": 0, "maximum": 1000 },
+            "team": { "type": "integer", "minimum": 0, "maximum": 1000 },
+            "repository": { "type": "integer", "minimum": 0, "maximum": 1000 },
+            "effective": { "type": "integer", "minimum": 0, "maximum": 1000 }
+          } },
+          "pull_max_commits": { "type": "integer", "minimum": 0, "maximum": 1000, "description": "Local maximum source-only commits; zero inherits." },
           "minimum_approvals": { "type": "integer", "minimum": 0, "maximum": 20, "default": 0, "description": "Number of distinct current participants (other than the author) who must approve a SourceLab web merge." },
           "required_check_policy": {
             "type": "object",
@@ -712,6 +719,7 @@ const openAPISpecJSON = `{
           "require_code_owner_approval": { "type": "boolean", "description": "Require approvals from each applicable pinned CODEOWNERS rule." },
           "require_merge_head_revision": { "type": "boolean", "description": "Require an exact reviewed source revision; false removes the repository requirement without overriding a parent." },
           "pulls_enabled": { "type": "boolean", "default": true },
+          "pull_max_commits": { "type": "integer", "minimum": 0, "maximum": 1000, "description": "Local maximum source-only commits; zero removes this scope’s limit." },
           "minimum_approvals": { "type": "integer", "minimum": 0, "maximum": 20, "default": 0, "description": "Number of distinct current participants (other than the author) who must approve a SourceLab web merge." },
           "required_check_contexts": { "type": "array", "uniqueItems": true, "maxItems": 20, "items": { "type": "string", "maxLength": 80 }, "description": "Repository-added checks. An empty array removes these local requirements without overriding inherited rules." },
           "merge_message_template": { "type": "string", "maxLength": 1000, "default": "", "description": "Default message for new SourceLab web merges. Blank uses the built-in message. Variables: %{title}, %{id}, %{source_branch}, %{target_branch}." }

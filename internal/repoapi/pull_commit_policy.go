@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Open-VCS/SourceLab/internal/pullcommits"
+	"gorm.io/gorm"
 )
 
 const (
@@ -20,10 +21,47 @@ type verifiedPullCommitCount struct {
 	count    int64
 }
 
-// verifyPullCommitPolicy runs outside a database write transaction. Admissions
-// call permit again inside the write before changing any pull request pins.
+type pullCommitLimits struct {
+	Instance   int64 `json:"instance"`
+	Team       int64 `json:"team"`
+	Repository int64 `json:"repository"`
+	Effective  int64 `json:"effective"`
+}
+
+func (s *Server) readPullCommitLimits(db *gorm.DB, repoID string) (pullCommitLimits, error) {
+	var limits pullCommitLimits
+	err := db.Table("repositories r").
+		Select("r.pull_max_commits AS repository, COALESCE(t.pull_max_commits, 0) AS team").
+		Joins("LEFT JOIN projects p ON p.id = r.project_id").
+		Joins("LEFT JOIN teams t ON t.id = p.team_id").
+		Where("r.id = ?", repoID).Take(&limits).Error
+	if err != nil {
+		return pullCommitLimits{}, err
+	}
+	limits.Instance = s.configuration.PullMaxCommits()
+	limits.Effective = pullcommits.EffectiveLimit(limits.Instance, limits.Team, limits.Repository)
+	return limits, nil
+}
+
+func (s *Server) admitPullCommitCount(tx *gorm.DB, repoID string, count verifiedPullCommitCount) error {
+	limits, err := s.readPullCommitLimits(tx, repoID)
+	if err != nil {
+		return err
+	}
+	return count.permit(limits.Effective)
+}
+
 func (s *Server) verifyPullCommitPolicy(ctx context.Context, workspace, token string, repo *repository, base, head string) (verifiedPullCommitCount, error) {
-	limit := s.configuration.PullMaxCommits()
+	limits, err := s.readPullCommitLimits(s.orm.WithContext(ctx), repo.ID)
+	if err != nil {
+		return verifiedPullCommitCount{}, err
+	}
+	return s.verifyPullCommitLimit(ctx, workspace, token, repo, base, head, limits.Effective)
+}
+
+// verifyPullCommitLimit runs outside a database write transaction. Admissions
+// call admitPullCommitCount again inside the write before changing any pull request pins.
+func (s *Server) verifyPullCommitLimit(ctx context.Context, workspace, token string, repo *repository, base, head string, limit int64) (verifiedPullCommitCount, error) {
 	if limit == 0 {
 		return verifiedPullCommitCount{}, nil
 	}
@@ -58,7 +96,11 @@ func (s *Server) verifyPullCommitPolicy(ctx context.Context, workspace, token st
 }
 
 func (s *Server) verifyNewPullCommits(ctx context.Context, repo *repository, user string, source, target *pullBranch) (verifiedPullCommitCount, error) {
-	enabled := s.configuration.PullMaxCommits() > 0
+	limits, err := s.readPullCommitLimits(s.orm.WithContext(ctx), repo.ID)
+	if err != nil {
+		return verifiedPullCommitCount{}, err
+	}
+	enabled := limits.Effective > 0
 	var workspace, token string
 	if enabled {
 		var err error
@@ -90,7 +132,7 @@ func (s *Server) verifyNewPullCommits(ctx context.Context, repo *repository, use
 	if !enabled {
 		return verifiedPullCommitCount{}, nil
 	}
-	return s.verifyPullCommitPolicy(ctx, workspace, token, repo, target.Latest, source.Latest)
+	return s.verifyPullCommitLimit(ctx, workspace, token, repo, target.Latest, source.Latest, limits.Effective)
 }
 
 func (count verifiedPullCommitCount) permit(limit int64) error {
@@ -98,7 +140,7 @@ func (count verifiedPullCommitCount) permit(limit int64) error {
 		return nil
 	}
 	if !count.verified {
-		return &apiError{http.StatusConflict, "The instance commit limit changed during this operation. Retry to verify the pull request's Lore history."}
+		return &apiError{http.StatusConflict, "The pull request commit limit changed during this operation. Retry to verify the pull request's Lore history."}
 	}
 	if count.count > limit {
 		return pullCommitPolicyError(&pullcommits.LimitError{Limit: limit})

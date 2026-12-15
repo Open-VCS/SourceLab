@@ -73,6 +73,7 @@ type sessionModel struct {
 func (sessionModel) TableName() string { return "sessions" }
 
 type teamNamespaceModel struct {
+	PullMaxCommits                 int64  `gorm:"not null;default:0"`
 	PauseNewIssues                 bool   `gorm:"not null;default:false"`
 	RequireMergeHeadRevision       bool   `gorm:"not null;default:false"`
 	RequireResolvedMergeThreads    bool   `gorm:"not null;default:false"`
@@ -142,6 +143,7 @@ type repositoryModel struct {
 	// Bumped by repository archival and ownership transfer.
 	AccessGroupGrantGeneration int64 `gorm:"column:access_group_grant_generation;not null;default:0"`
 
+	PullMaxCommits int64 `gorm:"not null;default:0"`
 	// Web merge policy is optional and applies to this repository only.
 	RequireMergeHeadRevision    bool    `gorm:"not null;default:false"`
 	RequireResolvedMergeThreads bool    `gorm:"not null;default:false"`

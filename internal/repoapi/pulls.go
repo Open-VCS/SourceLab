@@ -209,7 +209,7 @@ func (s *Server) createPull(w http.ResponseWriter, r *http.Request) {
 		if preflightErr != nil {
 			return preflightErr
 		}
-		if err := commitCount.permit(s.configuration.PullMaxCommits()); err != nil {
+		if err := s.admitPullCommitCount(tx, repo.ID, commitCount); err != nil {
 			return err
 		}
 		// Recheck permission after native verification; observations do not
