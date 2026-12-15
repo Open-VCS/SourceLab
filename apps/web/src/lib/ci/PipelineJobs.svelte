@@ -1,15 +1,17 @@
 <script lang="ts">
-  import { fetchPipelineJobs, pipelineJobOutputHref, type PipelineJobState } from '$lib/api/ci-pool';
+  import { fetchPipelineJobDetails, pipelineJobOutputHref, type PipelineJobState, type PipelineApprovalContext } from '$lib/api/ci-pool';
 
   import LivePipelineJobLog from '$lib/ci/LivePipelineJobLog.svelte';
+  import PipelineJobApproval from '$lib/ci/PipelineJobApproval.svelte';
 
   let { repositoryId, runId, active }: { repositoryId: string; runId: string; active: boolean } = $props();
   let jobs = $state<PipelineJobState[]>([]);
+  let approvalContext = $state<PipelineApprovalContext>();
   let problem = $state('');
   let loading = $state(true);
   let refresh = $state(0);
   let openLive = $state<string | null>(null);
-  const labels = { queued: 'Queued', running: 'Running', passed: 'Passed', failed: 'Failed', skipped: 'Skipped', cancelled: 'Cancelled' };
+  const labels = { queued: 'Queued', awaiting_approval: 'Awaiting approval', running: 'Running', passed: 'Passed', failed: 'Failed', skipped: 'Skipped', cancelled: 'Cancelled' };
 
   $effect(() => {
     const repo = repositoryId;
@@ -22,8 +24,8 @@
       if (busy || controller.signal.aborted) return;
       busy = true;
       try {
-        const result = await fetchPipelineJobs(repo, id, controller.signal);
-        if (!controller.signal.aborted) { jobs = result; problem = ''; }
+        const result = await fetchPipelineJobDetails(repo, id, controller.signal);
+        if (!controller.signal.aborted) { jobs = result.jobs; approvalContext = result.approval_context; problem = ''; }
       } catch (cause) {
         if (!controller.signal.aborted) {
           jobs = [];
@@ -55,6 +57,9 @@
           <strong>{job.name} · {labels[job.state]}</strong>
           <span class="pool-detail">{job.stage_name ?? `Stage ${job.stage + 1}`} · Attempts {job.attempts}</span>
           {#if job.needs?.length}<span class="pool-detail">Needs {job.needs.join(', ')}</span>{/if}
+          {#if approvalContext && job.requires_approval}
+            <PipelineJobApproval {repositoryId} {runId} {job} context={approvalContext} onChange={() => { refresh++; }} />
+          {/if}
           {#if job.log_available || job.artifact_available || job.live_log_available}
             <div class="pool-actions">
               {#if job.live_log_available}

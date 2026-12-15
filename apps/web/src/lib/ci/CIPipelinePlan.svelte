@@ -2,7 +2,7 @@
   import { onDestroy } from 'svelte';
   import { getCIPipelinePlan, type CIPipelinePlan } from '$lib/api/ci-pipeline-plan';
 
-  let { repositoryId, branchId, revision }: { repositoryId: string; branchId: string; revision: string } = $props();
+  let { repositoryId, branchId, revision, onValidated }: { repositoryId: string; branchId: string; revision: string; onValidated?: (plan: CIPipelinePlan) => void } = $props();
   const controller = new AbortController();
   onDestroy(() => controller.abort());
   let plan = $state<CIPipelinePlan>();
@@ -25,7 +25,7 @@
     error = '';
     try {
       const result = await getCIPipelinePlan(repositoryId, branchId, revision, controller.signal);
-      if (!controller.signal.aborted) plan = result;
+      if (!controller.signal.aborted) { plan = result; onValidated?.(result); }
     } catch (cause) {
       if (!controller.signal.aborted) error = cause instanceof Error ? cause.message : 'Could not validate the pipeline definition.';
     } finally {
@@ -54,6 +54,7 @@
               <li>
                 {job.name || 'Run'} · {job.step_count} {job.step_count === 1 ? 'step' : 'steps'}
                 {#if job.needs.length}<span> · Needs {job.needs.join(', ')}</span>{/if}
+                {#if job.requires_approval}<span> · Requires deployment approval</span>{/if}
               </li>
             {/each}
           </ol>

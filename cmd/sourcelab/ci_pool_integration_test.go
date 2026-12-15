@@ -326,6 +326,9 @@ type machineHTTPResponse struct {
 }
 
 func machineRequest(url, token string, fields map[string]string) (machineHTTPResponse, error) {
+	return machineRequestWithHeaders(url, token, fields, nil)
+}
+func machineRequestWithHeaders(url, token string, fields map[string]string, headers http.Header) (machineHTTPResponse, error) {
 	raw, err := json.Marshal(fields)
 	if err != nil {
 		return machineHTTPResponse{}, err
@@ -336,6 +339,11 @@ func machineRequest(url, token string, fields map[string]string) (machineHTTPRes
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+token)
+	for name, values := range headers {
+		for _, value := range values {
+			req.Header.Add(name, value)
+		}
+	}
 	res, err := (&http.Client{Timeout: 10 * time.Second}).Do(req)
 	if err != nil {
 		return machineHTTPResponse{}, err

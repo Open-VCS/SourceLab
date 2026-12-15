@@ -1,17 +1,24 @@
 package repoapi
 
 import (
+	"bytes"
+	"context"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/Open-VCS/SourceLab/internal/lore"
-	"github.com/Open-VCS/sourcelab-runner/pipeline"
-	"github.com/google/uuid"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/Open-VCS/SourceLab/internal/cijob"
+	"github.com/Open-VCS/SourceLab/internal/lore"
+	"github.com/Open-VCS/sourcelab-runner/pipeline"
+	"github.com/google/uuid"
 )
 
 func TestPinnedRootOwnFileDistinguishesMissingFromReadFailure(t *testing.T) {
@@ -73,9 +80,14 @@ func TestOfficialPipelineAbsenceIsVerified(t *testing.T) {
 	t.Setenv("HOME", f.home)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(f.home, ".config"))
 	t.Setenv("XDG_DATA_HOME", filepath.Join(f.home, ".local", "share"))
-	db := newPullSettingsDB(t)
-	actor := seedBase(t, db).OwnerID
-	server := RegisterWithOptions(http.NewServeMux(), db, testUserID, cli, Options{Root: f.root, RemoteBaseURL: strings.TrimSuffix(f.remoteURL, "/owner/native-merge")})
+	fixture := newCISharedAdminFixture(t)
+	actor := fixture.seed.OwnerID
+	server := fixture.s
+	server.lore, server.root, server.remote = cli, f.root, strings.TrimSuffix(f.remoteURL, "/owner/native-merge")
+	server.issueRunnerCheckoutToken = func(context.Context, string) (string, error) { return "fixture-checkout-token", nil }
+	server.tokens = TokenProviderFunc(func(context.Context, string) (string, error) { return "", nil })
+	fixture.mux = http.NewServeMux()
+	server.registerCIQueue(fixture.mux)
 	root := uuid.NewString()
 	workspace := filepath.Join(f.root, root)
 	if err := os.Mkdir(workspace, 0o700); err != nil {
@@ -108,4 +120,86 @@ func TestOfficialPipelineAbsenceIsVerified(t *testing.T) {
 	if _, err := server.readPinnedPipeline(t.Context(), repo, actor, empty); err == nil || normalizeError(err).status != http.StatusNotFound {
 		t.Fatalf("reading old revision followed new tip: %v", err)
 	}
+	if err := server.checkSerialPipelineApproval(t.Context(), repo, actor, empty); err != nil {
+		t.Fatalf("verified absence should admit serial jobs: %v", err)
+	}
+	f.commit(workspace, pipeline.Filename, "version: 2\nstages: [deploy]\njobs:\n  - name: publish\n    stage: deploy\n    requires_approval: true\n    steps: [[echo, publish]]\n")
+	gated := f.get(workspace, "main", false).Latest
+	if err := server.checkSerialPipelineApproval(t.Context(), repo, actor, gated); !errors.Is(err, errCIPipelineApprovalRequired) {
+		t.Fatalf("the exact gated revision must not enter the serial queue: %v", err)
+	}
+	plan, err := server.readPinnedPipeline(t.Context(), repo, actor, gated)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := plan.newDAGRun(uuid.NewString(), uuid.NewString(), native, native, gated); !errors.Is(err, errCIPipelineApprovalRequired) {
+		t.Fatalf("existing DAG protocol must not admit the gated graph: %v", err)
+	}
+
+	fixture.exec(t, "UPDATE repositories SET storage_id=?, lore_repository_id=?, lore_remote_name='owner/native-merge' WHERE id=?", root, native, fixture.repoID)
+	tip := f.get(workspace, "main", true)
+	now := time.Now().Unix()
+	queue := func(revision, actorID string, seq int64) string {
+		t.Helper()
+		id := uuid.NewString()
+		row := cijob.PoolRun{ID: id, RepositoryID: fixture.repoID, NativeID: native, ActorID: actorID,
+			Branch: tip.ID, Revision: revision, State: "queued", Created: now + seq}
+		if err := fixture.orm.Create(&row).Error; err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	unattributed := queue(empty, "", 0)
+	forbidden := queue(gated, actor, 1)
+	projectOK := queue(empty, actor, 2)
+	sharedOK := queue(configured, actor, 3)
+	base := "/api/v1/repos/" + fixture.repoID
+	reg := func(path string, body any) string {
+		t.Helper()
+		var result struct{ Token string }
+		if err := json.Unmarshal([]byte(fixture.request(t, "POST", base+path, actor, body, 201)), &result); err != nil || result.Token == "" {
+			t.Fatalf("runner registration: %v", err)
+		}
+		return result.Token
+	}
+	send := func(token string, data map[string]string, expected int) *httptest.ResponseRecorder {
+		t.Helper()
+		raw, _ := json.Marshal(data)
+		req := httptest.NewRequest("POST", CIPoolWorkerPath, bytes.NewReader(raw))
+		req.Header.Set("Authorization", "Bearer "+token)
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		fixture.mux.ServeHTTP(rec, req)
+		if rec.Code != expected {
+			t.Fatalf("%s returned %d, want %d: %s", data["action"], rec.Code, expected, rec.Body)
+		}
+		return rec
+	}
+	projectToken := reg("/ci-pool-runners", map[string]any{"name": "Legacy project", "expires_in_days": 1})
+	sharedToken := reg("/ci-shared-runners", ciSharedRunnerInput{Name: "Shared Docker", Executor: "docker", OS: "linux", Arch: "amd64", RunUntagged: true, ExpiresInDays: 1})
+	for _, mode := range []struct {
+		token, expected string
+		data            map[string]string
+	}{
+		{projectToken, projectOK, map[string]string{"action": "claim"}},
+		{sharedToken, sharedOK, map[string]string{"action": "claim", "executor": "docker", "os": "linux", "arch": "amd64"}},
+	} {
+		var assignment struct{ ID, Lease string }
+		r := send(mode.token, mode.data, 200)
+		if err := json.Unmarshal(r.Body.Bytes(), &assignment); err != nil || assignment.ID != mode.expected || assignment.Lease == "" {
+			t.Fatalf("wrong recovered assignment: %s (%v)", r.Body, err)
+		}
+		if mode.token == sharedToken {
+			send(mode.token, map[string]string{"action": "checkout", "id": assignment.ID, "lease": assignment.Lease}, 200)
+		}
+		send(mode.token, map[string]string{"action": "finish", "id": assignment.ID, "lease": assignment.Lease, "result": "success"}, 204)
+	}
+	send(projectToken, map[string]string{"action": "claim"}, 204)
+	for id, decision := range map[string]int{unattributed: 0, forbidden: ciSerialApprovalBlocked} {
+		var row cijob.PoolRun
+		if err := fixture.orm.Where("id=?", id).Take(&row).Error; err != nil || row.Attempts != 0 || row.SerialApprovalPolicy != decision {
+			t.Fatalf("unverified run admitted or misclassified: %v %+v", err, row)
+		}
+	}
+
 }

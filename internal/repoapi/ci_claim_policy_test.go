@@ -104,7 +104,7 @@ func TestInstanceCanPauseNewCIClaimsWithoutInterruptingLeases(t *testing.T) {
 					}
 				} else {
 					err := f.orm.Create(&cijob.PoolRun{ID: id, RepositoryID: f.repoID, NativeID: f.nativeID, ActorID: f.seed.OwnerID,
-						Branch: f.nativeID, Revision: revision, State: "queued", Created: created}).Error
+						Branch: f.nativeID, Revision: revision, State: "queued", SerialApprovalPolicy: ciSerialApprovalPolicy, Created: created}).Error
 					if err != nil {
 						t.Fatal(err)
 					}

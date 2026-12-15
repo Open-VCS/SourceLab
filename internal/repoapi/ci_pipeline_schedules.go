@@ -132,7 +132,7 @@ func (s *Server) resolveScheduledRevision(ctx context.Context, repo *repository,
 	if err != nil || !fullMergeHash(revision, 64) || revision != strings.ToLower(revision) {
 		return "", &apiError{http.StatusUnprocessableEntity, "could not verify an active native branch with a revision"}
 	}
-	protected, err := s.verifyCIVariablePin(ctx, repo, actor, branch, revision)
+	protected, err := s.verifyProtectedCIBranchTip(ctx, repo, actor, branch, revision)
 	if err != nil || !protected {
 		return "", &apiError{http.StatusUnprocessableEntity, "choose a protected native branch with a verified current revision"}
 	}
@@ -171,8 +171,14 @@ func (s *Server) scanCIPipelineSchedule(ctx context.Context, now int64) {
 		}
 		return
 	}
+	if err := s.checkSerialPipelineApproval(ctx, repo, row.ActorID, revision); err != nil {
+		if errors.Is(err, errCIPipelineApprovalRequired) {
+			s.advanceUnavailableSchedule(ctx, row, lease, now, "approval_required")
+		}
+		return
+	}
 	run := cijob.PoolRun{ID: uuid.NewString(), RepositoryID: row.RepositoryID, NativeID: row.NativeID, ActorID: row.ActorID, Branch: row.Branch, Revision: revision,
-		State: "queued", Created: now, ProtectedVariablePin: true}
+		State: "queued", Created: now, ProtectedVariablePin: true, SerialApprovalPolicy: ciSerialApprovalPolicy}
 	_ = s.auditMutation(ctx, row.ActorID, row.RepositoryID, "evaluate_ci_pipeline_schedule", func(tx *Server) error {
 		if s.ciRunnerClaimsPaused() {
 			return errAuditNoChange
