@@ -300,7 +300,7 @@ func TestMigrateRepositoriesFinalSchema(t *testing.T) {
 	columns := tableInfo(t, db, "repositories")
 	wantColumns := []string{
 		"id", "project_id", "storage_id", "owner_id", "slug", "visibility",
-		"description", "archived", "issues_enabled", "pulls_enabled",
+		"description", "archived", "issues_enabled", "pause_new_issues", "pulls_enabled",
 		"lore_repository_id", "lore_remote_name", "provisioning_state", "created_at",
 	}
 	for _, name := range wantColumns {
@@ -362,23 +362,29 @@ func TestMigratePreservesExistingData(t *testing.T) {
 		"lore-1", "alice/widgets", "active", "2026-01-01T00:00:00Z",
 	)
 
+	// Simulate an existing install predating repository-scoped issue intake.
+	mustExec(t, db, `ALTER TABLE repositories DROP COLUMN pause_new_issues`)
 	if err := Migrate(ctx, db); err != nil {
 		t.Fatalf("second Migrate: %v", err)
 	}
 
 	var (
-		username    string
-		remoteName  string
-		ownerID     string
-		provisioned string
+		username              string
+		remoteName            string
+		ownerID               string
+		provisioned           string
+		issuesEnabled, paused bool
 	)
 	if err := db.QueryRowContext(ctx, `
-		SELECT u."username", r."lore_remote_name", r."owner_id", r."provisioning_state"
+		SELECT u."username", r."lore_remote_name", r."owner_id", r."provisioning_state", r."issues_enabled", r."pause_new_issues"
 		FROM "repositories" r
 		JOIN "users" u ON u."id" = r."owner_id"
 		WHERE r."id" = ?
-	`, "r1").Scan(&username, &remoteName, &ownerID, &provisioned); err != nil {
+	`, "r1").Scan(&username, &remoteName, &ownerID, &provisioned, &issuesEnabled, &paused); err != nil {
 		t.Fatalf("select preserved repository: %v", err)
+	}
+	if !issuesEnabled || paused {
+		t.Fatalf("legacy repository changed issue availability: enabled=%t paused=%t", issuesEnabled, paused)
 	}
 	if username != "alice" || ownerID != "u1" || remoteName != "alice/widgets" || provisioned != "active" {
 		t.Errorf(
@@ -550,8 +556,10 @@ func TestLiveEngineMatrix(t *testing.T) {
 
 			// The portable path must produce the final repositories shape, not
 			// only the tables: owner_id is NOT NULL in the completed schema.
-			if !columnIsNotNull(t, db, dialect, "repositories", "owner_id") {
-				t.Errorf("repositories.owner_id must be NOT NULL on %s", dialect)
+			for _, column := range []string{"owner_id", "pause_new_issues"} {
+				if !columnIsNotNull(t, db, dialect, "repositories", column) {
+					t.Errorf("repositories.%s must be NOT NULL on %s", column, dialect)
+				}
 			}
 
 			username := "live-" + time.Now().UTC().Format("20060102150405.000000000")

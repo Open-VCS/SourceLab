@@ -7,6 +7,7 @@ on:
       - 'cmd/sourcelab/runner_shared_docker_integration_test.go'
       - 'cmd/sourcelab/runner_approval_docker_fixture_test.go'
       - 'cmd/sourcelab/ci_pipeline_approval_native_test.go'
+      - 'cmd/sourcelab/ci_pipeline_cache_native_test.go'
       - 'internal/repoapi/ci_pool*'
       - 'internal/cijob/**'
       - 'internal/loreauth/runner_checkout*'
@@ -33,7 +34,8 @@ jobs:
           RUNNER_REVISION: 23c9ee57960cce3a7f009817a41b3ef4b2cb5872
           RUNNER_DAG_REVISION: 31ba24add708b0d821b177bf0008110ff1619864
           RUNNER_OUTPUT_REVISION: adc15df24d7059ae8f6bb51af8a3e993a5311782
-          RUNNER_APPROVAL_REVISION: e89caa297849a814d3753a94bbd18f036f764d64
+          RUNNER_APPROVAL_REVISION: 79960c9ca40937115a076594e636e4da513ceb14
+          RUNNER_CACHE_REVISION: 79960c9ca40937115a076594e636e4da513ceb14
           RUNNER_LIVE_LOG_REVISION: f313c907d4f0e08048329591109996a31b7b8d8d
         run: |
           set -euo pipefail
@@ -52,6 +54,7 @@ jobs:
           build_runner "$RUNNER_OUTPUT_REVISION" "$RUNNER_TEMP/shared-output-runner"
           build_runner "$RUNNER_LIVE_LOG_REVISION" "$RUNNER_TEMP/shared-live-log-runner"
           build_runner "$RUNNER_APPROVAL_REVISION" "$RUNNER_TEMP/shared-approval-runner"
+          build_runner "$RUNNER_CACHE_REVISION" "$RUNNER_TEMP/shared-cache-runner"
           scripts/lore-release-archives.sh download amd64 "$RUNNER_TEMP/shared-lore/archives"
           scripts/lore-release-archives.sh install amd64 "$RUNNER_TEMP/shared-lore/archives" "$RUNNER_TEMP/shared-lore/bin"
       - name: Verify actual no-swap checkout and Docker job
@@ -93,3 +96,18 @@ jobs:
           export SOURCELAB_TEST_LORESERVER="$RUNNER_TEMP/shared-lore/bin/loreserver"
           test -x "$SOURCELAB_TEST_SHARED_RUNNER"
           go test -count=1 -v -run '^TestOfficialSharedRunnerRealDockerParallelOutputs$' ./cmd/sourcelab
+
+      - name: Verify a real Docker job saves a cold cache and a different worker restores it
+        env:
+          SOURCELAB_TEST_SHARED_DOCKER_IMAGE: docker.io/library/debian@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/shared-no-swap"
+          sudo mount -t tmpfs -o "uid=$(id -u),gid=$(id -g),mode=0700,size=64M,noswap,nosuid,nodev,noexec" tmpfs "$dir"
+          trap 'sudo umount "$dir"' EXIT
+          export SOURCELAB_TEST_SHARED_CREDENTIAL_ROOT="$dir"
+          export SOURCELAB_TEST_CACHE_DOCKER_RUNNER="$RUNNER_TEMP/shared-cache-runner"
+          export SOURCELAB_TEST_LORE="$RUNNER_TEMP/shared-lore/bin/lore"
+          export SOURCELAB_TEST_LORESERVER="$RUNNER_TEMP/shared-lore/bin/loreserver"
+          test -x "$SOURCELAB_TEST_CACHE_DOCKER_RUNNER"
+          go test -count=1 -v -run '^TestOfficialLoreSharedPipelineCacheDocker$' ./cmd/sourcelab

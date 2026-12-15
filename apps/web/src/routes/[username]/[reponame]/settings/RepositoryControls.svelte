@@ -10,20 +10,24 @@
 
   let visibility = $state(untrack(() => settings.repository.visibility));
   let issuesEnabled = $state(untrack(() => settings.repository.issues_enabled));
+  let pauseNewIssues = $state(untrack(() => settings.issue_intake?.repository_paused ?? false));
   const readOnly = $derived(instanceInfo.readOnly);
   const publicBlocked = $derived(!readOnly && settings.repository.visibility !== 'public' && !instanceInfo.canMakeRepositoryPublic);
-  const dirty = $derived(visibility !== settings.repository.visibility || issuesEnabled !== settings.repository.issues_enabled);
+  const dirty = $derived(visibility !== settings.repository.visibility || issuesEnabled !== settings.repository.issues_enabled ||
+    (settings.issue_intake !== undefined && pauseNewIssues !== settings.issue_intake.repository_paused));
 
   const save = createSettingsSave(async () => {
     if (!dirty || readOnly || (publicBlocked && visibility === 'public')) return;
     const current = settings.repository;
-    const draft = { visibility, issuesEnabled };
+    const draft = { visibility, issuesEnabled, pauseNewIssues };
     const updated = await session.update({
       ...(draft.visibility !== current.visibility ? { visibility: draft.visibility } : {}),
       ...(draft.issuesEnabled !== current.issues_enabled ? { issues_enabled: draft.issuesEnabled } : {}),
+      ...(settings.issue_intake && draft.pauseNewIssues !== settings.issue_intake.repository_paused ? { pause_new_issues: draft.pauseNewIssues } : {}),
     });
     if (visibility === draft.visibility) visibility = updated.repository.visibility;
     if (issuesEnabled === draft.issuesEnabled) issuesEnabled = updated.repository.issues_enabled;
+    if (pauseNewIssues === draft.pauseNewIssues && updated.issue_intake) pauseNewIssues = updated.issue_intake.repository_paused;
   });
 </script>
 
@@ -46,6 +50,18 @@
     <fieldset class="field field--checks" disabled={readOnly} aria-describedby={readOnly ? 'repository-visibility-readonly' : undefined}>
       <legend>Repository features</legend>
       <label class="check"><input type="checkbox" bind:checked={issuesEnabled} /> Issues enabled</label>
+      {#if settings.issue_intake}
+        <label class="check">
+          <input type="checkbox" bind:checked={pauseNewIssues} aria-describedby="repository-issue-intake" /> Pause new issues
+        </label>
+        <small id="repository-issue-intake">
+          {#if settings.issue_intake.inherited_restriction}
+            {settings.issue_intake.inherited_restriction} Clearing the repository pause keeps that restriction.
+          {:else}
+            Clearing the repository pause inherits the Team and instance policy. Existing issues stay available while intake is paused.
+          {/if}
+        </small>
+      {/if}
     </fieldset>
 
     <SettingsSave {save} disabled={!dirty || readOnly || (publicBlocked && visibility === 'public')} label="Save visibility and features" />

@@ -497,7 +497,7 @@ func (s *sqlStore) createIssue(ctx context.Context, repositoryID, authorID, titl
 		CreatedAt:    storedTime(time.Now().UTC()),
 	}
 	err = s.orm.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := issueintake.LockTeam(tx, repositoryID); err != nil {
+		if err := issueintake.LockAdmission(tx, repositoryID); err != nil {
 			return err
 		}
 		var instanceReason string

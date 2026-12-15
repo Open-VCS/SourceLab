@@ -14,6 +14,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/Open-VCS/SourceLab/internal/cijob"
 	"github.com/Open-VCS/SourceLab/internal/civariable"
 	"github.com/Open-VCS/SourceLab/internal/lore"
 	"github.com/Open-VCS/SourceLab/internal/mirrorconfig"
@@ -67,7 +68,7 @@ func newTestDB(t *testing.T) *sql.DB {
 			id TEXT PRIMARY KEY, project_id TEXT NOT NULL, storage_id TEXT NOT NULL UNIQUE,
 			owner_id TEXT NOT NULL, slug TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', website TEXT NOT NULL DEFAULT '', topics_data TEXT NOT NULL DEFAULT '',
 			visibility TEXT NOT NULL, archived INTEGER NOT NULL DEFAULT 0, access_group_grant_generation INTEGER NOT NULL DEFAULT 0, template_sharing_generation TEXT NOT NULL DEFAULT '',
-			issues_enabled INTEGER NOT NULL DEFAULT 1, pulls_enabled INTEGER NOT NULL DEFAULT 1,
+			issues_enabled INTEGER NOT NULL DEFAULT 1, pause_new_issues BOOLEAN NOT NULL DEFAULT FALSE, pulls_enabled INTEGER NOT NULL DEFAULT 1,
 			lore_repository_id TEXT NULL, lore_remote_name TEXT NOT NULL UNIQUE,
 			provisioning_state TEXT NOT NULL, icon_version TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL,
 			UNIQUE(project_id, slug))`,
@@ -151,7 +152,7 @@ func newTestDB(t *testing.T) *sql.DB {
 	if err != nil {
 		t.Fatal(err)
 	}
-	models := []any{&store.DefaultLabel{}, &civariable.Record{}, &mirrorjob.Job{}, &mirrorjob.ResolutionRecord{}, &mirrorconfig.ManagedPeer{}, &repometadata.Credential{}, &repositorywiki.Binding{}, &workfeed.LoreRevision{}}
+	models := []any{&store.DefaultLabel{}, &civariable.Record{}, &cijob.PipelineCacheEntry{}, &mirrorjob.Job{}, &mirrorjob.ResolutionRecord{}, &mirrorconfig.ManagedPeer{}, &repometadata.Credential{}, &repositorywiki.Binding{}, &workfeed.LoreRevision{}}
 	if err := orm.AutoMigrate(append(models, ociregistry.SchemaModels()...)...); err != nil {
 		t.Fatal(err)
 	}

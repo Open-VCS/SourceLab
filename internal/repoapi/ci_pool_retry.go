@@ -39,7 +39,7 @@ func (s *Server) retryCIPoolRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var original cijob.PoolRun
-	if err := statusDB(s.orm, r.Context()).Where("id=? AND repository_id=? AND native_id=? AND dag_role<>?", id, repo.ID, *repo.LoreRepositoryID, ciDAGJob).Take(&original).Error; err != nil {
+	if err := statusDB(s.orm, r.Context()).Where("id=? AND repository_id=? AND native_id=? AND dag_role NOT IN ?", id, repo.ID, *repo.LoreRepositoryID, []string{ciDAGJob, ciCacheJob}).Take(&original).Error; err != nil {
 		statusMutationError(w, r, ciPoolRetryError(err), "could not read the pipeline to retry")
 		return
 	}

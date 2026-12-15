@@ -672,6 +672,12 @@ format = 'text'
 # Environment: SOURCELAB_CONFIGURATION_AUDIT_RETENTION_DAYS.
 configuration_audit_retention_days = 0
 
+# Permanently deletes repository audit events older than this many days. Zero keeps all events. Configuration history, operational logs, and backup copies are not affected.
+# Default: 0. Restart required: no (live).
+# Supported: 0–3650 days; 0 retains history indefinitely.
+# Environment: SOURCELAB_REPOSITORY_AUDIT_RETENTION_DAYS.
+repository_audit_retention_days = 0
+
 # Number of records allowed in the Lore telemetry export queue.
 # Default: 2048. Restart required: yes.
 # Supported: 1–2147483647 records.

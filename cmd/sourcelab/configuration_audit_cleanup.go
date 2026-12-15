@@ -15,14 +15,18 @@ import (
 const configurationAuditBatchSize = 500
 
 func startConfigurationAuditCleanup(ctx context.Context, db *gorm.DB, cfg *instanceconfig.Manager, status io.Writer) func() {
+	return startAuditCleanup(ctx, db, cfg, status, "configuration history", pruneConfigurationAudit)
+}
+
+func startAuditCleanup(ctx context.Context, db *gorm.DB, cfg *instanceconfig.Manager, status io.Writer, name string, prune func(context.Context, *gorm.DB, *instanceconfig.Manager, time.Time) error) func() {
 	if cfg == nil {
 		return func() {}
 	}
 	db = db.Session(&gorm.Session{Logger: logger.Discard})
 	return startPeriodicMaintenance(ctx, time.Minute, 20*time.Second, func(ctx context.Context) error {
-		return pruneConfigurationAudit(ctx, db, cfg, time.Now())
+		return prune(ctx, db, cfg, time.Now())
 	}, func() {
-		fmt.Fprintln(status, "sourcelab: configuration history cleanup did not complete; it will retry")
+		fmt.Fprintf(status, "sourcelab: %s cleanup did not complete; it will retry\n", name)
 	})
 }
 
@@ -39,14 +43,20 @@ func pruneConfigurationAudit(ctx context.Context, db *gorm.DB, cfg *instanceconf
 		return db.WithContext(ctx).Model(&store.AdminConfigurationAudit{}).
 			Where("outcome = ? AND occurred_at < ?", "saved", cutoff)
 	}
-	var ids []int64
+	return pruneAuditBatch[int64](eligible, &store.AdminConfigurationAudit{}, func() bool {
+		return cfg.Value(instanceconfig.ConfigurationAuditRetentionDaysKey) == days
+	})
+}
+
+func pruneAuditBatch[ID int64 | string](eligible func() *gorm.DB, model any, stillEnabled func() bool) error {
+	var ids []ID
 	if err := eligible().Order("occurred_at ASC, id ASC").Limit(configurationAuditBatchSize).Pluck("id", &ids).Error; err != nil {
 		return err
 	}
-	if len(ids) == 0 {
+	if len(ids) == 0 || !stillEnabled() {
 		return nil
 	}
-	// Repeat the eligibility check in the deletion so overlapping workers
-	// cannot delete a changed row. Concurrent batches can safely be retried.
-	return eligible().Where("id IN ?", ids).Delete(&store.AdminConfigurationAudit{}).Error
+	// Repeat eligibility in the deletion so overlapping workers cannot
+	// delete a changed row. Concurrent batches can safely be retried.
+	return eligible().Where("id IN ?", ids).Delete(model).Error
 }

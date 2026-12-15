@@ -290,3 +290,36 @@ stop the original deployment first; never run two databases against the same
 prefix. Starting an independent copy with a different prefix while restored
 receipts remain is not supported. No S3-compatible vendor should be
 assumed compatible solely because it offers the S3 API.
+
+### Reuse a job cache
+
+Repository admins can preview and queue a version 3 plan in parallel mode
+with a compatible repository-scoped shared Docker runner. In the Runner
+configuration enable `repository_pipeline = true` and `pipeline_cache = true`.
+Do not configure managed CI/CD variables or managed job output on these runs.
+Deployment approval remains a separate version 2 mode. One worker can
+accept both kinds of run, but a single run cannot combine them.
+The version 3 plan requires one or more explicit literal `cache_key` fields:
+
+```yaml
+version: 3
+stages: [build]
+jobs:
+  - name: Compile
+    stage: build
+    cache_key: toolchain-v1
+    steps: [[./scripts/build-using-cache]]
+```
+
+Use the directory named by `SOURCELAB_CACHE_DIR` for small reusable build data.
+The runner checks out a fresh exact source revision even when the cache hits.
+After a successful build it can publish up to 1 MiB of cache archive data.
+A miss, unavailable transfer, or oversized cache does not make an otherwise
+successful build fail. Do not write credentials or private logs there.
+
+Entries are separate by repository, exact native branch ID, protected vs
+unprotected branch state, job name, cache key, runner architecture, and pinned
+build image. The first successful upload is immutable for 24 hours. Use a new
+key when you need to invalidate an entry; each repository can retain eight
+entries. Cache scope is rechecked against the current native pin and lease.
+Older runners and serial or scheduled jobs do not participate.

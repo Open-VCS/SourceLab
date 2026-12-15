@@ -50,6 +50,7 @@ type DAGJobSpec struct {
 	StageName        string   `json:"stage_name,omitempty"`
 	Needs            []string `json:"needs,omitempty"`
 	RequiresApproval bool     `json:"requires_approval,omitempty"`
+	CacheKeyDigest   string   `json:"cache_key_digest,omitempty"`
 }
 
 type dagJob struct {
@@ -64,14 +65,15 @@ type dagJob struct {
 
 // DAGAssignment binds one job and one attempt to the pipeline's source pin.
 type DAGAssignment struct {
-	Job        string
-	Lease      string
-	Until      int64
-	NativeID   string
-	Branch     string
-	Revision   string
-	PlanSHA256 string
-	ApprovalID string
+	Job            string
+	Lease          string
+	Until          int64
+	NativeID       string
+	Branch         string
+	Revision       string
+	PlanSHA256     string
+	ApprovalID     string
+	CacheKeyDigest string
 }
 
 // NewDAGRun validates and orders a graph independently of YAML or executor
@@ -87,7 +89,7 @@ func NewDAGRun(id, repository, nativeID, branch, revision, planSHA256 string, sp
 	}
 	byName := make(map[string]DAGJobSpec, len(specs))
 	for _, j := range specs {
-		if _, duplicate := byName[j.Name]; duplicate || !dagJobName.MatchString(j.Name) || j.Stage < 0 || j.Stage >= maxDAGStages || j.StageName != "" && !dagJobName.MatchString(j.StageName) {
+		if _, duplicate := byName[j.Name]; duplicate || !dagJobName.MatchString(j.Name) || j.Stage < 0 || j.Stage >= maxDAGStages || j.StageName != "" && !dagJobName.MatchString(j.StageName) || j.CacheKeyDigest != "" && !dagRevision.MatchString(j.CacheKeyDigest) {
 			return DAGRun{}, errInvalidDAG
 		}
 		byName[j.Name] = j
@@ -195,7 +197,7 @@ func claimDAGJob(ctx context.Context, db *gorm.DB, repository, runID, worker str
 			}
 			j.State, j.Worker, j.Lease, j.Until = "running", worker, uuid.NewString(), expiry
 			j.Attempts++
-			result = DAGAssignment{Job: j.Name, Lease: j.Lease, Until: j.Until, NativeID: run.NativeID, Branch: run.Branch, Revision: run.Revision, PlanSHA256: run.PlanSHA256, ApprovalID: approvalID}
+			result = DAGAssignment{Job: j.Name, Lease: j.Lease, Until: j.Until, NativeID: run.NativeID, Branch: run.Branch, Revision: run.Revision, PlanSHA256: run.PlanSHA256, ApprovalID: approvalID, CacheKeyDigest: j.CacheKeyDigest}
 			break
 		}
 		return changed || result.Lease != "", nil
@@ -379,8 +381,9 @@ func (run DAGRun) ExecutionState(now int64) (string, error) {
 // assignments, worker identities, lease credentials and commands are absent.
 type DAGJobState struct {
 	DAGJobSpec
-	State    string `json:"state"`
-	Attempts int    `json:"attempts"`
+	State        string `json:"state"`
+	Attempts     int    `json:"attempts"`
+	CacheEnabled bool   `json:"cache_enabled,omitempty"`
 }
 
 // JobStates returns the ordered graph and observed state without mutating leases.
@@ -413,7 +416,30 @@ func (run DAGRun) JobStates(now int64) ([]DAGJobState, error) {
 		default:
 			return nil, errors.New("invalid persisted pipeline job state")
 		}
-		result = append(result, DAGJobState{DAGJobSpec: job.DAGJobSpec, State: state, Attempts: job.Attempts})
+		spec := job.DAGJobSpec
+		view := DAGJobState{DAGJobSpec: spec, State: state, Attempts: job.Attempts, CacheEnabled: spec.CacheKeyDigest != ""}
+		view.CacheKeyDigest = ""
+		result = append(result, view)
 	}
 	return result, nil
+}
+
+// CurrentCacheLease matches a cached attempt against the durable graph, not
+// just the HTTP assignment row. Callers must also verify live worker, parent,
+// protected branch policy, exact native pin and repository permissions.
+func (run DAGRun) CurrentCacheLease(name, worker, lease, keyDigest string, now int64) bool {
+	if (keyDigest != "" && !dagRevision.MatchString(keyDigest)) || lease == "" || worker == "" {
+		return false
+	}
+	var jobs []dagJob
+	if err := json.Unmarshal([]byte(run.JobsJSON), &jobs); err != nil || len(jobs) == 0 || len(jobs) > maxDAGJobs {
+		return false
+	}
+	for _, job := range jobs {
+		if job.Name == name {
+			return job.State == "running" && job.Worker == worker && job.Lease == lease &&
+				job.CacheKeyDigest == keyDigest && job.Until > now
+		}
+	}
+	return false
 }

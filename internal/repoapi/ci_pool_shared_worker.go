@@ -127,6 +127,11 @@ func (s *Server) FindRunnerCheckout(ctx context.Context, lease string) (loreauth
 			grant = loreauth.RunnerCheckoutGrant{Lease: lease, ActorID: actor, RepositoryID: run.RepositoryID, NativeID: run.NativeID, LeaseUntil: time.Unix(proof.Until, 0)}
 			return nil
 		}
+		if run.DAGRole == ciCacheJob {
+			if err := s.authorizeCacheLifecycle(tx, &run, now); err != nil {
+				return err
+			}
+		}
 		if _, currentID, err := s.ciSharedRunScope(ctx, tx, worker, run, run.GrantID, false); err != nil {
 			return err
 		} else if currentID != run.GrantID {
@@ -240,6 +245,17 @@ func (s *Server) ciSharedWorker(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	cacheImage := r.Header.Get(pipeline.CacheImageHeader)
+	cacheVersion := r.Header.Get(pipeline.CacheClaimHeader)
+	if cacheImage != "" || cacheVersion != "" {
+		if in.Action != "claim" || cacheVersion != "1" || !fullMergeHash(cacheImage, 64) ||
+			cacheImage != strings.ToLower(cacheImage) || in.PipelineProtocol != ciDAGProtocol ||
+			worker.Scope != ciSharedRepository || in.PipelineOutput != "" {
+			fail(w, r, http.StatusUnprocessableEntity, "unsupported pipeline cache capability")
+			return
+		}
+	}
+
 	var run cijob.PoolRun
 	var path string
 	var checkoutRepo *repository
@@ -265,6 +281,12 @@ func (s *Server) ciSharedWorker(w http.ResponseWriter, r *http.Request) {
 			if in.PipelineProtocol == ciDAGProtocol && worker.Scope == ciSharedRepository {
 				if approvalAware {
 					run, err = s.claimApprovedCIPoolDAG(ctx, tx, worker, now)
+					if err != nil || run.ID != "" {
+						return err
+					}
+				}
+				if cacheImage != "" {
+					run, err = s.claimCIPoolDAGMode(ctx, tx, worker, now, 0, "", false, cacheImage)
 					if err != nil || run.ID != "" {
 						return err
 					}
@@ -298,6 +320,14 @@ func (s *Server) ciSharedWorker(w http.ResponseWriter, r *http.Request) {
 			}
 			return err
 		}
+		if run.DAGRole == ciCacheJob {
+			if in.Action == "finish" && run.Finished != 0 && run.State == in.Result {
+				return nil
+			}
+			if err := s.authorizeCacheLifecycle(tx, &run, now); err != nil {
+				return err
+			}
+		}
 		repo, currentGrant, err := s.ciSharedRunScope(ctx, tx, worker, run, run.GrantID, true)
 		if err != nil {
 			return err
@@ -325,14 +355,14 @@ func (s *Server) ciSharedWorker(w http.ResponseWriter, r *http.Request) {
 			return nil
 		case "heartbeat":
 			until := min(now+ciLeaseSeconds, worker.ExpiresAt)
-			if run.DAGRole == ciDAGJob {
+			if isCIPoolDAGJob(run.DAGRole) {
 				if err := mutateCIPoolDAGAttempt(ctx, tx, run, in.Action, "", now, until); err != nil {
 					return err
 				}
 			}
 			return active.Update("lease_until", until).Error
 		case "finish":
-			if run.DAGRole == ciDAGJob {
+			if isCIPoolDAGJob(run.DAGRole) {
 				if err := mutateCIPoolDAGAttempt(ctx, tx, run, in.Action, in.Result, now, 0); err != nil {
 					return err
 				}
@@ -360,6 +390,20 @@ func (s *Server) ciSharedWorker(w http.ResponseWriter, r *http.Request) {
 	var token string
 	var variables *[]civariable.Payload
 	if in.Action == "checkout" {
+		if run.DAGRole == ciCacheJob {
+			select {
+			case statusVerificationSlots <- struct{}{}:
+				defer func() { <-statusVerificationSlots }()
+			default:
+				fail(w, r, http.StatusTooManyRequests, "Lore verification is busy")
+				return
+			}
+			protection, pinErr := s.inspectCIBranchPin(ctx, checkoutRepo, run.ActorID, run.Branch, run.Revision)
+			if pinErr != nil || protection == nil || *protection != run.DAGCacheProtected {
+				fail(w, r, http.StatusConflict, "cached pipeline pin or protection changed")
+				return
+			}
+		}
 		if !run.DAGApprovalProtocol {
 			payload, variableErr := s.checkoutCIVariables(ctx, db, run, checkoutRepo)
 			if variableErr != nil {
@@ -384,6 +428,8 @@ func (s *Server) ciSharedWorker(w http.ResponseWriter, r *http.Request) {
 	protocol := ""
 	if run.DAGRole == ciDAGJob {
 		protocol = ciDAGProtocol
+	} else if run.DAGRole == ciCacheJob {
+		protocol = pipeline.CacheProtocol
 	}
 	if run.DAGApprovalProtocol {
 		protocol = pipeline.DAGApprovalProtocol
@@ -393,6 +439,7 @@ func (s *Server) ciSharedWorker(w http.ResponseWriter, r *http.Request) {
 		PipelineApproval string                `json:"pipeline_approval,omitempty"`
 		OutputCapability string                `json:"output_capability,omitempty"`
 		PipelineJob      string                `json:"pipeline_job,omitempty"`
+		CacheKeyDigest   string                `json:"cache_key_digest,omitempty"`
 		PipelineDigest   string                `json:"pipeline_digest,omitempty"`
 		ID               string                `json:"id"`
 		Lease            string                `json:"lease"`
@@ -404,7 +451,7 @@ func (s *Server) ciSharedWorker(w http.ResponseWriter, r *http.Request) {
 		LoreToken        string                `json:"lore_token,omitempty"`
 		VariablesVersion int                   `json:"variables_version,omitempty"`
 		Variables        *[]civariable.Payload `json:"variables,omitempty"`
-	}{protocol, run.DAGApprovalID, run.DAGOutputCapability, run.DAGJob, run.DAGDigest, run.ID, run.Lease, run.RepositoryID, run.NativeID, run.Branch, run.Revision, path, token, run.VariableProtocol, variables})
+	}{protocol, run.DAGApprovalID, run.DAGOutputCapability, run.DAGJob, run.DAGCacheKey, run.DAGDigest, run.ID, run.Lease, run.RepositoryID, run.NativeID, run.Branch, run.Revision, path, token, run.VariableProtocol, variables})
 }
 
 func (s *Server) claimSharedRun(ctx context.Context, tx *gorm.DB, worker cijob.SharedPoolRunner, now int64, variableProtocol int) (cijob.PoolRun, error) {

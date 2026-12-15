@@ -191,6 +191,13 @@ jobs:
           export SOURCELAB_TEST_INSTANCE_STATS_BROWSER="$PWD/apps/web/scripts/native-instance-stats-browser.mjs"
           go test -count=1 -v -run '^TestInstanceStatsBrowser$' ./cmd/sourcelab
 
+      - name: Real SourceLab repository audit retention browser test
+        working-directory: .
+        run: |
+          export SOURCELAB_TEST_REPOSITORY_AUDIT_WEB="$PWD/apps/web/build"
+          export SOURCELAB_TEST_REPOSITORY_AUDIT_BROWSER="$PWD/apps/web/scripts/native-repository-audit-retention-browser.mjs"
+          go test -count=1 -v -run '^TestRepositoryAuditRetentionBrowser$' ./cmd/sourcelab
+
   lore-integration:
     name: Official Lore integration
     runs-on: ubuntu-24.04
