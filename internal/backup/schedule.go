@@ -27,6 +27,16 @@ type Policy struct {
 	Destination        string
 }
 
+// BackupAttemptActivity is a sample of the runner lock, not an assessment
+// of worker health or proof of a successful backup or restore.
+type BackupAttemptActivity string
+
+const (
+	backupLockHeld    BackupAttemptActivity = "lock_held"
+	backupNoRunner    BackupAttemptActivity = "no_runner"
+	backupLockUnknown BackupAttemptActivity = "unknown"
+)
+
 type ScheduleStatus struct {
 	Enabled       bool       `json:"enabled"`
 	Scope         Scope      `json:"scope"`
@@ -39,7 +49,8 @@ type ScheduleStatus struct {
 	Archive       string     `json:"archive"`
 	NextRunAt     *time.Time `json:"next_run_at"`
 
-	ArchivePresence ArchivePresence `json:"archive_presence,omitempty"`
+	ArchivePresence ArchivePresence       `json:"archive_presence,omitempty"`
+	AttemptActivity BackupAttemptActivity `json:"attempt_activity,omitempty"`
 }
 
 // scheduleJournal is private state, not an admin response. Keeping it next to
@@ -146,6 +157,22 @@ func (s Schedule) Status(now time.Time) (ScheduleStatus, error) {
 	if err != nil {
 		return result, errors.New("could not read scheduled backup status")
 	}
+	if j.Result == "running" {
+		result.AttemptActivity = observeRunLock(s.StateFile + ".run.lock")
+		// A worker can finish between the first journal read and the lock
+		// sample. Do not report a completed backup as an abandoned attempt.
+		if result.AttemptActivity == backupNoRunner {
+			latest, err := s.journal()
+			if err != nil {
+				return result, errors.New("could not read scheduled backup status")
+			}
+			if latest.Result != "running" {
+				j, result.AttemptActivity = latest, ""
+			} else if latest.Slot != j.Slot {
+				j, result.AttemptActivity = latest, backupLockUnknown
+			}
+		}
+	}
 	result.LastAttemptAt, result.LastSuccessAt, result.Archive = j.LastAttemptAt, j.LastSuccessAt, j.Archive
 	result.ArchivePresence = s.verifiedArchivePresence(j)
 	if j.Result != "" {
@@ -154,6 +181,9 @@ func (s Schedule) Status(now time.Time) (ScheduleStatus, error) {
 	switch result.Result {
 	case "running":
 		result.Message = "Backup started; no verified completion has been recorded."
+		if result.AttemptActivity == backupNoRunner {
+			result.Message = "No runner holds the backup lock and no completion was recorded for this attempt. Check the server or host runner logs."
+		}
 	case "failed":
 		result.Message = "Backup did not finish and verify. Check the server or host runner logs."
 	case "verified":
