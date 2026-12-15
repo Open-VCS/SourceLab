@@ -16,7 +16,7 @@ func TestAdminResourceStatsReadOnlySample(t *testing.T) {
 	admin := env.register("admin-one", "admin@example.test", "password-admin")
 	member := env.register("member-one", "member@example.test", "password-member")
 	env.mux = http.NewServeMux()
-	stamp := time.Date(2026, 12, 11, 13, 0, 0, 0, time.UTC)
+	stamp := time.Now().UTC().Add(-30 * time.Second)
 	reads := 0
 	Register(env.mux, env.db, func(r *http.Request) (string, error) {
 		return authapi.UserID(r, env.db)
@@ -53,8 +53,9 @@ func TestAdminResourceStatsReadOnlySample(t *testing.T) {
 	}
 	data := decodeJSONBody[struct {
 		ResourceUsage instanceusage.Snapshot `json:"resource_usage"`
+		ObservedAt    time.Time              `json:"observed_at"`
 	}](t, rec)
-	if reads != 1 || !data.ResourceUsage.SampledAt.Equal(stamp) || data.ResourceUsage.Scope != "sourcelab_process" {
+	if reads != 1 || !data.ObservedAt.After(stamp) || !data.ResourceUsage.SampledAt.Equal(stamp) || data.ResourceUsage.Scope != "sourcelab_process" {
 		t.Fatalf("unexpected resource data: %+v (reads=%d)", data, reads)
 	}
 }

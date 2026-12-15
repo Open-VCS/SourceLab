@@ -55,7 +55,8 @@ func (s *server) getResourceStats(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, struct {
 		ResourceUsage *instanceusage.Snapshot `json:"resource_usage"`
-	}{s.resourceSnapshot()})
+		ObservedAt    time.Time               `json:"observed_at"`
+	}{s.resourceSnapshot(), s.now().UTC()})
 }
 
 func (s *server) getStats(w http.ResponseWriter, r *http.Request) {

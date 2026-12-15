@@ -4802,7 +4802,7 @@ const openAPISpecJSON = `{
         "description": "Returns the latest in-memory sample without collecting repository statistics or contacting Lore. Only instance administrators can read it.",
         "operationId": "getAdminResourceStats",
         "responses": {
-          "200": { "description": "Latest resource sample or null when no sampler is configured. Not cached by the client.", "content": { "application/json": { "schema": { "type": "object", "required": ["resource_usage"], "properties": { "resource_usage": { "$ref": "#/components/schemas/AdminResourceUsage" } } } } } },
+          "200": { "description": "Latest resource sample or null when no sampler is configured. Not cached by the client.", "content": { "application/json": { "schema": { "type": "object", "required": ["resource_usage", "observed_at"], "properties": { "resource_usage": { "$ref": "#/components/schemas/AdminResourceUsage" }, "observed_at": { "type": "string", "format": "date-time", "description": "Server clock when the resource sample was read." } } } } } },
           "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "403": { "description": "Administrator access required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
         }
