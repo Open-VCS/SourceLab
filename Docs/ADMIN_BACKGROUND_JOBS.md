@@ -1,7 +1,7 @@
 # Instance administration: background jobs
 
 Under **Administration → CI/CD → Jobs**, instance administrators can inspect
-durable CI pipeline runs, revision checks, web merges, repository mirrors,
+durable CI pipeline runs, pipeline schedules, revision checks, web merges, repository mirrors,
 and webhook delivery records. Choose the queue, find a repository by name or
 enter an exact job, repository, or runner ID, and optionally filter by status.
 **Refresh jobs** reads a new snapshot from the durable queues. If refreshing
@@ -10,7 +10,7 @@ and is labelled with its original collection time. It is cleared if access
 is denied or the view changes.
 
 The snapshot is read-only and returns up to 25 entries. Most queues show the
-newest jobs; mirrors show the earliest scheduled runs first (disabled mirrors
+newest jobs; mirrors and pipeline schedules show the earliest saved due time first (disabled mirrors
 are labelled and have no displayed schedule). State reflects stored records or
 an active mirror lease, not a live worker health guarantee. Jobs that have been
 pruned by the original queue are not retained by this view. It exposes no
@@ -27,3 +27,11 @@ another worker can reclaim preparation. If the merge already reached
 **Publishing**, that status is preserved: SourceLab must verify whether
 Lore accepted the publication before recording an outcome. Inspection
 never changes a lease or retries the merge.
+
+
+**Pipeline schedules** shows each repository's next saved occurrence and last
+scheduling result. For example, a schedule can report that a previous run is
+still pending or that the selected revision requires deployment approval.
+It shows **No attempt yet** for an unused schedule and shows **Paused** when
+instance policy stops scheduling. This is not a measure of a runner's live
+health. Manage an individual schedule from that repository's **Pipelines** page.

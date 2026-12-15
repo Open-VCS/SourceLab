@@ -11,6 +11,7 @@
 
   const queues = {
     ci: 'CI pipelines',
+    pipeline_schedules: 'Pipeline schedules',
     revision_checks: 'Revision checks',
     merges: 'Merge queue',
     mirrors: 'Repository mirrors',
@@ -29,6 +30,7 @@
 
   const queueStatuses: Partial<Record<BackgroundQueue, Record<string, string>>> = {
     ci: pipelineStatuses,
+    pipeline_schedules: { not_run: "No attempt yet", queued: "Queued a run" },
     revision_checks: pipelineStatuses,
     merges: {
       queued: 'Queued',
@@ -58,7 +60,8 @@
   let searchText = $state('');
   let stateText = $state('');
   let exactStateText = $state('');
-  const exactStatus = $derived(queue === 'mirrors' && stateText === exactStatusOption);
+  const dueTimeQueue = $derived(queue === 'mirrors' || queue === 'pipeline_schedules');
+  const exactStatus = $derived(dueTimeQueue && stateText === exactStatusOption);
   let search = $state('');
   let statusFilter = $state('');
   let cursors = $state(['']);
@@ -174,13 +177,13 @@
         <input id="job-search" type="search" maxlength="255" bind:value={searchText} placeholder="Repository name or exact ID" />
       </div>
       <div class="field">
-        <label for="job-state">Status</label>
+        <label for="job-state">{queue === 'pipeline_schedules' ? 'Last scheduling result' : 'Status'}</label>
         <select id="job-state" bind:value={stateText}>
           <option value="">All states</option>
           {#each statusOptions as [value, label] (value)}
             <option {value}>{label}</option>
           {/each}
-          {#if queue === 'mirrors'}
+          {#if dueTimeQueue}
             <option value={exactStatusOption}>Enter an exact status code</option>
           {/if}
         </select>
@@ -209,6 +212,8 @@
       {:else if snapshot.scheduling_paused && !failed}
         {#if queue === 'mirrors'}
           <p>New mirror runs are paused by instance policy. Existing runs may still be finishing.</p>
+        {:else if queue === 'pipeline_schedules'}
+          <p>New scheduled pipelines are paused by instance policy.</p>
         {:else}
           <RunnerDispatchNotice />
         {/if}
@@ -217,18 +222,20 @@
       {#if snapshot.jobs.length === 0}
         <p>{search || statusFilter ? 'No jobs match these filters.' : 'No jobs recorded in this queue.'}</p>
       {:else}
-        <p>{queue === 'mirrors' ? 'Mirrors are ordered by their saved schedule.' : 'Newest jobs appear first.'}</p>
+        <p>{dueTimeQueue ? 'Earliest saved schedule appears first.' : 'Newest jobs appear first.'}</p>
         <ul aria-label={queues[queue]}>
           {#each snapshot.jobs as job (job.id)}
             <li>
               <dl>
-                <div><dt>Status</dt><dd><span class="job-state" data-state={job.state} title={job.state}>{statusLabel(job.state)}</span></dd></div>
-                <div><dt>{queue === 'ci' ? 'Pipeline run' : 'Job'}</dt><dd><code>{job.id}</code></dd></div>
+                <div><dt>{queue === 'pipeline_schedules' ? 'Last scheduling result' : 'Status'}</dt><dd><span class="job-state" data-state={job.state} title={job.state}>{statusLabel(job.state)}</span></dd></div>
+                {#if queue !== 'pipeline_schedules'}
+                  <div><dt>{queue === 'ci' ? 'Pipeline run' : 'Job'}</dt><dd><code>{job.id}</code></dd></div>
+                {/if}
                 <div><dt>Repository</dt><dd>{#if job.repository}<span title={job.repository_id}>{job.repository}</span>{:else if job.repository_id}<code>{job.repository_id}</code>{:else}Not recorded{/if}</dd></div>
                 {#if queue === 'ci' || queue === 'revision_checks'}
                   <div><dt>Runner</dt><dd>{#if job.runner_id}<code>{job.runner_id}</code>{:else}Not assigned{/if}</dd></div>
                 {/if}
-                <div><dt>{queue === 'mirrors' ? 'Next scheduled time' : 'Created'}</dt><dd>{queue === 'mirrors' && job.state === 'disabled' ? 'Not scheduled' : queue === 'mirrors' && (snapshot.instance_read_only || snapshot.scheduling_paused) ? 'Paused' : timeLabel(job.time_unix)}</dd></div>
+                <div><dt>{dueTimeQueue ? 'Next scheduled time' : 'Created'}</dt><dd>{queue === 'mirrors' && job.state === 'disabled' ? 'Not scheduled' : dueTimeQueue && (snapshot.instance_read_only || snapshot.scheduling_paused) ? 'Paused' : timeLabel(job.time_unix)}</dd></div>
               </dl>
             </li>
           {/each}

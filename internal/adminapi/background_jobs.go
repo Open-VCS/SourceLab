@@ -60,6 +60,11 @@ func (s *server) getBackgroundJobs(w http.ResponseWriter, r *http.Request) {
 		query = s.orm.WithContext(ctx).
 			Table("(?) AS pipelines", cijob.PoolRunListing(query, now.Unix())).
 			Select("id, repository_id, runner_id, state, created AS observed_unix")
+	case "pipeline_schedules":
+		// Schedule records use the repository ID as their stable identifier.
+		// Show the latest scheduling decision, not raw worker or lease state.
+		query = query.Model(&cijob.PipelineSchedule{}).
+			Select("repository_id AS id, repository_id, '' AS runner_id, COALESCE(NULLIF(last_result, ''), 'not_run') AS state, next_at AS observed_unix")
 	case "revision_checks":
 		query = s.orm.WithContext(ctx).Table("(?) AS jobs", cijob.RevisionCheckListing(query, now.Unix())).
 			Select("jobs.id, COALESCE(runners.repository_id, '') AS repository_id, jobs.runner_id, jobs.state, jobs.created AS observed_unix").
@@ -95,10 +100,10 @@ func (s *server) getBackgroundJobs(w http.ResponseWriter, r *http.Request) {
 	if state != "" {
 		result = result.Where("queue_jobs.state = ?", state)
 	}
-	// Mirrors are the only queue whose current sort key is ascending.
+	// Queues with future due times are ordered from earliest to latest.
 	// Include the ID so many jobs sharing one second still page correctly.
 	op, direction := "<", "DESC"
-	if queue == "mirrors" {
+	if queue == "mirrors" || queue == "pipeline_schedules" {
 		op, direction = ">", "ASC"
 	}
 	if after := r.URL.Query().Get("after"); after != "" {
@@ -132,5 +137,5 @@ func (s *server) getBackgroundJobs(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, backgroundQueue{Jobs: jobs, SampledAt: now, HasMore: hasMore, NextAfter: nextAfter,
 		InstanceReadOnly: s.opts.Configuration.ReadOnlyMode(),
 		SchedulingPaused: queue == "mirrors" && instanceconfig.ManagedMirrorsPaused(s.opts.Configuration) ||
-			(queue == "ci" || queue == "revision_checks") && instanceconfig.CIRunnerClaimsPaused(s.opts.Configuration)})
+			(queue == "ci" || queue == "revision_checks" || queue == "pipeline_schedules") && instanceconfig.CIRunnerClaimsPaused(s.opts.Configuration)})
 }
