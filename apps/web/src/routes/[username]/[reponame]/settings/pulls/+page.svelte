@@ -176,7 +176,12 @@
               <input type="checkbox" bind:checked={requireCodeOwners} aria-describedby="code-owner-policy-help" onchange={() => { saved = false; }} />
               Require Code Owner approval
             </label>
-            <p id="code-owner-policy-help">SourceLab uses the root CODEOWNERS file on the reviewed target revision. Each matching rule needs a current, eligible owner to approve the exact source revision. A missing or unverifiable file blocks the merge when enabled.</p>
+            <div id="code-owner-policy-help">
+              <p>SourceLab uses the root CODEOWNERS file on the reviewed target revision. Each matching rule needs a current, eligible owner to approve the exact source revision. A missing or unverifiable file blocks the merge when required.</p>
+              {#if original.code_owner_approval_policy}
+                <p>Uncheck to inherit. Instance: {original.code_owner_approval_policy.instance ? 'required' : 'optional'}; team: {original.code_owner_approval_policy.team ? 'required' : 'optional'}. <strong>Saved effective Code Owner rule: {original.code_owner_approval_policy.effective ? 'required' : 'optional'}.</strong> A parent requirement cannot be turned off here.</p>
+              {/if}
+            </div>
           {/if}
           <label for="required-checks">Repository required external check contexts</label>
           <textarea id="required-checks" rows="4" maxlength="1800" aria-describedby="required-checks-help" aria-invalid={!checksValid} placeholder="ci/build" bind:value={requiredChecks} oninput={() => { saved = false; }}></textarea>

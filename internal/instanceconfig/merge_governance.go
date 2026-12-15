@@ -41,3 +41,9 @@ func RequiredWebMergeChecks(manager *Manager) []string {
 func validateRequiredWebMergeChecks(value any) error {
 	return revisionstatus.ValidateRequiredContexts(value.([]string))
 }
+
+const RequireCodeOwnerApprovalKey = "repositories.require_code_owner_approval"
+
+func RequireCodeOwnerApproval(manager *Manager) bool {
+	return manager != nil && manager.Value(RequireCodeOwnerApprovalKey) == true
+}

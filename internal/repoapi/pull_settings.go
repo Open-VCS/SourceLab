@@ -20,6 +20,7 @@ const (
 )
 
 type pullSettings struct {
+	CodeOwnerApprovalPolicy            *mergeRequirementPolicy `json:"code_owner_approval_policy,omitempty" gorm:"-"`
 	RequiredCheckPolicy                *requiredCheckPolicy    `json:"required_check_policy,omitempty" gorm:"-"`
 	RequiredCheckContexts              []string                `json:"required_check_contexts" gorm:"-"`
 	PullsEnabled                       bool                    `json:"pulls_enabled"`
@@ -55,9 +56,10 @@ func (s *Server) readPullSettings(ctx context.Context, repoID string) (pullSetti
 		Settings                 pullSettings `gorm:"embedded"`
 		TeamNamespace            int
 		TeamHeadRevision         bool
+		TeamCodeOwnerApproval    bool
 		TeamResolvedMergeThreads bool
 	}
-	res := s.orm.WithContext(ctx).Raw(`SELECT r.pulls_enabled, r.invalidate_approvals_on_source_refresh, r.minimum_pull_approvals, r.require_code_owner_approval,
+	res := s.orm.WithContext(ctx).Raw(`SELECT r.pulls_enabled, r.invalidate_approvals_on_source_refresh, r.minimum_pull_approvals, r.require_code_owner_approval, COALESCE(o.require_code_owner_approval,FALSE) AS team_code_owner_approval,
 		COALESCE(r.merge_message_template, '') AS merge_message_template, COALESCE(o.minimum_web_merge_approvals, 0) AS team_namespace, `+mergeHeadRevisionColumns+` `+mergeHeadRevisionScopes, repoID).Scan(&row)
 	settings := row.Settings
 	instance := s.instanceApprovalFloor()
@@ -66,6 +68,9 @@ func (s *Server) readPullSettings(ctx context.Context, repoID string) (pullSetti
 	if res.Error != nil {
 		return settings, res.Error
 	}
+	instanceCodeOwners := instanceconfig.RequireCodeOwnerApproval(s.configuration)
+	settings.CodeOwnerApprovalPolicy = &mergeRequirementPolicy{Instance: instanceCodeOwners, TeamNamespace: row.TeamCodeOwnerApproval,
+		Effective: instanceCodeOwners || row.TeamCodeOwnerApproval || settings.RequireCodeOwnerApproval}
 	instancePin := instanceconfig.RequireMergeHeadRevision(s.configuration)
 	settings.MergeHeadRevisionPolicy = &mergeRequirementPolicy{Instance: instancePin, TeamNamespace: row.TeamHeadRevision, Effective: instancePin || row.TeamHeadRevision || settings.RequireMergeHeadRevision}
 	instanceThreads := instanceconfig.RequireResolvedMergeThreads(s.configuration)

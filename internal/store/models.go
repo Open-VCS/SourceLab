@@ -76,6 +76,7 @@ type teamNamespaceModel struct {
 	PauseNewIssues                 bool   `gorm:"not null;default:false"`
 	RequireMergeHeadRevision       bool   `gorm:"not null;default:false"`
 	RequireResolvedMergeThreads    bool   `gorm:"not null;default:false"`
+	RequireCodeOwnerApproval       bool   `gorm:"not null;default:false"`
 	MinimumWebMergeApprovals       int    `gorm:"not null;default:0"`
 	ProfilePublic                  bool   `gorm:"column:profile_public;not null;default:false"`
 	ID                             string `gorm:"column:id;type:varchar(36);not null;primaryKey"`

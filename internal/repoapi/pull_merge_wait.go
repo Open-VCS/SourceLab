@@ -32,7 +32,7 @@ func (s *Server) reviewAllowsCheckWait(tx *gorm.DB, j mergejob.Job, evidence ...
 	ownerSQL := ""
 	args := s.queuedPolicyIdentityArgs(j)
 	if len(evidence) > 0 {
-		where, ownerArgs := evidence[0].condition()
+		where, ownerArgs := s.codeOwnerCondition(evidence[0])
 		ownerSQL = " AND " + where
 		args = append(args, ownerArgs...)
 	}

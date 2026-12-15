@@ -122,7 +122,7 @@ func (h handler) discussion(w http.ResponseWriter, r *http.Request) {
 	}
 	result := discussionPage{Items: events, CanComment: access.canComment, CanReview: access.canReview}
 	if !access.canReview {
-		scope, err := readPreparedOwnerScope(r.Context(), h.db, userID, pullID)
+		scope, err := h.readPreparedOwnerScope(r.Context(), h.db, userID, pullID)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			internalError(w, err)
 			return
