@@ -21,13 +21,14 @@ for (const width of [1440, 390]) {
       }
       const pageTwo = params.get('after') === 'second-ci-page';
       const hasNext = !pageTwo && params.get('queue') === 'ci' && !params.has('q');
+      const isSchedule = params.get('queue') === 'pipeline_schedules';
       const id = pageTwo ? 'older-ci-job' : 'first-page-job';
       return route.fulfill({ json: {
-        jobs: [{ id, repository_id: '', repository: '', runner_id: '', state: params.get('state') ?? 'queued', time_unix: 1700000000 }],
+        jobs: [{ id, repository_id: isSchedule ? id : '', repository: isSchedule ? 'schedule-fixture' : '', runner_id: '', state: params.get('state') ?? (isSchedule ? 'not_run' : 'queued'), time_unix: 1700000000 }],
         ...(readOnly ? { instance_read_only: true } : {}),
         sampled_at: '2026-12-12T03:00:00Z', has_more: hasNext, next_after: hasNext ? 'second-ci-page' : null,
         ...((params.get('queue') === 'mirrors' && schedulingPaused ||
-           (params.get('queue') === 'ci' || params.get('queue') === 'revision_checks') && dispatchPaused) ? { scheduling_paused: true } : {}),
+           (params.get('queue') === 'ci' || params.get('queue') === 'revision_checks' || isSchedule) && dispatchPaused) ? { scheduling_paused: true } : {}),
       } });
     });
     await page.goto('/admin/background-jobs');
@@ -120,6 +121,24 @@ for (const width of [1440, 390]) {
     await expect.poll(() => requests.at(-1)).toBe('queue=mirrors');
     await expect(mirrorStatus).toHaveValue('');
 
+    await page.getByLabel('Queue', { exact: true }).selectOption('pipeline_schedules');
+    const schedules = page.getByRole('list', { name: 'Pipeline schedules' });
+    await expect(schedules.getByText('schedule-fixture')).toBeVisible();
+    await expect(schedules.getByText('No attempt yet')).toBeVisible();
+    await expect(schedules.getByText('Next scheduled time')).toBeVisible();
+    await expect(schedules.locator('dd').last()).toHaveText(/UTC$/);
+    await page.getByRole('combobox', { name: 'Last scheduling result' }).selectOption({ label: 'Enter an exact status code' });
+    await page.getByRole('textbox', { name: 'Exact status code' }).fill('approval_required');
+    await page.getByRole('button', { name: 'Apply filters' }).click();
+    await expect.poll(() => requests.at(-1)).toBe('queue=pipeline_schedules&state=approval_required');
+    await expect(schedules.getByText('approval required', { exact: true })).toBeVisible();
+    dispatchPaused = true;
+    await refreshJobs.click();
+    await expect(page.getByText('New scheduled pipelines are paused by instance policy.')).toBeVisible();
+    await expect(schedules.locator('dd').last()).toHaveText('Paused');
+    dispatchPaused = false;
+    await refreshJobs.click();
+    await expect(schedules.locator('dd').last()).toHaveText(/UTC$/);
     await page.getByLabel('Queue', { exact: true }).selectOption('webhooks');
     await expect.poll(() => requests.at(-1)).toBe('queue=webhooks');
     const status = page.getByRole('combobox', { name: 'Status' });

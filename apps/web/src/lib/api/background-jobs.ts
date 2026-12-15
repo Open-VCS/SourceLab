@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { readJsonWithDeadline } from './read-deadline';
 import { requestErrorWithStatus } from './request';
 
-export type BackgroundQueue = 'ci' | 'revision_checks' | 'merges' | 'mirrors' | 'webhooks';
+export type BackgroundQueue = 'ci' | 'pipeline_schedules' | 'revision_checks' | 'merges' | 'mirrors' | 'webhooks';
 
 const snapshotSchema = z.object({
   jobs: z.array(z.object({

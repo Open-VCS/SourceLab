@@ -45,6 +45,7 @@ func TestBackgroundJobsReadOnlyRedactedAndAdminOnly(t *testing.T) {
 		row             any
 		id, state, repo string
 	}{
+		{"pipeline_schedules", &cijob.PipelineSchedule{RepositoryID: repo, ActorID: secret, NativeID: secret, Branch: secret, Lease: secret, IntervalMinutes: 30, NextAt: now}, repo, "not_run", repo},
 		{"ci", &cijob.PoolRun{ID: "pool", RepositoryID: repo, Lease: secret, State: "queued", Created: now}, "pool", "queued", repo},
 		{"revision_checks", &cijob.Job{ID: "check", RunnerID: "runner", Lease: secret, State: "queued", Created: now}, "check", "queued", repo},
 		{"merges", &mergejob.Job{ID: "merge", PullID: "pull", RepositoryID: repo, Lease: secret, State: "publishing", RequestedAt: now}, "merge", "publishing", repo},
@@ -112,20 +113,22 @@ func TestBackgroundJobsPageByTimeAndID(t *testing.T) {
 	// Put the page boundary inside a tie while still spanning distinct times.
 	var runs []cijob.PoolRun
 	var mirrors []mirrorjob.Job
+	var schedules []cijob.PipelineSchedule
 	for i := 0; i < 56; i++ {
 		id := fmt.Sprintf("job-%02d", i)
 		repo := fmt.Sprintf("repo-%02d", i)
 		timestamp := int64(i / 30)
 		runs = append(runs, cijob.PoolRun{ID: id, RepositoryID: repo, State: "queued", Created: timestamp})
 		mirrors = append(mirrors, mirrorjob.Job{ID: id, RepositoryID: repo, Status: "synced", Enabled: true, NextDue: timestamp})
+		schedules = append(schedules, cijob.PipelineSchedule{RepositoryID: id, IntervalMinutes: 30, NextAt: timestamp, LastResult: "approval_required"})
 	}
-	for _, rows := range []any{&runs, &mirrors} {
+	for _, rows := range []any{&runs, &mirrors, &schedules} {
 		if err := orm.Create(rows).Error; err != nil {
 			t.Fatal(err)
 		}
 	}
 	const path = "/api/v1/admin/background-jobs?queue="
-	for _, queue := range []string{"ci", "mirrors"} {
+	for _, queue := range []string{"ci", "mirrors", "pipeline_schedules"} {
 		t.Run(queue, func(t *testing.T) {
 			var ids []string
 			cursor := ""
@@ -168,6 +171,11 @@ func TestBackgroundJobsPageByTimeAndID(t *testing.T) {
 				}
 			}
 		})
+	}
+	got := e.request(http.MethodGet, path+"pipeline_schedules&q=job-26&state=approval_required", admin, nil)
+	var filtered backgroundQueue
+	if got.Code != 200 || json.Unmarshal(got.Body.Bytes(), &filtered) != nil || len(filtered.Jobs) != 1 || filtered.Jobs[0].ID != "job-26" || filtered.Jobs[0].State != "approval_required" {
+		t.Fatalf("wrong filtered schedule response: HTTP %d %s", got.Code, got.Body)
 	}
 	for _, after := range []string{"malformed", strings.Repeat("x", 257)} {
 		if got := e.request(http.MethodGet, path+"ci&after="+after, admin, nil); got.Code != http.StatusBadRequest {
