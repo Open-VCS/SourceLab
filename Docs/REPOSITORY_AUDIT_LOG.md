@@ -30,3 +30,18 @@ this is not an external tamper-proof compliance log. Repository events remain
 in the SQL database and are included in its backups.
 
 SourceLab release publication and edits are also recorded when the write commits. Release notes and payloads are not included.
+
+## Retention
+
+The default is to keep repository audit events indefinitely. To expire them,
+set **Server settings → Logging → Repository audit history retention** or set
+`logging.repository_audit_retention_days` in `sourcelab.toml`.
+`SOURCELAB_REPOSITORY_AUDIT_RETENTION_DAYS` overrides the file and web settings.
+
+A value from **1 to 3650** permanently removes events older than that many
+days. Set **0** to stop future cleanup. Changes apply without a restart; a
+pass already underway may finish. The worker checks on startup and about once
+a minute, removing up to 500 events per pass, and pauses in read-only mode.
+It affects only repository audit events in the live database, not configuration
+history, operational logs, or existing backup copies. Back up the database
+before enabling this policy if you need to preserve older events.
