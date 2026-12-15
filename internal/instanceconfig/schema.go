@@ -47,6 +47,7 @@ const (
 const RequireMergeHeadRevisionKey = "repositories.require_merge_head_revision"
 
 const ConfigurationAuditRetentionDaysKey = "logging.configuration_audit_retention_days"
+const RepositoryAuditRetentionDaysKey = "logging.repository_audit_retention_days"
 
 const LandingModeKey = "instance.landing_mode"
 const LandingMarkdownKey = "instance.landing_markdown"
@@ -207,6 +208,7 @@ var Schema = slices.Concat([]Setting{
 	{Key: "logging.lore_otlp_endpoint", Label: "Lore telemetry collector", Description: "Optional OTLP endpoint for exporting Lore telemetry. Empty disables exporting; use a trusted collector.", Constraints: "An HTTP(S) URL or empty.", Default: "", Env: []string{"SOURCELAB_LORE_OTLP_ENDPOINT"}, Restart: true, DeploymentReason: "This forwards Lore telemetry to an external collector. Configure and verify the destination as part of the deployment.", Validate: validateHTTPURL},
 	{Key: "logging.format", Label: "Operational log format", Description: "Output SourceLab lifecycle, backup, and mirror worker events as human-readable text or structured JSON. Lore and other command output are unchanged.", Constraints: "text or json.", Default: "text", Env: []string{"SOURCELAB_LOG_FORMAT"}, Editable: true, Choices: operationalLogFormats, Validate: oneOf(operationalLogFormats...)},
 	{Key: ConfigurationAuditRetentionDaysKey, Label: "Configuration change history retention", Description: "Permanently deletes confirmed configuration history entries older than this many days. Zero keeps all entries. Pending and unconfirmed writes and all other logs are untouched.", Constraints: "0–3650 days; 0 retains history indefinitely.", Default: int64(0), Env: []string{"SOURCELAB_CONFIGURATION_AUDIT_RETENTION_DAYS"}, Editable: true, Validate: integerRange(0, 3650)},
+	{Key: RepositoryAuditRetentionDaysKey, Label: "Repository audit history retention", Description: "Permanently deletes repository audit events older than this many days. Zero keeps all events. Configuration history, operational logs, and backup copies are not affected.", Constraints: "0–3650 days; 0 retains history indefinitely.", Default: int64(0), Env: []string{"SOURCELAB_REPOSITORY_AUDIT_RETENTION_DAYS"}, Editable: true, Validate: integerRange(0, 3650)},
 	{Key: "logging.lore_otlp_queue_size", Label: "Lore telemetry queue size", Description: "Number of records allowed in the Lore telemetry export queue.", Constraints: "1–2147483647 records.", Default: int64(2048), Env: []string{"SOURCELAB_LORE_OTLP_QUEUE_SIZE"}, Restart: true, Editable: true, Validate: integerRange(1, 2147483647)},
 	{Key: "logging.lore_otlp_timeout_millis", Label: "Lore telemetry timeout", Description: "Maximum wait for a single telemetry export attempt.", Constraints: "1–2147483647 milliseconds.", Default: int64(10000), Env: []string{"SOURCELAB_LORE_OTLP_TIMEOUT_MILLIS"}, Restart: true, Editable: true, Validate: integerRange(1, 2147483647)},
 }, sharedLorePortSettings, loreStorageSettings, backupSettings, databaseBackupSettings, packageSettings, ciArtifactSettings(), registrySettings, previewPluginSettings(),
