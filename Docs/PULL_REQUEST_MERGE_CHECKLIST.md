@@ -2,7 +2,7 @@
 
 SourceLab checks merge readiness automatically when an open pull request is
 loaded by someone who can merge it, and checks again if its pinned revisions
-change. The merge panel shows the result and any blocker. Expand **Merge check
+change. Drafts show a ready-for-review action instead of the merge panel. Once ready, the Overview shows the merge result and any blocker. Expand **Merge check
 details** to see independent results, or choose **Check merge status** for a
 fresh check. These checks do not merge or queue the pull request.
 

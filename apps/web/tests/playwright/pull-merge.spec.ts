@@ -146,6 +146,14 @@ test('production surface checks and confirms a pinned merge, refreshes detail, a
   const runtime = await workspace(page);
   let checks = 0;
   let writes = 0;
+  let releaseSource = () => {};
+  const pendingSource = new Promise<void>((resolve) => { releaseSource = resolve; });
+  let sourceReads = 0;
+  await page.route(`**/api/v1/repos/${repositoryId}/pulls/${pullId}/source-status`, async (route) => {
+    sourceReads++;
+    await pendingSource;
+    return route.fulfill({ json: { state: 'current', head_revision: source } });
+  });
   let releaseCheck = () => {};
   const pendingCheck = new Promise<void>((resolve) => { releaseCheck = resolve; });
   await page.route(mergeURL, async (route) => {
@@ -163,6 +171,9 @@ test('production surface checks and confirms a pinned merge, refreshes detail, a
   });
   await page.goto(location);
   const merge = page.getByRole('region', { name: 'Merge', exact: true });
+  await expect.poll(() => sourceReads).toBe(1);
+  expect(checks).toBe(0);
+  releaseSource();
   await expect.poll(() => checks).toBe(1);
   await expect(merge.getByRole('status')).toContainText('Checking merge status');
   await expect(merge.getByRole('button', { name: 'Merge pull request' })).toHaveCount(0);
@@ -420,7 +431,8 @@ for (const [width, theme] of [[390, 'dark'], [1440, 'light']] as const) {
     });
     await page.route(mergeURL, (route) => {
       expect(route.request().method()).toBe('GET');
-      return route.fulfill({ json: fixture.draft() ? { state: 'blocked', reason: 'Mark this draft pull request ready for review before merging.' } : { state: 'ready' } });
+      expect(fixture.draft()).toBe(false);
+      return route.fulfill({ json: { state: 'ready' } });
     });
 
     await page.goto('/dashboard/pulls/new');
@@ -433,10 +445,11 @@ for (const [width, theme] of [[390, 'dark'], [1440, 'light']] as const) {
     await expect(page.getByRole('alert')).toContainText('Response was lost; retry the submission.');
     await page.getByRole('button', { name: 'Create draft pull request' }).click();
     await expect(page).toHaveURL(new RegExp(pullId));
-    await expect(page.getByText('Work in progress.', { exact: false })).toBeVisible();
-    await expect(page.getByText('Mark this draft pull request ready for review before merging.')).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Merge pull request' })).toHaveCount(0);
-    await page.getByRole('button', { name: 'Mark ready for review' }).click();
+    const draftBanner = page.getByRole('region', { name: 'Draft pull request', exact: true });
+    await expect(draftBanner.getByText('Work in progress.', { exact: false })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Merge', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Mark ready for review' })).toHaveCount(1);
+    await draftBanner.getByRole('button', { name: 'Mark ready for review' }).click();
     await expect(page.getByText('Pull request is ready for review.', { exact: true })).toBeVisible();
     await expect(page.getByText('Work in progress.', { exact: false })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Merge pull request' })).toBeEnabled();

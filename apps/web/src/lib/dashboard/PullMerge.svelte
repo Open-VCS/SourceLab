@@ -5,11 +5,12 @@
   import WorkIcon from './WorkIcon.svelte';
   import PullMergeChecklist from './PullMergeChecklist.svelte';
 
-  let { pull, refresh, busyChanged, externalBusy = false }: {
+  let { pull, refresh, busyChanged, externalBusy = false, nativeChecksReady }: {
     pull: WorkPullDetail;
     refresh: () => Promise<void>;
     busyChanged: (busy: boolean) => void;
     externalBusy?: boolean;
+    nativeChecksReady: boolean;
   } = $props();
 
   let result = $state<WorkPullMergeStatus>();
@@ -90,7 +91,9 @@
 
   $effect(() => {
     const currentFacts = facts;
-    if (canCheck && pull.state === 'open' && jobAvailable && !jobChecking && !externalBusy && !operation
+    // These reads use the same Lore workspace. Wait for the page's native
+    // observations to settle instead of racing them on every open.
+    if (canCheck && pull.state === 'open' && nativeChecksReady && jobAvailable && !jobChecking && !externalBusy && !operation
       && checkedFacts !== currentFacts && attemptedFacts !== currentFacts) {
       untrack(() => void runCheck(false));
     }
@@ -180,7 +183,7 @@
   }
 
   async function runCheck(manual = true): Promise<void> {
-    if (!canCheck || operation || externalBusy || jobLocked || jobChecking) return;
+    if (!canCheck || operation || externalBusy || jobLocked || jobChecking || !nativeChecksReady) return;
     const session = jobSession;
     if (!session || session.signal.aborted) return;
     const request = ++attempt;
@@ -312,10 +315,14 @@
     <h2 id="pull-merge-title"><WorkIcon kind="pull" /> Merge</h2>
     {#if merged}<span class="pill success">Merged</span>
     {:else if jobLocked}<span class="pill blocked">Background merge</span>
-    {:else if pull.draft && pull.state === 'open'}<span class="pill blocked">Draft</span>
     {:else if result?.state === 'ready'}<span class="pill success">Merge requirements met</span>
     {:else if result?.state === 'blocked'}<span class="pill blocked">Blocked</span>
     {:else if result?.state === 'pending' || recording}<span class="pill blocked">Pending confirmation</span>{/if}
+      {#if canCheck && !jobLocked && !pull.draft && result && (result.state !== 'blocked' || queueWaiting)}
+        <button type="button" class="primary" disabled={!canProceed} onclick={() => void openConfirmation()}>
+          {recording ? 'Finish recording merge' : result.state === 'pending' ? 'Resume merge' : queueWaiting ? 'Merge when checks pass' : queueReady ? 'Queue merge' : 'Merge pull request'}
+        </button>
+      {/if}
   </div>
   {#if merged}
     <p>This pull request was merged into <code>{pull.target_branch}</code>.</p>
@@ -329,7 +336,7 @@
     <p>An earlier merge is not yet confirmed. Resuming checks the previous attempt before doing any further work.</p>
   {:else if result?.state === 'blocked' && !result.reason}
     <p>This pull request cannot be merged in its current state.</p>
-  {:else if !result && !operation && jobChecking}
+  {:else if !result && !operation && (jobChecking || !nativeChecksReady) && !warning && !jobError}
     <p role="status">Checking merge status…</p>
   {/if}
   {#if job && !merged && !jobLocked}<p role="status">{jobCopy[job.state]}</p>{/if}
@@ -361,7 +368,7 @@
   {#if operation}<p role="status">{operation === 'check' ? 'Checking merge status…' : operation === 'refresh' ? 'Refreshing the resolution branch…' : operation === 'refresh-source' ? 'Refreshing the source revision…' : operation === 'queue' ? 'Queueing merge…' : operation === 'cancel-job' ? 'Cancelling merge…' : 'Verifying and merging…'}</p>{/if}
   {#if canCheck && !jobLocked}
     <div class="actions">
-      <button type="button" disabled={Boolean(operation) || externalBusy || jobChecking} onclick={() => void runCheck()}>
+      <button type="button" disabled={Boolean(operation) || externalBusy || jobChecking || !nativeChecksReady} onclick={() => void runCheck()}>
         Check merge status
       </button>
       {#if canRefreshMirror}
@@ -372,11 +379,6 @@
       {#if canRefreshSource}
         <button type="button" class="primary" disabled={Boolean(operation) || externalBusy} onclick={() => void refreshSource()}>
           Refresh source revision
-        </button>
-      {/if}
-      {#if !pull.draft && result && (result.state !== 'blocked' || queueWaiting)}
-        <button type="button" class="primary" disabled={!canProceed} onclick={() => void openConfirmation()}>
-          {recording ? 'Finish recording merge' : result.state === 'pending' ? 'Resume merge' : queueWaiting ? 'Merge when checks pass' : queueReady ? 'Queue merge' : 'Merge pull request'}
         </button>
       {/if}
     </div>
@@ -406,6 +408,7 @@
 
 <style>
   .merge { min-width: 0; margin-block: var(--space-4); padding: var(--space-3) var(--space-4); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-panel); background: var(--color-surface-1); }
+  .heading > button.primary { margin-inline-start: auto; }
   .heading, .actions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); }
   h2 { display: flex; align-items: center; gap: var(--space-2); margin: 0; font: 650 var(--type-subheading) var(--font-ui); }
   p { margin: var(--space-2) 0; color: var(--color-ink-2); font: var(--type-meta) var(--font-ui); overflow-wrap: anywhere; }

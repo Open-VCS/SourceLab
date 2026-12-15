@@ -1,10 +1,11 @@
 <script lang="ts">
   import { fetchPullConflictReport, type PullConflictReport } from '$lib/api/pull-conflicts';
-  import type { WorkPullDetail } from '$lib/api/work';
+  import { pullNativeCheckKey, type WorkPullDetail } from '$lib/api/work';
 
-  let { pull, result = $bindable() }: {
+  let { pull, result = $bindable(), settledKey = $bindable() }: {
     pull: Pick<WorkPullDetail, 'id' | 'repository_id' | 'state' | 'base_revision' | 'head_revision'>;
     result?: PullConflictReport;
+    settledKey?: string;
   } = $props();
   let checking = $state(false);
   let failed = $state(false);
@@ -17,17 +18,20 @@
   const base = $derived(pull.base_revision);
   const head = $derived(pull.head_revision);
   const supported = $derived(fullPin(base) && fullPin(head));
+  const nativeCheckKey = $derived(pullNativeCheckKey(pull));
 
   $effect(() => {
     void attempt;
     result = undefined;
     failed = false;
     checking = false;
-    if (pullState !== 'open' || !supported) return;
+    const key = nativeCheckKey;
+    settledKey = undefined;
+    if (pullState !== 'open' || !supported) { settledKey = key; return; }
     const expectation = { base, head };
     const controller = new AbortController();
     checking = true;
-    void fetchPullConflictReport(repo, id, controller.signal).then((report) => {
+    void fetchPullConflictReport(repo, id, AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)])).then((report) => {
       if (controller.signal.aborted) return;
       if ((report.state === 'clean' || report.state === 'conflicting') &&
         (report.base_revision !== expectation.base || report.head_revision !== expectation.head)) {
@@ -36,7 +40,7 @@
     }).catch(() => {
       if (!controller.signal.aborted) failed = true;
     }).finally(() => {
-      if (!controller.signal.aborted) checking = false;
+      if (!controller.signal.aborted) { checking = false; settledKey = key; }
     });
     return () => controller.abort();
   });
