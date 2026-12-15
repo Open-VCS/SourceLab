@@ -2,15 +2,17 @@
   import { dismissOnBackdrop } from '$lib/components/dismiss-on-backdrop';
   import { onDestroy, tick, untrack } from 'svelte';
   import { checkPullMerge, mergeWorkPull, pullMergeJob, refreshMirrorResolution, refreshPullSource, type WorkPullDetail, type WorkPullMergeJob, type WorkPullMergeStatus } from '$lib/api/work';
+  import type { PullConflictReport } from '$lib/api/pull-conflicts';
   import WorkIcon from './WorkIcon.svelte';
   import PullMergeChecklist from './PullMergeChecklist.svelte';
 
-  let { pull, refresh, busyChanged, externalBusy = false, nativeChecksReady }: {
+  let { pull, refresh, busyChanged, externalBusy = false, nativeChecksReady, conflicts }: {
     pull: WorkPullDetail;
     refresh: () => Promise<void>;
     busyChanged: (busy: boolean) => void;
     externalBusy?: boolean;
     nativeChecksReady: boolean;
+    conflicts?: PullConflictReport;
   } = $props();
 
   let result = $state<WorkPullMergeStatus>();
@@ -53,8 +55,16 @@
   const merged = $derived(pull.state === 'merged' || postedMerge);
   const canCheck = $derived(Boolean(pull.can_merge && !merged));
   const facts = $derived(JSON.stringify([pull.id, pull.state, pull.draft, pull.source_branch, pull.target_branch, pull.head_revision, pull.base_revision]));
+  const pinConflictState = $derived(conflicts && conflicts.base_revision === pull.base_revision &&
+    conflicts.head_revision === pull.head_revision ? conflicts.state : undefined);
+  const fileConflictBlocksNewMerge = $derived(pinConflictState === 'conflicting' &&
+    (result?.state === 'ready' || queueWaiting));
+  const canOfferAction = $derived(Boolean(canCheck && !jobLocked && !pull.draft && !fileConflictBlocksNewMerge &&
+    result && (result.state !== 'blocked' || queueWaiting)));
+  const readyToMerge = $derived(result?.state === 'ready' && checkedFacts === facts && jobAvailable &&
+    pinConflictState === 'clean' && nativeChecksReady);
   const canProceed = $derived(Boolean(
-    canCheck && pull.head_revision && jobAvailable && !pull.draft && checkedFacts === facts && result && (result.state !== 'blocked' || queueWaiting)
+    canOfferAction && pull.head_revision && jobAvailable && nativeChecksReady && checkedFacts === facts && result
       && (result.state !== 'ready' || (pull.state === 'open' && pull.base_revision && pull.head_revision))
       && !(operation || externalBusy || detailWarning),
   ));
@@ -315,10 +325,12 @@
     <h2 id="pull-merge-title"><WorkIcon kind="pull" /> Merge</h2>
     {#if merged}<span class="pill success">Merged</span>
     {:else if jobLocked}<span class="pill blocked">Background merge</span>
-    {:else if result?.state === 'ready'}<span class="pill success">Merge requirements met</span>
+    {:else if fileConflictBlocksNewMerge}<span class="pill blocked">File conflicts block merge</span>
+    {:else if readyToMerge}<span class="pill success">Ready to merge</span>
+    {:else if result?.state === 'ready'}<span class="pill">Merge requirements met</span>
     {:else if result?.state === 'blocked'}<span class="pill blocked">Blocked</span>
     {:else if result?.state === 'pending' || recording}<span class="pill blocked">Pending confirmation</span>{/if}
-      {#if canCheck && !jobLocked && !pull.draft && result && (result.state !== 'blocked' || queueWaiting)}
+      {#if canOfferAction && result}
         <button type="button" class="primary" disabled={!canProceed} onclick={() => void openConfirmation()}>
           {recording ? 'Finish recording merge' : result.state === 'pending' ? 'Resume merge' : queueWaiting ? 'Merge when checks pass' : queueReady ? 'Queue merge' : 'Merge pull request'}
         </button>
@@ -330,8 +342,12 @@
     {#if job}<p role="status">{jobCopy[job.state]}</p>{/if}
   {:else if recording}
     <p>Lore reports the merge revision on the remote. Finish recording the merge in SourceLab.</p>
+  {:else if fileConflictBlocksNewMerge}
+    <p>Resolve the file conflicts before merging. See the conflict report above for the affected files.</p>
+  {:else if readyToMerge}
+    <p>Merge requirements are met and Lore found no file conflicts in the reviewed revisions.</p>
   {:else if result?.state === 'ready'}
-    <p>The merge requirements are met. Lore rechecks file conflicts before updating the target.</p>
+    <p>The merge requirements are met. File conflicts were not verified yet; Lore checks again before updating the target.</p>
   {:else if result?.state === 'pending'}
     <p>An earlier merge is not yet confirmed. Resuming checks the previous attempt before doing any further work.</p>
   {:else if result?.state === 'blocked' && !result.reason}

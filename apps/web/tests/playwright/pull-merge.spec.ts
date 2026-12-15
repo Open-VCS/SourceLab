@@ -249,6 +249,44 @@ test('production surface does not expose a merge for blockers or viewers without
   expect(scans).toBe(1);
 });
 
+for (const width of [390, 1440]) {
+  test(`production surface shows Ready to merge only after Lore confirms the exact reviewed files at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await workspace(page);
+    let conflictState: 'clean' | 'conflicting' = 'clean';
+    let checkedHead = revision;
+    await page.route(mergeURL, (route) => {
+      expect(route.request().method()).toBe('GET');
+      return route.fulfill({ json: { state: 'ready' } });
+    });
+    await page.route(`${mergeURL.replace(/\/merge$/, '')}/conflicts`, (route) => {
+      expect(route.request().method()).toBe('GET');
+      return route.fulfill({ json: {
+        state: conflictState, base_revision: target, head_revision: checkedHead,
+        count: conflictState === 'clean' ? 0 : 1, paths: conflictState === 'clean' ? [] : ['Content/Map.umap'],
+        detail: 'Result for the supplied revisions.',
+      } });
+    });
+    await page.goto(location);
+    const merge = page.getByRole('region', { name: 'Merge', exact: true });
+    const conflicts = page.getByRole('region', { name: 'Lore merge conflicts' });
+    const ready = merge.getByText('Ready to merge', { exact: true });
+    await expect(merge.getByText('Merge requirements met', { exact: true })).toBeVisible();
+    await expect(ready).toHaveCount(0);
+    await expect(conflicts.getByText('Conflict check is out of date')).toBeVisible();
+    checkedHead = source;
+    await conflicts.getByRole('button', { name: 'Recheck conflicts' }).click();
+    await expect(ready).toBeVisible();
+    await expect(merge.getByRole('button', { name: 'Merge pull request' })).toBeEnabled();
+    conflictState = 'conflicting';
+    await conflicts.getByRole('button', { name: 'Recheck conflicts' }).click();
+    await expect(merge.getByText('File conflicts block merge', { exact: true })).toBeVisible();
+    await expect(ready).toHaveCount(0);
+    await expect(merge.getByRole('button', { name: 'Merge pull request' })).toHaveCount(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+  });
+}
+
 test('production surface requires a rescan after an uncertain merge before completing recovery', async ({
   page,
 }) => {
