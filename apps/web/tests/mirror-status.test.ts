@@ -13,3 +13,17 @@ describe('shared Lore mirror staging diagnostics', () => {
     expect(mirrorStatusLabel(code)).toContain('No branch update was attempted.');
   });
 });
+
+describe('Git LFS origin diagnostics', () => {
+  it.each([
+    ['lfs_endpoint_origin_required', 'endpoint'],
+    ['lfs_download_origin_required', 'download'],
+    ['lfs_upload_origin_required', 'upload'],
+    ['lfs_verify_origin_required', 'upload verification'],
+  ])('identifies the rejected request for %s', (code, phase) => {
+    const message = mirrorStatusLabel(code);
+    expect(message).toContain(phase);
+    expect(message).toContain('HTTPS origin settings');
+    expect(message.includes('No Git branch update was attempted.')).toBe(phase.startsWith('upload'));
+  });
+});
