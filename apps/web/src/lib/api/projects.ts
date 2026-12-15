@@ -32,6 +32,7 @@ const repositoryDestinationSchema = projectResponseSchema.extend({
   team_slug: z.string().min(1),
   personal_default: z.boolean(),
   default_visibility: z.enum(['public', 'private']).optional(),
+  require_private: z.boolean().optional(),
   governing_access_group_id: z.uuid().optional(),
   governing_access_group_name: z.string().optional(),
 });

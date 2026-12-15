@@ -70,6 +70,10 @@ func (s *Server) acquireRepositoryCreation(ctx context.Context, repo repository,
 		if err := s.checkTeamCreation(tx, scope, repo.OwnerID, repo.Slug); err != nil {
 			return err
 		}
+		teamVisibility, err := teamcreation.LockRepositoryVisibility(tx, scope.TeamID)
+		if err != nil {
+			return err
+		}
 		requested := repo.Visibility
 		if !legacy && requested == "" {
 			var instanceDefault string
@@ -82,11 +86,7 @@ func (s *Server) acquireRepositoryCreation(ctx context.Context, repo repository,
 				}
 				instanceDefault = settings.DefaultRepositoryVisibility
 			}
-			var err error
-			repo.Visibility, err = teamcreation.ResolveRepositoryVisibility(tx, scope.TeamID, instanceDefault)
-			if err != nil {
-				return err
-			}
+			repo.Visibility = teamVisibility.EffectiveDefault(instanceDefault)
 		}
 		if !legacy && scope.TeamID != "" {
 			repo.IssuesEnabled = s.configuration.DefaultRepositoryIssuesEnabled()
@@ -129,7 +129,7 @@ func (s *Server) acquireRepositoryCreation(ctx context.Context, repo repository,
 			}
 		}
 		if repo.Visibility == "public" {
-			if err = s.checkPublicVisibility(tx, repo.OwnerID); err != nil {
+			if err = s.checkTeamPublicVisibility(tx, teamVisibility, repo.OwnerID); err != nil {
 				return err
 			}
 		}
@@ -414,7 +414,11 @@ func (s *Server) publishRepositoryCreation(ctx context.Context, receipt reposito
 			visibility = current.Visibility
 		}
 		if visibility == "public" {
-			if err := s.checkPublicVisibility(tx, repo.OwnerID); err != nil {
+			teamVisibility, err := teamcreation.LockRepositoryVisibility(tx, scope.TeamID)
+			if err != nil {
+				return err
+			}
+			if err := s.checkTeamPublicVisibility(tx, teamVisibility, repo.OwnerID); err != nil {
 				return err
 			}
 		}

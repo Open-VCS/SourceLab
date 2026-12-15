@@ -12,7 +12,7 @@
   let issuesEnabled = $state(untrack(() => settings.repository.issues_enabled));
   let pauseNewIssues = $state(untrack(() => settings.issue_intake?.repository_paused ?? false));
   const readOnly = $derived(instanceInfo.readOnly);
-  const publicBlocked = $derived(!readOnly && settings.repository.visibility !== 'public' && !instanceInfo.canMakeRepositoryPublic);
+  const publicBlocked = $derived(!readOnly && settings.repository.visibility !== 'public' && (settings.team_requires_private || !instanceInfo.canMakeRepositoryPublic));
   const dirty = $derived(visibility !== settings.repository.visibility || issuesEnabled !== settings.repository.issues_enabled ||
     (settings.issue_intake !== undefined && pauseNewIssues !== settings.issue_intake.repository_paused));
 
@@ -43,7 +43,7 @@
         <option value="private">Private — visible to authorised users</option>
       </select>
       {#if publicBlocked}
-        <small id="repository-visibility-policy">Only instance administrators can make repositories public on this instance.</small>
+        <small id="repository-visibility-policy">{settings.team_requires_private ? "This Team requires private repositories." : "Only instance administrators can make repositories public on this instance."}</small>
       {/if}
     </label>
 

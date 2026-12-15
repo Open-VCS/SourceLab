@@ -6,6 +6,7 @@ import (
 
 	"github.com/Open-VCS/SourceLab/internal/instance"
 	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
+	"github.com/Open-VCS/SourceLab/internal/teamcreation"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -31,4 +32,13 @@ func (s *Server) checkPublicVisibility(db *gorm.DB, actor string) error {
 		return &apiError{http.StatusForbidden, "only instance administrators can make repositories public on this instance"}
 	}
 	return nil
+}
+
+// checkTeamPublicVisibility rejects public creation and publication even for
+// instance administrators when the owning Team has made that choice.
+func (s *Server) checkTeamPublicVisibility(db *gorm.DB, policy teamcreation.RepositoryVisibility, actor string) error {
+	if policy.RequirePrivateRepositories {
+		return &apiError{http.StatusForbidden, "this Team requires private repositories"}
+	}
+	return s.checkPublicVisibility(db, actor)
 }

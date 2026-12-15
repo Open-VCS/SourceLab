@@ -86,6 +86,7 @@ type teamNamespaceModel struct {
 	CreatedAt                      string `gorm:"column:created_at;type:varchar(64);not null"`
 	DefaultRepositoryIssuesEnabled *bool
 	DefaultRepositoryVisibility    *string `gorm:"type:varchar(16)"`
+	RequirePrivateRepositories     bool    `gorm:"not null;default:false"`
 }
 
 func (teamNamespaceModel) TableName() string { return "teams" }

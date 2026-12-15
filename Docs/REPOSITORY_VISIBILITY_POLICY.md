@@ -35,3 +35,13 @@ repositories keep their required visibility.
 An interrupted creation with a recorded visibility retains that value even
 if the default changes. The instance public visibility rule still applies
 when that creation resumes and before publication.
+
+
+A Team owner can also enable **Require private repositories** in the same
+settings. This restricts new public repositories and private-to-public changes
+for that Team, including for instance administrators. The server rechecks the
+rule before publishing an in-progress repository. Requests that omit
+visibility start private while the restriction is active. Existing public
+repositories remain public and can still be made private. A new public Team
+profile README cannot be created with this restriction enabled. Disabling the
+restriction restores the Team's configured default, subject to instance rules.
