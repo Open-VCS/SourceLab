@@ -127,11 +127,24 @@ for (const width of [1440, 390]) {
     await expect(schedules.getByText('No attempt yet')).toBeVisible();
     await expect(schedules.getByText('Next scheduled time')).toBeVisible();
     await expect(schedules.locator('dd').last()).toHaveText(/UTC$/);
-    await page.getByRole('combobox', { name: 'Last scheduling result' }).selectOption({ label: 'Enter an exact status code' });
-    await page.getByRole('textbox', { name: 'Exact status code' }).fill('approval_required');
+    const scheduleStatus = page.getByRole('combobox', { name: 'Last scheduling result' });
+    for (const [state, label] of [
+      ['parallel_plan_incompatible', 'This revision does not contain a compatible version 2 pipeline for parallel jobs.'],
+      ['runner_unavailable', 'Scheduled parallel jobs require the shared Docker runner service.'],
+      ['approval_required', 'This revision requires deployment approval. Queue it manually as a parallel pipeline.'],
+    ] as const) {
+      await expect(scheduleStatus.getByRole('option', { name: label, exact: true })).toHaveAttribute('value', state);
+      await scheduleStatus.selectOption({ label });
+      await page.getByRole('button', { name: 'Apply filters' }).click();
+      await expect.poll(() => requests.at(-1)).toBe(`queue=pipeline_schedules&state=${state}`);
+      await expect(schedules.getByText(label, { exact: true })).toBeVisible();
+    }
+    await scheduleStatus.selectOption({ label: 'Enter an exact status code' });
+    await page.getByRole('textbox', { name: 'Exact status code' }).fill('older_schedule_result');
     await page.getByRole('button', { name: 'Apply filters' }).click();
-    await expect.poll(() => requests.at(-1)).toBe('queue=pipeline_schedules&state=approval_required');
-    await expect(schedules.getByText('approval required', { exact: true })).toBeVisible();
+    await expect.poll(() => requests.at(-1)).toBe('queue=pipeline_schedules&state=older_schedule_result');
+    await expect(schedules.getByText('older schedule result', { exact: true })).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
     dispatchPaused = true;
     await refreshJobs.click();
     await expect(page.getByText('New scheduled pipelines are paused by instance policy.')).toBeVisible();

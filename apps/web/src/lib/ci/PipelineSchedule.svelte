@@ -1,5 +1,6 @@
 <script lang="ts">
   import { fetchPipelineSchedule, removePipelineSchedule, savePipelineSchedule, type PipelineSchedule } from '$lib/api/ci-schedule';
+  import { pipelineScheduleStatusLabels } from '$lib/ci/pipeline-schedule-status';
   import type { RepositoryBranch } from '$lib/api/lore';
   import { branchName } from '$lib/repositories/branches';
 
@@ -16,16 +17,6 @@
   let version = $state(0);
   let lifetime: AbortController | undefined;
   const time = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
-  const statusLabels = {
-    queued: 'Queued a run',
-    already_queued: 'Previous scheduled run is still pending',
-    administrator_unavailable: 'Schedule owner no longer has repository administration access',
-    branch_unavailable: 'The branch or its protection could not be verified',
-    approval_required: 'This revision requires deployment approval. Queue it manually as a parallel pipeline.',
-    parallel_plan_incompatible: 'This revision does not contain a compatible version 2 pipeline for parallel jobs.',
-    runner_unavailable: 'Scheduled parallel jobs require the shared Docker runner service.',
-    queue_full: 'Pipeline queue is full',
-  } satisfies Record<NonNullable<PipelineSchedule['last_result']>, string>;
 
   $effect(() => {
     const repo = repositoryId;
@@ -95,7 +86,7 @@
   {:else}
     {#if row}
       <p>Next run: <time datetime={new Date(row.next_at * 1000).toISOString()}>{time.format(row.next_at * 1000)}</time></p>
-      {#if row.last_result}<p>Last attempt: {statusLabels[row.last_result]}</p>{/if}
+      {#if row.last_result}<p>Last attempt: {pipelineScheduleStatusLabels[row.last_result]}</p>{/if}
     {/if}
     <form onsubmit={save}>
       <label>Scheduled branch <select bind:value={selected} required disabled={busy}>
