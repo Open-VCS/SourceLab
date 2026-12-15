@@ -52,7 +52,7 @@ These highlights describe the current `main` branch. The stable image may not in
 ### Run it on your infrastructure
 
 - Manage a self-hosted instance through [Administration and TOML](Docs/INSTANCE_CONFIGURATION.md), with SQLite, PostgreSQL, MySQL, or MariaDB. Configure [backups and restores](Docs/BACKUP_RESTORE.md), [resource monitoring](Docs/INSTANCE_STATS.md), and [audit retention](Docs/REPOSITORY_AUDIT_LOG.md).
-- Offer [passkeys](Docs/BROWSER_PASSKEYS.md), [authenticator codes](Docs/BROWSER_TOTP.md), or optional [external OIDC sign-in](Docs/EXTERNAL_WEB_OIDC.md) for the forge. Enable a separate [read-only instance](Docs/INSTANCE_WEB_POLICY.md) for a demo or showcase.
+- Offer [passkeys](Docs/BROWSER_PASSKEYS.md), [authenticator codes](Docs/BROWSER_TOTP.md), or optional [external OIDC sign-in](Docs/EXTERNAL_WEB_OIDC.md) for the forge. Enable a separate [read-only instance](Docs/DEPLOYMENT.md#read-only-showcase-mode) for a demo or showcase.
 
 ## Get started
 
