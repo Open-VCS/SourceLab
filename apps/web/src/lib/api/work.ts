@@ -304,8 +304,9 @@ export async function findPinnedCodeOwners(id: string, base: string, head: strin
   ));
 }
 
-export async function setPullPerson(id: string, role: WorkPersonRole, userID: string, enabled: boolean): Promise<void> {
-  await requestJson(`${endpoint}/pulls/${encodeURIComponent(id)}/people/${role}/${encodeURIComponent(userID)}`, {
+export async function setPullPerson(id: string, role: WorkPersonRole, userID: string, enabled: boolean, pin?: { base: string; head: string }): Promise<void> {
+  const query = enabled && pin ? `?${new URLSearchParams({ base_revision: pin.base, head_revision: pin.head })}` : '';
+  await requestJson(`${endpoint}/pulls/${encodeURIComponent(id)}/people/${role}/${encodeURIComponent(userID)}${query}`, {
     method: enabled ? 'PUT' : 'DELETE',
     headers: mutationHeaders(),
     errorLabel: 'Pull request people API',

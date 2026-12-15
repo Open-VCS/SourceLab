@@ -1151,7 +1151,8 @@ func applicationWithRepoOptions(
 		repoOptions.Root = repoRoot
 	}
 	repoOptions.Configuration = manager
-	workqueue.RegisterManaged(mux, db, userID, repoOptions.RemoteBaseURL != "" && repoOptions.Tokens != nil, authapi.WriteError)
+	instanceCodeOwners := func() bool { return instanceconfig.RequireCodeOwnerApproval(manager) }
+	workqueue.RegisterManagedWithConfiguration(mux, db, userID, repoOptions.RemoteBaseURL != "" && repoOptions.Tokens != nil, instanceCodeOwners, authapi.WriteError)
 	if orm, err := store.OpenGORMFromDB(db); err == nil {
 		workaccess.Register(mux, orm, userID)
 		workdirectory.Register(mux, orm, userID)
@@ -1163,7 +1164,7 @@ func applicationWithRepoOptions(
 	repositories := repoapi.RegisterWithOptions(mux, db, userID, cli, repoOptions)
 	workqueue.RegisterReviewThreads(mux, db, userID, repositories.VerifyReviewAnchor, authapi.WriteError)
 	workqueue.RegisterReviewedFiles(mux, db, userID, repositories.VerifyReviewFile, authapi.WriteError)
-	workqueue.RegisterCodeOwnerSuggestions(mux, db, userID, repositories.CodeOwnerUsernames, authapi.WriteError, repositories.PreparedCodeOwnerUsernames)
+	workqueue.RegisterCodeOwnerSuggestionsWithConfiguration(mux, db, userID, repositories.CodeOwnerUsernames, authapi.WriteError, instanceCodeOwners, repositories.PreparedCodeOwnerUsernames)
 	apidocs.Register(mux)
 	// The literal by-path route takes precedence over repository ID routes.
 	app := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

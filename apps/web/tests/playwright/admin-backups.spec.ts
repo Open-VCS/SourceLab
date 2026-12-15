@@ -73,6 +73,7 @@ test('production surface saves backup scope, mode, time, retention and destinati
 
 test('database backup status and monthly settings are separate from additional backups', async ({ page }) => {
   let archivePresence = 'matches_record';
+  let attemptActivity: string | undefined;
   const entries = [
     { key: 'backups.enabled', section: 'backups', label: 'Enable additional scheduled backups', type: 'boolean', value: false },
     { key: 'database_backups.enabled', section: 'database_backups', label: 'Enable automatic database backups', type: 'boolean', value: true },
@@ -99,7 +100,8 @@ test('database backup status and monthly settings are separate from additional b
     enabled: false, scope: 'full', mode: 'full', runner: 'offline_host', result: 'never',
   } }));
   await page.route('**/api/v1/admin/backups/database', (route) => route.fulfill({ json: {
-    enabled: true, scope: 'database', mode: 'full', runner: 'online', result: 'verified',
+    enabled: true, scope: 'database', mode: 'full', runner: 'online', result: attemptActivity ? 'running' : 'verified',
+    attempt_activity: attemptActivity,
     archive: 'sourcelab-sql-database-20261208T020000Z.tar.gz', archive_presence: archivePresence,
   } }));
   await page.goto('/admin/settings?section=backups');
@@ -113,6 +115,20 @@ test('database backup status and monthly settings are separate from additional b
   await status.getByRole('button', { name: 'Refresh status' }).click();
   await expect(status.getByText('Not found at the configured destination', { exact: false })).toBeVisible();
   await expect(status.getByText('sourcelab-sql-database-20261208T020000Z.tar.gz')).toBeVisible();
+  const refresh = status.getByRole('button', { name: 'Refresh status' });
+  attemptActivity = 'lock_held';
+  await refresh.click();
+  await expect(status.getByText('Backup runner holds the lock')).toBeVisible();
+  attemptActivity = 'no_runner';
+  await refresh.click();
+  await expect(status.getByText('Attempt ended without a recorded outcome')).toBeVisible();
+  await expect(status.getByText('sourcelab-sql-database-20261208T020000Z.tar.gz')).toBeVisible();
+  attemptActivity = 'unknown';
+  await refresh.click();
+  await expect(status.getByText('No completion recorded', { exact: true })).toBeVisible();
+  attemptActivity = undefined;
+  await refresh.click();
+  await expect(status.getByText('Last backup verified', { exact: true })).toBeVisible();
   await expect(page.getByLabel('Backup frequency')).toHaveValue('daily');
   await expect(page.getByLabel('Monthly backup day (UTC)')).toHaveCount(0);
   await page.getByLabel('Backup frequency').selectOption('monthly');

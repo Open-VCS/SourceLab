@@ -17,6 +17,9 @@ func (PoolRunner) TableName() string { return "ci_pool_runners" }
 // PoolRun is a manually requested, immutable native source pin. The runner
 // and its lease belong to an attempt, not to the run's identity.
 type PoolRun struct {
+	DAGApprovalProtocol  bool   `gorm:"not null;default:false" json:"-"`
+	DAGApprovalID        string `gorm:"type:varchar(36);not null;default:''" json:"-"`
+	SerialApprovalPolicy int    `gorm:"not null;default:0" json:"-"`
 	DAGOutputCapability  string `gorm:"type:varchar(24);not null;default:''" json:"-"`
 	DAGRole              string `gorm:"type:varchar(8);not null;default:''" json:"-"`
 	DAGParent            string `gorm:"type:varchar(36);not null;default:'';index" json:"-"`

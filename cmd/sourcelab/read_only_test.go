@@ -78,6 +78,19 @@ func TestOfficialLoreReadOnlyDemoAfterRestart(t *testing.T) {
 	mirrorWrite(t, site.config, []byte(next))
 
 	stop = startMirrorProcess(t, site.root, site.webURL, site.config)
+	assertQueueMode := func(want bool) {
+		t.Helper()
+		for _, queue := range []string{"ci", "revision_checks", "merges", "mirrors", "webhooks"} {
+			var snapshot struct {
+				ReadOnly bool `json:"instance_read_only"`
+			}
+			drillJSON(t, admin, "GET", "/api/v1/admin/background-jobs?queue="+queue, nil, &snapshot, 200)
+			if snapshot.ReadOnly != want {
+				t.Fatalf("queue %s: running read-only mode = %t, want %t", queue, snapshot.ReadOnly, want)
+			}
+		}
+	}
+	assertQueueMode(true)
 	var profile struct {
 		ReadOnly     bool `json:"read_only"`
 		Registration bool `json:"allow_public_registration"`
@@ -149,7 +162,9 @@ func TestOfficialLoreReadOnlyDemoAfterRestart(t *testing.T) {
 	if !profile.ReadOnly {
 		t.Fatal("read-only mode changed before restart")
 	}
+	assertQueueMode(true)
 	stop()
 	startMirrorProcess(t, site.root, site.webURL, site.config)
+	assertQueueMode(false)
 	e2eLoreRun(t, cli, clone, home, ca, "push")
 }

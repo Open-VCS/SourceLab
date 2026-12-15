@@ -519,6 +519,11 @@ require_merge_head_revision = false
 # Environment: SOURCELAB_REQUIRE_RESOLVED_MERGE_THREADS.
 require_resolved_merge_threads = false
 
+# Require a current Code Owner approval for every applicable rule before SourceLab publishes a pull request merge. Teams and repositories cannot opt out. Native Lore operations are unchanged.
+# Default: false. Restart required: no (live).
+# Environment: SOURCELAB_REQUIRE_CODE_OWNER_APPROVAL.
+require_code_owner_approval = false
+
 # Omit the text patch when a file exceeds this UTF-8 byte limit; its name and change counts remain visible. Applies to comparisons, pull request Changes and commit diffs, not native Lore operations.
 # Default: 0. Restart required: no (live).
 # Supported: 0–16777216 bytes; 0 adds no display limit.

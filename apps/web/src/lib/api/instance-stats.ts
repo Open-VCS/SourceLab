@@ -80,7 +80,7 @@ export async function fetchInstanceStats(lifecycle?: AbortSignal): Promise<Insta
 }
 
 
-const resourceStatsSchema = instanceStatsSchema.pick({ resource_usage: true });
+const resourceStatsSchema = instanceStatsSchema.pick({ resource_usage: true }).extend({ observed_at: z.iso.datetime().optional() });
 
 export async function fetchInstanceResourceStats(lifecycle: AbortSignal): Promise<z.infer<typeof resourceStatsSchema>> {
   return resourceStatsSchema.parse(await readJsonWithDeadline(

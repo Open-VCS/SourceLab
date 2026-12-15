@@ -11,6 +11,7 @@ for (const width of [1440, 390]) {
     const requests: string[] = [];
     let schedulingPaused = false;
     let dispatchPaused = true;
+    let readOnly = false;
     let responseStatus = 200;
     await page.route('**/api/v1/admin/background-jobs?*', (route) => {
       const params = new URL(route.request().url()).searchParams;
@@ -23,6 +24,7 @@ for (const width of [1440, 390]) {
       const id = pageTwo ? 'older-ci-job' : 'first-page-job';
       return route.fulfill({ json: {
         jobs: [{ id, repository_id: '', repository: '', runner_id: '', state: params.get('state') ?? 'queued', time_unix: 1700000000 }],
+        ...(readOnly ? { instance_read_only: true } : {}),
         sampled_at: '2026-12-12T03:00:00Z', has_more: hasNext, next_after: hasNext ? 'second-ci-page' : null,
         ...((params.get('queue') === 'mirrors' && schedulingPaused ||
            (params.get('queue') === 'ci' || params.get('queue') === 'revision_checks') && dispatchPaused) ? { scheduling_paused: true } : {}),
@@ -94,6 +96,21 @@ for (const width of [1440, 390]) {
     await refreshJobs.click();
     await expect(policyNotice).toHaveCount(0);
     await expect(scheduled).toHaveText(/UTC$/);
+
+    readOnly = true;
+    await refreshJobs.click();
+    const readOnlyNotice = page.getByRole('status').filter({ hasText: 'Background jobs are paused in read-only mode.' });
+    await expect(readOnlyNotice).toBeVisible();
+    await expect(policyNotice).toHaveCount(0);
+    await expect(scheduled).toHaveText('Paused');
+    await expect(diagnostic).toBeVisible();
+    await page.getByLabel('Queue', { exact: true }).selectOption('webhooks');
+    await expect(readOnlyNotice).toBeVisible();
+    await expect(page.getByRole('list', { name: 'Webhook deliveries' })).toBeVisible();
+    await expect(dispatchNotice).toHaveCount(0);
+    readOnly = false;
+    await page.getByLabel('Queue', { exact: true }).selectOption('mirrors');
+    await expect(readOnlyNotice).toHaveCount(0);
 
     await mirrorStatus.selectOption({ label: 'Enter an exact status code' });
     await page.getByRole('textbox', { name: 'Exact status code' }).fill('older_status');

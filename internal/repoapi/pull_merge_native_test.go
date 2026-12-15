@@ -156,6 +156,7 @@ func TestOfficialRemotePlainPushRejectsMovedMergeTarget(t *testing.T) {
 func TestOfficialRemoteWebMergeRecordsNativeResult(t *testing.T) {
 	t.Setenv("SOURCELAB_REQUIRE_RESOLVED_MERGE_THREADS", "")
 	t.Setenv("SOURCELAB_REQUIRED_WEB_MERGE_CHECKS", "")
+	t.Setenv("SOURCELAB_REQUIRE_CODE_OWNER_APPROVAL", "")
 	f := newNativeMergeTrial(t)
 	db, err := store.Open(t.Context(), "sqlite:"+filepath.Join(t.TempDir(), "merge.db"))
 	if err != nil {
@@ -178,10 +179,11 @@ func TestOfficialRemoteWebMergeRecordsNativeResult(t *testing.T) {
 		t.Fatal(err)
 	}
 	srv := RegisterWithOptions(mux, db, testUserID, probe, Options{Configuration: manager, Root: f.root, RemoteBaseURL: strings.TrimSuffix(f.remoteURL, "/owner/native-merge")})
-	workqueue.RegisterManaged(mux, db, testUserID, true)
+	instanceOwnerPolicy := func() bool { return instanceconfig.RequireCodeOwnerApproval(manager) }
+	workqueue.RegisterManagedWithConfiguration(mux, db, testUserID, true, instanceOwnerPolicy)
 	workqueue.RegisterReviewThreads(mux, db, testUserID, nil, nil)
 	var afterOwnerEvidence func()
-	workqueue.RegisterCodeOwnerSuggestions(mux, db, testUserID, srv.CodeOwnerUsernames, nil,
+	workqueue.RegisterCodeOwnerSuggestionsWithConfiguration(mux, db, testUserID, srv.CodeOwnerUsernames, nil, instanceOwnerPolicy,
 		func(ctx context.Context, actor, repo, base, head, source, target string) ([]string, bool, error) {
 			names, present, err := srv.PreparedCodeOwnerUsernames(ctx, actor, repo, base, head, source, target)
 			if afterOwnerEvidence != nil {
@@ -523,21 +525,41 @@ VALUES (?,?,?,'Unresolved discussion',?,?,'src.txt','head',1,1,?)`, thread, id, 
 		t.Fatalf("reopen during reservation: %d %s", rec.Code, rec.Body)
 	}
 
-	// Opt in after rule reads were skipped, just before the final native
-	// publication authorization. The old candidate must not be pushed.
-	remainingBranchReads = 3
-	probe.beforePushAuthorization = func() {
-		remainingBranchReads--
-		if remainingBranchReads == 0 {
-			probe.beforePushAuthorization = nil
-			if _, err := db.Exec("UPDATE repositories SET require_code_owner_approval=TRUE WHERE id=?", repoID); err != nil {
-				t.Fatal(err)
-			}
+	// Each scope can tighten the rule after preflight and before native
+	// publication. None of these checks may move the native target.
+	updateOwnerRule := func(table, id string, required bool) {
+		t.Helper()
+		if _, err := db.Exec("UPDATE "+table+" SET require_code_owner_approval=? WHERE id=?", required, id); err != nil {
+			t.Fatal(err)
 		}
 	}
-	assertBlocked("Code Owner policy or approvals changed")
-	if remainingBranchReads != 0 {
-		t.Fatal("late owner policy probe did not run")
+	for _, policy := range []struct {
+		enable func()
+		reset  func()
+	}{
+		{func() { updateOwnerRule("repositories", repoID, true) }, func() { updateOwnerRule("repositories", repoID, false) }},
+		{func() { updateOwnerRule("teams", seed.TeamNamespaceID, true) }, func() { updateOwnerRule("teams", seed.TeamNamespaceID, false) }},
+		{func() {
+			if _, err := manager.Update(manager.Snapshot().Revision, map[string]json.RawMessage{instanceconfig.RequireCodeOwnerApprovalKey: json.RawMessage("true")}); err != nil {
+				t.Fatal(err)
+			}
+		}, nil},
+	} {
+		remainingBranchReads = 3
+		probe.beforePushAuthorization = func() {
+			remainingBranchReads--
+			if remainingBranchReads == 0 {
+				probe.beforePushAuthorization = nil
+				policy.enable()
+			}
+		}
+		assertBlocked("Code Owner policy or approvals changed")
+		if remainingBranchReads != 0 {
+			t.Fatal("late owner policy probe did not run")
+		}
+		if policy.reset != nil {
+			policy.reset()
+		}
 	}
 	var candidate string
 	if err := db.QueryRow("SELECT merge_revision FROM pull_requests WHERE id=?", id).Scan(&candidate); err != nil {

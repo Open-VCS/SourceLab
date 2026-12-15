@@ -7,6 +7,7 @@
   import PipelineSchedule from '$lib/ci/PipelineSchedule.svelte';
   import SettingsSection from '../settings/SettingsSection.svelte';
   import CIPipelinePlan from '$lib/ci/CIPipelinePlan.svelte';
+  import type { CIPipelinePlan as PlanPreview } from '$lib/api/ci-pipeline-plan';
   import PipelineJobs from '$lib/ci/PipelineJobs.svelte';
   import '$lib/ci/runner-controls.css';
 
@@ -20,6 +21,7 @@
   let tagsText = $state('');
   let executor = $state<RunnerExecutor | ''>('');
   let parallel = $state(false);
+  let previewedPlan = $state<PlanPreview>();
   let scheduleOpen = $state(false);
   let pin = $state<{ branchId: string; revision: string }>();
   let branchError = $state('');
@@ -44,6 +46,8 @@
   let historyVersion = 0;
   const selected = $derived(branches.find((item) => item.id === selection));
   const ready = $derived(pin?.branchId === selected?.id && pin?.revision === selected?.revision ? pin : undefined);
+  const approvalPlanSHA256 = $derived(previewedPlan?.branch_id === ready?.branchId && previewedPlan?.revision === ready?.revision
+    ? previewedPlan?.approval_plan_sha256 : undefined);
   const date = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
   const states = { queued: 'Queued', running: 'Running', success: 'Passed', failure: 'Failed', cancelled: 'Cancelled' };
   const runnerHref = $derived(`${repoPath}/settings/runners`);
@@ -78,6 +82,7 @@
     retrying = '';
     submitting = false;
     parallel = false;
+    previewedPlan = undefined;
     scheduleOpen = false;
     cancelError = '';
     cancelNotice = '';
@@ -149,12 +154,12 @@
   async function run(event: SubmitEvent) {
     event.preventDefault();
     const current = lifetime;
-    if (!current || !ready || !canRun || mutating || branchLoading) return;
+    if (!current || !ready || !canRun || mutating || branchLoading || (approvalPlanSHA256 && !parallel)) return;
     submitting = true;
     runError = '';
     notice = '';
     try {
-      const result = await queueManualPipeline({ repositoryId: repoId, branchId: ready.branchId, pin: ready.revision, signal: current.signal, tags: parseRunnerTags(tagsText), executor: executor || undefined, parallel });
+      const result = await queueManualPipeline({ repositoryId: repoId, branchId: ready.branchId, pin: ready.revision, signal: current.signal, tags: parseRunnerTags(tagsText), executor: executor || undefined, parallel, approvalPlanSHA256 });
       if (current.signal.aborted) return;
       showQueuedRun(result, current, 'Pipeline queued.');
     } catch (cause) {
@@ -228,6 +233,12 @@
     return branch ? branchName(branch) : id;
   };
 
+  const admissionHolds: Record<NonNullable<ManualPipeline['admission_hold']>, string> = {
+    approval_required: 'This revision requires deployment approval and cannot run as a serial pipeline. Cancel this run and select a compatible revision or execution mode.',
+    missing_queue_actor: 'This older run has no recorded queueing administrator. Cancel it and queue a new run to verify the revision.',
+    verification_pending: 'The runner must verify this older run’s exact Lore revision before starting. If it stays blocked, cancel it and queue a new run.',
+  };
+
   const revisionHref = (item: ManualPipeline) => `${repoPath}?${new URLSearchParams({ branch: item.branch_id, revision: item.revision })}`;
 </script>
 
@@ -268,15 +279,18 @@
             Run jobs in parallel
           </label>
           <p class="pool-help" id="pipeline-parallel-help">Requires a version 2 pipeline and compatible repository-scoped Docker runners. Each job starts with a fresh checkout, so files written by one job are not shared with another.</p>
+          {#if approvalPlanSHA256}
+            <p class="pool-help">This plan requires independent approval. Select parallel Docker jobs on the current protected branch. Managed CI/CD variables are not supported for this run.</p>
+          {/if}
           <label>Runner tags (optional) <input bind:value={tagsText} aria-describedby="pipeline-runner-tags-help" disabled={submitting} /></label>
           <p class="pool-help" id="pipeline-runner-tags-help">Separate tags with commas. Tags are case-sensitive, and a runner must match all requested tags. Legacy runners cannot take tagged jobs or jobs with an executor filter.</p>
-          <button type="submit" disabled={!ready || mutating || Boolean(branchError)}>{submitting ? 'Queuing…' : 'Run pipeline'}</button>
+          <button type="submit" disabled={!ready || mutating || Boolean(branchError) || Boolean(approvalPlanSHA256 && !parallel)}>{submitting ? 'Queuing…' : 'Run pipeline'}</button>
         </form>
         {#if pinLoading}<p role="status">Verifying the selected Lore revision…</p>{/if}
         {#if ready}
           <p>Exact revision: <code>{ready.revision}</code></p>
           {#key `${repoId}:${ready.branchId}:${ready.revision}`}
-            <CIPipelinePlan repositoryId={repoId} branchId={ready.branchId} revision={ready.revision} />
+            <CIPipelinePlan repositoryId={repoId} branchId={ready.branchId} revision={ready.revision} onValidated={(plan) => { previewedPlan = plan; }} />
           {/key}
         {/if}
       {:else if !branchError}<p>No active branch has a source revision.</p>{/if}
@@ -302,6 +316,7 @@
               <strong>{branchLabel(item.branch_id)}</strong>
               <a href={revisionHref(item)} aria-label={`Open revision ${item.revision}`}><code>{item.revision.slice(0, 12)}</code></a>
               <span class="pool-detail">Queued {date.format(new Date(item.created_at * 1000))} · {item.parallel ? 'Parallel jobs' : `Attempts ${item.attempts}`}</span>
+              {#if item.admission_hold}<span class="pool-detail">{admissionHolds[item.admission_hold]}</span>{/if}
               {#if item.executor}<span class="pool-detail">Executor: {executorLabels[item.executor]}</span>{/if}
               {#if item.retry_of}<span class="pool-detail">Retry of <code title={item.retry_of}>{item.retry_of.slice(0, 8)}</code></span>{/if}
               {#if item.finished_at}<span class="pool-detail">Finished {date.format(new Date(item.finished_at * 1000))}</span>{/if}
@@ -327,7 +342,7 @@
                     Cancel pipeline
                   </button>
                 {/if}
-              {:else if canRun && (item.state === 'failure' || item.state === 'cancelled')}
+              {:else if canRun && !item.approval_required && (item.state === 'failure' || item.state === 'cancelled')}
                 <button type="button" disabled={mutating} onclick={() => void retry(item)}>
                   {retrying === item.id ? 'Retrying…' : 'Retry pipeline'}
                 </button>

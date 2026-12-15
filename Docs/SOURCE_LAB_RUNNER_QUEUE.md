@@ -101,6 +101,51 @@ parallel pipeline jobs. A full repository leaves other work queued; it does
 not revoke existing leases. Lowering the cap waits for active jobs to finish,
 be cancelled, or expire. The cap governs admission, not runner CPU or RAM.
 
+
+### Require approval for an individual deployment job
+
+Use `requires_approval: true` on a job in a version 2 repository pipeline.
+For example, this plan runs its ordinary checks first and holds Deploy for a
+separate decision:
+
+```yaml
+version: 2
+stages: [verify, deploy]
+jobs:
+  - name: Verify
+    stage: verify
+    steps: [[./scripts/test]]
+  - name: Deploy
+    stage: deploy
+    requires_approval: true
+    steps: [[./scripts/deploy]]
+```
+
+On **Pipelines**, select the current protected Lore branch revision, choose
+**Preview pipeline plan**, select **Run jobs in parallel**, and queue it.
+Use a compatible repository-scoped Linux Docker runner. For **View jobs**,
+another active repository administrator can approve or revoke the individual
+job. Approval permits one attempt of the exact revision and pipeline; a decision
+expires after five minutes. The person who queued the pipeline cannot approve
+their own jobs. Dependencies still have to pass. Only pending or running
+decisions can be revoked; a workload that already took an external action
+cannot be undone by revocation.
+
+When the revision or branch protection changes, new checkout, heartbeat and
+completion requests for the old pin are denied. A running container stops at
+its next rejected heartbeat. Newly opened native checkout connections recheck
+the live lease and approval; SourceLab cannot interrupt a native session
+already admitted by Lore. A new attempt requires a fresh decision. To rerun a
+finished approval-aware pipeline, preview the current protected pin and queue
+a new run.
+
+Approval-aware runs are manual only. Scheduled, legacy serial and unapproved
+named paths reject gated plans rather than stripping the requirement.
+Do not configure managed CI/CD variables for these runs. Managed log and
+artifact upload is not available for them; local Runner logs remain subject
+to its normal retention. This is an approval gate for a job, not a managed
+deployment environment or an issuer of deployment credentials.
+
 ### Optional managed output
 
 On a compatible standalone runner set `publish_logs = true` and/or
@@ -129,7 +174,10 @@ part of this job protocol. Unselected pipelines retain their existing serial
 execution behavior.
 
 Repository administrators can expand **View jobs** to inspect per-job
-states and attempt counts. Compatible shared Docker runners can opt in to
+states and attempt counts. **View dependency graph** groups jobs by stage.
+Select a job to see what must pass before it can run and which jobs depend
+on it. This includes earlier stage barriers as well as named `needs`.
+Compatible shared Docker runners can opt in to
 `publish_logs` and `publish_artifacts` for finished isolated jobs. Jobs with
 managed CI variables do not publish output through this protocol. Existing
 revision-check upload limits apply: 64 KiB text logs, 4 MiB opaque artifact

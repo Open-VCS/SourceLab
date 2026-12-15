@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Open-VCS/SourceLab/internal/mergepolicy"
 	"github.com/google/uuid"
 )
 
@@ -27,8 +28,8 @@ type preparedOwnerScope struct {
 	SourceBranch, TargetBranch string
 }
 
-const preparedOwnerOnly = `
- AND work.state='open' AND work.draft=FALSE AND r.archived=FALSE AND r.require_code_owner_approval=TRUE
+var preparedOwnerOnly = `
+ AND work.state='open' AND work.draft=FALSE AND r.archived=FALSE AND ` + mergepolicy.CodeOwnerRequiredSQL("r.id") + `
  AND COALESCE(work.merge_revision,'')<>''
  AND u.id<>work.author_id
  AND NOT EXISTS (SELECT 1 FROM web_merge_jobs job WHERE job.pull_id=work.id
@@ -42,10 +43,14 @@ const preparedOwnerAlreadyApproved = `EXISTS (SELECT 1 FROM pull_request_discuss
  WHERE later.pull_request_id=work.id AND later.author_id=u.id AND later.kind='review' AND later.verdict IN ('approve','request_changes')
  AND (later.occurred_at>prior.occurred_at OR (later.occurred_at=prior.occurred_at AND later.id>prior.id))))`
 
-func readPreparedOwnerScope(ctx context.Context, q queryer, actor, pullID string) (preparedOwnerScope, error) {
+func (h handler) requireInstanceCodeOwners() bool {
+	return h.instanceCodeOwners != nil && h.instanceCodeOwners()
+}
+
+func (h handler) readPreparedOwnerScope(ctx context.Context, q queryer, actor, pullID string) (preparedOwnerScope, error) {
 	var scope preparedOwnerScope
 	err := q.QueryRowContext(ctx, `SELECT r.id, u.username,work.base_revision,work.head_revision,work.merge_revision,COALESCE(work.source_branch_id,''),COALESCE(work.target_branch_id,''),`+preparedOwnerAlreadyApproved+
-		pullViewerScope+" AND work.id=? "+preparedOwnerOnly+discussionReviewGrant, actor, actor, actor, actor, pullID).
+		pullViewerScope+" AND work.id=? "+preparedOwnerOnly+discussionReviewGrant, actor, actor, actor, actor, pullID, h.requireInstanceCodeOwners()).
 		Scan(&scope.Repository, &scope.Username, &scope.Base, &scope.Head, &scope.Candidate, &scope.SourceBranch, &scope.TargetBranch, &scope.AlreadyApproved)
 	return scope, err
 }
@@ -68,7 +73,7 @@ func registerPreparedOwnerApproval(mux *http.ServeMux, h handler, match Prepared
 			return
 		}
 		ctx, pullID := r.Context(), r.PathValue("id")
-		scope, err := readPreparedOwnerScope(ctx, h.db, actor, pullID)
+		scope, err := h.readPreparedOwnerScope(ctx, h.db, actor, pullID)
 		if err != nil {
 			writeDiscussionLookupError(w, err)
 			return
@@ -105,7 +110,7 @@ func registerPreparedOwnerApproval(mux *http.ServeMux, h handler, match Prepared
  `+pullViewerScope+` AND work.id=? AND r.id=? AND LOWER(u.username)=?
  AND work.base_revision=? AND work.head_revision=? AND work.merge_revision=? AND work.source_branch_id=? AND work.target_branch_id=? `+preparedOwnerOnly+discussionReviewGrant+
 			` AND NOT `+preparedOwnerAlreadyApproved,
-			uuid.NewString(), now, actor, actor, actor, actor, pullID, scope.Repository, strings.ToLower(scope.Username), input.Base, input.Head, input.Candidate, scope.SourceBranch, scope.TargetBranch)
+			uuid.NewString(), now, actor, actor, actor, actor, pullID, scope.Repository, strings.ToLower(scope.Username), input.Base, input.Head, input.Candidate, scope.SourceBranch, scope.TargetBranch, h.requireInstanceCodeOwners())
 		if err != nil {
 			internalError(w, err)
 			return

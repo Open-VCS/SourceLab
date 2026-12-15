@@ -40,11 +40,13 @@ for (const [name, width, colorScheme] of [
       await page.getByLabel('Team required external check contexts').fill('ci/team');
       await page.getByLabel('Require the exact reviewed source revision for this team').check();
       await page.getByLabel('Require resolved review discussions for this team').check();
+      await page.getByLabel('Require Code Owner approvals for this team').check();
       await expect(page.getByText('Unsaved changes')).toBeVisible();
       await page.getByRole('button', { name: 'Save policy' }).click();
       await expect(page.getByText('Effective team minimum: 2.')).toBeVisible();
       await expect(page.getByText('Saved effective Team checks: ci/team.')).toBeVisible();
       await expect(page.getByText('Saved effective rule: required.')).toBeVisible();
+      await expect(page.getByText('Saved effective Code Owner rule: required.')).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
       const denied = await outsider.request.put(`${orgPath}/merge-governance`, { headers: outsiderHeaders, data: { minimum_approvals: 0 } });
       expect(denied.status()).toBe(403);
@@ -58,6 +60,7 @@ for (const [name, width, colorScheme] of [
       await repoDiscussions.check();
       const codeOwner = page.getByLabel('Require Code Owner approval');
       await expect(codeOwner).not.toBeChecked();
+      await expect(page.getByText('Saved effective Code Owner rule: required.')).toBeVisible();
       await codeOwner.check();
       const repoPin = page.getByLabel('Require the exact reviewed source revision for this repository');
       await expect(repoPin).not.toBeChecked();
@@ -83,6 +86,7 @@ for (const [name, width, colorScheme] of [
       await expect(page.getByText('Saved effective discussion rule: required.')).toBeVisible();
       await expect(repoDiscussions).not.toBeChecked();
       await expect(codeOwner).not.toBeChecked();
+      await expect(page.getByText('Saved effective Code Owner rule: required.')).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
     } finally {
       await owner.close();
