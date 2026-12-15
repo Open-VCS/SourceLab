@@ -39,3 +39,15 @@ intake**. Existing issues and their comments remain available. Choose
 **Inherit instance default** to remove the Team restriction. A Team cannot
 allow new issues when an instance administrator has paused them. Repository
 issue feature switches and existing permissions are unchanged.
+
+### Repository issue intake
+
+Under **Repository settings → Visibility and features**, repository administrators
+can select **Pause new issues**. Existing issues, comments and boards remain
+available. Clearing the checkbox restores inheritance, so an active Team or
+instance pause still applies and is explained before saving. This setting
+does not change whether the repository's Issues feature is enabled.
+
+For API clients, set `pause_new_issues` through the existing repository PATCH
+endpoint. The repository settings response exposes the local choice and
+the inherited and effective restrictions in `issue_intake`.

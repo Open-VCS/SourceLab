@@ -56,8 +56,9 @@ type repositorySettingsResponse struct {
 	// DefaultBranchSupported records the upstream Lore limitation: stock
 	// Lore v0.15.0 exposes no supported API for configuring a repository's
 	// default branch. The field is false so the UI never offers a dead control.
-	DefaultBranchSupported bool `json:"default_branch_supported"`
-	ManagedDeletionAllowed bool `json:"managed_deletion_allowed"`
+	DefaultBranchSupported bool               `json:"default_branch_supported"`
+	ManagedDeletionAllowed bool               `json:"managed_deletion_allowed"`
+	IssueIntake            issueintake.Policy `json:"issue_intake"`
 }
 
 type repositoryPermissionsResponse struct {
@@ -170,6 +171,11 @@ func (s *Server) getRepositorySettings(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, api.status, api.message)
 		return
 	}
+	issuePolicy, err := issueintake.Inspect(s.orm.WithContext(r.Context()), repo.ID, s.configuration.NewIssueRestriction())
+	if err != nil {
+		fail(w, r, http.StatusServiceUnavailable, "could not verify issue intake policy")
+		return
+	}
 	storage := repositoryStorageResponse{}
 	if r.URL.Query().Get("include_storage") != "false" {
 		storage = s.repositoryStorage(r.Context(), repo)
@@ -179,6 +185,7 @@ func (s *Server) getRepositorySettings(w http.ResponseWriter, r *http.Request) {
 		Owner:                  userSummary{ID: repo.OwnerID, Username: owner},
 		Collaborators:          collaborators,
 		Storage:                storage,
+		IssueIntake:            issuePolicy,
 		DefaultBranchSupported: false,
 		ManagedDeletionAllowed: !s.configuration.ReadOnlyMode() && s.configuration.AllowManagedRepositoryDeletion(),
 	})

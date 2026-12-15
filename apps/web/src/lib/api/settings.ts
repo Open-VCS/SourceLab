@@ -61,6 +61,11 @@ export const repositorySettingsSchema = z.object({
   storage: repositoryStorageSchema,
   default_branch_supported: z.boolean(),
   managed_deletion_allowed: z.boolean().optional(),
+  issue_intake: z.object({
+    repository_paused: z.boolean(),
+    inherited_restriction: z.string().optional(),
+    effective_restriction: z.string().optional(),
+  }).optional(),
 });
 
 export type RepositoryPermissions = z.infer<typeof repositoryPermissionsSchema>;
@@ -80,6 +85,7 @@ export type RepositorySettingsUpdate = {
   topics?: string[];
   visibility?: 'public' | 'private';
   issues_enabled?: boolean;
+  pause_new_issues?: boolean;
   pulls_enabled?: boolean;
 };
 

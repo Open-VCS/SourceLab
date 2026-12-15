@@ -109,4 +109,59 @@ func TestOfficialInstanceIssueIntake(t *testing.T) {
 	checkPermissions(true)
 	drillJSON(t, d.owner, http.MethodPost, base+"/issues", issue, nil, http.StatusCreated)
 
+	t.Run("RepositoryResetCannotOverrideParents", func(t *testing.T) {
+		var view struct {
+			IssueIntake struct {
+				Paused    bool   `json:"repository_paused"`
+				Inherited string `json:"inherited_restriction"`
+				Effective string `json:"effective_restriction"`
+			} `json:"issue_intake"`
+		}
+		setRepositoryPause := func(paused bool) {
+			t.Helper()
+			drillJSON(t, d.owner, http.MethodPatch, base, map[string]bool{"pause_new_issues": paused}, nil, http.StatusOK)
+		}
+		checkIntake := func(local bool, inherited, effective string) {
+			t.Helper()
+			drillJSON(t, d.owner, http.MethodGet, base+"/settings?include_storage=false", nil, &view, http.StatusOK)
+			if view.IssueIntake.Paused != local || !strings.Contains(view.IssueIntake.Inherited, inherited) ||
+				!strings.Contains(view.IssueIntake.Effective, effective) ||
+				(view.IssueIntake.Inherited == "") != (inherited == "") || (view.IssueIntake.Effective == "") != (effective == "") {
+				t.Fatalf("unexpected issue intake: %+v", view.IssueIntake)
+			}
+			checkPermissions(effective == "")
+			view.IssueIntake.Inherited, view.IssueIntake.Effective = "", ""
+		}
+		drillJSON(t, outsider, http.MethodPatch, base, map[string]bool{"pause_new_issues": true}, nil, http.StatusForbidden)
+		checkIntake(false, "", "")
+		setRepositoryPause(true)
+		checkIntake(true, "", "repository administrator")
+		drillJSON(t, d.owner, http.MethodPost, base+"/issues", issue, nil, http.StatusConflict)
+		drillJSON(t, d.owner, http.MethodPatch, base+"/issues/"+old.ID,
+			map[string]string{"title": "Existing issue during repository pause", "body": "Edit during local pause.", "state": "open"}, nil, http.StatusOK)
+		drillJSON(t, d.owner, http.MethodPost, "/api/v1/issues/"+old.ID+"/comments",
+			map[string]string{"body": "Existing comments remain available."}, nil, http.StatusCreated)
+		drillJSON(t, d.owner, http.MethodPost, "/api/v1/repos/"+otherRepo.ID+"/issues", issue, nil, http.StatusCreated)
+		drillJSON(t, d.owner, http.MethodPut, path, map[string]string{"policy": "paused"}, nil, http.StatusOK)
+		setRepositoryPause(false)
+		checkIntake(false, "team owner", "team owner")
+		drillJSON(t, d.owner, http.MethodPost, base+"/issues", issue, nil, http.StatusConflict)
+		setPolicy(false)
+		checkIntake(false, "instance administrator", "instance administrator")
+		setPolicy(true)
+		drillJSON(t, d.owner, http.MethodPut, path, map[string]string{"policy": "inherit"}, nil, http.StatusOK)
+		checkIntake(false, "", "")
+		drillJSON(t, d.owner, http.MethodPost, base+"/issues", issue, nil, http.StatusCreated)
+	})
+	t.Run("RepositoryAdminBrowser", func(t *testing.T) {
+		if web == "" || script == "" {
+			t.Skip("built frontend and issue intake browser script required")
+		}
+		if out, err := exec.CommandContext(t.Context(), "node", script, d.webURL, "repository").CombinedOutput(); err != nil {
+			t.Fatalf("repository intake UI: %v\n%s", err, out)
+		} else {
+			t.Log(string(out))
+		}
+	})
+
 }

@@ -536,6 +536,7 @@ const openAPISpecJSON = `{
           "visibility": { "type": "string", "enum": ["public", "private"] },
           "archived": { "type": "boolean" },
           "issues_enabled": { "type": "boolean" },
+          "pause_new_issues": { "type": "boolean", "description": "True pauses new issues in the repository; false restores inherited policy. Existing issues remain available." },
           "pulls_enabled": { "type": "boolean" }
         }
       },
@@ -684,7 +685,7 @@ const openAPISpecJSON = `{
       },
       "RepositorySettings": {
         "type": "object",
-        "required": ["repository", "owner", "collaborators", "storage", "default_branch_supported", "managed_deletion_allowed"],
+        "required": ["repository", "owner", "collaborators", "storage", "default_branch_supported", "managed_deletion_allowed", "issue_intake"],
         "properties": {
           "repository": {
             "type": "object",
@@ -723,7 +724,16 @@ const openAPISpecJSON = `{
             }
           },
           "default_branch_supported": { "type": "boolean", "description": "False because stock Lore v0.15.0 exposes no supported default-branch API." },
-          "managed_deletion_allowed": { "type": "boolean", "description": "False when instance policy pauses deletion through SourceLab or the instance is read-only." }
+          "managed_deletion_allowed": { "type": "boolean", "description": "False when instance policy pauses deletion through SourceLab or the instance is read-only." },
+          "issue_intake": {
+            "type": "object",
+            "required": ["repository_paused"],
+            "properties": {
+              "repository_paused": { "type": "boolean" },
+              "inherited_restriction": { "type": "string", "description": "Reason imposed by instance or Team policy, if any." },
+              "effective_restriction": { "type": "string", "description": "Current reason new issues are paused, if any." }
+            }
+          }
         }
       },
       "RepositoryTransfer": {

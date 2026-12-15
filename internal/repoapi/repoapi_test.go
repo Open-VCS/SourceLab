@@ -66,7 +66,7 @@ func newTestDB(t *testing.T) *sql.DB {
 			id TEXT PRIMARY KEY, project_id TEXT NOT NULL, storage_id TEXT NOT NULL UNIQUE,
 			owner_id TEXT NOT NULL, slug TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', website TEXT NOT NULL DEFAULT '', topics_data TEXT NOT NULL DEFAULT '',
 			visibility TEXT NOT NULL, archived INTEGER NOT NULL DEFAULT 0, access_group_grant_generation INTEGER NOT NULL DEFAULT 0,
-			issues_enabled INTEGER NOT NULL DEFAULT 1, pulls_enabled INTEGER NOT NULL DEFAULT 1,
+			issues_enabled INTEGER NOT NULL DEFAULT 1, pause_new_issues BOOLEAN NOT NULL DEFAULT FALSE, pulls_enabled INTEGER NOT NULL DEFAULT 1,
 			lore_repository_id TEXT NULL, lore_remote_name TEXT NOT NULL UNIQUE,
 			provisioning_state TEXT NOT NULL, icon_version TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL,
 			UNIQUE(project_id, slug))`,

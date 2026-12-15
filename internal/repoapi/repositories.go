@@ -58,14 +58,15 @@ type createRepositoryRequest struct {
 }
 
 type updateRepositoryRequest struct {
-	Slug          *string   `json:"slug"`
-	Description   *string   `json:"description"`
-	Website       *string   `json:"website"`
-	Topics        *[]string `json:"topics"`
-	Visibility    *string   `json:"visibility"`
-	Archived      *bool     `json:"archived"`
-	IssuesEnabled *bool     `json:"issues_enabled"`
-	PullsEnabled  *bool     `json:"pulls_enabled"`
+	Slug           *string   `json:"slug"`
+	Description    *string   `json:"description"`
+	Website        *string   `json:"website"`
+	Topics         *[]string `json:"topics"`
+	Visibility     *string   `json:"visibility"`
+	Archived       *bool     `json:"archived"`
+	PauseNewIssues *bool     `json:"pause_new_issues"`
+	IssuesEnabled  *bool     `json:"issues_enabled"`
+	PullsEnabled   *bool     `json:"pulls_enabled"`
 }
 
 type repositoryResponse struct {
@@ -616,6 +617,9 @@ func (s *Server) repositoryUpdates(
 	}
 	if body.Archived != nil {
 		updates["archived"] = *body.Archived
+	}
+	if body.PauseNewIssues != nil {
+		updates["pause_new_issues"] = *body.PauseNewIssues
 	}
 	if body.IssuesEnabled != nil {
 		updates["issues_enabled"] = *body.IssuesEnabled

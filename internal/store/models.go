@@ -120,6 +120,7 @@ type repositoryModel struct {
 	Visibility  string `gorm:"column:visibility;type:varchar(32);not null"`
 
 	Archived          bool    `gorm:"column:archived;type:boolean;not null;default:false"`
+	PauseNewIssues    bool    `gorm:"column:pause_new_issues;type:boolean;not null;default:false"`
 	IssuesEnabled     bool    `gorm:"column:issues_enabled;type:boolean;not null;default:true"`
 	PullsEnabled      bool    `gorm:"column:pulls_enabled;type:boolean;not null;default:true"`
 	LoreRepositoryID  *string `gorm:"column:lore_repository_id;type:text"`
