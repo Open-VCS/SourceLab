@@ -21,6 +21,7 @@ type teamVisibilityDefaultsView struct {
 	Default             string `json:"default"`
 	InstanceVisibility  string `json:"instance_visibility"`
 	EffectiveVisibility string `json:"effective_visibility"`
+	RequirePrivate      bool   `json:"require_private,omitempty"`
 }
 
 func (a teamVisibilityDefaultsAPI) register(mux *http.ServeMux) {
@@ -40,13 +41,16 @@ func (a teamVisibilityDefaultsAPI) handle(w http.ResponseWriter, r *http.Request
 		return
 	}
 	var input struct {
-		Default string `json:"default"`
+		Default        *string `json:"default"`
+		RequirePrivate *bool   `json:"require_private"`
 	}
 	if r.Method == http.MethodPut {
 		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 256))
 		dec.DisallowUnknownFields()
-		if dec.Decode(&input) != nil || !errors.Is(dec.Decode(new(any)), io.EOF) || (input.Default != "inherit" && input.Default != "public" && input.Default != "private") {
-			writeError(w, errInvalidOperation("choose inherit, public or private"))
+		if dec.Decode(&input) != nil || !errors.Is(dec.Decode(new(any)), io.EOF) ||
+			(input.Default == nil && input.RequirePrivate == nil) ||
+			(input.Default != nil && *input.Default != "inherit" && *input.Default != "public" && *input.Default != "private") {
+			writeError(w, errInvalidOperation("choose a valid repository visibility default or privacy restriction"))
 			return
 		}
 	}
@@ -63,32 +67,39 @@ func (a teamVisibilityDefaultsAPI) handle(w http.ResponseWriter, r *http.Request
 				return err
 			}
 		}
-		var stored struct{ DefaultRepositoryVisibility *string }
-		q := tx.Table("teams t").Select("t.default_repository_visibility").
+		var stored teamcreation.RepositoryVisibility
+		q := tx.Table("teams t").Select("t.default_repository_visibility", "t.require_private_repositories").
 			Joins("JOIN memberships m ON m.team_id=t.id AND m.user_id=? AND m.role='owner'", actor).
 			Joins("JOIN users u ON u.id=m.user_id AND u.suspended=FALSE").Where("t.id=?", team)
 		if err := q.Take(&stored).Error; err != nil {
 			return err
 		}
-		current := stored.DefaultRepositoryVisibility
-		if input.Default != "" {
+		updates := make(map[string]any, 2)
+		if input.Default != nil {
 			var wanted *string
-			if input.Default != "inherit" {
-				value := input.Default
-				wanted = &value
+			if *input.Default != "inherit" {
+				wanted = input.Default
 			}
-			changed = (current == nil) != (wanted == nil) || (current != nil && wanted != nil && *current != *wanted)
-			if changed {
-				if err := tx.Table("teams").Where("id=?", team).UpdateColumn("default_repository_visibility", wanted).Error; err != nil {
-					return err
-				}
+			current := stored.DefaultRepositoryVisibility
+			if (current == nil) != (wanted == nil) || (current != nil && wanted != nil && *current != *wanted) {
+				updates["default_repository_visibility"] = wanted
 			}
-			current = wanted
+			stored.DefaultRepositoryVisibility = wanted
 		}
-		view.EffectiveVisibility = view.InstanceVisibility
-		if current != nil {
-			view.EffectiveVisibility = *current
-			view.Default = *current
+		if input.RequirePrivate != nil && stored.RequirePrivateRepositories != *input.RequirePrivate {
+			stored.RequirePrivateRepositories = *input.RequirePrivate
+			updates["require_private_repositories"] = stored.RequirePrivateRepositories
+		}
+		changed = len(updates) > 0
+		if changed {
+			if err := tx.Table("teams").Where("id=?", team).Updates(updates).Error; err != nil {
+				return err
+			}
+		}
+		view.RequirePrivate = stored.RequirePrivateRepositories
+		view.EffectiveVisibility = stored.EffectiveDefault(view.InstanceVisibility)
+		if stored.DefaultRepositoryVisibility != nil {
+			view.Default = *stored.DefaultRepositoryVisibility
 		}
 		return nil
 	})

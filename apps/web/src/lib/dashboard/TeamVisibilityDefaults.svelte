@@ -6,8 +6,9 @@
 </script>
 
 <TeamDefaultField {teamId}
-  title="Visibility of new repositories"
-  description="Choose the initial visibility for new repositories in this team. Existing repositories are unchanged. This default does not override the instance policy for who may make a repository public."
+  title="Repository visibility"
+  description="Choose a default or require private repositories. The restriction blocks new public repositories and changes from private to public, including Team profile repositories. Existing public repositories stay public."
+  restriction={{ label: "Require private repositories", enabled: (view) => view.require_private }}
   label="Default repository visibility"
   noun="visibility"
   options={[{ value: 'inherit', label: 'Inherit instance default' }, { value: 'public', label: 'Public' }, { value: 'private', label: 'Private' }]}

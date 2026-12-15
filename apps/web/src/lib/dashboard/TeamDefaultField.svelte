@@ -1,7 +1,7 @@
 <script lang="ts" generics="Snapshot extends { default: string }">
   let {
     teamId, title, description, label, noun, options, fetchDefault, updateDefault, formatPolicy,
-    setting = "default",
+    setting = "default", restriction,
   }: {
     teamId: string;
     title: string;
@@ -11,12 +11,15 @@
     setting?: string;
     options: readonly { value: Snapshot['default']; label: string }[];
     fetchDefault: (id: string) => Promise<Snapshot>;
-    updateDefault: (id: string, value: Snapshot['default']) => Promise<Snapshot>;
+    updateDefault: (id: string, value: Snapshot['default'], restricted?: boolean) => Promise<Snapshot>;
+    restriction?: { label: string; enabled: (snapshot: Snapshot) => boolean };
     formatPolicy: (snapshot: Snapshot) => { instance: string; effective: string };
   } = $props();
 
   let snapshot = $state<Snapshot>();
   let choice = $state<Snapshot['default']>();
+  let restricted = $state(false);
+  const dirty = $derived(Boolean(snapshot && (choice !== snapshot.default || (restriction && restricted !== restriction.enabled(snapshot)))));
   let error = $state('');
   let loading = $state(true);
   let saving = $state(false);
@@ -36,6 +39,7 @@
       if (epoch !== generation) return;
       snapshot = view;
       choice = view.default;
+      restricted = restriction?.enabled(view) ?? false;
     } catch (cause) {
       if (epoch === generation) error = cause instanceof Error ? cause.message : `Could not load the team ${noun} ${setting}.`;
     } finally {
@@ -50,16 +54,18 @@
 
   async function save(event: SubmitEvent) {
     event.preventDefault();
-    if (!snapshot || choice === undefined || snapshot.default === choice || saving) return;
+    if (!snapshot || choice === undefined || !dirty || saving) return;
     const epoch = generation;
     saving = true;
     error = '';
     saved = false;
     try {
-      const view = await updateDefault(teamId, choice);
+      const restrictionChange = restriction && restricted !== restriction.enabled(snapshot) ? restricted : undefined;
+      const view = await updateDefault(teamId, choice, restrictionChange);
       if (epoch !== generation) return;
       snapshot = view;
       choice = view.default;
+      restricted = restriction?.enabled(view) ?? false;
       saved = true;
     } catch (cause) {
       if (epoch === generation) error = cause instanceof Error ? cause.message : `Could not save the team ${noun} ${setting}.`;
@@ -84,10 +90,11 @@
           <option value={option.value}>{option.label}</option>
         {/each}
       </select>
+      {#if restriction}<label><input type="checkbox" bind:checked={restricted} disabled={saving} onchange={() => { saved = false; }} /> {restriction.label}</label>{/if}
       <p>Instance {setting}: {policy.instance}. <strong>Effective team {setting}: {policy.effective}.</strong></p>
-      <button type="submit" disabled={saving || choice === snapshot.default}>Save {noun} {setting}</button>
+      <button type="submit" disabled={saving || !dirty}>Save {noun} {setting}</button>
       {#if saved}<p role="status">Team {noun} {setting} saved.</p>{/if}
-      {#if choice !== snapshot.default && !saving}<p role="status">Unsaved {noun} {setting}</p>{/if}
+      {#if dirty && !saving}<p role="status">Unsaved {noun} {setting}</p>{/if}
     </form>
   {/if}
 </section>

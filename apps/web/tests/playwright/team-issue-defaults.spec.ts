@@ -61,7 +61,8 @@ for (const [view, width, colorScheme] of [['desktop', 1440, 'light'], ['mobile',
         headers, data: { slug: 'inherit-public' },
       });
       expect(omitted.status()).toBe(201);
-      expect(await omitted.json()).toEqual(expect.objectContaining({ visibility: 'public' }));
+      const originalPublic: { id: string; visibility: string } = await omitted.json();
+      expect(originalPublic.visibility).toBe('public');
 
       await page.goto(`/repositories/new?project=${project.id}`);
       const repositoryVisibility = page.getByLabel('Repository visibility', { exact: true });
@@ -77,6 +78,32 @@ for (const [view, width, colorScheme] of [['desktop', 1440, 'light'], ['mobile',
       expect(repo).toEqual(expect.objectContaining({ visibility: 'private' }));
       await page.goto(`/dashboard/directory?view=team&id=${team.id}`);
       await page.getByRole('button', { name: 'Repository creation', exact: true }).click();
+      await expect(visibility).toHaveValue('public');
+      const requirePrivate = page.getByRole('checkbox', { name: 'Require private repositories' });
+      await expect(requirePrivate).not.toBeChecked();
+      await requirePrivate.check();
+      await page.getByRole('button', { name: 'Save visibility default' }).click();
+      await expect(page.getByText('Effective team default: private.')).toBeVisible();
+      expect((await outsider.request.put(policyPath, { headers: { Origin: baseURL, 'X-CSRF-Token': outsiderToken ?? '' }, data: { require_private: false } })).status()).toBe(403);
+      const publicDenied = await context.request.post(`/api/v1/projects/${project.id}/repos`, {
+        headers, data: { slug: 'force-public', visibility: 'public' },
+      });
+      expect(publicDenied.status()).toBe(403);
+      const republishDenied = await context.request.patch(`/api/v1/repos/${repo.id}`, { headers, data: { visibility: 'public' } });
+      expect(republishDenied.status()).toBe(403);
+      expect(await (await outsider.request.get(`/api/v1/repos/${originalPublic.id}`)).json()).toEqual(expect.objectContaining({ visibility: 'public' }));
+      await page.goto(`/repositories/new?project=${project.id}`);
+      await expect(repositoryVisibility).toHaveValue('private');
+      await expect(repositoryVisibility).toHaveAccessibleDescription(/Team requires private repositories/);
+      await expect(repositoryVisibility.getByRole('option', { name: 'Public', exact: true })).toHaveJSProperty('disabled', true);
+      await page.goto(`/${actor}/explicit-private/settings/repository`);
+      await expect(page.getByRole('combobox', { name: 'Visibility', exact: true })).toHaveAccessibleDescription(/Team requires private repositories/);
+      await page.goto(`/dashboard/directory?view=team&id=${team.id}`);
+      await page.getByRole('button', { name: 'Repository creation', exact: true }).click();
+      await expect(requirePrivate).toBeChecked();
+      await requirePrivate.uncheck();
+      await page.getByRole('button', { name: 'Save visibility default' }).click();
+      await expect(page.getByText('Effective team default: public.')).toBeVisible();
       await expect(visibility).toHaveValue('public');
       await visibility.selectOption('inherit');
       await page.getByRole('button', { name: 'Save visibility default' }).click();

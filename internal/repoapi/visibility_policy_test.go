@@ -128,3 +128,53 @@ func TestPublicVisibilityPolicyRechecksBeforePublishingNativeProvision(t *testin
 		t.Fatalf("omitted retry ignored its pinned visibility: %d %s calls %v", result.Code, result.Body, cli.calls)
 	}
 }
+
+func TestTeamPrivateVisibilityRestrictsCreationRecoveryAndChanges(t *testing.T) {
+	db := newTestDB(t)
+	if _, err := db.Exec("ALTER TABLE users ADD COLUMN is_admin BOOLEAN NOT NULL DEFAULT FALSE"); err != nil {
+		t.Fatal(err)
+	}
+	seed := seedBase(t, db)
+	if _, err := db.Exec("UPDATE users SET is_admin=TRUE WHERE id=?", seed.OwnerID); err != nil {
+		t.Fatal(err)
+	}
+	change := func(required bool) {
+		t.Helper()
+		if _, err := db.Exec("UPDATE teams SET require_private_repositories=?, default_repository_visibility='public' WHERE id=?", required, seed.TeamNamespaceID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	change(false)
+	cli := &visibilityIntercept{beforeCreate: func() { change(true) }}
+	mux := http.NewServeMux()
+	RegisterWithOptions(mux, db, testUserID, cli, Options{Root: t.TempDir()})
+	create := "/api/v1/projects/" + seed.ProjectID + "/repos"
+	alreadyPublic, _ := insertRepositoryWithSlug(t, db, seed, "previously-public", "public")
+	held := map[string]string{"slug": "retained-public", "visibility": "public"}
+	check := func(method, path, actor string, body any, want int, message string) {
+		t.Helper()
+		r := request(t, mux, method, path, actor, body)
+		if r.Code != want || !strings.Contains(r.Body.String(), message) {
+			t.Fatalf("%s %s: got %d, want %d: %s", method, path, r.Code, want, r.Body)
+		}
+	}
+	const denied = "this Team requires private repositories"
+	check("POST", create, seed.OwnerID, held, 403, denied)
+	cli.beforeCreate = func() {}
+	check("POST", create, seed.OwnerID, map[string]string{"slug": held["slug"]}, 403, denied)
+	check("POST", create, seed.OwnerID, map[string]string{"slug": ".sourcelab"}, 403, denied)
+	check("POST", create, seed.OwnerID, map[string]string{"slug": "explicit-public", "visibility": "public"}, 403, denied)
+	if len(cli.calls) != 1 {
+		t.Fatalf("expected only the existing native provisioning attempt, got %d", len(cli.calls))
+	}
+	check("POST", create, seed.OwnerID, map[string]string{"slug": "applies-private"}, 201, `"visibility":"private"`)
+	repo := "/api/v1/repos/" + alreadyPublic
+	check("GET", repo, "", nil, 200, `"visibility":"public"`)
+	check("PATCH", repo, seed.OwnerID, map[string]string{"description": "still public"}, 200, "still public")
+	check("PATCH", repo, seed.OwnerID, map[string]string{"visibility": "private"}, 200, `"visibility":"private"`)
+	check("PATCH", repo, seed.OwnerID, map[string]string{"visibility": "public"}, 403, denied)
+	check("GET", repo+"/settings", seed.OwnerID, nil, 200, `"team_requires_private":true`)
+	change(false)
+	check("PATCH", repo, seed.OwnerID, map[string]string{"visibility": "public"}, 200, `"visibility":"public"`)
+	check("POST", create, seed.OwnerID, map[string]string{"slug": "restored-public-default"}, 201, `"visibility":"public"`)
+}

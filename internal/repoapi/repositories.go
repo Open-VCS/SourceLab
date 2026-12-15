@@ -546,7 +546,15 @@ func (s *Server) updateRepository(w http.ResponseWriter, r *http.Request) {
 				return allowed, err
 			}
 			if updates["visibility"] == "public" && current.Visibility != "public" {
-				return true, s.checkPublicVisibility(tx.orm, callerID)
+				teamID, err := tx.projectOrg(ctx, current.ProjectID)
+				if err != nil {
+					return false, err
+				}
+				policy, err := teamcreation.LockRepositoryVisibility(tx.orm, teamID)
+				if err != nil {
+					return false, err
+				}
+				return true, s.checkTeamPublicVisibility(tx.orm, policy, callerID)
 			}
 			return true, nil
 		},

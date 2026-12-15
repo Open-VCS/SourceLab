@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Open-VCS/SourceLab/internal/issueintake"
+	"github.com/Open-VCS/SourceLab/internal/teamcreation"
 	"github.com/Open-VCS/SourceLab/internal/teamprofile"
 )
 
@@ -59,6 +60,7 @@ type repositorySettingsResponse struct {
 	DefaultBranchSupported bool               `json:"default_branch_supported"`
 	ManagedDeletionAllowed bool               `json:"managed_deletion_allowed"`
 	IssueIntake            issueintake.Policy `json:"issue_intake"`
+	TeamRequiresPrivate    bool               `json:"team_requires_private,omitempty"`
 }
 
 type repositoryPermissionsResponse struct {
@@ -176,6 +178,16 @@ func (s *Server) getRepositorySettings(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, http.StatusServiceUnavailable, "could not verify issue intake policy")
 		return
 	}
+	teamID, err := s.projectOrg(r.Context(), repo.ProjectID)
+	if err != nil {
+		fail(w, r, http.StatusServiceUnavailable, "could not verify the repository Team")
+		return
+	}
+	visibility, err := teamcreation.ReadRepositoryVisibility(s.orm.WithContext(r.Context()), teamID)
+	if err != nil {
+		fail(w, r, http.StatusServiceUnavailable, "could not verify Team visibility policy")
+		return
+	}
 	storage := repositoryStorageResponse{}
 	if r.URL.Query().Get("include_storage") != "false" {
 		storage = s.repositoryStorage(r.Context(), repo)
@@ -186,6 +198,7 @@ func (s *Server) getRepositorySettings(w http.ResponseWriter, r *http.Request) {
 		Collaborators:          collaborators,
 		Storage:                storage,
 		IssueIntake:            issuePolicy,
+		TeamRequiresPrivate:    visibility.RequirePrivateRepositories,
 		DefaultBranchSupported: false,
 		ManagedDeletionAllowed: !s.configuration.ReadOnlyMode() && s.configuration.AllowManagedRepositoryDeletion(),
 	})

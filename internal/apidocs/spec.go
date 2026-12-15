@@ -767,6 +767,7 @@ const openAPISpecJSON = `{
           },
           "default_branch_supported": { "type": "boolean", "description": "False because stock Lore v0.15.0 exposes no supported default-branch API." },
           "managed_deletion_allowed": { "type": "boolean", "description": "False when instance policy pauses deletion through SourceLab or the instance is read-only." },
+          "team_requires_private": { "type": "boolean", "default": false, "description": "If true, the owning Team blocks changes from private to public. Existing public repositories are unchanged." },
           "issue_intake": {
             "type": "object",
             "required": ["repository_paused"],
@@ -776,6 +777,16 @@ const openAPISpecJSON = `{
               "effective_restriction": { "type": "string", "description": "Current reason new issues are paused, if any." }
             }
           }
+        }
+      },
+      "TeamRepositoryVisibility": {
+        "type": "object",
+        "required": ["default", "instance_visibility", "effective_visibility"],
+        "properties": {
+          "default": { "type": "string", "enum": ["inherit", "public", "private"] },
+          "instance_visibility": { "type": "string", "enum": ["public", "private"] },
+          "effective_visibility": { "type": "string", "enum": ["public", "private"] },
+          "require_private": { "type": "boolean", "default": false }
         }
       },
       "RepositoryTransfer": {
@@ -3025,6 +3036,42 @@ const openAPISpecJSON = `{
         }
       }
     },
+    "/api/v1/teams/{team_id}/visibility-defaults": {
+      "parameters": [
+        { "name": "team_id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
+      ],
+      "get": {
+        "tags": ["projects"],
+        "summary": "Inspect Team repository visibility",
+        "operationId": "getTeamRepositoryVisibility",
+        "responses": {
+          "200": { "description": "Team default, instance default, effective default and Team restriction.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TeamRepositoryVisibility" } } } },
+          "401": { "description": "Authentication required." },
+          "403": { "description": "Only active Team owners can inspect this policy." }
+        }
+      },
+      "put": {
+        "tags": ["projects"],
+        "summary": "Update Team repository visibility",
+        "description": "Supply the default, the privacy restriction, or both. Existing repository visibility is unchanged. Instance-wide restrictions continue to apply.",
+        "operationId": "updateTeamRepositoryVisibility",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": {
+          "type": "object",
+          "minProperties": 1,
+          "additionalProperties": false,
+          "properties": {
+            "default": { "type": "string", "enum": ["inherit", "public", "private"] },
+            "require_private": { "type": "boolean" }
+          }
+        } } } },
+        "responses": {
+          "200": { "description": "Updated visibility policy.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TeamRepositoryVisibility" } } } },
+          "401": { "description": "Authentication required." },
+          "403": { "description": "Only active Team owners can change this policy." },
+          "422": { "description": "Invalid visibility policy." }
+        }
+      }
+    },
     "/api/v1/user/repository-destinations": {
       "get": {
         "tags": ["projects"],
@@ -3038,7 +3085,9 @@ const openAPISpecJSON = `{
               { "type": "object", "required": ["team_name", "team_slug", "personal_default"], "properties": {
                 "team_name": { "type": "string" },
                 "team_slug": { "type": "string" },
-                "personal_default": { "type": "boolean" }
+                "personal_default": { "type": "boolean" },
+                "default_visibility": { "type": "string", "enum": ["public", "private"], "description": "Effective initial visibility, subject to instance publication authorization." },
+                "require_private": { "type": "boolean", "default": false, "description": "The owning Team enforces private visibility for newly published repositories." }
               } }
             ]
           } } } } },
