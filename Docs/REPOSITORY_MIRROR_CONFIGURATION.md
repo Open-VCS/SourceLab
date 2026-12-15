@@ -250,6 +250,13 @@ SourceLab never forwards the Git Basic credential to a different origin.
 An alternate Batch origin must accept anonymous requests or provide access
 independently of the Git credential; signed object-action URLs and headers
 are supported. Redirects from the Batch/action endpoints are not followed.
+For the standard GitHub.com endpoint, SourceLab also accepts a signed
+`lfs.github.com` upload-verification action only for the exact repository
+and object being verified. This exception never authorizes Batch, download or
+upload requests to that origin. When an origin is rejected, the mirror status
+identifies whether it was the endpoint, download, upload or upload verification;
+it never displays signed URLs or credentials.
+
 Provider file limits and quotas still apply. Keep the intended Git tracking
 rules in the mirrored `.gitattributes` files. A Git-to-Lore run copies the
 real bytes, not the pointer, and an upload failure leaves the Git branch

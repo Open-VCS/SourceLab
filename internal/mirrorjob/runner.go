@@ -168,6 +168,18 @@ func (r Runner) ProcessDue(ctx context.Context) (bool, error) {
 		state.status = "network_policy_blocked"
 	case errors.Is(runErr, mirrorbridge.ErrLFSOrigin):
 		state.status = "lfs_origin_required"
+		if phase, ok := errors.AsType[mirrorbridge.LFSOriginPhase](runErr); ok {
+			switch phase {
+			case mirrorbridge.LFSEndpointOrigin:
+				state.status = "lfs_endpoint_origin_required"
+			case mirrorbridge.LFSDownloadOrigin:
+				state.status = "lfs_download_origin_required"
+			case mirrorbridge.LFSUploadOrigin:
+				state.status = "lfs_upload_origin_required"
+			case mirrorbridge.LFSVerifyOrigin:
+				state.status = "lfs_verify_origin_required"
+			}
+		}
 	case errors.Is(runErr, mirrorbridge.ErrLFSTrackingRemoved):
 		state.status = "lfs_tracking_removed"
 	case errors.Is(runErr, mirrorbridge.ErrLFSPointer), errors.Is(runErr, mirrorbridge.ErrLFSMismatch), errors.Is(runErr, mirrorbridge.ErrLFSIntegrity):
