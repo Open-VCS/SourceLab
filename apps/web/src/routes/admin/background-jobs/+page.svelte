@@ -204,7 +204,9 @@
       <button class="retry" type="button" onclick={() => { refresh += 1; }}>Try again</button>
     {/if}
     {#if !loading && snapshot}
-      {#if snapshot.scheduling_paused && !failed}
+      {#if snapshot.instance_read_only && !failed}
+        <p role="status">Background jobs are paused in read-only mode. The list shows saved job states.</p>
+      {:else if snapshot.scheduling_paused && !failed}
         {#if queue === 'mirrors'}
           <p>New mirror runs are paused by instance policy. Existing runs may still be finishing.</p>
         {:else}
@@ -226,7 +228,7 @@
                 {#if queue === 'ci' || queue === 'revision_checks'}
                   <div><dt>Runner</dt><dd>{#if job.runner_id}<code>{job.runner_id}</code>{:else}Not assigned{/if}</dd></div>
                 {/if}
-                <div><dt>{queue === 'mirrors' ? 'Next scheduled time' : 'Created'}</dt><dd>{queue === 'mirrors' && job.state === 'disabled' ? 'Not scheduled' : queue === 'mirrors' && snapshot.scheduling_paused ? 'Paused' : timeLabel(job.time_unix)}</dd></div>
+                <div><dt>{queue === 'mirrors' ? 'Next scheduled time' : 'Created'}</dt><dd>{queue === 'mirrors' && job.state === 'disabled' ? 'Not scheduled' : queue === 'mirrors' && (snapshot.instance_read_only || snapshot.scheduling_paused) ? 'Paused' : timeLabel(job.time_unix)}</dd></div>
               </dl>
             </li>
           {/each}
