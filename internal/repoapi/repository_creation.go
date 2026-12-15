@@ -41,6 +41,7 @@ type repositoryCreation struct {
 	TemplateBinding        *string
 	InitialRevision        *string
 	Visibility             *string
+	IssuesEnabled          *bool
 }
 
 func (repositoryCreation) TableName() string { return "repository_creations" }
@@ -87,6 +88,16 @@ func (s *Server) acquireRepositoryCreation(ctx context.Context, repo repository,
 				return err
 			}
 		}
+		if !legacy && scope.TeamID != "" {
+			repo.IssuesEnabled = s.configuration.DefaultRepositoryIssuesEnabled()
+			var row struct{ DefaultRepositoryIssuesEnabled *bool }
+			if err := tx.Table("teams").Select("default_repository_issues_enabled").Where("id=?", scope.TeamID).Take(&row).Error; err != nil {
+				return err
+			}
+			if row.DefaultRepositoryIssuesEnabled != nil {
+				repo.IssuesEnabled = *row.DefaultRepositoryIssuesEnabled
+			}
+		}
 		got, err := s.acquireRepositoryCreationLocked(ctx, tx, repo, legacy, initial, scope, previous, template)
 		if err != nil {
 			return err
@@ -107,6 +118,15 @@ func (s *Server) acquireRepositoryCreation(ctx context.Context, repo repository,
 				return &apiError{http.StatusConflict, "retry repository creation using its originally selected visibility"}
 			}
 			repo.Visibility = *got.Visibility
+			// Older reservations do not have an issue default to recover.
+			// Pin once on retry, without changing a stored repository.
+			if got.IssuesEnabled == nil {
+				if err = tx.Model(&repositoryCreation{}).Where("repository_id=? AND lease_id=? AND issues_enabled IS NULL", got.RepositoryID, got.LeaseID).
+					Update("issues_enabled", repo.IssuesEnabled).Error; err != nil {
+					return err
+				}
+				got.IssuesEnabled = &repo.IssuesEnabled
+			}
 		}
 		if repo.Visibility == "public" {
 			if err = s.checkPublicVisibility(tx, repo.OwnerID); err != nil {
@@ -150,6 +170,7 @@ func (s *Server) acquireRepositoryCreationLocked(ctx context.Context, tx *gorm.D
 	}
 	if !legacy && scope.TeamID != "" {
 		receipt.Visibility = &repo.Visibility
+		receipt.IssuesEnabled = &repo.IssuesEnabled
 	}
 	if scope.AccessGroupID != "" {
 		receipt.GoverningAccessGroupID = &scope.AccessGroupID
@@ -277,6 +298,9 @@ func (s *Server) createRepositorySafely(ctx context.Context, repo repository, le
 	repo.ID, repo.StorageID = receipt.RepositoryID, receipt.StorageID
 	if !legacy && receipt.Visibility != nil {
 		repo.Visibility = *receipt.Visibility
+	}
+	if !legacy && receipt.IssuesEnabled != nil {
+		repo.IssuesEnabled = *receipt.IssuesEnabled
 	}
 	workspace, err := s.workspacePath(repo.StorageID)
 	if err != nil {

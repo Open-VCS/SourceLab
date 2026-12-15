@@ -131,7 +131,10 @@ Team owners can choose **Inherit instance default**, **Enabled**, or **Disabled*
 in the team's **Repository creation** section. The page displays the current
 effective value. This preference only initializes the issue setting of newly
 created repositories. It does not modify existing repositories, and repository
-admins retain their existing control of the issue feature.
+admins retain their existing control of the issue feature. If provisioning
+starts and has to be retried, the reserved repository keeps its original issue
+setting even if the Team default has changed. Older reservations that did not
+store the setting capture the effective default when first retried.
 
 ### Resolved review discussions
 

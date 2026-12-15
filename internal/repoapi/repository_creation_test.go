@@ -121,6 +121,9 @@ func TestOfficialRemoteAmbiguousRepositoryCreateRecoversSameNativeData(t *testin
 	f := newNativeMergeTrial(t)
 	db := newTestDB(t)
 	seed := seedBase(t, db)
+	if _, err := db.Exec("UPDATE teams SET default_repository_issues_enabled=FALSE WHERE id=?", seed.TeamNamespaceID); err != nil {
+		t.Fatal(err)
+	}
 	cli, err := lore.Open(f.bin)
 	if err != nil {
 		t.Fatal(err)
@@ -160,9 +163,16 @@ func TestOfficialRemoteAmbiguousRepositoryCreateRecoversSameNativeData(t *testin
 	}
 	f.commit(workspace, "kept.txt", "native content")
 	before := f.get(workspace, "main", true)
+	if _, err := db.Exec("UPDATE teams SET default_repository_issues_enabled=TRUE WHERE id=?", seed.TeamNamespaceID); err != nil {
+		t.Fatal(err)
+	}
 	retry := request(t, mux, http.MethodPost, endpoint, seed.OwnerID, body)
-	if retry.Code != http.StatusCreated || decode[repositoryResponse](t, retry).ID != id {
+	if retry.Code != http.StatusCreated {
 		t.Fatalf("retry create = %d %s", retry.Code, retry.Body)
+	}
+	created := decode[repositoryResponse](t, retry)
+	if created.ID != id || created.IssuesEnabled {
+		t.Fatalf("retry returned id=%s and issues_enabled=%t, want id=%s and disabled issues", created.ID, created.IssuesEnabled, id)
 	}
 	fresh := f.clone("verified-retry", "main")
 	after := f.get(fresh, "main", true)

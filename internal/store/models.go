@@ -189,6 +189,7 @@ type repositoryCreationModel struct {
 	TemplateBinding        *string `gorm:"type:varchar(512)"`
 	InitialRevision        *string `gorm:"column:initial_revision;type:varchar(64)"`
 	Visibility             *string `gorm:"type:varchar(16)"`
+	IssuesEnabled          *bool
 }
 
 func (repositoryCreationModel) TableName() string { return "repository_creations" }

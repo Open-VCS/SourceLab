@@ -77,7 +77,7 @@ func newTestDB(t *testing.T) *sql.DB {
 		`CREATE TABLE revision_status_credentials (repository_id TEXT NOT NULL)`,
 		`CREATE TABLE revision_status_service_identities (repository_id TEXT NOT NULL)`,
 		`CREATE TABLE repository_icons (repository_id TEXT PRIMARY KEY, version TEXT NOT NULL, content_type TEXT NOT NULL, data BLOB NOT NULL)`,
-		`CREATE TABLE repository_creations (visibility TEXT, template_binding TEXT,
+		`CREATE TABLE repository_creations (visibility TEXT, issues_enabled BOOLEAN, template_binding TEXT,
 			repository_id TEXT PRIMARY KEY, project_id TEXT NOT NULL, slug TEXT NOT NULL, owner_id TEXT NOT NULL,
 			storage_id TEXT NOT NULL, lore_id TEXT NOT NULL, remote_name TEXT NOT NULL UNIQUE, lease_id TEXT NOT NULL,
 			lease_until INTEGER NOT NULL, initial_files TEXT, initial_revision TEXT, governing_access_group_id TEXT, governing_team_id TEXT, native_attempted BOOL NOT NULL DEFAULT FALSE, UNIQUE(project_id, slug))`,
