@@ -1,7 +1,11 @@
 filippo.io/edwards25519 v1.2.0 h1:crnVqOiS4jqYleHd9vaKZ+HKtHfllngJIiOpNpoJsjo=
 filippo.io/edwards25519 v1.2.0/go.mod h1:xzAOLCNug/yB62zG1bQ8uziwrIqIuxhctzJT18Q77mc=
+github.com/Open-VCS/sourcelab-runner v0.0.0-20261214010253-e456ddb873d7 h1:wWYK7BEnmy1IfamvMmctbWk6JaywwN2iyrFvhhLTIHY=
+github.com/Open-VCS/sourcelab-runner v0.0.0-20261214010253-e456ddb873d7/go.mod h1:/UsqQONcXFhkzBdDRKnBjLYcaCk8r7ZQuOJkKp8dfh0=
 github.com/Open-VCS/sourcelab-runner v0.0.0-20261215053819-e89caa297849 h1:wh0pO35cJrP5iYisnbuAQZkTXNH9ljB+VfwW8lyiJfw=
 github.com/Open-VCS/sourcelab-runner v0.0.0-20261215053819-e89caa297849/go.mod h1:yjky7Uarv4h0eneqCK1MGRn0ZYzNPX9OIUAd1Q7YTac=
+github.com/Open-VCS/sourcelab-runner v0.0.0-20261215094248-79960c9ca409 h1:t2K/mMmLUzLVYEjSj3QuFHXL8H4B5PjultY+BQ3Wi94=
+github.com/Open-VCS/sourcelab-runner v0.0.0-20261215094248-79960c9ca409/go.mod h1:yjky7Uarv4h0eneqCK1MGRn0ZYzNPX9OIUAd1Q7YTac=
 github.com/aws/aws-sdk-go-v2 v1.49.1 h1:JzGbKNAFBhJKsO0zT6XjHwOGtKpWU2WoQBA9frs/8Qg=
 github.com/aws/aws-sdk-go-v2 v1.49.1/go.mod h1:Lv3znSd2Ifs7tuw9jT40tYvtFTH72fG6nnxdDzf+RZQ=
 github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream v1.7.30 h1:ULfQHRKZ397PYQfjD3onMvalTt1LT/gQ10/FaCyg3Es=

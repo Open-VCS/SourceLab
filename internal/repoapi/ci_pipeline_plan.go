@@ -21,6 +21,7 @@ type ciPipelinePlanJob struct {
 	Needs            []string `json:"needs"`
 	StepCount        int      `json:"step_count"`
 	RequiresApproval bool     `json:"requires_approval,omitempty"`
+	CacheEnabled     bool     `json:"cache_enabled,omitempty"`
 }
 
 // previewCIPipeline validates a repository YAML plan without queuing or executing it.
@@ -71,7 +72,10 @@ func (s *Server) previewCIPipeline(w http.ResponseWriter, r *http.Request) {
 	}
 	jobs := make([]ciPipelinePlanJob, 0, len(plan.Plan.Jobs))
 	for _, job := range plan.Plan.Jobs {
-		jobs = append(jobs, ciPipelinePlanJob{Name: job.Name, Stage: job.Stage, Needs: append([]string{}, job.Needs...), StepCount: len(job.Steps), RequiresApproval: job.RequiresApproval})
+		jobs = append(jobs, ciPipelinePlanJob{
+			Name: job.Name, Stage: job.Stage, Needs: append([]string{}, job.Needs...),
+			StepCount: len(job.Steps), RequiresApproval: job.RequiresApproval, CacheEnabled: job.CacheKey != "",
+		})
 	}
 	var approvalDigest string
 	if plan.Plan.RequiresApproval() {
@@ -199,6 +203,19 @@ func (p pinnedPipeline) dagGraph(id, repository, nativeID, branch, revision stri
 	if p.Plan.Version != 2 {
 		return cijob.DAGRun{}, &apiError{http.StatusUnprocessableEntity, "parallel execution requires a version 2 pipeline"}
 	}
+	return p.persistDAGSpecs(id, repository, nativeID, branch, revision)
+}
+
+// newCacheDAGRun is separate from old version 2 admission. Cache graphs
+// require an explicit, independently negotiated runner role.
+func (p pinnedPipeline) newCacheDAGRun(id, repository, nativeID, branch, revision string) (cijob.DAGRun, error) {
+	if p.Plan.Version != pipeline.CachePlanVersion {
+		return cijob.DAGRun{}, &apiError{http.StatusUnprocessableEntity, "pipeline caches require a version 3 pipeline"}
+	}
+	return p.persistDAGSpecs(id, repository, nativeID, branch, revision)
+}
+
+func (p pinnedPipeline) persistDAGSpecs(id, repository, nativeID, branch, revision string) (cijob.DAGRun, error) {
 	stageByName := make(map[string]int)
 	specs := make([]cijob.DAGJobSpec, 0, len(p.Plan.Jobs))
 	for _, job := range p.Plan.Jobs {
@@ -207,7 +224,7 @@ func (p pinnedPipeline) dagGraph(id, repository, nativeID, branch, revision stri
 			stage = len(stageByName)
 			stageByName[job.Stage] = stage
 		}
-		specs = append(specs, cijob.DAGJobSpec{Name: job.Name, Stage: stage, StageName: job.Stage, Needs: job.Needs, RequiresApproval: job.RequiresApproval})
+		specs = append(specs, cijob.DAGJobSpec{Name: job.Name, Stage: stage, StageName: job.Stage, Needs: job.Needs, RequiresApproval: job.RequiresApproval, CacheKeyDigest: pipeline.CacheKeyDigest(job.CacheKey)})
 	}
 	return cijob.NewDAGRun(id, repository, nativeID, branch, revision, p.Digest, specs)
 }

@@ -20,7 +20,7 @@ func PoolRunListing(db *gorm.DB, nowUnix int64) *gorm.DB {
 	// Named child attempts use the same lease storage as ordinary jobs but
 	// are not independent pipeline runs. A DAG root has no single lease.
 	const expiredPoolAttempt = "dag_role='' AND " + expiredAttempt
-	return db.Model(&PoolRun{}).Where("dag_role<>'job'").Select(
+	return db.Model(&PoolRun{}).Where("dag_role NOT IN ?", []string{PoolDAGAttemptRole, PoolCacheDAGAttemptRole}).Select(
 		"id, repository_id, branch, revision, attempts, created, finished, executor, os, arch, retry_of, dag_role, actor_id, lease_until, serial_approval_policy, "+
 			"CASE WHEN "+expiredPoolAttempt+" THEN 'queued' ELSE state END AS state, "+
 			"CASE WHEN "+expiredPoolAttempt+" THEN '' ELSE runner_id END AS runner_id",

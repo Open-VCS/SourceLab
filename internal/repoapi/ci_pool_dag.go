@@ -15,21 +15,30 @@ const (
 	ciDAGProtocol     = "dag-v1"
 	ciDAGRoot         = cijob.PoolDAGRootRole
 	ciDAGApprovalRoot = cijob.PoolDAGApprovalRootRole
-	ciDAGJob          = "job"
+	ciDAGJob          = cijob.PoolDAGAttemptRole
 )
 
 func (s *Server) claimCIPoolDAG(ctx context.Context, tx *gorm.DB, worker cijob.SharedPoolRunner, now int64, variableProtocol int, outputs string) (cijob.PoolRun, error) {
-	return s.claimCIPoolDAGMode(ctx, tx, worker, now, variableProtocol, outputs, false)
+	return s.claimCIPoolDAGMode(ctx, tx, worker, now, variableProtocol, outputs, false, "")
 }
 
 func (s *Server) claimApprovedCIPoolDAG(ctx context.Context, tx *gorm.DB, worker cijob.SharedPoolRunner, now int64) (cijob.PoolRun, error) {
 	if worker.Scope != ciSharedRepository || worker.Executor != "docker" || worker.OS != "linux" {
 		return cijob.PoolRun{}, nil
 	}
-	return s.claimCIPoolDAGMode(ctx, tx, worker, now, 0, "", true)
+	return s.claimCIPoolDAGMode(ctx, tx, worker, now, 0, "", true, "")
 }
 
-func (s *Server) claimCIPoolDAGMode(ctx context.Context, tx *gorm.DB, worker cijob.SharedPoolRunner, now int64, variableProtocol int, outputs string, gated bool) (cijob.PoolRun, error) {
+func isCIPoolDAGJob(role string) bool { return role == ciDAGJob || role == ciCacheJob }
+
+func ciDAGAttemptRole(parent string) string {
+	if parent == ciCacheRoot {
+		return ciCacheJob
+	}
+	return ciDAGJob
+}
+
+func (s *Server) claimCIPoolDAGMode(ctx context.Context, tx *gorm.DB, worker cijob.SharedPoolRunner, now int64, variableProtocol int, outputs string, gated bool, cacheImage string) (cijob.PoolRun, error) {
 	// Initial support is deliberately bound to a registered shared Docker
 	// runner for this exact repository; legacy, team and instance scheduling
 	// retain their current behavior.
@@ -42,6 +51,9 @@ func (s *Server) claimCIPoolDAGMode(ctx context.Context, tx *gorm.DB, worker cij
 		role = ciDAGApprovalRoot
 	}
 	var runs []cijob.PoolRun
+	if cacheImage != "" {
+		role, variableProtocol, outputs = ciCacheRoot, 0, ""
+	}
 	candidates := tx.Where("repository_id=? AND native_id=? AND dag_role=? AND finished=0", worker.ScopeID, worker.NativeID, role)
 	if variableProtocol != ciVariableProtocol {
 		candidates = candidates.Where(ciWithoutManagedVariables)
@@ -70,7 +82,7 @@ func (s *Server) claimCIPoolDAGMode(ctx context.Context, tx *gorm.DB, worker cij
 			return cijob.PoolRun{}, err
 		}
 		claim := cijob.ClaimDAGJob
-		if gated {
+		if gated || role == ciCacheRoot {
 			hasVariables, err := dagRepositoryHasVariables(tx, parent.RepositoryID)
 			if err != nil {
 				return cijob.PoolRun{}, err
@@ -78,6 +90,8 @@ func (s *Server) claimCIPoolDAGMode(ctx context.Context, tx *gorm.DB, worker cij
 			if hasVariables {
 				continue
 			}
+		}
+		if gated {
 			claim = cijob.ClaimApprovedDAGJob
 		}
 		lease, err := claim(ctx, tx, parent.RepositoryID, parent.ID, worker.ID, now, min(now+ciLeaseSeconds, worker.ExpiresAt))
@@ -97,7 +111,7 @@ func (s *Server) claimCIPoolDAGMode(ctx context.Context, tx *gorm.DB, worker cij
 			ID: uuid.NewString(), RepositoryID: parent.RepositoryID, NativeID: parent.NativeID,
 			Branch: parent.Branch, Revision: parent.Revision, ActorID: parent.ActorID,
 			RunnerID: worker.ID, Lease: lease.Lease, LeaseUntil: lease.Until, State: "running",
-			DAGRole: ciDAGJob, DAGParent: parent.ID, DAGJob: lease.Job, DAGDigest: lease.PlanSHA256,
+			DAGRole: ciDAGAttemptRole(role), DAGParent: parent.ID, DAGJob: lease.Job, DAGDigest: lease.PlanSHA256,
 			ProtectedVariablePin: parent.ProtectedVariablePin, VariableProtocol: variableProtocol,
 			Executor: parent.Executor, OS: parent.OS, Arch: parent.Arch, RequiredTags: parent.RequiredTags,
 			Attempts: 1, Created: now,
@@ -108,6 +122,10 @@ func (s *Server) claimCIPoolDAGMode(ctx context.Context, tx *gorm.DB, worker cij
 			attempt.ActorID = ""
 			attempt.DAGApprovalProtocol = true
 			attempt.DAGApprovalID = lease.ApprovalID
+		}
+		if role == ciCacheRoot {
+			attempt.ActorID = "" // Do not allow the older checkout path to admit this job.
+			attempt.DAGCacheKey, attempt.DAGCacheImage, attempt.DAGCacheProtected = lease.CacheKeyDigest, cacheImage, parent.DAGCacheProtected
 		}
 		if !gated && outputs == ciDAGOutputCapability {
 			present, err := dagRepositoryHasVariables(tx, attempt.RepositoryID)
@@ -128,7 +146,7 @@ func (s *Server) claimCIPoolDAGMode(ctx context.Context, tx *gorm.DB, worker cij
 
 func lockCIPoolDAG(tx *gorm.DB, repository, id string) (cijob.PoolRun, error) {
 	var parent cijob.PoolRun
-	err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id=? AND repository_id=? AND dag_role IN ?", id, repository, []string{ciDAGRoot, ciDAGApprovalRoot}).Take(&parent).Error
+	err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id=? AND repository_id=? AND dag_role IN ?", id, repository, []string{ciDAGRoot, ciDAGApprovalRoot, ciCacheRoot}).Take(&parent).Error
 	return parent, err
 }
 
@@ -154,7 +172,7 @@ func syncCIPoolDAGState(tx *gorm.DB, parent cijob.PoolRun, now int64) error {
 func mutateCIPoolDAGAttempt(ctx context.Context, tx *gorm.DB, run cijob.PoolRun, action, result string, now, until int64) error {
 	parent, err := lockCIPoolDAG(tx, run.RepositoryID, run.DAGParent)
 	stale := &apiError{http.StatusConflict, "job lease no longer valid"}
-	if errors.Is(err, gorm.ErrRecordNotFound) || err == nil && (parent.Finished != 0 || parent.DAGRole != ciDAGRoot) {
+	if errors.Is(err, gorm.ErrRecordNotFound) || err == nil && (parent.Finished != 0 || parent.DAGRole == ciDAGApprovalRoot || ciDAGAttemptRole(parent.DAGRole) != run.DAGRole) {
 		return stale
 	}
 	if err != nil {
@@ -190,7 +208,7 @@ func mutateLockedCIPoolDAGAttempt(ctx context.Context, tx *gorm.DB, parent, run 
 }
 
 func cancelCIPoolDAG(tx *gorm.DB, parent cijob.PoolRun) error {
-	active := tx.Model(&cijob.PoolRun{}).Select("id").Where("repository_id=? AND dag_parent=? AND dag_role=? AND finished=0", parent.RepositoryID, parent.ID, ciDAGJob)
+	active := tx.Model(&cijob.PoolRun{}).Select("id").Where("repository_id=? AND dag_parent=? AND dag_role=? AND finished=0", parent.RepositoryID, parent.ID, ciDAGAttemptRole(parent.DAGRole))
 	if err := deleteCIOutputForJobs(tx, active); err != nil {
 		return err
 	}
@@ -198,18 +216,18 @@ func cancelCIPoolDAG(tx *gorm.DB, parent cijob.PoolRun) error {
 	if err := cijob.CancelDAGRun(tx.Statement.Context, tx, parent.RepositoryID, parent.ID); err != nil {
 		return err
 	}
-	return tx.Model(&cijob.PoolRun{}).Where("repository_id=? AND dag_parent=? AND dag_role=? AND finished=0", parent.RepositoryID, parent.ID, ciDAGJob).
+	return tx.Model(&cijob.PoolRun{}).Where("repository_id=? AND dag_parent=? AND dag_role=? AND finished=0", parent.RepositoryID, parent.ID, ciDAGAttemptRole(parent.DAGRole)).
 		Updates(map[string]any{"state": "cancelled", "finished": parent.Finished, "lease": "", "lease_until": int64(0)}).Error
 }
 
 func deleteCIPoolRun(tx *gorm.DB, row cijob.PoolRun) error {
 	if cijob.IsPoolDAGRoot(row.DAGRole) {
-		children := tx.Model(&cijob.PoolRun{}).Select("id").Where("repository_id=? AND dag_parent=? AND dag_role=?", row.RepositoryID, row.ID, ciDAGJob)
+		children := tx.Model(&cijob.PoolRun{}).Select("id").Where("repository_id=? AND dag_parent=? AND dag_role=?", row.RepositoryID, row.ID, ciDAGAttemptRole(row.DAGRole))
 		if err := deleteCIOutputForJobs(tx, children); err != nil {
 			return err
 		}
 
-		if err := tx.Where("repository_id=? AND dag_parent=? AND dag_role=?", row.RepositoryID, row.ID, ciDAGJob).Delete(&cijob.PoolRun{}).Error; err != nil {
+		if err := tx.Where("repository_id=? AND dag_parent=? AND dag_role=?", row.RepositoryID, row.ID, ciDAGAttemptRole(row.DAGRole)).Delete(&cijob.PoolRun{}).Error; err != nil {
 			return err
 		}
 		if err := tx.Where("repository_id=? AND id=?", row.RepositoryID, row.ID).Delete(&cijob.DAGRun{}).Error; err != nil {

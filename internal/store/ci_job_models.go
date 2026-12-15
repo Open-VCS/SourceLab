@@ -19,3 +19,5 @@ func ciPoolShareGrantModel() *cijob.PoolShareGrant     { return &cijob.PoolShare
 func ciDAGRunModel() *cijob.DAGRun { return &cijob.DAGRun{} }
 
 func ciPipelineScheduleModel() *cijob.PipelineSchedule { return &cijob.PipelineSchedule{} }
+
+func ciPipelineCacheModel() *cijob.PipelineCacheEntry { return &cijob.PipelineCacheEntry{} }

@@ -199,20 +199,27 @@ func ciVariableValidationError(err error) error {
 }
 
 func (s *Server) verifyProtectedCIBranchTip(ctx context.Context, repo *repository, actor, branch, revision string) (bool, error) {
+	protection, err := s.inspectCIBranchPin(ctx, repo, actor, branch, revision)
+	return protection != nil && *protection, err
+}
+
+// A nil verdict means the exact current native revision or its protection
+// could not be proven. This is different from proven unprotected.
+func (s *Server) inspectCIBranchPin(ctx context.Context, repo *repository, actor, branch, revision string) (*bool, error) {
 	dir, err := s.repositoryWorkspace(ctx, repo)
 	if err != nil || !mergeCloneMatches(dir, repo) {
-		return false, errStatusScope
+		return nil, errStatusScope
 	}
 	reader, ok := s.tokens.(branchReadTokens)
 	if !ok || repo.LoreRepositoryID == nil {
-		return false, errStatusScope
+		return nil, errStatusScope
 	}
 	token, release, err := reader.LoreBranchReadToken(ctx, actor, repo.ID, *repo.LoreRepositoryID)
 	if release != nil {
 		defer release()
 	}
 	if err != nil || token == "" {
-		return false, errStatusScope
+		return nil, errStatusScope
 	}
 	isExactHead := func() (bool, error) {
 		events, err := s.runMirrorLore(ctx, dir, token, false, "--remote", "branch", "info", branch)
@@ -223,18 +230,21 @@ func (s *Server) verifyProtectedCIBranchTip(ctx context.Context, repo *repositor
 		return active && strings.EqualFold(row.Revision, revision), nil
 	}
 	if head, err := isExactHead(); !head || err != nil {
-		return false, err
+		return nil, err
 	}
 	events, err := s.runMirrorLore(ctx, dir, token, false, "--remote", "branch", "metadata", "get", "--branch", branch)
 	if err != nil {
-		return false, err
+		return nil, err
 	}
 	protected := verifiedBranchProtection(events, branch)
-	if protected == nil || !*protected {
-		return false, nil
+	if protected == nil {
+		return nil, nil
 	}
 	// A moving tip cannot borrow the protection status of another revision.
-	return isExactHead()
+	if head, err := isExactHead(); !head || err != nil {
+		return nil, err
+	}
+	return protected, nil
 }
 
 func (s *Server) checkoutCIVariables(ctx context.Context, db *gorm.DB, run cijob.PoolRun, repo *repository) ([]civariable.Payload, error) {

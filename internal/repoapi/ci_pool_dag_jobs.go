@@ -30,7 +30,7 @@ func (s *Server) listCIPoolDAGJobs(w http.ResponseWriter, r *http.Request) {
 	err := db.Model(&cijob.DAGRun{}).Select("ci_pipeline_dag_runs.*, p.dag_role AS root_role, p.actor_id AS root_actor, p.finished AS root_finished").
 		Joins("JOIN ci_pool_runs p ON p.id=ci_pipeline_dag_runs.id AND p.repository_id=ci_pipeline_dag_runs.repository_id AND p.native_id=ci_pipeline_dag_runs.native_id").
 		Where("ci_pipeline_dag_runs.id=? AND ci_pipeline_dag_runs.repository_id=? AND ci_pipeline_dag_runs.native_id=? AND p.dag_role IN ?",
-			id, repo.ID, *repo.LoreRepositoryID, []string{ciDAGRoot, ciDAGApprovalRoot}).Take(&row).Error
+			id, repo.ID, *repo.LoreRepositoryID, []string{ciDAGRoot, ciDAGApprovalRoot, ciCacheRoot}).Take(&row).Error
 	run := row.DAGRun
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		fail(w, r, http.StatusNotFound, "pipeline jobs not found")
