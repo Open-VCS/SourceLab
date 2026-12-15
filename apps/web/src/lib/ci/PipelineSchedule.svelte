@@ -7,6 +7,7 @@
   let row = $state<PipelineSchedule | null>(null);
   let selected = $state('');
   let interval = $state<number | undefined>(60);
+  let parallel = $state(false);
   let loading = $state(true);
   let loaded = $state(false);
   let busy = $state(false);
@@ -21,6 +22,8 @@
     administrator_unavailable: 'Schedule owner no longer has repository administration access',
     branch_unavailable: 'The branch or its protection could not be verified',
     approval_required: 'This revision requires deployment approval. Queue it manually as a parallel pipeline.',
+    parallel_plan_incompatible: 'This revision does not contain a compatible version 2 pipeline for parallel jobs.',
+    runner_unavailable: 'Scheduled parallel jobs require the shared Docker runner service.',
     queue_full: 'Pipeline queue is full',
   } satisfies Record<NonNullable<PipelineSchedule['last_result']>, string>;
 
@@ -38,6 +41,7 @@
         row = saved;
         selected = saved?.branch_id ?? '';
         interval = saved?.interval_minutes ?? 60;
+        parallel = saved?.parallel ?? false;
         loaded = true;
       }
     }).catch((err: unknown) => {
@@ -55,8 +59,8 @@
     busy = true;
     problem = ''; notice = '';
     try {
-      const next = await savePipelineSchedule(repositoryId, selected, interval, current.signal);
-      if (!current.signal.aborted) { row = next; notice = 'Pipeline schedule saved.'; }
+      const next = await savePipelineSchedule(repositoryId, selected, interval, parallel, current.signal);
+      if (!current.signal.aborted) { row = next; parallel = next.parallel ?? false; notice = 'Pipeline schedule saved.'; }
     } catch (err) {
       if (!current.signal.aborted) problem = err instanceof Error ? err.message : 'Could not save the pipeline schedule.';
     } finally {
@@ -99,6 +103,8 @@
         {#each branches as branch (branch.id)}<option value={branch.id}>{branchName(branch)}</option>{/each}
       </select></label>
       <label>Interval in minutes <input type="number" min="15" max="10080" step="1" required bind:value={interval} disabled={busy} /></label>
+      <label><input type="checkbox" bind:checked={parallel} disabled={busy} aria-describedby="scheduled-parallel-help" /> Run scheduled jobs in parallel</label>
+      <p id="scheduled-parallel-help">Requires a version 2 pipeline and compatible repository-scoped shared Docker runners. Deployment approvals still require a manual run.</p>
       <div class="pool-actions">
         <button type="submit" disabled={busy || !selected}>Save schedule</button>
         {#if row}<button type="button" disabled={busy} onclick={remove}>Remove schedule</button>{/if}

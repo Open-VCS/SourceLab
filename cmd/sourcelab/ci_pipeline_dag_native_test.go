@@ -9,11 +9,25 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/Open-VCS/SourceLab/internal/cijob"
+	"github.com/Open-VCS/SourceLab/internal/store"
+	"gorm.io/gorm"
 
 	"github.com/Open-VCS/SourceLab/internal/repoapi"
 )
 
 func TestOfficialLoreParallelPipelineJobLeases(t *testing.T) {
+	verifyOfficialLoreParallelPipelineJobLeases(t, false)
+}
+
+func TestOfficialLoreScheduledParallelPipelineJobLeases(t *testing.T) {
+	verifyOfficialLoreParallelPipelineJobLeases(t, true)
+}
+
+func verifyOfficialLoreParallelPipelineJobLeases(t *testing.T, scheduled bool) {
+	t.Helper()
 	lore, daemon := os.Getenv("SOURCELAB_TEST_LORE"), os.Getenv("SOURCELAB_TEST_LORESERVER")
 	if lore == "" || daemon == "" {
 		t.Skip("stock Lore binaries not supplied")
@@ -40,17 +54,31 @@ func TestOfficialLoreParallelPipelineJobLeases(t *testing.T) {
 	owner := filepath.Join(t.TempDir(), "owner")
 	mirrorLogin(t, lore, t.TempDir(), owner, certs, d.authURL, remote, d.owner.createManagedToken(t, "parallel-owner"))
 	branch := mirrorField(t, mirrorCLI(t, lore, t.TempDir(), owner, certs, "repository", "info", remote), "repositoryData", "defaultBranch")
-	d.seed(t, selected, ".sourcelab-ci.yml", []byte("version: 1\nsteps: [[echo, changed-legacy]]\n"))
+	legacyPlan := []byte("version: 1\nsteps: [[echo, changed-legacy]]\n")
 	base := "/api/v1/repos/" + selected.ID
-	url := base + "/ci-pipelines"
-	request := map[string]any{"branch_id": branch, "revision": pin, "parallel": true}
-	status, body := d.owner.request(t, http.MethodPost, url, request)
-	var run struct {
-		ID       string
-		Parallel bool
-	}
-	if status != 201 || json.Unmarshal(body, &run) != nil || !run.Parallel || run.ID == "" {
-		t.Fatalf("pinned pipeline was not queued: HTTP %d %s", status, body)
+	if scheduled {
+		workspace := filepath.Join(t.TempDir(), "protected-schedule")
+		mirrorCLI(t, lore, t.TempDir(), owner, certs, "clone", remote, workspace)
+		mirrorCLI(t, lore, workspace, owner, certs, "--remote", "branch", "protect", branch)
+		scheduledRun := queueScheduledParallelFixture(t, d, selected, branch, pin)
+		mirrorCLI(t, lore, workspace, owner, certs, "--remote", "branch", "unprotect", branch)
+		d.seed(t, selected, ".sourcelab-ci.yml", legacyPlan)
+		mirrorCLI(t, lore, workspace, owner, certs, "--remote", "branch", "protect", branch)
+		if attempted := driveParallelScheduleFixture(t, d, selected, "parallel_plan_incompatible"); attempted.LastRun != scheduledRun.ID {
+			t.Fatal("incompatible scheduled plan replaced the previous successful queue record")
+		}
+	} else {
+		d.seed(t, selected, ".sourcelab-ci.yml", legacyPlan)
+		url := base + "/ci-pipelines"
+		input := map[string]any{"branch_id": branch, "revision": pin, "parallel": true}
+		status, body := d.owner.request(t, http.MethodPost, url, input)
+		var run struct {
+			ID       string
+			Parallel bool
+		}
+		if status != 201 || json.Unmarshal(body, &run) != nil || !run.Parallel || run.ID == "" {
+			t.Fatalf("pinned pipeline was not queued: HTTP %d %s", status, body)
+		}
 	}
 	register := func(name string) string {
 		t.Helper()
@@ -94,4 +122,74 @@ func TestOfficialLoreParallelPipelineJobLeases(t *testing.T) {
 			t.Fatal("official Lore checkout did not return pinned plan bytes")
 		}
 	}
+}
+
+func queueScheduledParallelFixture(t *testing.T, d mirrorInstance, selected mirrorRepo, branch, revision string) cijob.PoolRun {
+	t.Helper()
+	path := "/api/v1/repos/" + selected.ID + "/ci-pipeline-schedule"
+	input := map[string]any{"branch_id": branch, "interval_minutes": 15, "parallel": true}
+	code, body := d.owner.request(t, http.MethodPut, path, input)
+	var first cijob.PipelineSchedule
+	if code != 200 || json.Unmarshal(body, &first) != nil || !first.Parallel || first.Branch != branch {
+		t.Fatalf("parallel schedule was not saved: HTTP %d %s", code, body)
+	}
+	delete(input, "parallel")
+	code, body = d.owner.request(t, http.MethodPut, path, input)
+	var olderClient cijob.PipelineSchedule
+	if code != 200 || json.Unmarshal(body, &olderClient) != nil || !olderClient.Parallel || olderClient.NextAt != first.NextAt {
+		t.Fatalf("legacy edit altered scheduled parallel mode or cadence: HTTP %d %s", code, body)
+	}
+	occurrence := driveParallelScheduleFixture(t, d, selected, "queued")
+	orm := openParallelScheduleFixtureDB(t, d)
+	var run cijob.PoolRun
+	if err := orm.Where("id=? AND repository_id=?", occurrence.LastRun, selected.ID).Take(&run).Error; err != nil {
+		t.Fatal(err)
+	}
+	if run.DAGRole != cijob.PoolDAGRootRole || run.Executor != "docker" || run.Revision != revision || run.Branch != branch || !run.ProtectedVariablePin {
+		t.Fatalf("scheduled root did not preserve the exact revision and parallel mode: %+v", run)
+	}
+	return run
+}
+
+func openParallelScheduleFixtureDB(t *testing.T, d mirrorInstance) *gorm.DB {
+	t.Helper()
+	orm, err := store.OpenGORM(t.Context(), "sqlite://"+d.dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := orm.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	return orm
+}
+
+func driveParallelScheduleFixture(t *testing.T, d mirrorInstance, selected mirrorRepo, result string) cijob.PipelineSchedule {
+	t.Helper()
+	orm := openParallelScheduleFixtureDB(t, d)
+	path := "/api/v1/repos/" + selected.ID + "/ci-pipeline-schedule"
+	if err := orm.Model(&cijob.PipelineSchedule{}).Where("repository_id=?", selected.ID).Update("next_at", time.Now().Unix()-3600).Error; err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(15 * time.Second)
+	for time.Now().Before(deadline) {
+		code, body := d.owner.request(t, http.MethodGet, path, nil)
+		var row cijob.PipelineSchedule
+		if code != 200 || json.Unmarshal(body, &row) != nil {
+			t.Fatalf("could not read schedule: HTTP %d %s", code, body)
+		}
+		if row.LastResult == result && row.NextAt > time.Now().Unix() {
+			if result == "parallel_plan_incompatible" {
+				var runs int64
+				if err := orm.Model(&cijob.PoolRun{}).Where("repository_id=?", selected.ID).Count(&runs).Error; err != nil || runs != 1 {
+					t.Fatalf("incompatible plan changed queued runs: count=%d err=%v", runs, err)
+				}
+			}
+			return row
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	t.Fatalf("scheduler did not record %s for the parallel pipeline", result)
+	return cijob.PipelineSchedule{}
 }
