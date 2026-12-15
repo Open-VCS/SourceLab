@@ -4,7 +4,10 @@ SourceLab checks merge readiness automatically when an open pull request is
 loaded by someone who can merge it, and checks again if its pinned revisions
 change. Drafts show a ready-for-review action instead of the merge panel. Once ready, the Overview shows the merge result and any blocker. Expand **Merge check
 details** to see independent results, or choose **Check merge status** for a
-fresh check. These checks do not merge or queue the pull request.
+fresh check. These checks do not merge or queue the pull request. **Ready to merge**
+requires both passing review requirements and a clean Lore file conflict
+check for the same pinned revisions. A missing or stale file check is not
+reported as ready. Confirming a merge still rechecks everything.
 
 - **Pull request state:** closed and draft requests are not ready.
 - **Source and target revisions:** the current native branch revisions must

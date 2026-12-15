@@ -24,6 +24,7 @@ try {
       continue;
     }
     if (width === 1440) {
+      await expect(page.getByRole('region', { name: 'Merge', exact: true }).getByText('Ready to merge', { exact: true })).toBeVisible();
       await page.getByRole('button', { name: 'Merge pull request', exact: true }).click();
       const merge = page.waitForResponse(response =>
         response.request().method() === 'POST' && new URL(response.url()).pathname.endsWith('/merge'));

@@ -226,7 +226,7 @@
     <div hidden={showChanges}>
       {#key detail.id}
         {#if !detail.draft || detail.state !== 'open'}
-          <PullMerge pull={detail} refresh={refreshDetail} busyChanged={(busy) => mergeBusy = busy} externalBusy={stateBusy} {nativeChecksReady} />
+          <PullMerge pull={detail} refresh={refreshDetail} busyChanged={(busy) => mergeBusy = busy} externalBusy={stateBusy} {nativeChecksReady} {conflicts} />
         {/if}
       {/key}
     </div>
