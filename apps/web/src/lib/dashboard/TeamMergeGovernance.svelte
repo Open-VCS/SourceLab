@@ -6,6 +6,7 @@
   let { teamId }: { teamId: string } = $props();
   let policy = $state<TeamMergeGovernance>();
   let requireResolvedDiscussions = $state(false);
+  let requireCodeOwners = $state(false);
   let requireHeadRevision = $state(false);
   let minimum = $state<number>();
   let requiredChecks = $state('');
@@ -16,7 +17,7 @@
   let error = $state('');
   let saved = $state(false);
   const valid = $derived(minimum !== undefined && Number.isInteger(minimum) && minimum >= 0 && minimum <= 20 && checksValid);
-  const changed = $derived(policy !== undefined && (minimum !== policy.minimum_approvals || requireResolvedDiscussions !== policy.require_resolved_merge_threads || requireHeadRevision !== policy.require_merge_head_revision || checkNames.join('\n') !== policy.required_check_contexts.join('\n')));
+  const changed = $derived(policy !== undefined && (minimum !== policy.minimum_approvals || requireResolvedDiscussions !== policy.require_resolved_merge_threads || requireCodeOwners !== (policy.require_code_owner_approval ?? false) || requireHeadRevision !== policy.require_merge_head_revision || checkNames.join('\n') !== policy.required_check_contexts.join('\n')));
 
   $effect(() => {
     const id = teamId;
@@ -26,6 +27,7 @@
       policy = result;
       minimum = result.minimum_approvals;
       requireHeadRevision = result.require_merge_head_revision;
+      requireCodeOwners = result.require_code_owner_approval ?? false;
       requireResolvedDiscussions = result.require_resolved_merge_threads;
       requiredChecks = result.required_check_contexts.join('\n');
     }).catch((cause: unknown) => {
@@ -47,9 +49,11 @@
         ...(checkNames.join('\n') !== policy?.required_check_contexts.join('\n') ? { required_check_contexts: checkNames } : {}),
         ...(minimum !== policy?.minimum_approvals ? { minimum_approvals: minimum } : {}),
         ...(requireResolvedDiscussions !== policy?.require_resolved_merge_threads ? { require_resolved_merge_threads: requireResolvedDiscussions } : {}),
+        ...(requireCodeOwners !== (policy?.require_code_owner_approval ?? false) ? { require_code_owner_approval: requireCodeOwners } : {}),
         ...(requireHeadRevision !== policy?.require_merge_head_revision ? { require_merge_head_revision: requireHeadRevision } : {}),
       });
       requireHeadRevision = policy.require_merge_head_revision;
+      requireCodeOwners = policy.require_code_owner_approval ?? false;
       requireResolvedDiscussions = policy.require_resolved_merge_threads;
       requiredChecks = policy.required_check_contexts.join('\n');
       minimum = policy.minimum_approvals;
@@ -82,6 +86,13 @@
         Require resolved review discussions for this team
       </label>
       <p id="team-merge-discussion-help">Uncheck to inherit. Instance: {policy.instance_requires_resolved_merge_threads ? 'required' : 'optional'}. <strong>Saved effective discussion rule: {policy.effective_requires_resolved_merge_threads ? 'required' : 'optional'}.</strong> Repositories cannot opt out of a team or instance requirement.</p>
+      {#if policy.require_code_owner_approval !== undefined}
+        <label>
+          <input type="checkbox" bind:checked={requireCodeOwners} disabled={saving} aria-describedby="team-code-owner-help" onchange={() => { saved = false; }} />
+          Require Code Owner approvals for this team
+        </label>
+        <p id="team-code-owner-help">Uncheck to inherit. Instance: {policy.instance_requires_code_owner_approval ? 'required' : 'optional'}. <strong>Saved effective Code Owner rule: {policy.effective_requires_code_owner_approval ? 'required' : 'optional'}.</strong> Repositories cannot opt out of a team or instance requirement.</p>
+      {/if}
       <label for="team-required-checks">Team required external check contexts</label>
       <textarea id="team-required-checks" rows="4" maxlength="1800" aria-describedby="team-check-help" aria-invalid={!checksValid} disabled={saving} bind:value={requiredChecks} oninput={() => { saved = false; }}></textarea>
       <p id="team-check-help">Enter up to 20 unique lowercase names, one per line. Leave blank to inherit without adding Team checks. Repositories can add checks but cannot remove these.</p>

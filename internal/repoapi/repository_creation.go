@@ -38,6 +38,7 @@ type repositoryCreation struct {
 	LeaseID                string
 	LeaseUntil             int64
 	InitialFiles           *string
+	TemplateBinding        *string
 	InitialRevision        *string
 	Visibility             *string
 }
@@ -52,7 +53,7 @@ func retryableRepositoryState(state string) bool {
 // native name, but not a repository row. A timed lease prevents two requests
 // (or processes) from using the same workspace. Expiration lets a process
 // restart safely reuse the immutable native identity.
-func (s *Server) acquireRepositoryCreation(ctx context.Context, repo repository, legacy bool, initial []repositoryInitialFile, scope teamcreation.Scope, previous []repositoryInitialFile) (repositoryCreation, error) {
+func (s *Server) acquireRepositoryCreation(ctx context.Context, repo repository, legacy bool, initial []repositoryInitialFile, scope teamcreation.Scope, previous []repositoryInitialFile, template *repositoryTemplatePin) (repositoryCreation, error) {
 	var receipt repositoryCreation
 	limit := s.userOwnedRepositoryLimit()
 	counted := !legacy && countsUserOwnedRepository(repo.Slug, scope.AccessGroupID)
@@ -86,7 +87,7 @@ func (s *Server) acquireRepositoryCreation(ctx context.Context, repo repository,
 				return err
 			}
 		}
-		got, err := s.acquireRepositoryCreationLocked(ctx, tx, repo, legacy, initial, scope, previous)
+		got, err := s.acquireRepositoryCreationLocked(ctx, tx, repo, legacy, initial, scope, previous, template)
 		if err != nil {
 			return err
 		}
@@ -121,7 +122,7 @@ func (s *Server) acquireRepositoryCreation(ctx context.Context, repo repository,
 	return receipt, err
 }
 
-func (s *Server) acquireRepositoryCreationLocked(ctx context.Context, tx *gorm.DB, repo repository, legacy bool, initial []repositoryInitialFile, scope teamcreation.Scope, previous []repositoryInitialFile) (repositoryCreation, error) {
+func (s *Server) acquireRepositoryCreationLocked(ctx context.Context, tx *gorm.DB, repo repository, legacy bool, initial []repositoryInitialFile, scope teamcreation.Scope, previous []repositoryInitialFile, template *repositoryTemplatePin) (repositoryCreation, error) {
 	loreID := ""
 	if repo.LoreRepositoryID != nil && validLoreRepositoryID(*repo.LoreRepositoryID) {
 		loreID = *repo.LoreRepositoryID
@@ -133,11 +134,19 @@ func (s *Server) acquireRepositoryCreationLocked(ctx context.Context, tx *gorm.D
 			return repositoryCreation{}, err
 		}
 	}
+
+	templateBinding, err := encodeRepositoryTemplateBinding(template, initial)
+	if err != nil {
+		return repositoryCreation{}, err
+	}
+	if err := s.checkRepositoryTemplateBinding(ctx, tx, templateBinding, repo.OwnerID, true); err != nil {
+		return repositoryCreation{}, err
+	}
 	now := time.Now()
 	receipt := repositoryCreation{
 		RepositoryID: repo.ID, ProjectID: repo.ProjectID, Slug: repo.Slug, OwnerID: repo.OwnerID,
 		StorageID: repo.StorageID, LoreID: loreID, RemoteName: repo.LoreRemoteName,
-		LeaseID: uuid.NewString(), LeaseUntil: now.Add(repositoryCreationLease).Unix(), InitialFiles: fingerprintInitialFiles(initial),
+		LeaseID: uuid.NewString(), LeaseUntil: now.Add(repositoryCreationLease).Unix(), InitialFiles: fingerprintInitialFiles(initial), TemplateBinding: templateBinding,
 	}
 	if !legacy && scope.TeamID != "" {
 		receipt.Visibility = &repo.Visibility
@@ -153,7 +162,7 @@ func (s *Server) acquireRepositoryCreationLocked(ctx context.Context, tx *gorm.D
 	// Do not trust RowsAffected on MySQL/MariaDB: clientFoundRows can count
 	// the no-op duplicate-key statement as one.
 	var stored repositoryCreation
-	err := tx.Where("project_id = ? AND slug = ?", repo.ProjectID, repo.Slug).Take(&stored).Error
+	err = tx.Where("project_id = ? AND slug = ?", repo.ProjectID, repo.Slug).Take(&stored).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return repositoryCreation{}, &apiError{status: http.StatusConflict, message: "another request has reserved this repository name"}
 	}
@@ -166,6 +175,17 @@ func (s *Server) acquireRepositoryCreationLocked(ctx context.Context, tx *gorm.D
 	if (stored.GoverningAccessGroupID == nil) != (scope.AccessGroupID == "") || (stored.GoverningAccessGroupID != nil && (*stored.GoverningAccessGroupID != scope.AccessGroupID || stored.GoverningTeamID == nil || *stored.GoverningTeamID != scope.TeamID)) {
 		return repositoryCreation{}, &apiError{http.StatusConflict, "retry repository creation under its original governing scope"}
 	}
+
+	renewConsent := false
+	if (stored.TemplateBinding == nil) != (receipt.TemplateBinding == nil) {
+		return repositoryCreation{}, &apiError{http.StatusConflict, "retry repository creation using the original shared template revision"}
+	}
+	if stored.TemplateBinding != nil && *stored.TemplateBinding != *receipt.TemplateBinding {
+		renewConsent = sameTemplateContentFromRenewedConsent(*stored.TemplateBinding, *receipt.TemplateBinding)
+		if !renewConsent {
+			return repositoryCreation{}, &apiError{http.StatusConflict, "retry repository creation using the original shared template revision"}
+		}
+	}
 	if !sameInitialFingerprint(stored.InitialFiles, receipt.InitialFiles) {
 		if len(previous) == 0 || !sameInitialFingerprint(stored.InitialFiles, fingerprintInitialFiles(previous)) {
 			return repositoryCreation{}, &apiError{status: http.StatusConflict, message: "retry repository creation using the original README, description, and license options"}
@@ -176,9 +196,14 @@ func (s *Server) acquireRepositoryCreationLocked(ctx context.Context, tx *gorm.D
 		stored.fresh = true
 		return stored, nil
 	}
-	result = tx.Model(&repositoryCreation{}).
-		Where("repository_id = ? AND lease_until <= ?", stored.RepositoryID, now.Unix()).
-		Updates(map[string]any{"lease_id": receipt.LeaseID, "lease_until": receipt.LeaseUntil})
+	update := map[string]any{"lease_id": receipt.LeaseID, "lease_until": receipt.LeaseUntil}
+	lease := tx.Model(&repositoryCreation{}).
+		Where("repository_id = ? AND lease_id = ? AND lease_until <= ?", stored.RepositoryID, stored.LeaseID, now.Unix())
+	if renewConsent {
+		lease = lease.Where("template_binding = ?", *stored.TemplateBinding)
+		update["template_binding"] = *receipt.TemplateBinding
+	}
+	result = lease.Updates(update)
 	if result.Error != nil {
 		return repositoryCreation{}, result.Error
 	}
@@ -186,6 +211,9 @@ func (s *Server) acquireRepositoryCreationLocked(ctx context.Context, tx *gorm.D
 		return repositoryCreation{}, &apiError{status: http.StatusConflict, message: "repository creation is already in progress"}
 	}
 	stored.LeaseID, stored.LeaseUntil = receipt.LeaseID, receipt.LeaseUntil
+	if renewConsent {
+		stored.TemplateBinding = receipt.TemplateBinding
+	}
 	return stored, nil
 }
 
@@ -204,11 +232,14 @@ func (s *Server) releaseRepositoryCreation(ctx context.Context, receipt reposito
 	}
 }
 
-func (s *Server) createRepositorySafely(ctx context.Context, repo repository, legacy bool, initial []repositoryInitialFile, scope teamcreation.Scope, previous []repositoryInitialFile) (*repository, error) {
+func (s *Server) createRepositorySafely(ctx context.Context, repo repository, legacy bool, initial []repositoryInitialFile, scope teamcreation.Scope, previous []repositoryInitialFile, template *repositoryTemplatePin) (*repository, error) {
+	if template != nil && (s.remote == "" || legacy || len(previous) != 0) {
+		return nil, &apiError{http.StatusConflict, "templates require a new managed Lore repository"}
+	}
 	if !validLoreRemoteName(repo.LoreRemoteName) {
 		return nil, &apiError{status: http.StatusUnprocessableEntity, message: "invalid Lore remote name"}
 	}
-	receipt, err := s.acquireRepositoryCreation(ctx, repo, legacy, initial, scope, previous)
+	receipt, err := s.acquireRepositoryCreation(ctx, repo, legacy, initial, scope, previous, template)
 	if err != nil {
 		return nil, err
 	}
@@ -219,6 +250,9 @@ func (s *Server) createRepositorySafely(ctx context.Context, repo repository, le
 	// lost. Never delete by remote name on this path. Retain the same identity.
 	retain := !receipt.fresh
 	defer func() { s.releaseRepositoryCreation(ctx, receipt, retain) }()
+	if err := s.checkRepositoryTemplateBinding(ctx, s.orm, receipt.TemplateBinding, repo.OwnerID, false); err != nil {
+		return nil, err
+	}
 	// Requests may have read metadata before another lease published or an
 	// administrator changed the name. Do not start a second native creation.
 	current, err := s.getRepositoryByProjectSlug(ctx, repo.ProjectID, repo.Slug)
@@ -360,8 +394,15 @@ func (s *Server) publishRepositoryCreation(ctx context.Context, receipt reposito
 				return err
 			}
 		}
-		removed := tx.Where("repository_id = ? AND lease_id = ? AND lease_until > ?",
-			receipt.RepositoryID, receipt.LeaseID, time.Now().Unix()).Delete(&repositoryCreation{})
+		if err := s.checkRepositoryTemplateBinding(ctx, tx, receipt.TemplateBinding, repo.OwnerID, true); err != nil {
+			return err
+		}
+		receiptQuery := tx.Where("repository_id = ? AND lease_id = ? AND lease_until > ?",
+			receipt.RepositoryID, receipt.LeaseID, time.Now().Unix())
+		if receipt.TemplateBinding != nil {
+			receiptQuery = receiptQuery.Where("template_binding=? AND initial_revision IS NOT NULL", *receipt.TemplateBinding)
+		}
+		removed := receiptQuery.Delete(&repositoryCreation{})
 		if removed.Error != nil {
 			return removed.Error
 		}

@@ -120,7 +120,10 @@ new or rescheduled jobs can move between pages. Unfinished pipeline and
 revision-check attempts and webhook sends with expired leases appear as queued. For revision
 checks, the assigned runner stays visible because the assignment persists
 across attempts. It does not expose job
-payloads, credentials or worker leases, or retry or cancel jobs.
+payloads, credentials or worker leases, or retry or cancel jobs. When the
+instance is running in read-only mode, each queue reports that its work is
+paused. The page still shows recorded job states, not live worker status.
+Saving a pending read-only change does not change this notice until restart.
 
 ### Issue defaults for new team repositories
 

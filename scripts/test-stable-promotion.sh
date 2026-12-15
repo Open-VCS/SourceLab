@@ -59,6 +59,26 @@ for version in 0.1.1 0.2.0 1.0.0; do
   bash scripts/stable-version.sh check HEAD "$version"
 done
 
+# The CI entry point compares independent, credential-free shallow checkouts.
+# Neither checkout needs to have obtained the other's commit.
+(
+  checkouts=$(mktemp -d)
+  trap 'rm -rf -- "$checkouts"' EXIT
+  release=$(git rev-parse HEAD)
+  git branch initial-release "$release"
+  git clone -q --depth 1 --branch stable "file://$fixture" "$checkouts/prior"
+  git clone -q --depth 1 --branch initial-release "file://$fixture" "$checkouts/candidate"
+  cd "$checkouts/candidate"
+  reject git cat-file -e "$stable^{commit}"
+  bash "$scripts/stable-version.sh" check-checkout "$checkouts/prior" "$stable"
+  reject git cat-file -e "$stable^{commit}"
+  reject bash "$scripts/stable-version.sh" check-checkout "$checkouts/prior" "$release"
+  reject bash "$scripts/stable-version.sh" check-checkout "$checkouts/prior" 0000000000000000000000000000000000000000
+  reject bash "$scripts/stable-version.sh" check-checkout "$checkouts/missing" "$stable"
+  git clone -q --depth 1 --branch initial-release "file://$fixture" "$checkouts/already-released"
+  reject bash "$scripts/stable-version.sh" check-checkout "$checkouts/already-released" "$release"
+)
+
 git switch -q stable
 printf 'changed on Stable\n' > shared
 git commit -qam stable-change

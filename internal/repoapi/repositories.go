@@ -49,12 +49,13 @@ func validLoreRepositoryID(value string) bool {
 }
 
 type createRepositoryRequest struct {
-	GoverningAccessGroupID string `json:"governing_access_group_id"`
-	Slug                   string `json:"slug"`
-	Description            string `json:"description"`
-	Visibility             string `json:"visibility"`
-	InitializeReadme       bool   `json:"initialize_readme"`
-	License                string `json:"license"`
+	Template               *repositoryTemplatePin `json:"template,omitempty"`
+	GoverningAccessGroupID string                 `json:"governing_access_group_id"`
+	Slug                   string                 `json:"slug"`
+	Description            string                 `json:"description"`
+	Visibility             string                 `json:"visibility"`
+	InitializeReadme       bool                   `json:"initialize_readme"`
+	License                string                 `json:"license"`
 }
 
 type updateRepositoryRequest struct {
@@ -70,6 +71,7 @@ type updateRepositoryRequest struct {
 }
 
 type repositoryResponse struct {
+	TemplateAvailable bool     `json:"template_available,omitempty"`
 	ID                string   `json:"id"`
 	ProjectID         string   `json:"project_id"`
 	Slug              string   `json:"slug"`
@@ -90,6 +92,7 @@ type repositoryResponse struct {
 
 func (s *Server) repositoryResponseFor(repo *repository, owner string) repositoryResponse {
 	response := repositoryResponse{
+		TemplateAvailable: repo.TemplateSharingGeneration != "" && repo.isPublic() && s.validStatusRepository(repo),
 		ID:                repo.ID,
 		ProjectID:         repo.ProjectID,
 		Slug:              repo.Slug,
@@ -230,6 +233,17 @@ func (s *Server) createRepository(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if body.Template != nil {
+		if !body.Template.valid() || special || body.InitializeReadme || body.License != "" {
+			fail(w, r, http.StatusUnprocessableEntity, "choose an exact template without separate README or license options")
+			return
+		}
+		if s.configuration.ReadOnlyMode() {
+			fail(w, r, http.StatusForbidden, "this SourceLab instance is read-only")
+			return
+		}
+	}
+
 	orgID, err := s.projectOrg(r.Context(), projectID)
 	if err != nil {
 		api := normalizeError(err)
@@ -348,7 +362,19 @@ func (s *Server) createRepository(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	provisioned, err := s.createRepositorySafely(ctx, repo, legacyID != "", initial, scope, previous)
+	if body.Template != nil {
+		if legacyID != "" || s.remote == "" {
+			fail(w, r, http.StatusConflict, "templates require a new managed Lore repository")
+			return
+		}
+		initial, err = s.prepareRepositoryTemplate(ctx, *body.Template, callerID)
+		if err != nil {
+			api := normalizeError(err)
+			fail(w, r, api.status, api.message)
+			return
+		}
+	}
+	provisioned, err := s.createRepositorySafely(ctx, repo, legacyID != "", initial, scope, previous, body.Template)
 	if err != nil {
 		api := normalizeError(err)
 		fail(w, r, api.status, api.message)

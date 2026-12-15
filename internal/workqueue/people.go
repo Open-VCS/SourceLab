@@ -183,14 +183,45 @@ func (h handler) changePerson(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
+	var selection *pullContext
+	if r.Method == http.MethodPut {
+		q := r.URL.Query()
+		if q.Has("base_revision") || q.Has("head_revision") {
+			base, head := q.Get("base_revision"), q.Get("head_revision")
+			if len(q["base_revision"]) != 1 || len(q["head_revision"]) != 1 || !validReviewRevision(base) || !validReviewRevision(head) {
+				writeError(w, http.StatusBadRequest, "supply both exact pull request revisions")
+				return
+			}
+			initial, ok := h.manageablePull(w, r, h.db, userID)
+			if !ok {
+				return
+			}
+			if !matchesPullPeopleSelection(w, initial, base, head) {
+				return
+			}
+			selection = &initial
+		}
+	}
 	tx, err := h.db.BeginTx(ctx, nil)
 	if err != nil {
 		internalError(w, err)
 		return
 	}
 	defer tx.Rollback()
+	if selection != nil {
+		// Acquire the same pull-row lock as prepared Code Owner approval,
+		// before the first consistent read in this transaction. InnoDB may
+		// otherwise retain an earlier snapshot after waiting for a refresh.
+		if _, err := tx.ExecContext(ctx, "UPDATE pull_requests SET id=id WHERE id=? AND repository_id=? AND state='open'", pullID, selection.repositoryID); err != nil {
+			internalError(w, err)
+			return
+		}
+	}
 	pull, ok := h.manageablePull(w, r, tx, userID)
 	if !ok {
+		return
+	}
+	if selection != nil && !matchesPullPeopleSelection(w, pull, selection.baseRevision, selection.headRevision) {
 		return
 	}
 	if r.Method != http.MethodDelete && kind == "reviewer" && candidate == pull.authorID {
@@ -222,4 +253,14 @@ func (h handler) changePerson(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// matchesPullPeopleSelection checks the comparison used to select somebody,
+// not whether that person is a Code Owner. Normal reviewer ACLs still apply.
+func matchesPullPeopleSelection(w http.ResponseWriter, pull pullContext, base, head string) bool {
+	if pull.baseRevision == base && pull.headRevision == head {
+		return true
+	}
+	writeError(w, http.StatusConflict, "the pull request revisions changed; reload before saving the assignment")
+	return false
 }

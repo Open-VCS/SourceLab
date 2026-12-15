@@ -115,6 +115,21 @@ func TestOfficialRemoteCodeOwnerSuggestionsUsePinnedTarget(t *testing.T) {
 	if _, err := db.Exec("UPDATE pull_requests SET base_revision=? WHERE id=?", withoutRules.Latest, id); err != nil {
 		t.Fatal(err)
 	}
+	reviewer := "/api/v1/user/work/pulls/" + id + "/people/reviewer/" + seed.OutsiderID
+	if res := request(t, mux, http.MethodPut, reviewer+"?base_revision="+target.Latest, seed.OwnerID, nil); res.Code != http.StatusBadRequest {
+		t.Fatalf("partial selection accepted: %d %s", res.Code, res.Body)
+	}
+	stale := url.Values{"base_revision": {target.Latest}, "head_revision": {source.Latest}}.Encode()
+	if res := request(t, mux, http.MethodPut, reviewer+"?"+stale, seed.OwnerID, nil); res.Code != http.StatusConflict {
+		t.Fatalf("stale selection accepted: %d %s", res.Code, res.Body)
+	}
+	if err := db.QueryRow("SELECT COUNT(*) FROM pull_request_people WHERE pull_request_id=?", id).Scan(&assignments); err != nil || assignments != 0 {
+		t.Fatalf("stale suggestion changed assignments: %d %v", assignments, err)
+	}
+	current := url.Values{"base_revision": {withoutRules.Latest}, "head_revision": {source.Latest}}.Encode()
+	if res := request(t, mux, http.MethodPut, reviewer+"?"+current, seed.OwnerID, nil); res.Code != http.StatusNoContent {
+		t.Fatalf("current explicit reviewer rejected: %d %s", res.Code, res.Body)
+	}
 	res = request(t, mux, http.MethodGet, q(withoutRules.Latest), seed.OwnerID, nil)
 	if res.Code != 200 || decode[suggestionResponse](t, res).Configured {
 		t.Fatalf("missing root rules not distinguished from unavailable: %d %s", res.Code, res.Body)

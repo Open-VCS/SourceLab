@@ -43,7 +43,7 @@ func TestRepositoryCIConcurrencyAcrossWorkerProtocols(t *testing.T) {
 	pin := strings.Repeat("b", 64)
 	makePool := func() cijob.PoolRun {
 		t.Helper()
-		row := cijob.PoolRun{ID: uuid.NewString(), RepositoryID: f.repoID, NativeID: f.nativeID, ActorID: owner, Branch: f.nativeID, Revision: pin, State: "queued", Created: now}
+		row := cijob.PoolRun{ID: uuid.NewString(), RepositoryID: f.repoID, NativeID: f.nativeID, ActorID: owner, Branch: f.nativeID, Revision: pin, State: "queued", SerialApprovalPolicy: ciSerialApprovalPolicy, Created: now}
 		if err := f.orm.Create(&row).Error; err != nil {
 			t.Fatal(err)
 		}

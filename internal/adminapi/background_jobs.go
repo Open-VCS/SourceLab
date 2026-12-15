@@ -33,6 +33,7 @@ type backgroundQueue struct {
 	SampledAt        time.Time       `json:"sampled_at"`
 	HasMore          bool            `json:"has_more"`
 	NextAfter        *string         `json:"next_after"`
+	InstanceReadOnly bool            `json:"instance_read_only,omitempty"`
 	SchedulingPaused bool            `json:"scheduling_paused,omitempty"`
 }
 
@@ -129,6 +130,7 @@ func (s *server) getBackgroundJobs(w http.ResponseWriter, r *http.Request) {
 		nextAfter = &next
 	}
 	writeJSON(w, http.StatusOK, backgroundQueue{Jobs: jobs, SampledAt: now, HasMore: hasMore, NextAfter: nextAfter,
+		InstanceReadOnly: s.opts.Configuration.ReadOnlyMode(),
 		SchedulingPaused: queue == "mirrors" && instanceconfig.ManagedMirrorsPaused(s.opts.Configuration) ||
 			(queue == "ci" || queue == "revision_checks") && instanceconfig.CIRunnerClaimsPaused(s.opts.Configuration)})
 }

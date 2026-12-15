@@ -15,6 +15,7 @@ export const repositoryResponseSchema = z.object({
   icon_version: repositoryIconVersionSchema.optional(),
   visibility: z.string().min(1),
   archived: z.boolean(),
+  template_available: z.boolean().optional(),
   issues_enabled: z.boolean(),
   pulls_enabled: z.boolean(),
   provisioning_state: z.string().min(1),
