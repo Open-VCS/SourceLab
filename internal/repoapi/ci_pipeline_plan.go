@@ -15,10 +15,11 @@ import (
 )
 
 type ciPipelinePlanJob struct {
-	Name      string   `json:"name"`
-	Stage     string   `json:"stage"`
-	Needs     []string `json:"needs"`
-	StepCount int      `json:"step_count"`
+	Name         string   `json:"name"`
+	Stage        string   `json:"stage"`
+	Needs        []string `json:"needs"`
+	StepCount    int      `json:"step_count"`
+	CacheEnabled bool     `json:"cache_enabled,omitempty"`
 }
 
 // previewCIPipeline validates a repository YAML plan without queuing or executing it.
@@ -69,7 +70,10 @@ func (s *Server) previewCIPipeline(w http.ResponseWriter, r *http.Request) {
 	}
 	jobs := make([]ciPipelinePlanJob, 0, len(plan.Plan.Jobs))
 	for _, job := range plan.Plan.Jobs {
-		jobs = append(jobs, ciPipelinePlanJob{job.Name, job.Stage, append([]string{}, job.Needs...), len(job.Steps)})
+		jobs = append(jobs, ciPipelinePlanJob{
+			Name: job.Name, Stage: job.Stage, Needs: append([]string{}, job.Needs...),
+			StepCount: len(job.Steps), CacheEnabled: job.CacheKey != "",
+		})
 	}
 	writeJSON(w, http.StatusOK, struct {
 		Branch   string              `json:"branch_id"`
@@ -166,6 +170,19 @@ func (p pinnedPipeline) newDAGRun(id, repository, nativeID, branch, revision str
 	if p.Plan.Version != 2 {
 		return cijob.DAGRun{}, &apiError{http.StatusUnprocessableEntity, "parallel execution requires a version 2 pipeline"}
 	}
+	return p.persistDAGSpecs(id, repository, nativeID, branch, revision)
+}
+
+// newCacheDAGRun is separate from old version 2 admission. Cache graphs
+// require an explicit, independently negotiated runner role.
+func (p pinnedPipeline) newCacheDAGRun(id, repository, nativeID, branch, revision string) (cijob.DAGRun, error) {
+	if p.Plan.Version != pipeline.CachePlanVersion {
+		return cijob.DAGRun{}, &apiError{http.StatusUnprocessableEntity, "pipeline caches require a version 3 pipeline"}
+	}
+	return p.persistDAGSpecs(id, repository, nativeID, branch, revision)
+}
+
+func (p pinnedPipeline) persistDAGSpecs(id, repository, nativeID, branch, revision string) (cijob.DAGRun, error) {
 	stageByName := make(map[string]int)
 	specs := make([]cijob.DAGJobSpec, 0, len(p.Plan.Jobs))
 	for _, job := range p.Plan.Jobs {
@@ -174,7 +191,7 @@ func (p pinnedPipeline) newDAGRun(id, repository, nativeID, branch, revision str
 			stage = len(stageByName)
 			stageByName[job.Stage] = stage
 		}
-		specs = append(specs, cijob.DAGJobSpec{Name: job.Name, Stage: stage, StageName: job.Stage, Needs: job.Needs})
+		specs = append(specs, cijob.DAGJobSpec{Name: job.Name, Stage: stage, StageName: job.Stage, Needs: job.Needs, CacheKeyDigest: pipeline.CacheKeyDigest(job.CacheKey)})
 	}
 	return cijob.NewDAGRun(id, repository, nativeID, branch, revision, p.Digest, specs)
 }

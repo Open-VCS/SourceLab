@@ -21,6 +21,9 @@ type PoolRun struct {
 	DAGRole              string `gorm:"type:varchar(8);not null;default:''" json:"-"`
 	DAGParent            string `gorm:"type:varchar(36);not null;default:'';index" json:"-"`
 	DAGJob               string `gorm:"type:varchar(32);not null;default:''" json:"-"`
+	DAGCacheKey          string `gorm:"type:varchar(64);not null;default:''" json:"-"`
+	DAGCacheImage        string `gorm:"type:varchar(64);not null;default:''" json:"-"`
+	DAGCacheProtected    bool   `gorm:"not null;default:false" json:"-"`
 	DAGDigest            string `gorm:"type:varchar(64);not null;default:''" json:"-"`
 	RetryOf              string `gorm:"type:varchar(36);not null;default:''" json:"retry_of,omitempty"`
 	ID                   string `gorm:"type:varchar(36);primaryKey" json:"id"`

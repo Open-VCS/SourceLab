@@ -43,8 +43,8 @@ async function routeRepository(page: Page, admin: boolean) {
   await page.route('**/api/v1/user/work/recent', (route) => route.fulfill({ status: 204 }));
 }
 
-for (const { width, theme } of [{ width: 390, theme: 'dark' }, { width: 1440, theme: 'light' }] as const) {
-  test(`production surface registers a project runner and separately runs a pinned pipeline at ${width}px (${theme})`, async ({ page, context, baseURL }) => {
+for (const { width, theme, cache } of [{ width: 390, theme: 'dark', cache: false }, { width: 1440, theme: 'light', cache: false }, { width: 390, theme: 'dark', cache: true }] as const) {
+  test(`production surface registers a project runner and separately runs a pinned pipeline at ${width}px (${theme}${cache ? ' with a cache plan' : ''})`, async ({ page, context, baseURL }) => {
     if (!baseURL) throw Error('Preview URL is required');
     await page.setViewportSize({ width, height: 860 });
     await page.emulateMedia({ colorScheme: theme });
@@ -71,7 +71,7 @@ for (const { width, theme } of [{ width: 390, theme: 'dark' }, { width: 1440, th
       return route.fulfill({ status: 201, json: { ...runner, token } });
     });
     await page.route(`${api}/ci-pipeline-history`, (route) => route.fulfill({ json: { dispatch_paused: dispatchPaused, items: runState ? [{
-      ...run, ...(parallelRequested ? { parallel: true, executor: 'docker' } : {}), state: runState, runner_id: runState === 'success' ? runner.id : undefined,
+      ...run, ...(parallelRequested ? { parallel: true, executor: 'docker', ...(cache ? { cache: true } : {}) } : {}), state: runState, runner_id: runState === 'success' ? runner.id : undefined,
       attempts: runState === 'success' ? 1 : 0, finished_at: runState === 'success' ? run.created_at + 30 : 0,
     }] : [] } }));
     let scheduled = false;
@@ -92,13 +92,13 @@ for (const { width, theme } of [{ width: 390, theme: 'dark' }, { width: 1440, th
     await page.route(`${api}/ci-pipelines`, (route) => {
       const req = route.request();
       expect(req.headers()['x-csrf-token']).toBe(csrf);
-      expect(req.postDataJSON()).toEqual({ branch_id: b.id, revision: b.revision, ...(parallelRequested ? { executor: 'docker', parallel: true } : {}) });
+      expect(req.postDataJSON()).toEqual({ branch_id: b.id, revision: b.revision, ...(parallelRequested ? { executor: 'docker', parallel: true, ...(cache ? { cache: true } : {}) } : {}) });
       if (failQueue) {
         failQueue = false;
         return route.fulfill({ status: 422, json: { error: 'could not verify this revision on the active native branch' } });
       }
       runState = 'queued';
-      return route.fulfill({ status: 201, json: { ...run, ...(parallelRequested ? { executor: 'docker', parallel: true } : {}) } });
+      return route.fulfill({ status: 201, json: { ...run, ...(parallelRequested ? { executor: 'docker', parallel: true, ...(cache ? { cache: true } : {}) } : {}) } });
     });
     await page.route(`${api}/ci-pipelines/${run.id}/jobs`, (route) => {
       expect(route.request().method()).toBe('GET');
@@ -134,8 +134,8 @@ for (const { width, theme } of [{ width: 390, theme: 'dark' }, { width: 1440, th
       expect(params.get('revision')).toBe(b.revision);
       planReads++;
       if (planReads === 1) return route.fulfill({ status: 422, json: { error: 'The definition has a dependency cycle.' } });
-      return route.fulfill({ json: { branch_id: b.id, revision: b.revision, version: 2, jobs: [
-        { name: 'compile', stage: 'build', needs: [], step_count: 1 },
+      return route.fulfill({ json: { branch_id: b.id, revision: b.revision, version: cache && planReads >= 3 ? 3 : 2, jobs: [
+        { name: 'compile', stage: 'build', needs: [], step_count: 1, ...(cache && planReads >= 3 ? { cache_enabled: true } : {}) },
         { name: 'checks', stage: 'test', needs: ['compile'], step_count: 2 },
       ] } });
     });
@@ -236,10 +236,15 @@ for (const { width, theme } of [{ width: 390, theme: 'dark' }, { width: 1440, th
     await expect(history.getByText('Passed', { exact: true })).toBeVisible();
     await expect(history.getByRole('link', { name: `Open revision ${b.revision}` })).toHaveAttribute('href', `${repoHref}?branch=${b.id}&revision=${b.revision}`);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    if (cache) {
+      await preview.getByRole('button', { name: 'Preview pipeline plan' }).click();
+      await expect(preview.getByText('Cache enabled')).toBeVisible();
+      await expect(button).toBeDisabled();
+    }
     await parallelChoice.check();
     parallelRequested = true;
     await button.click();
-    await expect(history.getByText('Parallel jobs', { exact: false })).toBeVisible();
+    await expect(history.getByText(cache ? 'Parallel jobs with cache' : 'Parallel jobs', { exact: false })).toBeVisible();
     await expect(history.getByText('Executor: Docker', { exact: true })).toBeVisible();
     await history.getByRole('button', { name: 'View jobs' }).click();
     const jobStates = history.getByRole('region', { name: 'Pipeline jobs' });

@@ -28,6 +28,7 @@ const pipeline = z.object({
   retry_of: z.uuid().optional(),
   executor: runnerExecutor.optional(),
   parallel: z.boolean().optional(),
+  cache: z.boolean().optional(),
 });
 export type ProjectRunner = z.infer<typeof runner>;
 export type RegisteredProjectRunner = z.infer<typeof registeredRunner>;
@@ -43,6 +44,7 @@ type QueueManualPipelineOptions = {
   tags?: readonly string[];
   executor?: RunnerExecutor;
   parallel?: boolean;
+  cache?: boolean;
 };
 type CancelManualPipelineOptions = { repositoryId: string; runId: string; signal?: AbortSignal };
 
@@ -90,16 +92,17 @@ export async function fetchManualPipelineHistory(repositoryId: string, before: s
   return { ...result, items: result.items.map((row) => assertRepository(repositoryId, row)) };
 }
 
-export async function queueManualPipeline({ repositoryId, branchId, pin, signal, tags = [], executor, parallel = false }: QueueManualPipelineOptions) {
+export async function queueManualPipeline({ repositoryId, branchId, pin, signal, tags = [], executor, parallel = false, cache = false }: QueueManualPipelineOptions) {
   if (!isPipelinePin({ branch: branchId, pin })) throw new Error('Choose an exact Lore branch and revision.');
   const requiredTags = runnerTagsSchema.parse(tags);
+  if (cache && !parallel) throw new Error('Pipeline caches require parallel jobs.');
   if (parallel && executor && executor !== 'docker') throw new Error('Parallel jobs require Docker.');
   const expectedExecutor = parallel ? 'docker' : executor;
   const parsed = pipeline.parse(await requestJson(pipelines(repositoryId), {
     method: 'POST', cache: 'no-store', signal, headers: mutationHeaders(),
-    body: JSON.stringify({ branch_id: branchId, revision: pin, ...(requiredTags.length ? { tags: requiredTags } : {}), ...(expectedExecutor ? { executor: expectedExecutor } : {}), ...(parallel ? { parallel: true } : {}) }),
+    body: JSON.stringify({ branch_id: branchId, revision: pin, ...(requiredTags.length ? { tags: requiredTags } : {}), ...(expectedExecutor ? { executor: expectedExecutor } : {}), ...(parallel ? { parallel: true } : {}), ...(cache ? { cache: true } : {}) }),
   }));
-  if (parsed.branch_id !== branchId || parsed.revision !== pin || parsed.executor !== expectedExecutor || Boolean(parsed.parallel) !== parallel) throw new Error('The queued run did not match the selected revision or execution mode.');
+  if (parsed.branch_id !== branchId || parsed.revision !== pin || parsed.executor !== expectedExecutor || Boolean(parsed.parallel) !== parallel || Boolean(parsed.cache) !== cache) throw new Error('The queued run did not match the selected revision or execution mode.');
   return assertRepository(repositoryId, parsed);
 }
 
@@ -119,7 +122,7 @@ export async function retryManualPipeline(original: ManualPipeline, signal?: Abo
     method: 'POST', cache: 'no-store', signal, headers: mutationHeaders(),
   }));
   if (result.retry_of !== original.id || result.id === original.id || result.branch_id !== original.branch_id ||
-      result.revision !== original.revision || result.executor !== original.executor || Boolean(result.parallel) !== Boolean(original.parallel) ||
+      result.revision !== original.revision || result.executor !== original.executor || Boolean(result.parallel) !== Boolean(original.parallel) || Boolean(result.cache) !== Boolean(original.cache) ||
       (result.state !== 'queued' && result.state !== 'running')) {
     throw new Error('The retry did not match the original pipeline revision and executor.');
   }

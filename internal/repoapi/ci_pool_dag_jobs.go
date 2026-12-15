@@ -23,7 +23,7 @@ func (s *Server) listCIPoolDAGJobs(w http.ResponseWriter, r *http.Request) {
 	db := statusDB(s.orm, r.Context())
 	var run cijob.DAGRun
 	err := db.Where("id=? AND repository_id=? AND native_id=?", id, repo.ID, *repo.LoreRepositoryID).
-		Where("EXISTS (SELECT 1 FROM ci_pool_runs p WHERE p.id=ci_pipeline_dag_runs.id AND p.repository_id=ci_pipeline_dag_runs.repository_id AND p.native_id=ci_pipeline_dag_runs.native_id AND p.dag_role=?)", ciDAGRoot).Take(&run).Error
+		Where("EXISTS (SELECT 1 FROM ci_pool_runs p WHERE p.id=ci_pipeline_dag_runs.id AND p.repository_id=ci_pipeline_dag_runs.repository_id AND p.native_id=ci_pipeline_dag_runs.native_id AND p.dag_role IN ?)", []string{ciDAGRoot, ciCacheRoot}).Take(&run).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		fail(w, r, http.StatusNotFound, "pipeline jobs not found")
 		return

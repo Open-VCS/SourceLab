@@ -49,8 +49,8 @@ require (
 )
 
 require (
-	github.com/Open-VCS/sourcelab-runner v0.0.0-20261214010253-e456ddb873d7
 	filippo.io/edwards25519 v1.2.0
+	github.com/Open-VCS/sourcelab-runner v0.0.0-20261215080346-056dd6161625
 	github.com/aws/aws-sdk-go-v2 v1.49.1
 	github.com/aws/aws-sdk-go-v2/credentials v1.21.9
 	github.com/aws/aws-sdk-go-v2/service/s3 v1.117.2

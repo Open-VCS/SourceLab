@@ -8,12 +8,13 @@ const label = z.union([name, z.literal('')]);
 const schema = z.object({
   branch_id: z.string(),
   revision: z.string(),
-  version: z.union([z.literal(1), z.literal(2)]),
+  version: z.union([z.literal(1), z.literal(2), z.literal(3)]),
   jobs: z.array(z.object({
     name: label,
     stage: label,
     needs: z.array(name).max(15),
     step_count: z.int().min(1).max(16),
+    cache_enabled: z.boolean().optional(),
   })).min(1).max(16),
 });
 

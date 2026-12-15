@@ -246,6 +246,7 @@ func (s *Server) retireCIOutput(ctx context.Context) {
 	db := statusDB(s.orm, ctx)
 	var expired []string
 	now := time.Now().Unix()
+	_, _ = cijob.ReapPipelineCache(ctx, db, now)
 	if err := db.Model(&cijob.Output{}).Where("expires_at<=?", now).Order("expires_at").Limit(128).Pluck("job_id", &expired).Error; err == nil && len(expired) > 0 {
 		_ = db.Where("job_id IN ? AND expires_at<=?", expired, now).Delete(&cijob.Output{}).Error
 	}
