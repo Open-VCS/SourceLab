@@ -16,6 +16,7 @@ import (
 	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
 	"github.com/Open-VCS/SourceLab/internal/lore"
 	"github.com/Open-VCS/SourceLab/internal/loreserver"
+	"github.com/Open-VCS/SourceLab/internal/projectapi"
 	"github.com/Open-VCS/SourceLab/internal/store"
 	"github.com/Open-VCS/SourceLab/internal/testfixture"
 	"github.com/Open-VCS/SourceLab/internal/workqueue"
@@ -155,6 +156,7 @@ func TestOfficialRemotePlainPushRejectsMovedMergeTarget(t *testing.T) {
 
 func TestOfficialRemoteWebMergeRecordsNativeResult(t *testing.T) {
 	t.Setenv("SOURCELAB_REQUIRE_RESOLVED_MERGE_THREADS", "")
+	t.Setenv("SOURCELAB_REQUIRE_REFRESHED_SOURCE_APPROVAL", "")
 	t.Setenv("SOURCELAB_REQUIRED_WEB_MERGE_CHECKS", "")
 	t.Setenv("SOURCELAB_REQUIRE_CODE_OWNER_APPROVAL", "")
 	f := newNativeMergeTrial(t)
@@ -179,6 +181,7 @@ func TestOfficialRemoteWebMergeRecordsNativeResult(t *testing.T) {
 		t.Fatal(err)
 	}
 	srv := RegisterWithOptions(mux, db, testUserID, probe, Options{Configuration: manager, Root: f.root, RemoteBaseURL: strings.TrimSuffix(f.remoteURL, "/owner/native-merge")})
+	projectapi.Register(mux, db, testUserID, manager)
 	instanceOwnerPolicy := func() bool { return instanceconfig.RequireCodeOwnerApproval(manager) }
 	workqueue.RegisterManagedWithConfiguration(mux, db, testUserID, true, instanceOwnerPolicy)
 	workqueue.RegisterReviewThreads(mux, db, testUserID, nil, nil)
@@ -366,6 +369,42 @@ VALUES (?,?,?,'Please resolve before merging',?,?,'src.txt','head',1,1,?)`, earl
 		t.Fatalf("opt-out did not keep older approval: %d %s", rec.Code, rec.Body)
 	}
 
+	teamPolicy := "/api/v1/teams/" + seed.TeamNamespaceID + "/merge-governance"
+	setTeamFresh := func(enabled bool) {
+		t.Helper()
+		rec := request(t, mux, http.MethodPut, teamPolicy, seed.OwnerID, map[string]bool{"require_refreshed_source_approval": enabled})
+		if rec.Code != http.StatusOK {
+			t.Fatalf("set Team fresh-approval requirement: %d %s", rec.Code, rec.Body)
+		}
+	}
+	verifyStaleBlocked := func() {
+		t.Helper()
+		get := request(t, mux, http.MethodGet, endpoint, seed.OwnerID, nil)
+		if get.Code != http.StatusOK || decode[pullMergeResponse](t, get).Reason != "Independent approvals required: 0 of 1 received." {
+			t.Fatalf("inherited fresh approval rule was not enforced: %d %s", get.Code, get.Body)
+		}
+		rec := request(t, mux, http.MethodPost, endpoint, seed.OwnerID, map[string]string{"head_revision": source.Latest})
+		if rec.Code != http.StatusConflict {
+			t.Fatalf("direct merge accepted the old approval: %d %s", rec.Code, rec.Body)
+		}
+		if f.get(workspace, "main", true).Latest != target.Latest {
+			t.Fatal("inherited fresh approval check unexpectedly changed the native target")
+		}
+	}
+	setTeamFresh(true)
+	verifyStaleBlocked()
+	setTeamFresh(false)
+	setInstanceFresh := func(enabled string) {
+		t.Helper()
+		if _, err := manager.Update(manager.Snapshot().Revision, map[string]json.RawMessage{instanceconfig.RequireRefreshedSourceApprovalKey: json.RawMessage(enabled)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	setInstanceFresh("true")
+	verifyStaleBlocked()
+	// The separate Code Owner checks below must remain independently observable.
+	setInstanceFresh("false")
+
 	if rec := request(t, mux, http.MethodPatch, settingsPath, seed.OwnerID, map[string]bool{"require_code_owner_approval": true}); rec.Code != http.StatusOK {
 		t.Fatalf("enable Code Owner approval: %d %s", rec.Code, rec.Body)
 	}
@@ -382,6 +421,8 @@ VALUES (?,?,?,'Please resolve before merging',?,?,'src.txt','head',1,1,?)`, earl
 		VALUES (?,?,?,'Approved updated source','review','approve',?,?)`, uuid.NewString(), id, seed.OutsiderID, nowTimestamp(), source.Latest); err != nil {
 		t.Fatal(err)
 	}
+
+	setInstanceFresh("true") // A new exact-head approval satisfies the inherited rule.
 
 	checks := map[string]any{"required_check_contexts": []string{"ci/build"}}
 	if rec := request(t, mux, http.MethodPatch, settingsPath, seed.OutsiderID, checks); rec.Code != http.StatusForbidden {

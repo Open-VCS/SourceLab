@@ -136,6 +136,19 @@ starts and has to be retried, the reserved repository keeps its original issue
 setting even if the Team default has changed. Older reservations that did not
 store the setting capture the effective default when first retried.
 
+### Fresh approvals after a source revision refresh
+
+The instance setting `repositories.require_refreshed_source_approval` (environment
+override `SOURCELAB_REQUIRE_REFRESHED_SOURCE_APPROVAL`) and the Team policy can
+require approvals to match the refreshed source revision. Clearing the local
+repository preference does not waive a parent requirement. A policy does not
+add to the existing approval minimum, which is configured separately.
+
+The setting is off at the instance and Team scopes by default. Existing
+repository preferences are retained. Mirror resolution reviews still require
+the exact source revision regardless of these settings. Native Lore pushes
+are not governed by this web merge policy.
+
 ### Resolved review discussions
 
 Enable **Require resolved pull request discussions** in instance repository settings

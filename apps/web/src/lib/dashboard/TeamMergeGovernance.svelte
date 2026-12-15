@@ -7,6 +7,7 @@
   let { teamId }: { teamId: string } = $props();
   let policy = $state<TeamMergeGovernance>();
   let requireResolvedDiscussions = $state(false);
+  let requireFreshApproval = $state(false);
   let requireCodeOwners = $state(false);
   let requireHeadRevision = $state(false);
   let commitLimit = $state<number | undefined>(0);
@@ -19,7 +20,7 @@
   let error = $state('');
   let saved = $state(false);
   const valid = $derived(minimum !== undefined && Number.isInteger(minimum) && minimum >= 0 && minimum <= 20 && checksValid && validPullCommitLimit(commitLimit));
-  const changed = $derived(policy !== undefined && (commitLimit !== policy.pull_max_commits || minimum !== policy.minimum_approvals || requireResolvedDiscussions !== policy.require_resolved_merge_threads || requireCodeOwners !== (policy.require_code_owner_approval ?? false) || requireHeadRevision !== policy.require_merge_head_revision || checkNames.join('\n') !== policy.required_check_contexts.join('\n')));
+  const changed = $derived(policy !== undefined && (commitLimit !== policy.pull_max_commits || minimum !== policy.minimum_approvals || requireResolvedDiscussions !== policy.require_resolved_merge_threads || requireFreshApproval !== (policy.require_refreshed_source_approval ?? false) || requireCodeOwners !== (policy.require_code_owner_approval ?? false) || requireHeadRevision !== policy.require_merge_head_revision || checkNames.join('\n') !== policy.required_check_contexts.join('\n')));
 
   $effect(() => {
     const id = teamId;
@@ -32,6 +33,7 @@
       requireHeadRevision = result.require_merge_head_revision;
       requireCodeOwners = result.require_code_owner_approval ?? false;
       requireResolvedDiscussions = result.require_resolved_merge_threads;
+      requireFreshApproval = result.require_refreshed_source_approval ?? false;
       requiredChecks = result.required_check_contexts.join('\n');
     }).catch((cause: unknown) => {
       if (current) error = cause instanceof Error ? cause.message : 'Could not load merge policy.';
@@ -52,6 +54,7 @@
         ...(checkNames.join('\n') !== policy?.required_check_contexts.join('\n') ? { required_check_contexts: checkNames } : {}),
         ...(commitLimit !== policy?.pull_max_commits ? { pull_max_commits: commitLimit } : {}),
         ...(minimum !== policy?.minimum_approvals ? { minimum_approvals: minimum } : {}),
+        ...(requireFreshApproval !== (policy?.require_refreshed_source_approval ?? false) ? { require_refreshed_source_approval: requireFreshApproval } : {}),
         ...(requireResolvedDiscussions !== policy?.require_resolved_merge_threads ? { require_resolved_merge_threads: requireResolvedDiscussions } : {}),
         ...(requireCodeOwners !== (policy?.require_code_owner_approval ?? false) ? { require_code_owner_approval: requireCodeOwners } : {}),
         ...(requireHeadRevision !== policy?.require_merge_head_revision ? { require_merge_head_revision: requireHeadRevision } : {}),
@@ -59,6 +62,7 @@
       requireHeadRevision = policy.require_merge_head_revision;
       requireCodeOwners = policy.require_code_owner_approval ?? false;
       requireResolvedDiscussions = policy.require_resolved_merge_threads;
+      requireFreshApproval = policy.require_refreshed_source_approval ?? false;
       requiredChecks = policy.required_check_contexts.join('\n');
       minimum = policy.minimum_approvals;
       commitLimit = policy.pull_max_commits;
@@ -95,6 +99,13 @@
         Require resolved review discussions for this team
       </label>
       <p id="team-merge-discussion-help">Uncheck to inherit. Instance: {policy.instance_requires_resolved_merge_threads ? 'required' : 'optional'}. <strong>Saved effective discussion rule: {policy.effective_requires_resolved_merge_threads ? 'required' : 'optional'}.</strong> Repositories cannot opt out of a team or instance requirement.</p>
+      {#if policy.require_refreshed_source_approval !== undefined}
+        <label>
+          <input type="checkbox" bind:checked={requireFreshApproval} disabled={saving} aria-describedby="team-fresh-approval-help" onchange={() => { saved = false; }} />
+          Require fresh approvals after source refresh for this team
+        </label>
+        <p id="team-fresh-approval-help">Uncheck to inherit the instance rule. Instance: {policy.instance_requires_refreshed_source_approval ? 'required' : 'optional'}. <strong>Saved effective Team rule: {policy.effective_requires_refreshed_source_approval ? 'required' : 'optional'}.</strong> Repositories can require fresh approvals but cannot waive this rule.</p>
+      {/if}
       {#if policy.require_code_owner_approval !== undefined}
         <label>
           <input type="checkbox" bind:checked={requireCodeOwners} disabled={saving} aria-describedby="team-code-owner-help" onchange={() => { saved = false; }} />

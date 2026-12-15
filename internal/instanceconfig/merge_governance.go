@@ -28,6 +28,12 @@ func RequireResolvedMergeThreads(manager *Manager) bool {
 	return manager != nil && manager.Value(RequireResolvedMergeThreadsKey) == true
 }
 
+const RequireRefreshedSourceApprovalKey = "repositories.require_refreshed_source_approval"
+
+func RequireRefreshedSourceApproval(manager *Manager) bool {
+	return manager != nil && manager.Value(RequireRefreshedSourceApprovalKey) == true
+}
+
 const RequiredWebMergeChecksKey = "repositories.required_web_merge_checks"
 
 func RequiredWebMergeChecks(manager *Manager) []string {

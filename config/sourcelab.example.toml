@@ -514,6 +514,11 @@ required_web_merge_checks = []
 # Environment: SOURCELAB_REQUIRE_MERGE_HEAD_REVISION.
 require_merge_head_revision = false
 
+# After a pull request source revision is refreshed, require approvals to match the reviewed revision. Teams and repositories cannot waive this requirement. Does not require approvals when the configured minimum is zero, or affect direct native Lore pushes.
+# Default: false. Restart required: no (live).
+# Environment: SOURCELAB_REQUIRE_REFRESHED_SOURCE_APPROVAL.
+require_refreshed_source_approval = false
+
 # Block SourceLab merges until every published inline review discussion is resolved. Teams and repositories cannot opt out. Native Lore operations are unchanged.
 # Default: false. Restart required: no (live).
 # Environment: SOURCELAB_REQUIRE_RESOLVED_MERGE_THREADS.
