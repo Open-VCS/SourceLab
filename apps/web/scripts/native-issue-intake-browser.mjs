@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { chromium, expect } from '@playwright/test';
 
-const [origin] = process.argv.slice(2);
+const [origin, mode] = process.argv.slice(2);
 const browser = await chromium.launch({
   args: ['--no-sandbox'],
   ...(process.env.SOURCELAB_TEST_CHROMIUM ? { executablePath: process.env.SOURCELAB_TEST_CHROMIUM } : {}),
@@ -17,6 +17,28 @@ try {
       assert.equal(signIn.status(), 200, await signIn.text());
       const page = await context.newPage();
       const issues = '/mirrorowner/intake/issues';
+      if (mode === 'repository') {
+        const settings = '/mirrorowner/intake/settings/repository';
+        const toggle = page.getByRole('checkbox', { name: 'Pause new issues' });
+        const save = page.getByRole('button', { name: 'Save visibility and features' });
+        await page.goto(settings);
+        await expect(toggle).not.toBeChecked();
+        await toggle.check();
+        await save.click();
+        await expect(page.getByText('Changes saved.', { exact: true })).toBeVisible();
+        await page.goto(issues);
+        await expect(page.getByText('A repository administrator has paused new issues for this repository.', { exact: false })).toBeVisible();
+        await expect(page.getByRole('link', { name: 'Existing issue during repository pause', exact: true })).toBeVisible();
+        await page.goto(settings);
+        await expect(toggle).toBeChecked();
+        await toggle.uncheck();
+        await save.click();
+        await expect(page.getByText('Changes saved.', { exact: true })).toBeVisible();
+        await page.goto(`${issues}/new`);
+        await expect(page.getByRole('region', { name: 'Issue composer' })).toBeVisible();
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+        continue;
+      }
       const restriction = 'An instance administrator has paused new issues. Existing issues remain available.';
       await page.goto(issues);
       await expect(page.getByText(restriction, { exact: false })).toBeVisible();
