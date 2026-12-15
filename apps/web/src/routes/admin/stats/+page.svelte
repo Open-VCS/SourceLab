@@ -74,7 +74,7 @@
           }
         } else {
           const result = await fetchInstanceResourceStats(lifecycle.signal);
-          if (!lifecycle.signal.aborted) updateResources(result.resource_usage);
+          if (!lifecycle.signal.aborted) updateResources(result.resource_usage, result.observed_at);
         }
       } catch (error) {
         // Retain previous data on failure. Only retry initial, transient failures

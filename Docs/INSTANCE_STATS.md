@@ -12,8 +12,9 @@ the latest values. The page is not a replacement for continuous monitoring.
   process, not the Lore child process. 100% CPU means one fully used logical
   core. An unsupported or not-yet-sampled value displays as unavailable, not 0.
   The browser refreshes resource readings every five seconds while the tab is
-  visible. After 15 seconds without a newer sample it labels the readings
-  delayed and keeps the last values and their timestamp. Repository and account
+  visible. A sample 15 seconds old or older is labelled delayed, even if it
+  is newer than the last one displayed. The browser computes its initial age
+  from the server clock and keeps the last values and sample timestamp. Repository and account
   totals only refresh when requested. If the first snapshot fails because the
   server is temporarily unavailable, the page retries while visible, with a
   retry backoff capped at one minute. It does not retry an access denial.
@@ -42,3 +43,6 @@ The read-only `GET /api/v1/admin/stats` requires a live instance-admin session
 and cannot be cached. It returns no repository contents or filesystem paths.
 Resource sampling is separate from the request; loading this page does not scan
 repository trees.
+
+The lightweight `GET /api/v1/admin/stats/resources` includes the server
+observation time (`observed_at`) separately from the sampler timestamp.
