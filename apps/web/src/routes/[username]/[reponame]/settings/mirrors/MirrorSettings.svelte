@@ -318,8 +318,11 @@
             </div>
             <p class="help">{remote?.label ?? mirror.peer_ref} · {directionLabels[mirror.direction]} · Every {mirror.interval_minutes} min{mirror.overwrite ? ' · Overwrite enabled' : ''}{mirror.replay ? ' · Experimental replay' : ''}</p>
             <p class="help">Last run: {date(mirror.last_run)} · Next run: {mirror.enabled && !listing.instance_paused ? date(mirror.next_due) : '—'}</p>
+            {#if mirror.status === 'awaiting_resolution'}
+              <p class="help">Both branches changed since the last sync. Review the pull request before syncing again.</p>
+            {/if}
             {#if mirror.review_id}
-              <a class="text-link review-link" href={resolve('/dashboard/pulls/[id]', { id: mirror.review_id })}>Review sync conflict</a>
+              <a class="text-link review-link" href={resolve('/dashboard/pulls/[id]', { id: mirror.review_id })}>Review sync pull request</a>
             {/if}
             {#if deleting === mirror.id}
               <p class="help">Remove this mirror? Existing branches, commits, and pull requests won’t be deleted.</p>

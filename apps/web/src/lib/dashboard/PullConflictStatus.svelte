@@ -53,7 +53,7 @@
           <strong>{result.count} conflicted {result.count === 1 ? 'file' : 'files'}</strong>
           <p>{result.detail}</p>
         {:else if result?.state === 'clean'}
-          <strong>No merge conflicts found</strong>
+          <strong>No file conflicts found</strong>
           <p>{result.detail}</p>
         {:else if result?.state === 'stale'}
           <strong>Conflict check is out of date</strong>

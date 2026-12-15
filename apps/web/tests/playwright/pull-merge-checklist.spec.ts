@@ -74,12 +74,14 @@ for (const [width, colorScheme] of [[390, 'dark'], [1440, 'light']] as const) {
     await page.goto(`/dashboard/pulls/${pull}`);
     const checklist = page.getByRole('region', { name: 'Merge readiness checklist' });
     const row = (label: string) => checklist.getByRole('listitem').filter({ hasText: label });
-    await expect(row('Source revision')).toContainText('Not checked');
-    await expect(row('File conflicts')).toHaveCount(0);
-    await page.getByRole('button', { name: 'Check merge', exact: true }).click();
     await expect(page.getByRole('alert')).toContainText('Temporary connection error');
-    await expect(row('Target revision')).toContainText('Unavailable');
+    expect(reads).toBe(1);
+    await expect(checklist).toHaveCount(0);
     await page.getByRole('button', { name: 'Check merge status', exact: true }).click();
+    const details = page.getByText('Merge check details', { exact: true });
+    await expect(details).toBeVisible();
+    await expect(row('Target revision')).toBeHidden();
+    await details.click();
     await expect(row('Pull request state')).toContainText('Passed');
     await expect(row('Source revision')).toContainText('Unavailable');
     await expect(row('Target revision')).toContainText('Blocked');
@@ -89,6 +91,7 @@ for (const [width, colorScheme] of [[390, 'dark'], [1440, 'light']] as const) {
     await expect(row('Required external checks')).toContainText('Pending');
     await expect(row('Previous merge attempt')).toContainText('Pending');
     await page.getByRole('button', { name: 'Check merge status', exact: true }).click();
+    await details.click();
     await expect(row('Required external checks')).toContainText('ci/z-test: failed.');
     await expect(row('Required external checks')).toContainText('Blocked');
     await expect(page.getByRole('button', { name: 'Merge pull request', exact: true })).toHaveCount(0);

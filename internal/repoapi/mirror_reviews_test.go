@@ -125,6 +125,11 @@ func TestOfficialMirrorResolveKeepsIndependentChanges(t *testing.T) {
 	if err := db.QueryRow("SELECT COUNT(*) FROM pull_requests WHERE repository_id=?", repoID).Scan(&count); err != nil || count != 1 {
 		t.Fatal(count, err)
 	}
+	var title, description string
+	if err := db.QueryRow("SELECT title, description FROM pull_requests WHERE id=?", first.ID).Scan(&title, &description); err != nil ||
+		title != "Review diverged mirror branches" || !strings.Contains(description, "Divergence does not necessarily mean the same files conflict.") {
+		t.Fatalf("mirror review copy: %q / %q (%v)", title, description, err)
+	}
 	if rev, err := reviews.MergedRevision(ctx, first.ID); rev != "" || err != nil {
 		t.Fatal(rev, err)
 	}

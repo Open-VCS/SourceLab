@@ -184,9 +184,11 @@ export async function pullMergeJob(
 export async function checkPullMerge(
   repositoryId: string,
   pullId: string,
+  signal?: AbortSignal,
 ): Promise<WorkPullMergeStatus> {
   return pullMergeStatus.parse(
     await requestJson(pullMergePath(repositoryId, pullId), {
+      signal,
       cache: 'no-store',
       errorLabel: 'Pull merge check',
       headers: { 'X-SourceLab-Merge-Checklist': '1' },

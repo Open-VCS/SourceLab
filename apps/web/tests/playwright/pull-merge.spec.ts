@@ -146,9 +146,12 @@ test('production surface checks and confirms a pinned merge, refreshes detail, a
   const runtime = await workspace(page);
   let checks = 0;
   let writes = 0;
-  await page.route(mergeURL, (route) => {
+  let releaseCheck = () => {};
+  const pendingCheck = new Promise<void>((resolve) => { releaseCheck = resolve; });
+  await page.route(mergeURL, async (route) => {
     if (route.request().method() === 'GET') {
       checks++;
+      await pendingCheck;
       return route.fulfill({ json: { state: 'ready' } });
     }
     expect(route.request().method()).toBe('POST');
@@ -160,16 +163,17 @@ test('production surface checks and confirms a pinned merge, refreshes detail, a
   });
   await page.goto(location);
   const merge = page.getByRole('region', { name: 'Merge', exact: true });
-  await expect(
-    merge.getByRole('button', { name: 'Check merge', exact: true }),
-  ).toBeVisible();
-  expect(checks).toBe(0);
+  await expect.poll(() => checks).toBe(1);
+  await expect(merge.getByRole('status')).toContainText('Checking merge status');
+  await expect(merge.getByRole('button', { name: 'Merge pull request' })).toHaveCount(0);
+  await expect(merge.getByText('Not checked', { exact: true })).toHaveCount(0);
   expect(writes).toBe(0);
+  releaseCheck();
+  await expect(merge.getByText('Merge requirements met', { exact: true })).toBeVisible();
   const discussion = page.getByRole('region', { name: 'Discussion' });
   await discussion
     .getByRole('textbox', { name: 'Write a comment or review' })
     .fill('**Peer review draft**');
-  await merge.getByRole('button', { name: 'Check merge', exact: true }).click();
   await merge.getByRole('button', { name: 'Merge pull request' }).click();
   const confirmation = page.getByRole('dialog', {
     name: 'Merge this pull request?',
@@ -220,7 +224,6 @@ test('production surface does not expose a merge for blockers or viewers without
   });
   await page.goto(location);
   const merge = page.getByRole('region', { name: 'Merge', exact: true });
-  await merge.getByRole('button', { name: 'Check merge', exact: true }).click();
   await expect(merge.getByText('Blocked', { exact: true })).toBeVisible();
   await expect(merge.getByText(/The target branch moved/)).toBeVisible();
   await expect(
@@ -259,7 +262,6 @@ test('production surface requires a rescan after an uncertain merge before compl
   });
   await page.goto(location);
   const merge = page.getByRole('region', { name: 'Merge', exact: true });
-  await merge.getByRole('button', { name: 'Check merge', exact: true }).click();
   await merge.getByRole('button', { name: 'Merge pull request' }).click();
   await page.getByRole('button', { name: 'Confirm merge' }).click();
   await expect(merge.getByRole('alert')).toContainText(
@@ -314,14 +316,12 @@ test('production surface explicitly refreshes a mirror resolution branch without
   await page.goto(location);
   const merge = page.getByRole('region', { name: 'Merge', exact: true });
   const refresh = merge.getByRole('button', { name: 'Refresh resolution branch' });
-  await expect(refresh).toHaveCount(0);
   await page.getByRole('button', { name: 'Changes', exact: true }).click();
   await expect.poll(() => comparePins.length).toBe(1);
   expect(comparePins[0]).toContain(source);
   await page.getByRole('button', { name: 'Conversation', exact: true }).click();
   const draft = page.getByRole('textbox', { name: /Write a comment/ });
   await draft.fill('**In-progress concern**');
-  await merge.getByRole('button', { name: 'Check merge', exact: true }).click();
   await expect(refresh).toBeVisible();
   await expect(merge.getByText(/Push the resolved changes/)).toContainText('requires new approvals');
   expect(posts).toBe(0);
@@ -369,21 +369,18 @@ test('production surface refreshes an ordinary source pin without merging and re
   await page.goto(location);
   const merge = page.getByRole('region', { name: 'Merge', exact: true });
   const button = merge.getByRole('button', { name: 'Refresh source revision' });
-  await expect(button).toHaveCount(0);
   await page.getByRole('button', { name: 'Changes', exact: true }).click();
   await expect.poll(() => [...compared]).toEqual([source]);
   await page.getByRole('button', { name: 'Conversation', exact: true }).click();
   const draft = page.getByRole('textbox', { name: /Write a comment/ });
   await draft.fill('Keep this draft');
-  await merge.getByRole('button', { name: 'Check merge', exact: true }).click();
   await expect(button).toBeVisible();
   await expect(merge.getByRole('button', { name: 'Refresh resolution branch' })).toHaveCount(0);
   expect(posts).toBe(0);
   await button.click();
-  await expect(merge.getByRole('status')).toContainText('Source revision refreshed');
+  await expect(merge.getByText('Source revision refreshed.', { exact: false })).toBeVisible();
   await expect(draft).toHaveValue('Keep this draft');
   expect(posts).toBe(1);
-  await merge.getByRole('button', { name: 'Check merge', exact: true }).click();
   await expect(merge.getByText('Independent approvals required: 0 of 1 received.')).toBeVisible();
   await page.getByRole('button', { name: 'Changes', exact: true }).click();
   await expect.poll(() => [...compared]).toEqual([source, revision]);
@@ -437,13 +434,11 @@ for (const [width, theme] of [[390, 'dark'], [1440, 'light']] as const) {
     await page.getByRole('button', { name: 'Create draft pull request' }).click();
     await expect(page).toHaveURL(new RegExp(pullId));
     await expect(page.getByText('Work in progress.', { exact: false })).toBeVisible();
-    await page.getByRole('button', { name: 'Check merge', exact: true }).click();
     await expect(page.getByText('Mark this draft pull request ready for review before merging.')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Merge pull request' })).toHaveCount(0);
     await page.getByRole('button', { name: 'Mark ready for review' }).click();
     await expect(page.getByText('Pull request is ready for review.', { exact: true })).toBeVisible();
     await expect(page.getByText('Work in progress.', { exact: false })).toHaveCount(0);
-    await page.getByRole('button', { name: /^Check merge/ }).click();
     await expect(page.getByRole('button', { name: 'Merge pull request' })).toBeEnabled();
     await page.getByRole('button', { name: 'Convert to draft' }).click();
     await expect(page.getByText('Pull request converted to draft.')).toBeVisible();
@@ -480,7 +475,6 @@ for (const width of [390, 1440]) {
     });
     await page.goto(location);
     const merge = page.getByRole('region', { name: 'Merge', exact: true });
-    await merge.getByRole('button', { name: 'Check merge', exact: true }).click();
     await merge.getByRole('button', { name: 'Queue merge' }).click();
     await page.getByRole('button', { name: 'Confirm queue' }).click();
     await expect(merge.getByRole('status')).toContainText('Merge queued');
@@ -538,8 +532,6 @@ for (const width of [390, 1440]) {
     });
     await page.goto(location);
     const merge = page.getByRole('region', { name: 'Merge', exact: true });
-    await expect(merge.getByRole('button', { name: 'Merge when checks pass' })).toHaveCount(0);
-    await merge.getByRole('button', { name: 'Check merge', exact: true }).click();
     await merge.getByRole('button', { name: 'Merge when checks pass', exact: true }).click();
     await expect(page.getByRole('dialog')).toContainText('up to 24 hours');
     expect(posts).toBe(0);
@@ -561,6 +553,11 @@ test('production surface scopes cancellation and refuses retry after an indeterm
   await workspace(page);
   let state = 'queued';
   let deletes = 0;
+  await page.route(mergeURL, (route) => {
+    expect(route.request().method()).toBe('GET');
+    expect(state).toBe('cancelled');
+    return route.fulfill({ json: { state: 'ready' } });
+  });
   await page.route(`${mergeJobURL}**`, (route) => {
     if (route.request().method() === 'DELETE') {
       expect(new URL(route.request().url()).searchParams.get('job_id')).toBe('job-002');
@@ -596,7 +593,7 @@ test('production surface requires a fresh background status before offering anot
   await page.goto(location);
   const merge = page.getByRole('region', { name: 'Merge', exact: true });
   await expect(merge.getByRole('alert')).toContainText('Could not check background merge status');
-  await merge.getByRole('button', { name: 'Check merge', exact: true }).click();
+  await merge.getByRole('button', { name: 'Check merge status', exact: true }).click();
   await expect(merge.getByRole('button', { name: 'Merge pull request' })).toBeDisabled();
   unavailable = false;
   await merge.getByRole('button', { name: 'Recheck background status' }).click();
@@ -657,7 +654,6 @@ for (const [width, theme, canMerge] of [[390, 'dark', false], [1440, 'light', tr
       const merge = page.getByRole('region', { name: 'Merge', exact: true });
       await expect(merge).toBeFocused();
       await expect(page.getByRole('region', { name: 'Discussion' }).getByText('1 approved', { exact: true })).toBeVisible();
-      await merge.getByRole('button', { name: 'Check merge', exact: true }).click();
       await merge.getByRole('button', { name: 'Refresh source revision' }).click();
       await expect(observation.getByRole('status')).toContainText('matched this pull request');
       await expect(page.getByRole('region', { name: 'Discussion' }).getByText('0 approved', { exact: true })).toBeVisible();

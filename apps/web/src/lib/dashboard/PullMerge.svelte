@@ -16,7 +16,6 @@
   type Operation = 'check' | 'merge' | 'refresh' | 'refresh-source' | 'queue' | 'cancel-job';
   let operation = $state<Operation>();
   let warning = $state('');
-  let checkFailure = $state(false);
   let detailWarning = $state('');
   let refreshSuccess = $state('');
   let postedMerge = $state(false);
@@ -26,6 +25,7 @@
   let confirmation = $state<HTMLDialogElement>();
   let cancelFocus = $state<HTMLButtonElement>();
   let attempt = 0;
+  let attemptedFacts = '';
 
   let jobStatus = $state<WorkPullMergeJob>();
   let jobError = $state('');
@@ -69,7 +69,6 @@
   $effect(() => {
     if (checkedFacts && checkedFacts !== facts && !merged) {
       result = undefined;
-      checkFailure = false;
     }
   });
 
@@ -87,6 +86,14 @@
       session.abort();
       clearTimeout(jobTimer);
     };
+  });
+
+  $effect(() => {
+    const currentFacts = facts;
+    if (canCheck && pull.state === 'open' && jobAvailable && !jobChecking && !externalBusy && !operation
+      && checkedFacts !== currentFacts && attemptedFacts !== currentFacts) {
+      untrack(() => void runCheck(false));
+    }
   });
 
   function activeJobState(state: NonNullable<WorkPullMergeJob['job']>['state'] | undefined): boolean {
@@ -172,30 +179,35 @@
     }
   }
 
-  async function runCheck(): Promise<void> {
+  async function runCheck(manual = true): Promise<void> {
     if (!canCheck || operation || externalBusy || jobLocked || jobChecking) return;
+    const session = jobSession;
+    if (!session || session.signal.aborted) return;
     const request = ++attempt;
     const currentFacts = facts;
+    attemptedFacts = currentFacts;
     warning = '';
-    refreshSuccess = '';
+    if (manual) refreshSuccess = '';
     result = undefined;
-    checkFailure = false;
-    setOperation('check');
+    if (manual) setOperation('check');
+    else operation = 'check';
     try {
-      if (jobSession) await loadJob(jobSession, pull.repository_id, pull.id);
-      if (request !== attempt || currentFacts !== facts || jobLocked || merged) return;
-      const next = await checkPullMerge(pull.repository_id, pull.id);
-      if (request !== attempt || currentFacts !== facts) return;
+      if (manual) await loadJob(session, pull.repository_id, pull.id);
+      if (session.signal.aborted || request !== attempt || currentFacts !== facts || jobLocked || merged) return;
+      const next = await checkPullMerge(pull.repository_id, pull.id, session.signal);
+      if (session.signal.aborted || request !== attempt || currentFacts !== facts) return;
       checkedFacts = currentFacts;
       result = next;
       if (next.state === 'merged') await syncDetail();
     } catch (cause) {
-      if (request === attempt) {
-        checkFailure = true;
+      if (!session.signal.aborted && request === attempt && currentFacts === facts) {
         warning = cause instanceof Error ? cause.message : 'Could not verify merge status.';
       }
     } finally {
-      if (request === attempt) setOperation();
+      if (request === attempt) {
+        if (manual) setOperation();
+        else operation = undefined;
+      }
     }
   }
 
@@ -300,7 +312,8 @@
     <h2 id="pull-merge-title"><WorkIcon kind="pull" /> Merge</h2>
     {#if merged}<span class="pill success">Merged</span>
     {:else if jobLocked}<span class="pill blocked">Background merge</span>
-    {:else if result?.state === 'ready'}<span class="pill success">Checks passed</span>
+    {:else if pull.draft && pull.state === 'open'}<span class="pill blocked">Draft</span>
+    {:else if result?.state === 'ready'}<span class="pill success">Merge requirements met</span>
     {:else if result?.state === 'blocked'}<span class="pill blocked">Blocked</span>
     {:else if result?.state === 'pending' || recording}<span class="pill blocked">Pending confirmation</span>{/if}
   </div>
@@ -311,13 +324,13 @@
   {:else if recording}
     <p>Lore reports the merge revision on the remote. Finish recording the merge in SourceLab.</p>
   {:else if result?.state === 'ready'}
-    <p>The pre-merge checks passed. Lore still checks for file conflicts while preparing the merge.</p>
+    <p>The merge requirements are met. Lore rechecks file conflicts before updating the target.</p>
   {:else if result?.state === 'pending'}
     <p>An earlier merge is not yet confirmed. Resuming checks the previous attempt before doing any further work.</p>
   {:else if result?.state === 'blocked' && !result.reason}
     <p>This pull request cannot be merged in its current state.</p>
-  {:else if !result && !operation}
-    <p>Check the pinned Lore revisions, review rules, and previous merge attempts.</p>
+  {:else if !result && !operation && jobChecking}
+    <p role="status">Checking merge status…</p>
   {/if}
   {#if job && !merged && !jobLocked}<p role="status">{jobCopy[job.state]}</p>{/if}
   {#if job?.reason && !merged}<p class="reason">{job.reason}</p>{/if}
@@ -328,10 +341,13 @@
   {#if jobActive && job?.can_cancel && !jobError}
     <button type="button" disabled={Boolean(operation) || jobChecking} onclick={() => void changeJob('DELETE')}>Cancel queued merge</button>
   {/if}
-  {#if !merged && canCheck && !jobLocked}
-    <PullMergeChecklist checks={result?.checks} failed={checkFailure} checking={operation === 'check'} />
-  {/if}
   {#if result?.reason}<p class="reason">{result.reason}</p>{/if}
+  {#if !merged && canCheck && !jobLocked && result?.checks?.length}
+    <details class="check-details">
+      <summary>Merge check details</summary>
+      <PullMergeChecklist checks={result.checks} />
+    </details>
+  {/if}
   {#if revision}<p class="revision">Merge revision <code>{revision}</code></p>{/if}
   {#if warning}<p class="warning" role="alert">{warning}</p>{/if}
   {#if detailWarning}
@@ -346,7 +362,7 @@
   {#if canCheck && !jobLocked}
     <div class="actions">
       <button type="button" disabled={Boolean(operation) || externalBusy || jobChecking} onclick={() => void runCheck()}>
-        {result || warning ? 'Check merge status' : 'Check merge'}
+        Check merge status
       </button>
       {#if canRefreshMirror}
         <button type="button" class="primary" disabled={Boolean(operation) || externalBusy} onclick={() => void refreshResolution()}>
@@ -397,6 +413,8 @@
   .success { color: var(--color-signal-1); background: var(--color-surface-selected); }
   .blocked { color: var(--color-status-attention); background: var(--color-surface-2); }
   .warning { color: var(--color-status-error); }
+  .check-details { margin-block: var(--space-2); font: var(--type-meta) var(--font-ui); }
+  .check-details summary { width: fit-content; cursor: pointer; color: var(--color-ink-2); }
   .reason, .revision { color: var(--color-ink-1); }
   .actions { margin-top: var(--space-3); }
   button { min-height: 36px; padding: var(--space-1) var(--space-3); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); background: var(--color-surface-2); color: var(--color-ink-1); cursor: pointer; font: 600 var(--type-meta) var(--font-ui); }

@@ -1,9 +1,10 @@
 # Pull request merge readiness
 
-On a pull request, choose **Check merge** to see the conditions SourceLab can
-verify at that moment. The checklist keeps independent results visible when
-more than one check blocks the merge, or when Lore is unavailable but
-SourceLab can still read the review rules.
+SourceLab checks merge readiness automatically when an open pull request is
+loaded by someone who can merge it, and checks again if its pinned revisions
+change. The merge panel shows the result and any blocker. Expand **Merge check
+details** to see independent results, or choose **Check merge status** for a
+fresh check. These checks do not merge or queue the pull request.
 
 - **Pull request state:** closed and draft requests are not ready.
 - **Source and target revisions:** the current native branch revisions must

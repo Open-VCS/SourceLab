@@ -145,8 +145,9 @@ for (const [width, colorScheme] of [[390, 'dark'], [1440, 'light']] as const) {
     await page.getByRole('button', { name: 'Save mirror' }).click();
     await expect(page.getByText('Every 45 min', { exact: false })).toBeVisible();
     await page.getByRole('button', { name: 'Sync now' }).click();
-    await expect(page.getByText('Paused for conflict review')).toBeVisible();
-    await expect(page.getByRole('link', { name: 'Review sync conflict' })).toHaveAttribute('href', `/dashboard/pulls/${reviewId}`);
+    await expect(page.getByText('Paused: branches diverged')).toBeVisible();
+    await expect(page.getByText('Both branches changed since the last sync.', { exact: false })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Review sync pull request' })).toHaveAttribute('href', `/dashboard/pulls/${reviewId}`);
     await page.getByRole('button', { name: 'Edit', exact: true }).click();
     await expect(page.getByLabel('Direction')).toBeDisabled();
     await expect(page.getByRole('checkbox', { name: 'Enable scheduled sync' })).toBeEnabled();
@@ -156,7 +157,7 @@ for (const [width, colorScheme] of [[390, 'dark'], [1440, 'light']] as const) {
     if (mirrored) mirrored = { ...mirrored, direction: 'pull', review_id: null, status: 'reviewed' };
     await page.getByRole('button', { name: 'Refresh status' }).click();
     await expect(page.getByText('Reviewed · local differences kept')).toBeVisible();
-    await expect(page.getByRole('link', { name: 'Review sync conflict' })).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'Review sync pull request' })).toHaveCount(0);
     paused = true;
     await page.getByRole('button', { name: 'Refresh status' }).click();
     await expect(page.getByText('Paused by instance policy', { exact: true })).toBeVisible();
