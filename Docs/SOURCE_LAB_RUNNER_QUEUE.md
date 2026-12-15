@@ -174,7 +174,10 @@ part of this job protocol. Unselected pipelines retain their existing serial
 execution behavior.
 
 Repository administrators can expand **View jobs** to inspect per-job
-states and attempt counts. Compatible shared Docker runners can opt in to
+states and attempt counts. **View dependency graph** groups jobs by stage.
+Select a job to see what must pass before it can run and which jobs depend
+on it. This includes earlier stage barriers as well as named `needs`.
+Compatible shared Docker runners can opt in to
 `publish_logs` and `publish_artifacts` for finished isolated jobs. Jobs with
 managed CI variables do not publish output through this protocol. Existing
 revision-check upload limits apply: 64 KiB text logs, 4 MiB opaque artifact
