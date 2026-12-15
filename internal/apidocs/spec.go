@@ -505,6 +505,7 @@ const openAPISpecJSON = `{
           "website": { "type": "string", "maxLength": 2048, "description": "Optional HTTP(S) website, or the empty string." },
           "topics": { "type": "array", "maxItems": 20, "items": { "type": "string", "maxLength": 30 } },
           "visibility": { "type": "string", "enum": ["public", "private"] },
+          "template_available": { "type": "boolean", "description": "True when this active public Lore repository is explicitly shared as a template." },
           "archived": { "type": "boolean" },
           "issues_enabled": { "type": "boolean" },
           "pulls_enabled": { "type": "boolean" },
@@ -522,9 +523,41 @@ const openAPISpecJSON = `{
           "slug": { "type": "string", "minLength": 1, "maxLength": 255 },
           "visibility": { "type": "string", "enum": ["public", "private"], "description": "Defaults to the instance's default_repository_visibility when omitted. Creating a public repository may require instance administrator access." },
           "description": { "type": "string", "maxLength": 350 },
+          "template": { "$ref": "#/components/schemas/RepositoryTemplatePin", "description": "Copy the selected template files rather than generate a README or license. The selection and current sharing are verified again before publication." },
           "initialize_readme": { "type": "boolean", "default": false, "description": "Commit a README.md on the initial Lore branch." },
           "license": { "type": "string", "enum": ["", "MIT", "Apache-2.0", "GPL-3.0-only"], "default": "", "description": "Write the selected SPDX license to LICENSE in the initial commit. Empty omits it." }
         }
+      },
+      "RepositoryTemplatePin": {
+        "type": "object",
+        "required": ["repository_id", "native_id", "generation", "branch", "revision"],
+        "properties": {
+          "repository_id": { "type": "string", "format": "uuid" },
+          "native_id": { "type": "string", "pattern": "^[0-9a-f]{32}$" },
+          "generation": { "type": "string", "format": "uuid" },
+          "branch": { "type": "string", "pattern": "^[0-9a-f]{32}$" },
+          "revision": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+        }
+      },
+      "RepositoryTemplateSharingChange": {
+        "type": "object",
+        "required": ["enabled", "generation"],
+        "properties": {
+          "enabled": { "type": "boolean" },
+          "generation": { "oneOf": [{ "type": "string", "format": "uuid" }, { "type": "string", "enum": [""] }], "description": "Exact generation from the last read; empty when sharing is disabled." }
+        }
+      },
+      "RepositoryTemplateSharing": {
+        "allOf": [
+          { "$ref": "#/components/schemas/RepositoryTemplateSharingChange" },
+          {
+            "type": "object", "required": ["available", "read_only"],
+            "properties": {
+              "available": { "type": "boolean", "description": "Whether this source is eligible to be shared." },
+              "read_only": { "type": "boolean", "description": "Whether instance mode prevents changing the setting." }
+            }
+          }
+        ]
       },
       "RepositoryUpdate": {
         "type": "object",
@@ -3033,10 +3066,12 @@ const openAPISpecJSON = `{
           "400": { "description": "Malformed body.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
-          "409": { "description": "Repository slug already exists.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
-          "422": { "description": "Invalid repository options or unsupported license.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "409": { "description": "Repository slug or template selection conflicts with current state.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "422": { "description": "Invalid repository options, unsupported license, or template combined with separate initial files.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "413": { "description": "The selected template exceeds its byte or path limit." },
           "502": { "description": "Native initialization failed; the repository was not published.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
-          "503": { "description": "Lore integration unavailable.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+          "503": { "description": "Lore integration unavailable.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "507": { "description": "Insufficient space for native template staging." }
         }
       }
     },
@@ -3310,6 +3345,58 @@ const openAPISpecJSON = `{
           "206": { "description": "Requested byte range of the integrity-verified attachment." },
           "404": { "description": "Repository or package is not visible." },
           "503": { "description": "Package file unavailable or could not be verified." }
+        }
+      }
+    },
+    "/api/v1/repos/{repo_id}/template": {
+      "get": {
+        "tags": ["repositories"],
+        "summary": "Read the exact default revision of a shared public template",
+        "operationId": "getRepositoryTemplate",
+        "parameters": [{ "$ref": "#/components/parameters/RepoID" }],
+        "responses": {
+          "200": { "description": "Pinned source selection.", "content": { "application/json": { "schema": { "allOf": [
+            { "$ref": "#/components/schemas/RepositoryTemplatePin" },
+            { "type": "object", "required": ["owner", "slug"], "properties": { "owner": { "type": "string" }, "slug": { "type": "string" } } }
+          ] } } } },
+          "401": { "description": "Authentication required." },
+          "403": { "description": "Instance is read-only." },
+          "404": { "description": "No currently shared public template is visible to this account." },
+          "409": { "description": "Sharing changed or the default branch has no verified revision." },
+          "422": { "description": "Invalid repository ID." },
+          "429": { "description": "Native verification capacity is busy." },
+          "503": { "description": "The exact native template revision could not be verified." }
+        }
+      }
+    },
+    "/api/v1/repos/{repo_id}/template-sharing": {
+      "get": {
+        "tags": ["repositories"],
+        "summary": "Read template sharing settings",
+        "operationId": "getRepositoryTemplateSharing",
+        "parameters": [{ "$ref": "#/components/parameters/RepoID" }],
+        "responses": {
+          "200": { "description": "Current repository template sharing settings.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RepositoryTemplateSharing" } } } },
+          "401": { "description": "Authentication required." },
+          "403": { "description": "Repository administration required." },
+          "404": { "description": "Repository not found or not visible." },
+          "422": { "description": "Invalid repository ID." }
+        }
+      },
+      "put": {
+        "tags": ["repositories"],
+        "summary": "Enable or revoke explicit public template sharing",
+        "operationId": "putRepositoryTemplateSharing",
+        "parameters": [{ "$ref": "#/components/parameters/RepoID" }, { "$ref": "#/components/parameters/CSRFToken" }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RepositoryTemplateSharingChange" } } } },
+        "responses": {
+          "200": { "description": "Current repository template sharing settings.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RepositoryTemplateSharing" } } } },
+          "400": { "description": "Malformed request." },
+          "401": { "description": "Authentication required." },
+          "403": { "description": "Repository administration required or instance is read-only." },
+          "404": { "description": "Repository not found or not visible." },
+          "409": { "description": "Sharing has changed or the repository is not eligible." },
+          "422": { "description": "Invalid repository ID or sharing selection." }
         }
       }
     },
