@@ -32,6 +32,9 @@ never changes a lease or retries the merge.
 **Pipeline schedules** shows each repository's next saved occurrence and last
 scheduling result. For example, a schedule can report that a previous run is
 still pending or that the selected revision requires deployment approval.
+The **Last scheduling result** filter lists all current outcomes, including
+incompatible parallel plans and an unavailable shared runner service. Use
+**Enter an exact status code** for older results.
 It shows **No attempt yet** for an unused schedule and shows **Paused** when
 instance policy stops scheduling. This is not a measure of a runner's live
 health. Manage an individual schedule from that repository's **Pipelines** page.

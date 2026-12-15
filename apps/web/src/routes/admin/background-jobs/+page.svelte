@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { pipelineScheduleStatusLabels } from '$lib/ci/pipeline-schedule-status';
   import RunnerDispatchNotice from '$lib/ci/RunnerDispatchNotice.svelte';
   import { untrack } from 'svelte';
   import { resolve } from '$app/paths';
@@ -30,7 +31,7 @@
 
   const queueStatuses: Partial<Record<BackgroundQueue, Record<string, string>>> = {
     ci: pipelineStatuses,
-    pipeline_schedules: { not_run: "No attempt yet", queued: "Queued a run" },
+    pipeline_schedules: pipelineScheduleStatusLabels,
     revision_checks: pipelineStatuses,
     merges: {
       queued: 'Queued',
