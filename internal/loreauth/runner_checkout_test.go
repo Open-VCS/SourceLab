@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/Open-VCS/SourceLab/internal/loreserver"
+	"github.com/Open-VCS/SourceLab/internal/testfixture"
 )
 
 type runnerLeaseFixture struct {
@@ -206,11 +207,6 @@ func TestOfficialRunnerCheckoutAgainstNativeServer(t *testing.T) {
 		}
 		return l
 	}
-	port := func() uint16 {
-		l := addr()
-		defer l.Close()
-		return uint16(l.Addr().(*net.TCPAddr).Port)
-	}
 	authListener := addr()
 	authURL := "http://" + authListener.Addr().String()
 	service, err := New(Options{Issuer: authURL, PublicURL: authURL, Users: SQLUserDirectory{DB: db},
@@ -222,8 +218,9 @@ func TestOfficialRunnerCheckoutAgainstNativeServer(t *testing.T) {
 	authServer := NewHTTPServer(authListener.Addr().String(), service)
 	defer authServer.Close()
 	go func() { _ = authServer.Serve(authListener) }()
+	publicPort, healthPort := testfixture.LoreLoopbackPorts(t)
 	s, err := loreserver.New(loreserver.Config{Binary: daemon, DataRoot: t.TempDir(), BindHost: "127.0.0.1",
-		PublicPort: port(), HealthPort: port(), ExpectedVersion: loreserver.DefaultExpectedVersion, LogWriter: io.Discard,
+		PublicPort: publicPort, HealthPort: healthPort, ExpectedVersion: loreserver.DefaultExpectedVersion, LogWriter: io.Discard,
 		Auth: loreserver.AuthConfig{Issuers: []string{authURL}, Audience: []string{DefaultAudience},
 			JWKSEndpoint: authURL + "/.well-known/jwks.json", AuthURL: authURL}})
 	if err != nil {
