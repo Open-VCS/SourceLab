@@ -27,6 +27,8 @@ func TestQueuedMergeFencesCancellationAndLatePolicyChanges(t *testing.T) {
 		{"late instance required CI", "", false},
 		{"late unresolved discussion", "", false},
 		{"late Code Owner policy without evidence", "UPDATE repositories SET require_code_owner_approval=TRUE WHERE id=?", false},
+		{"late Team Code Owner policy without evidence", "UPDATE teams SET require_code_owner_approval=TRUE WHERE id=?", false},
+		{"late instance Code Owner policy without evidence", "", false},
 		{"late required CI", "INSERT INTO required_revision_checks (repository_id,status_context) VALUES (?,'ci/exact')", false},
 		{"actor suspended", "UPDATE users SET suspended=TRUE WHERE id=?", false},
 		{"draft", "UPDATE pull_requests SET draft=TRUE WHERE id=?", false},
@@ -82,9 +84,14 @@ VALUES (?,?,?,'Unresolved discussion',?,?,'README.md','head',1,1,?)`, uuid.NewSt
 					t.Fatal(err)
 				}
 			}
+			if tc.name == "late instance Code Owner policy without evidence" {
+				if _, err := config.Update(config.Snapshot().Revision, map[string]json.RawMessage{instanceconfig.RequireCodeOwnerApprovalKey: json.RawMessage("true")}); err != nil {
+					t.Fatal(err)
+				}
+			}
 			if tc.change != "" {
 				key := repo
-				if tc.name == "late teamNamespace approval floor" || tc.name == "late Team required CI" {
+				if tc.name == "late teamNamespace approval floor" || tc.name == "late Team required CI" || tc.name == "late Team Code Owner policy without evidence" {
 					key = seed.TeamNamespaceID
 				}
 				if tc.name == "actor suspended" {

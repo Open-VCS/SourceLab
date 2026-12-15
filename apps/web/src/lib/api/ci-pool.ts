@@ -28,6 +28,8 @@ const pipeline = z.object({
   retry_of: z.uuid().optional(),
   executor: runnerExecutor.optional(),
   parallel: z.boolean().optional(),
+  approval_required: z.boolean().optional(),
+  admission_hold: z.enum(['approval_required', 'missing_queue_actor', 'verification_pending']).optional(),
   cache: z.boolean().optional(),
 });
 export type ProjectRunner = z.infer<typeof runner>;
@@ -44,6 +46,7 @@ type QueueManualPipelineOptions = {
   tags?: readonly string[];
   executor?: RunnerExecutor;
   parallel?: boolean;
+  approvalPlanSHA256?: string;
   cache?: boolean;
 };
 type CancelManualPipelineOptions = { repositoryId: string; runId: string; signal?: AbortSignal };
@@ -92,17 +95,18 @@ export async function fetchManualPipelineHistory(repositoryId: string, before: s
   return { ...result, items: result.items.map((row) => assertRepository(repositoryId, row)) };
 }
 
-export async function queueManualPipeline({ repositoryId, branchId, pin, signal, tags = [], executor, parallel = false, cache = false }: QueueManualPipelineOptions) {
+export async function queueManualPipeline({ repositoryId, branchId, pin, signal, tags = [], executor, parallel = false, cache = false, approvalPlanSHA256 }: QueueManualPipelineOptions) {
   if (!isPipelinePin({ branch: branchId, pin })) throw new Error('Choose an exact Lore branch and revision.');
   const requiredTags = runnerTagsSchema.parse(tags);
   if (cache && !parallel) throw new Error('Pipeline caches require parallel jobs.');
   if (parallel && executor && executor !== 'docker') throw new Error('Parallel jobs require Docker.');
+  if (approvalPlanSHA256 && (!parallel || !revision.safeParse(approvalPlanSHA256).success)) throw new Error('Preview the deployment plan and select parallel Docker jobs.');
   const expectedExecutor = parallel ? 'docker' : executor;
   const parsed = pipeline.parse(await requestJson(pipelines(repositoryId), {
     method: 'POST', cache: 'no-store', signal, headers: mutationHeaders(),
-    body: JSON.stringify({ branch_id: branchId, revision: pin, ...(requiredTags.length ? { tags: requiredTags } : {}), ...(expectedExecutor ? { executor: expectedExecutor } : {}), ...(parallel ? { parallel: true } : {}), ...(cache ? { cache: true } : {}) }),
+    body: JSON.stringify({ branch_id: branchId, revision: pin, ...(requiredTags.length ? { tags: requiredTags } : {}), ...(expectedExecutor ? { executor: expectedExecutor } : {}), ...(parallel ? { parallel: true } : {}), ...(cache ? { cache: true } : {}), ...(approvalPlanSHA256 ? { approval_plan_sha256: approvalPlanSHA256 } : {}) }),
   }));
-  if (parsed.branch_id !== branchId || parsed.revision !== pin || parsed.executor !== expectedExecutor || Boolean(parsed.parallel) !== parallel || Boolean(parsed.cache) !== cache) throw new Error('The queued run did not match the selected revision or execution mode.');
+  if (parsed.branch_id !== branchId || parsed.revision !== pin || parsed.executor !== expectedExecutor || Boolean(parsed.parallel) !== parallel || Boolean(parsed.cache) !== cache || Boolean(parsed.approval_required) !== Boolean(approvalPlanSHA256)) throw new Error('The queued run did not match the selected revision or execution mode.');
   return assertRepository(repositoryId, parsed);
 }
 
@@ -134,19 +138,41 @@ const dagJob = z.object({
   stage: z.number().int().min(0).max(7),
   stage_name: z.string().regex(/^[a-zA-Z][a-zA-Z0-9_-]{0,31}$/).optional(),
   needs: z.array(z.string().regex(/^[a-zA-Z][a-zA-Z0-9_-]{0,31}$/)).max(15).optional(),
-  state: z.enum(['queued', 'running', 'passed', 'failed', 'skipped', 'cancelled']),
+  state: z.enum(['queued', 'awaiting_approval', 'running', 'passed', 'failed', 'skipped', 'cancelled']),
   attempts: z.number().int().min(0).max(3),
+  requires_approval: z.boolean().optional(),
+  approval: z.object({ id: z.uuid(), expires_at: epochSeconds }).optional(),
   log_available: z.boolean().optional(),
   artifact_available: z.boolean().optional(),
   live_log_available: z.boolean().optional(),
 });
 export type PipelineJobState = z.infer<typeof dagJob>;
 
-export async function fetchPipelineJobs(repo: string, runId: string, signal?: AbortSignal) {
-  const result = z.object({ id: z.uuid(), jobs: z.array(dagJob).min(1).max(16) })
+const approvalContextSchema = z.object({
+  branch_id: nativeId, revision, plan_sha256: revision, queued_by_you: z.boolean(), can_approve: z.boolean(),
+});
+export type PipelineApprovalContext = z.infer<typeof approvalContextSchema>;
+
+export async function fetchPipelineJobDetails(repo: string, runId: string, signal?: AbortSignal) {
+  const result = z.object({ id: z.uuid(), jobs: z.array(dagJob).min(1).max(16), approval_context: approvalContextSchema.optional() })
     .parse(await requestJson(`${pipelines(repo)}/${encodeURIComponent(runId)}/jobs`, { cache: 'no-store', signal }));
   if (result.id !== runId) throw new Error('Job status did not match this pipeline.');
-  return result.jobs;
+  return result;
+}
+
+// Preserve the jobs-only contract for callers who do not show approvals.
+export async function fetchPipelineJobs(repo: string, runId: string, signal?: AbortSignal) {
+  return (await fetchPipelineJobDetails(repo, runId, signal)).jobs;
+}
+
+export async function changePipelineApproval(repo: string, runId: string, job: string, context: PipelineApprovalContext,
+  revoke: string | undefined, signal: AbortSignal): Promise<void> {
+  const endpoint = `${pipelines(repo)}/${encodeURIComponent(runId)}/jobs/${encodeURIComponent(job)}/approval`;
+  const response = await requestJson(revoke ? `${endpoint}/${encodeURIComponent(revoke)}` : endpoint, {
+    method: revoke ? 'DELETE' : 'PUT', cache: 'no-store', signal, headers: mutationHeaders(),
+    body: revoke ? undefined : JSON.stringify({ branch_id: context.branch_id, revision: context.revision, plan_sha256: context.plan_sha256 }),
+  });
+  if (!revoke) z.object({ approval_id: z.uuid(), expires_at: epochSeconds }).parse(response);
 }
 
 export function pipelineJobOutputHref(repo: string, runId: string, name: string, kind: 'log' | 'artifact' | 'live-log'): string {

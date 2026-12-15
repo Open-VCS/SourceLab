@@ -58,6 +58,7 @@
                 {job.name || 'Run'} · {job.step_count} {job.step_count === 1 ? 'step' : 'steps'}
                 {#if job.cache_enabled}<span> · Cache enabled</span>{/if}
                 {#if job.needs.length}<span> · Needs {job.needs.join(', ')}</span>{/if}
+                {#if job.requires_approval}<span> · Requires deployment approval</span>{/if}
               </li>
             {/each}
           </ol>

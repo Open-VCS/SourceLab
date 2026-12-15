@@ -9,7 +9,7 @@ import (
 )
 
 func ciPoolRetryable(run cijob.PoolRun) bool {
-	return run.Finished > 0 && (run.State == "failure" || run.State == "cancelled")
+	return run.DAGRole != ciDAGApprovalRoot && run.Finished > 0 && (run.State == "failure" || run.State == "cancelled")
 }
 
 func ciPoolRetryConflict() error {

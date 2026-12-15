@@ -436,7 +436,7 @@ func (s *Server) mergePull(w http.ResponseWriter, r *http.Request) {
 		if s.mergeQueueWorker {
 			queueFence = " AND NOT EXISTS (SELECT 1 FROM web_merge_jobs w WHERE w.pull_id=pull_requests.id AND w.state IN ('queued','preparing','publishing','indeterminate','waiting_checks'))"
 		}
-		ownerSQL, ownerArgs := check.codeOwners.condition()
+		ownerSQL, ownerArgs := s.codeOwnerCondition(check.codeOwners)
 		claimArgs := append([]any{revision, pull.ID, repo.ID, pull.BaseRevision, pull.HeadRevision, pull.SourceBranchID, pull.TargetBranchID, user}, s.instanceMergePolicyArgs()...)
 		claimArgs = append(claimArgs, ownerArgs...)
 
@@ -473,7 +473,7 @@ func (s *Server) mergePull(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var allowed, discussionsPassed, revisionChecksPassed, codeOwnerPassed bool
-	ownerSQL, ownerArgs := check.codeOwners.condition()
+	ownerSQL, ownerArgs := s.codeOwnerCondition(check.codeOwners)
 	finalArgs := append([]any{user}, s.instanceMergePolicyArgs()...)
 	finalArgs = append(finalArgs, ownerArgs...)
 	finalArgs = append(finalArgs, pull.ID, repo.ID, pull.MergeRevision, pull.HeadRevision, pull.BaseRevision, pull.SourceBranchID, pull.TargetBranchID)

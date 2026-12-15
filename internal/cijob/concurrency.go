@@ -13,7 +13,12 @@ const (
 	PoolCacheDAGRootRole    = "root-v3"
 	PoolDAGAttemptRole      = "job"
 	PoolCacheDAGAttemptRole = "job-v3"
+	PoolDAGApprovalRootRole = "root-v2"
 )
+
+func IsPoolDAGRoot(role string) bool {
+	return role == PoolDAGRootRole || role == PoolDAGApprovalRootRole || role == PoolCacheDAGRootRole
+}
 
 // RepositoryConcurrency is both the policy and the admission fence. Do not
 // delete this row when clearing a limit: claims keep the same lock identity.
@@ -64,7 +69,7 @@ func RepositoryHasCapacity(tx *gorm.DB, repo string, now int64) (bool, error) {
 	type leaseID struct{ ID string }
 	var active []leaseID
 	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Model(&PoolRun{}).Select("id").
-		Where("repository_id=? AND state=? AND finished=0 AND lease_until>? AND dag_role NOT IN ?", repo, "running", now, []string{PoolDAGRootRole, PoolCacheDAGRootRole}).
+		Where("repository_id=? AND state=? AND finished=0 AND lease_until>? AND dag_role NOT IN ?", repo, "running", now, []string{PoolDAGRootRole, PoolDAGApprovalRootRole, PoolCacheDAGRootRole}).
 		Order("id").Limit(policy.MaxActive).Find(&active).Error; err != nil {
 		return false, err
 	}

@@ -61,6 +61,8 @@ func TestOfficialLoreSharedPipelineCacheTransfer(t *testing.T) {
 		req.Header.Set("Authorization", "Bearer "+worker.Token)
 		req.Header.Set("Content-Type", "application/json")
 		if cache {
+			// A combined worker advertises both independent capabilities.
+			req.Header.Set(pipeline.DAGApprovalHeader, pipeline.DAGApprovalHeaderValue)
 			req.Header.Set(pipeline.CacheClaimHeader, "1")
 			req.Header.Set(pipeline.CacheImageHeader, pipeline.CacheKeyDigest("test-image"))
 		}
@@ -96,7 +98,7 @@ func TestOfficialLoreSharedPipelineCacheTransfer(t *testing.T) {
 		bytes, _ := request(http.MethodPost, "", "", claim, true, false, 200)
 		var job map[string]string
 		if err := json.Unmarshal(bytes, &job); err != nil || job["pipeline_protocol"] != pipeline.CacheProtocol ||
-			job["cache_key_digest"] != pipeline.CacheKeyDigest("build-v1") || job["revision"] != pin {
+			job["cache_key_digest"] != pipeline.CacheKeyDigest("build-v1") || job["revision"] != pin || job["pipeline_approval"] != "" {
 			t.Fatalf("assignment did not bind the cache-enabled job: %v", err)
 		}
 		return job["id"], job["lease"]
@@ -106,6 +108,10 @@ func TestOfficialLoreSharedPipelineCacheTransfer(t *testing.T) {
 		body, _ := json.Marshal(map[string]string{"action": "finish", "id": id, "lease": lease, "result": "success"})
 		request(http.MethodPost, "", "", body, false, false, 204)
 	}
+	// Asking for two incompatible modes must not silently select either.
+	drillJSON(t, d.owner, http.MethodPost, base+"/ci-pipelines", map[string]any{
+		"branch_id": branch, "revision": pin, "parallel": true, "cache": true, "approval_plan_sha256": pipeline.CacheKeyDigest("different-plan"),
+	}, nil, 422)
 	enqueue()
 	id, lease := assigned()
 	checkout, _ := json.Marshal(map[string]string{"action": "checkout", "id": id, "lease": lease})

@@ -38,12 +38,26 @@ validate_advance() {
   fi
 }
 
+# Compare independent shallow checkouts without fetching or retaining remote
+# credentials. The prior checkout must be the event's exact commit.
+validate_checkout_advance() {
+  local checkout=$1 base=$2 requested
+  if [[ ! $base =~ ^[0-9a-f]{40}$ || $base == 0000000000000000000000000000000000000000 ]] ||
+     [[ $(git -C "$checkout" rev-parse HEAD) != "$base" ]]; then
+    printf 'The prior Stable checkout does not match the exact event revision.\n' >&2
+    return 1
+  fi
+  requested=$(read_version HEAD) || return 1
+  ( cd -- "$checkout" && validate_advance "$base" "$requested" )
+}
+
 if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
   case ${1:-} in
     read) read_version "${2:?commit required}" ;;
     check) validate_advance "${2:?base commit required}" "${3:?version required}" ;;
+    check-checkout) validate_checkout_advance "${2:?prior checkout required}" "${3:?base commit required}" ;;
     *)
-      printf 'Usage: stable-version.sh read <commit> | check <base-commit> <version>\n' >&2
+      printf 'Usage: stable-version.sh read <commit> | check <base-commit> <version> | check-checkout <prior-checkout> <base-commit>\n' >&2
       exit 2
       ;;
   esac

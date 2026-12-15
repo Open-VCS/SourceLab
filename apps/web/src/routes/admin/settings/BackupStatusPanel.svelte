@@ -11,10 +11,16 @@
 
   const outcomes: Record<BackupStatus['result'], string> = {
     never: 'No backup attempted',
-    running: 'Backup in progress',
+    running: 'No completion recorded',
     failed: 'Last attempt failed',
     verified: 'Last backup verified',
   };
+
+  const attemptOutcome = $derived(status?.result === 'running' && status.attempt_activity === 'lock_held'
+    ? 'Backup runner holds the lock'
+    : status?.result === 'running' && status.attempt_activity === 'no_runner'
+      ? 'Attempt ended without a recorded outcome'
+      : status ? outcomes[status.result] : '');
 
   const archivePresence: Record<NonNullable<BackupStatus['archive_presence']>, string> = {
     matches_record: 'Found at the configured destination. File metadata matches the verification record.',
@@ -63,7 +69,7 @@
       <div><dt>Schedule</dt><dd>{status.enabled ? 'Enabled' : 'Disabled'}</dd></div>
       <div><dt>Backup method</dt><dd>{status.mode === 'incremental' ? 'Incremental (restic)' : 'Full archive (compressed tar)'}</dd></div>
       <div><dt>Runner</dt><dd>{status.runner === 'offline_host' ? 'Host scheduler (SourceLab stopped)' : 'SourceLab (online)'}</dd></div>
-      <div><dt>Outcome</dt><dd>{outcomes[status.result]}</dd></div>
+      <div><dt>Outcome</dt><dd>{attemptOutcome}</dd></div>
       <div><dt>Next scheduled time</dt><dd>{datetime(status.next_run_at, 'Not scheduled')}</dd></div>
       <div><dt>Last attempted</dt><dd>{datetime(status.last_attempt_at, 'Never')}</dd></div>
       <div><dt>Last verified</dt><dd>{datetime(status.last_success_at, 'Never')}</dd></div>

@@ -9,10 +9,12 @@ const schema = z.object({
   branch_id: z.string(),
   revision: z.string(),
   version: z.union([z.literal(1), z.literal(2), z.literal(3)]),
+  approval_plan_sha256: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   jobs: z.array(z.object({
     name: label,
     stage: label,
     needs: z.array(name).max(15),
+    requires_approval: z.boolean().optional(),
     step_count: z.int().min(1).max(16),
     cache_enabled: z.boolean().optional(),
   })).min(1).max(16),

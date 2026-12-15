@@ -18,7 +18,12 @@ try {
       await expect(people.getByText('Code owners from the reviewed target revision.', { exact: false })).toBeVisible();
       await expect(people.getByLabel('Person', { exact: true }).locator('option')).toHaveText(['outsider']);
       await expect(requested).toHaveCount(0);
+      const assignment = page.waitForRequest((req) => req.method() === 'PUT' && new URL(req.url()).pathname.includes('/people/reviewer/'));
       await people.getByRole('button', { name: 'Save', exact: true }).click();
+      const pin = new URL((await assignment).url()).searchParams;
+      const reviewed = new URL((await response).url()).searchParams;
+      assert.equal(pin.get('base_revision'), reviewed.get('base_revision'));
+      assert.equal(pin.get('head_revision'), reviewed.get('head_revision'));
       await expect(requested).toBeVisible();
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
       await requested.click();

@@ -36,6 +36,11 @@ func samePullSettings(got, want pullSettings) bool {
 		return false
 	}
 	got.MergeDiscussionPolicy = nil
+	codeOwnerPolicy := mergeRequirementPolicy{Effective: want.RequireCodeOwnerApproval}
+	if got.CodeOwnerApprovalPolicy == nil || *got.CodeOwnerApprovalPolicy != codeOwnerPolicy {
+		return false
+	}
+	got.CodeOwnerApprovalPolicy = nil
 	if got.RequiredCheckPolicy == nil || !slices.Equal(got.RequiredCheckPolicy.Effective, want.RequiredCheckContexts) {
 		return false
 	}
@@ -56,6 +61,9 @@ func TestPullSettingsPersistenceAndPermissions(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	if _, err := db.Exec("ALTER TABLE teams DROP COLUMN require_code_owner_approval"); err != nil {
+		t.Fatal(err)
+	}
 	if err := store.Migrate(t.Context(), db); err != nil {
 		t.Fatalf("upgrade legacy repository schema: %v", err)
 	}
@@ -74,7 +82,7 @@ func TestPullSettingsPersistenceAndPermissions(t *testing.T) {
 	if got := get(repoID); !samePullSettings(got, pullSettings{PullsEnabled: true, InvalidateApprovalsOnSourceRefresh: true}) {
 		t.Fatalf("wrong defaults: %+v", got)
 	}
-	valid := pullSettings{PullsEnabled: true, RequireMergeHeadRevision: true, MinimumApprovals: 2, MergeMessageTemplate: "%{title}\nMerge %{source_branch} into %{target_branch}"}
+	valid := pullSettings{PullsEnabled: true, RequireMergeHeadRevision: true, RequireCodeOwnerApproval: true, MinimumApprovals: 2, MergeMessageTemplate: "%{title}\nMerge %{source_branch} into %{target_branch}"}
 	for _, method := range []string{http.MethodGet, http.MethodPatch} {
 		for _, visitor := range []struct {
 			user string

@@ -198,7 +198,7 @@ func ciVariableValidationError(err error) error {
 	return err
 }
 
-func (s *Server) verifyCIVariablePin(ctx context.Context, repo *repository, actor, branch, revision string) (bool, error) {
+func (s *Server) verifyProtectedCIBranchTip(ctx context.Context, repo *repository, actor, branch, revision string) (bool, error) {
 	protection, err := s.inspectCIBranchPin(ctx, repo, actor, branch, revision)
 	return protection != nil && *protection, err
 }
@@ -273,7 +273,7 @@ func (s *Server) checkoutCIVariables(ctx context.Context, db *gorm.DB, run cijob
 			default:
 				return nil, &apiError{http.StatusServiceUnavailable, "Lore verification is busy"}
 			}
-			protected, err = s.verifyCIVariablePin(ctx, repo, run.ActorID, run.Branch, run.Revision)
+			protected, err = s.verifyProtectedCIBranchTip(ctx, repo, run.ActorID, run.Branch, run.Revision)
 			if err != nil || !protected {
 				return nil, &apiError{http.StatusConflict, "the protected pipeline revision could not be verified"}
 			}

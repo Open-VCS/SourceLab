@@ -1,6 +1,7 @@
 <script lang="ts">
   import SettingsPage from './SettingsPage.svelte';
   import RepositoryIconSettings from './RepositoryIconSettings.svelte';
+  import RepositoryTemplateSettings from './RepositoryTemplateSettings.svelte';
   import GeneralSettings from './GeneralSettings.svelte';
 </script>
 
@@ -8,5 +9,6 @@
   {#snippet children(session)}
     <GeneralSettings {session} />
     <RepositoryIconSettings {session} />
+    {#if session.settings.repository.visibility === "public" && session.settings.repository.lore_remote_url}<RepositoryTemplateSettings {session} />{/if}
   {/snippet}
 </SettingsPage>

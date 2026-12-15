@@ -38,7 +38,6 @@ require (
 	github.com/tinylib/msgp v1.6.4 // indirect
 	github.com/x448/float16 v0.8.4 // indirect
 	github.com/yosida95/uritemplate/v3 v3.0.2 // indirect
-	go.yaml.in/yaml/v3 v3.0.5 // indirect
 	golang.org/x/sync v0.25.0 // indirect
 	golang.org/x/time v0.15.0 // indirect
 	google.golang.org/protobuf v1.36.12 // indirect
@@ -50,7 +49,7 @@ require (
 
 require (
 	filippo.io/edwards25519 v1.2.0
-	github.com/Open-VCS/sourcelab-runner v0.0.0-20261215080346-056dd6161625
+	github.com/Open-VCS/sourcelab-runner v0.0.0-20261215094248-79960c9ca409
 	github.com/aws/aws-sdk-go-v2 v1.49.1
 	github.com/aws/aws-sdk-go-v2/credentials v1.21.9
 	github.com/aws/aws-sdk-go-v2/service/s3 v1.117.2
@@ -74,6 +73,7 @@ require (
 	github.com/prometheus/client_golang v1.25.0
 	github.com/sourcegraph/go-diff v0.11.0
 	github.com/ulikunitz/xz v0.5.18
+	go.yaml.in/yaml/v3 v3.0.5
 	golang.org/x/crypto v0.60.0
 	golang.org/x/oauth2 v0.37.0
 	golang.org/x/sys v0.50.0

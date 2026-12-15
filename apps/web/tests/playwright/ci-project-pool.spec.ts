@@ -104,7 +104,9 @@ for (const { width, theme, cache } of [{ width: 390, theme: 'dark', cache: false
       expect(route.request().method()).toBe('GET');
       return route.fulfill({ json: { id: run.id, jobs: [
         { name: 'Build', stage: 0, stage_name: 'build', state: 'passed', attempts: 1, log_available: true, artifact_available: true },
+        { name: 'Assets', stage: 0, stage_name: 'build', state: 'passed', attempts: 1 },
         { name: 'Verify', stage: 1, stage_name: 'test', needs: ['Build'], state: 'running', attempts: 1, live_log_available: true },
+        { name: 'Package', stage: 1, stage_name: 'test', needs: ['Verify'], state: 'queued', attempts: 0 },
       ] } });
     });
     let liveLogReads = 0;
@@ -251,6 +253,16 @@ for (const { width, theme, cache } of [{ width: 390, theme: 'dark', cache: false
     await expect(jobStates.getByText('Build · Passed')).toBeVisible();
     await expect(jobStates.getByText('Verify · Running')).toBeVisible();
     await expect(jobStates.getByText('Needs Build')).toBeVisible();
+    await jobStates.getByRole('button', { name: 'View dependency graph' }).click();
+    const graph = jobStates.getByRole('region', { name: 'Job dependency graph' });
+    await expect(graph.getByText('Depends on: None')).toBeVisible();
+    await graph.getByRole('button', { name: 'Verify · Running' }).press('Enter');
+    await expect(graph.getByRole('button', { name: 'Verify · Running' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(graph.getByText('Depends on: Build, Assets')).toBeVisible();
+    await expect(graph.getByText('Required by: Package')).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    await jobStates.getByRole('button', { name: 'Hide dependency graph' }).click();
+    await expect(graph).toHaveCount(0);
     await expect(jobStates.getByRole('link', { name: 'Open log' })).toHaveAttribute('href', `/api/v1/repos/${repo.id}/ci-pipelines/${run.id}/jobs/Build/output/log`);
     await expect(jobStates.getByRole('link', { name: 'Download artifacts' })).toHaveAttribute('download', '');
 
@@ -408,6 +420,106 @@ for (const [width, state] of [[390, 'failure'], [1440, 'cancelled']] as const) {
     await expect(history.getByText('Retry of')).toBeVisible();
     await expect(retryButton).toHaveCount(1);
     expect(requests).toBe(2);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+  });
+}
+
+for (const width of [390, 1440]) {
+  test(`explains why an old pipeline cannot start at ${width}px and lets an admin cancel it`, async ({ page, context, baseURL }) => {
+    if (!baseURL) throw Error('Preview URL is required');
+    await page.setViewportSize({ width, height: 850 });
+    await routeRepository(page, true);
+    await context.addCookies([{ name: 'sourcelab_csrf', value: csrf, url: baseURL }]);
+
+    let items = [{ ...run, admission_hold: 'missing_queue_actor' }];
+    await page.route(`${api}/ci-pipeline-history`, (route) => route.fulfill({ json: { items } }));
+    await page.route(`${api}/branches`, (route) => route.fulfill({ json: [] }));
+    await page.route(`${api}/ci-pipelines/${run.id}/cancel`, (route) => {
+      expect(route.request().method()).toBe('POST');
+      expect(route.request().headers()['x-csrf-token']).toBe(csrf);
+      const cancelled = { ...run, state: 'cancelled', finished_at: run.created_at + 3 };
+      items = [];
+      return route.fulfill({ json: cancelled });
+    });
+    await page.goto(`${repoHref}/pipelines`);
+    const history = page.getByRole('region', { name: 'Pipeline history' });
+    await expect(history.getByText(/no recorded queueing administrator/)).toBeVisible();
+    await history.getByRole('button', { name: 'Cancel pipeline' }).click();
+    await history.getByRole('button', { name: 'Confirm cancellation' }).click();
+    await expect(history.getByRole('status')).toHaveText('Pipeline cancelled.');
+    await expect(history.getByText(/no recorded queueing administrator/)).toHaveCount(0);
+    await expect(history.getByRole('button', { name: 'Retry pipeline' })).toBeVisible();
+  });
+}
+
+for (const width of [390, 1440]) {
+  test(`queues only the previewed deployment plan and lets a second admin approve at ${width}px`, async ({ page, context, baseURL }) => {
+    if (!baseURL) throw Error('Preview URL is required');
+    const digest = 'e'.repeat(64);
+    const approval = { id: '00000000-0000-4000-8000-000000000061', expires_at: run.created_at + 300 };
+    let created = false;
+    let self = true;
+    let approved = false;
+    let changed = false;
+    await page.setViewportSize({ width, height: 860 });
+    await page.emulateMedia({ colorScheme: width === 390 ? 'dark' : 'light' });
+    await context.addCookies([{ name: 'sourcelab_csrf', value: csrf, url: baseURL }]);
+    await routeRepository(page, true);
+    await page.route(`${api}/branch-catalog`, (route) => route.fulfill({ json: { branches: [b], default_id: b.id, can_publish: true } }));
+    await page.route(`${api}/branches/*/tip?*`, (route) => route.fulfill({ json: { revision: b.revision, summary: 'Pinned revision', committed_at: repo.created_at } }));
+    await page.route(`${api}/ci-pipeline-plan?*`, (route) => route.fulfill({ json: {
+      branch_id: b.id, revision: b.revision, version: 2, approval_plan_sha256: digest,
+      jobs: [{ name: 'Deploy', stage: 'deploy', needs: [], step_count: 1, requires_approval: true }],
+    } }));
+    const queued = { ...run, parallel: true, approval_required: true, executor: 'docker' };
+    await page.route(`${api}/ci-pipeline-history`, (route) => route.fulfill({ json: { items: created ? [queued] : [] } }));
+    await page.route(`${api}/ci-pipelines`, (route) => {
+      expect(route.request().postDataJSON()).toEqual({
+        branch_id: b.id, revision: b.revision, parallel: true, executor: 'docker', approval_plan_sha256: digest,
+      });
+      created = true;
+      return route.fulfill({ status: 201, json: queued });
+    });
+    await page.route(`${api}/ci-pipelines/${run.id}/jobs`, (route) => route.fulfill({ json: {
+      id: run.id,
+      approval_context: { branch_id: b.id, revision: b.revision, plan_sha256: digest, queued_by_you: self, can_approve: !self },
+      jobs: [{ name: 'Deploy', stage: 0, stage_name: 'deploy', requires_approval: true, attempts: 0,
+        state: approved ? 'queued' : 'awaiting_approval', ...(approved ? { approval } : {}) }],
+    } }));
+    await page.route(`${api}/ci-pipelines/${run.id}/jobs/Deploy/approval**`, (route) => {
+      const req = route.request();
+      expect(req.headers()['x-csrf-token']).toBe(csrf);
+      if (req.method() === 'DELETE') {
+        expect(new URL(req.url()).pathname).toContain(`/Deploy/approval/${approval.id}`);
+        approved = false;
+        return route.fulfill({ status: 204 });
+      }
+      expect(req.method()).toBe('PUT');
+      expect(req.postDataJSON()).toEqual({ branch_id: b.id, revision: b.revision, plan_sha256: digest });
+      if (!changed) {
+        changed = true;
+        return route.fulfill({ status: 409, json: { error: 'approval requires the current protected Lore branch revision' } });
+      }
+      approved = true;
+      return route.fulfill({ status: 201, json: { approval_id: approval.id, expires_at: approval.expires_at } });
+    });
+    await page.goto(`${repoHref}/pipelines`);
+    await page.getByRole('button', { name: 'Preview pipeline plan' }).click();
+    await expect(page.getByText('Requires deployment approval', { exact: false })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Run pipeline', exact: true })).toBeDisabled();
+    await page.getByRole('checkbox', { name: 'Run jobs in parallel' }).check();
+    await page.getByRole('button', { name: 'Run pipeline', exact: true }).click();
+    await page.getByRole('button', { name: 'View jobs' }).click();
+    await expect(page.getByText('Another repository administrator must approve this job.')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Approve Deploy' })).toHaveCount(0);
+    self = false;
+    await page.getByRole('button', { name: 'Refresh job status' }).click();
+    await page.getByRole('button', { name: 'Approve Deploy' }).click();
+    await expect(page.getByRole('alert')).toContainText('approval requires the current protected Lore branch revision');
+    await page.getByRole('button', { name: 'Approve Deploy' }).click();
+    await expect(page.getByText('Approved until', { exact: false })).toBeVisible();
+    await page.getByRole('button', { name: 'Revoke approval for Deploy' }).click();
+    await expect(page.getByText('Deploy · Awaiting approval')).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
   });
 }

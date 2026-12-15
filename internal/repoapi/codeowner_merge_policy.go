@@ -7,7 +7,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
 	"github.com/Open-VCS/SourceLab/internal/mergejob"
+	"github.com/Open-VCS/SourceLab/internal/mergepolicy"
 	"github.com/Open-VCS/SourceLab/internal/repositoryacl"
 )
 
@@ -16,19 +18,19 @@ type codeOwnerEvidence struct {
 	groups   [][]string
 }
 
-const mergeCodeOwnerRequired = `EXISTS (SELECT 1 FROM repositories co WHERE co.id=pull_requests.repository_id AND co.require_code_owner_approval=TRUE)`
+var mergeCodeOwnerRequired = mergepolicy.CodeOwnerRequiredSQL("pull_requests.repository_id")
 
 // The caller reads immutable evidence outside the DB transaction. A live rule
 // enabled after native preflight still blocks unless evidence was verified.
-func (e codeOwnerEvidence) condition() (string, []any) {
+func (s *Server) codeOwnerCondition(e codeOwnerEvidence) (string, []any) {
 	if !e.verified {
-		return "NOT " + mergeCodeOwnerRequired, nil
+		return "NOT " + mergeCodeOwnerRequired, []any{instanceconfig.RequireCodeOwnerApproval(s.configuration)}
 	}
 	if len(e.groups) == 0 {
 		return "1=1", nil
 	}
 	predicates := make([]string, 0, len(e.groups))
-	args := make([]any, 0, len(e.groups))
+	args := append(make([]any, 0, len(e.groups)+1), instanceconfig.RequireCodeOwnerApproval(s.configuration))
 	for _, names := range e.groups {
 		predicates = append(predicates, "EXISTS (SELECT 1 "+mergeRelevantReviews+` AND d.verdict='approve'
    AND d.head_revision=pull_requests.head_revision AND LOWER(reviewer.username) IN ?)`)
@@ -84,7 +86,8 @@ func (s *Server) inspectQueuedCodeOwners(ctx context.Context, j mergejob.Job, pu
 func (s *Server) inspectCodeOwners(ctx context.Context, repoID string, pull mergePullRecord, load func() ([][]string, bool, error)) (codeOwnerEvidence, mergeChecklistItem) {
 
 	var required bool
-	err := s.orm.WithContext(ctx).Table("repositories").Select("require_code_owner_approval").Where("id=?", repoID).Row().Scan(&required)
+	err := s.orm.WithContext(ctx).Raw("SELECT "+mergepolicy.CodeOwnerRequiredSQL("r.id")+" FROM repositories r WHERE r.id=?",
+		instanceconfig.RequireCodeOwnerApproval(s.configuration), repoID).Row().Scan(&required)
 	if err != nil {
 		return codeOwnerEvidence{}, mergeCheck("code_owner_approval", checkUnavailable, "Code Owner policy could not be read.")
 	}

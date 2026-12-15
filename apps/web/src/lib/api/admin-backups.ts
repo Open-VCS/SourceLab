@@ -13,6 +13,7 @@ const backupStatusSchema = z.object({
   last_success_at: z.string().nullish(),
   archive: z.string().nullish(),
   archive_presence: z.enum(['matches_record', 'missing', 'changed', 'unavailable', 'not_checked']).optional(),
+  attempt_activity: z.enum(['lock_held', 'no_runner', 'unknown']).optional(),
   next_run_at: z.string().nullish(),
 });
 

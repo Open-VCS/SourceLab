@@ -206,3 +206,28 @@ for (const [source, status, width] of [['resource poll', 403, 1440], ['manual re
     await expect(page.getByRole('alert')).toHaveCount(0);
   });
 }
+
+test('a newer but already delayed sample does not disguise a stalled sampler', async ({ page }) => {
+  const current = '2026-12-11T17:04:00Z';
+  let reads = 0;
+  await page.clock.install();
+  await mockAdmin(page);
+  await page.route('**/api/v1/admin/stats', (route) => route.fulfill({ json: statistics(current) }));
+  await page.route('**/api/v1/admin/stats/resources', (route) => {
+    reads += 1;
+    return route.fulfill({ json: reads === 1 ? {
+      resource_usage: resource(20, '2026-12-11T17:04:05Z'), observed_at: '2026-12-11T17:04:35Z',
+    } : {
+      resource_usage: resource(30, '2026-12-11T17:04:38Z'), observed_at: '2026-12-11T17:04:40Z',
+    } });
+  });
+  await page.goto('/admin/stats');
+  const resources = page.getByRole('region', { name: 'Server resources' });
+  await expect(resources.getByText('10%', { exact: true })).toBeVisible();
+  await page.clock.runFor(5000);
+  await expect(resources.getByText('20%', { exact: true })).toBeVisible();
+  await expect(resources.getByText('Resource readings are delayed.')).toBeVisible();
+  await page.clock.runFor(5000);
+  await expect(resources.getByText('30%', { exact: true })).toBeVisible();
+  await expect(resources.getByText('Resource readings are delayed.')).toHaveCount(0);
+});

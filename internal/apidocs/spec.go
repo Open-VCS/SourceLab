@@ -505,6 +505,7 @@ const openAPISpecJSON = `{
           "website": { "type": "string", "maxLength": 2048, "description": "Optional HTTP(S) website, or the empty string." },
           "topics": { "type": "array", "maxItems": 20, "items": { "type": "string", "maxLength": 30 } },
           "visibility": { "type": "string", "enum": ["public", "private"] },
+          "template_available": { "type": "boolean", "description": "True when this active public Lore repository is explicitly shared as a template." },
           "archived": { "type": "boolean" },
           "issues_enabled": { "type": "boolean" },
           "pulls_enabled": { "type": "boolean" },
@@ -522,9 +523,41 @@ const openAPISpecJSON = `{
           "slug": { "type": "string", "minLength": 1, "maxLength": 255 },
           "visibility": { "type": "string", "enum": ["public", "private"], "description": "Defaults to the instance's default_repository_visibility when omitted. Creating a public repository may require instance administrator access." },
           "description": { "type": "string", "maxLength": 350 },
+          "template": { "$ref": "#/components/schemas/RepositoryTemplatePin", "description": "Copy the selected template files rather than generate a README or license. The selection and current sharing are verified again before publication." },
           "initialize_readme": { "type": "boolean", "default": false, "description": "Commit a README.md on the initial Lore branch." },
           "license": { "type": "string", "enum": ["", "MIT", "Apache-2.0", "GPL-3.0-only"], "default": "", "description": "Write the selected SPDX license to LICENSE in the initial commit. Empty omits it." }
         }
+      },
+      "RepositoryTemplatePin": {
+        "type": "object",
+        "required": ["repository_id", "native_id", "generation", "branch", "revision"],
+        "properties": {
+          "repository_id": { "type": "string", "format": "uuid" },
+          "native_id": { "type": "string", "pattern": "^[0-9a-f]{32}$" },
+          "generation": { "type": "string", "format": "uuid" },
+          "branch": { "type": "string", "pattern": "^[0-9a-f]{32}$" },
+          "revision": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+        }
+      },
+      "RepositoryTemplateSharingChange": {
+        "type": "object",
+        "required": ["enabled", "generation"],
+        "properties": {
+          "enabled": { "type": "boolean" },
+          "generation": { "oneOf": [{ "type": "string", "format": "uuid" }, { "type": "string", "enum": [""] }], "description": "Exact generation from the last read; empty when sharing is disabled." }
+        }
+      },
+      "RepositoryTemplateSharing": {
+        "allOf": [
+          { "$ref": "#/components/schemas/RepositoryTemplateSharingChange" },
+          {
+            "type": "object", "required": ["available", "read_only"],
+            "properties": {
+              "available": { "type": "boolean", "description": "Whether this source is eligible to be shared." },
+              "read_only": { "type": "boolean", "description": "Whether instance mode prevents changing the setting." }
+            }
+          }
+        ]
       },
       "RepositoryUpdate": {
         "type": "object",
@@ -642,11 +675,12 @@ const openAPISpecJSON = `{
       },
       "RepositoryPullSettings": {
         "type": "object",
-        "required": ["pulls_enabled", "minimum_approvals", "invalidate_approvals_on_source_refresh", "merge_message_template", "required_check_contexts", "required_check_policy", "require_merge_head_revision", "merge_head_revision_policy", "require_resolved_merge_threads", "merge_discussion_policy"],
+        "required": ["pulls_enabled", "minimum_approvals", "invalidate_approvals_on_source_refresh", "merge_message_template", "required_check_contexts", "required_check_policy", "require_merge_head_revision", "merge_head_revision_policy", "require_resolved_merge_threads", "merge_discussion_policy", "require_code_owner_approval", "code_owner_approval_policy"],
         "additionalProperties": false,
         "properties": {
           "invalidate_approvals_on_source_refresh": { "type": "boolean", "default": true },
-          "require_code_owner_approval": { "type": "boolean", "description": "Require approvals from each applicable pinned CODEOWNERS rule." },
+          "require_code_owner_approval": { "type": "boolean", "description": "Require approvals from each applicable pinned CODEOWNERS rule; false inherits the parent scopes." },
+          "code_owner_approval_policy": { "type": "object", "required": ["instance", "team", "effective"], "properties": { "instance": {"type":"boolean"}, "team": {"type":"boolean"}, "effective": {"type":"boolean"} } },
           "require_merge_head_revision": { "type": "boolean", "default": false, "description": "Repository requirement; false inherits the parent scopes." },
           "approval_policy": { "type": "object", "required": ["instance", "team", "effective"], "properties": { "instance": {"type":"integer"}, "team": {"type":"integer"}, "effective": {"type":"integer"} } },
           "require_resolved_merge_threads": { "type": "boolean", "default": false, "description": "Repository requirement; false inherits the parent scopes." },
@@ -1283,7 +1317,8 @@ const openAPISpecJSON = `{
           "scope": { "type": "string", "enum": ["database", "full"] },
           "mode": { "type": "string", "enum": ["full", "incremental"] },
           "runner": { "type": "string", "enum": ["online", "offline_host"] },
-          "result": { "type": "string", "enum": ["never", "running", "failed", "verified"] },
+          "result": { "type": "string", "enum": ["never", "running", "failed", "verified"], "description": "Last journaled outcome. Running means an attempt started and has not recorded completion." },
+          "attempt_activity": { "type": "string", "enum": ["lock_held", "no_runner", "unknown"], "description": "Runner lock observation for an unfinished attempt. It does not verify worker health, backup bytes or recoverability." },
           "message": { "type": "string" },
           "archive": { "type": "string", "description": "Last verified archive basename or restic snapshot ID." },
           "last_attempt_at": { "type": "string", "format": "date-time", "nullable": true },
@@ -3033,10 +3068,12 @@ const openAPISpecJSON = `{
           "400": { "description": "Malformed body.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
-          "409": { "description": "Repository slug already exists.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
-          "422": { "description": "Invalid repository options or unsupported license.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "409": { "description": "Repository slug or template selection conflicts with current state.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "422": { "description": "Invalid repository options, unsupported license, or template combined with separate initial files.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "413": { "description": "The selected template exceeds its byte or path limit." },
           "502": { "description": "Native initialization failed; the repository was not published.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
-          "503": { "description": "Lore integration unavailable.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+          "503": { "description": "Lore integration unavailable.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "507": { "description": "Insufficient space for native template staging." }
         }
       }
     },
@@ -3310,6 +3347,58 @@ const openAPISpecJSON = `{
           "206": { "description": "Requested byte range of the integrity-verified attachment." },
           "404": { "description": "Repository or package is not visible." },
           "503": { "description": "Package file unavailable or could not be verified." }
+        }
+      }
+    },
+    "/api/v1/repos/{repo_id}/template": {
+      "get": {
+        "tags": ["repositories"],
+        "summary": "Read the exact default revision of a shared public template",
+        "operationId": "getRepositoryTemplate",
+        "parameters": [{ "$ref": "#/components/parameters/RepoID" }],
+        "responses": {
+          "200": { "description": "Pinned source selection.", "content": { "application/json": { "schema": { "allOf": [
+            { "$ref": "#/components/schemas/RepositoryTemplatePin" },
+            { "type": "object", "required": ["owner", "slug"], "properties": { "owner": { "type": "string" }, "slug": { "type": "string" } } }
+          ] } } } },
+          "401": { "description": "Authentication required." },
+          "403": { "description": "Instance is read-only." },
+          "404": { "description": "No currently shared public template is visible to this account." },
+          "409": { "description": "Sharing changed or the default branch has no verified revision." },
+          "422": { "description": "Invalid repository ID." },
+          "429": { "description": "Native verification capacity is busy." },
+          "503": { "description": "The exact native template revision could not be verified." }
+        }
+      }
+    },
+    "/api/v1/repos/{repo_id}/template-sharing": {
+      "get": {
+        "tags": ["repositories"],
+        "summary": "Read template sharing settings",
+        "operationId": "getRepositoryTemplateSharing",
+        "parameters": [{ "$ref": "#/components/parameters/RepoID" }],
+        "responses": {
+          "200": { "description": "Current repository template sharing settings.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RepositoryTemplateSharing" } } } },
+          "401": { "description": "Authentication required." },
+          "403": { "description": "Repository administration required." },
+          "404": { "description": "Repository not found or not visible." },
+          "422": { "description": "Invalid repository ID." }
+        }
+      },
+      "put": {
+        "tags": ["repositories"],
+        "summary": "Enable or revoke explicit public template sharing",
+        "operationId": "putRepositoryTemplateSharing",
+        "parameters": [{ "$ref": "#/components/parameters/RepoID" }, { "$ref": "#/components/parameters/CSRFToken" }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RepositoryTemplateSharingChange" } } } },
+        "responses": {
+          "200": { "description": "Current repository template sharing settings.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RepositoryTemplateSharing" } } } },
+          "400": { "description": "Malformed request." },
+          "401": { "description": "Authentication required." },
+          "403": { "description": "Repository administration required or instance is read-only." },
+          "404": { "description": "Repository not found or not visible." },
+          "409": { "description": "Sharing has changed or the repository is not eligible." },
+          "422": { "description": "Invalid repository ID or sharing selection." }
         }
       }
     },
@@ -4566,7 +4655,7 @@ const openAPISpecJSON = `{
         "operationId": "getAdminBackgroundJobs",
         "parameters": [{"name": "queue", "in": "query", "required": true, "schema": {"type": "string", "enum": ["ci", "revision_checks", "merges", "mirrors", "webhooks"]}}, {"name": "q", "in": "query", "schema": {"type": "string", "maxLength": 255}, "description": "Substring in repository slug or an exact job, repository, or runner ID."}, {"name": "state", "in": "query", "schema": {"type": "string", "maxLength": 48}, "description": "Exact displayed status code. Expired pipeline, revision-check and webhook attempts are listed as queued; active mirrors are listed as running."}, {"name": "after", "in": "query", "schema": {"type": "string", "maxLength": 256}, "description": "Opaque next_after cursor from the previous page. Keep queue and filters unchanged."}],
         "responses": {
-          "200": {"description": "Queue snapshot.", "content": {"application/json": {"schema": {"type": "object", "required": ["jobs", "sampled_at", "has_more"], "properties": {"jobs": {"type": "array", "maxItems": 25, "items": {"type": "object", "required": ["id", "repository_id", "repository", "runner_id", "state", "time_unix"], "properties": {"id": {"type": "string"}, "repository_id": {"type": "string"}, "repository": {"type": "string"}, "runner_id": {"type": "string"}, "state": {"type": "string"}, "time_unix": {"type": "integer", "format": "int64", "description": "UTC Unix seconds at request/creation; next due time for mirrors."}}}}, "sampled_at": {"type": "string", "format": "date-time"}, "has_more": {"type": "boolean"}, "scheduling_paused": {"type": "boolean", "description": "Present and true when instance policy pauses new mirror runs or new runner assignments in the CI and revision-check queues."}, "next_after": {"type": ["string", "null"]}}}}}},
+          "200": {"description": "Queue snapshot.", "content": {"application/json": {"schema": {"type": "object", "required": ["jobs", "sampled_at", "has_more"], "properties": {"jobs": {"type": "array", "maxItems": 25, "items": {"type": "object", "required": ["id", "repository_id", "repository", "runner_id", "state", "time_unix"], "properties": {"id": {"type": "string"}, "repository_id": {"type": "string"}, "repository": {"type": "string"}, "runner_id": {"type": "string"}, "state": {"type": "string"}, "time_unix": {"type": "integer", "format": "int64", "description": "UTC Unix seconds at request/creation; next due time for mirrors."}}}}, "sampled_at": {"type": "string", "format": "date-time"}, "has_more": {"type": "boolean"}, "instance_read_only": {"type": "boolean", "description": "Present and true when the running instance is read-only and does not process these queues. Saved restart-pending changes are not reflected."}, "scheduling_paused": {"type": "boolean", "description": "Present and true when instance policy pauses new mirror runs or new runner assignments in the CI and revision-check queues."}, "next_after": {"type": ["string", "null"]}}}}}},
           "400": {"description": "Missing or unsupported queue, invalid filters or cursor."},
           "401": {"description": "Authentication required."},
           "403": {"description": "Administrator access required."}
@@ -4713,7 +4802,7 @@ const openAPISpecJSON = `{
         "description": "Returns the latest in-memory sample without collecting repository statistics or contacting Lore. Only instance administrators can read it.",
         "operationId": "getAdminResourceStats",
         "responses": {
-          "200": { "description": "Latest resource sample or null when no sampler is configured. Not cached by the client.", "content": { "application/json": { "schema": { "type": "object", "required": ["resource_usage"], "properties": { "resource_usage": { "$ref": "#/components/schemas/AdminResourceUsage" } } } } } },
+          "200": { "description": "Latest resource sample or null when no sampler is configured. Not cached by the client.", "content": { "application/json": { "schema": { "type": "object", "required": ["resource_usage", "observed_at"], "properties": { "resource_usage": { "$ref": "#/components/schemas/AdminResourceUsage" }, "observed_at": { "type": "string", "format": "date-time", "description": "Server clock when the resource sample was read." } } } } } },
           "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "403": { "description": "Administrator access required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
         }
@@ -4832,7 +4921,7 @@ const openAPISpecJSON = `{
       "get": {"tags": ["work"],"summary": "Find eligible repository participants for assignment and review","operationId": "findWorkPullPeople","responses": {"200": {"description": "Find eligible repository participants for assignment and review","content": {"application/json": {"schema": {"type": "object","required": ["users"],"properties": {"users": {"type": "array","items": {"type": "object","required": ["id","username"],"properties": {"id": {"type": "string"},"username": {"type": "string"}}}}}}}}},"400": {"description": "Invalid request.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},"401": {"description": "Authentication required.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},"403": {"description": "Forbidden.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},"404": {"description": "Resource not found.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},"422": {"description": "Invalid options.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}},"parameters": [{"name": "id","in": "path","required": true,"schema": {"type": "string"}},{"name": "q","in": "query","schema": {"type": "string"}}]}
     },
     "/api/v1/user/work/pulls/{id}/people/{kind}/{userID}": {
-      "put": {"tags": ["work"],"summary": "Add a pull request assignee or reviewer","operationId": "addWorkPullPerson","responses": {"204": {"description": "No content."},"400": {"description": "Invalid request.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},"401": {"description": "Authentication required.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},"403": {"description": "Forbidden.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},"404": {"description": "Resource not found.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},"422": {"description": "Invalid options.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}},"parameters": [{"name": "id","in": "path","required": true,"schema": {"type": "string"}},{"name": "kind","in": "path","required": true,"schema": {"type": "string"}},{"name": "userID","in": "path","required": true,"schema": {"type": "string"}},{"$ref": "#/components/parameters/CSRFToken"}]},
+      "put": {"tags": ["work"],"summary": "Add a pull request assignee or reviewer","operationId": "addWorkPullPerson","responses": {"204": {"description": "No content."},"400": {"description": "Invalid request.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},"401": {"description": "Authentication required.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},"403": {"description": "Forbidden.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},"404": {"description": "Resource not found.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},"422": {"description": "Invalid options.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},"409": {"description": "The comparison changed or the pull request is no longer open."}},"parameters": [{"name": "id","in": "path","required": true,"schema": {"type": "string"}},{"name": "kind","in": "path","required": true,"schema": {"type": "string"}},{"name": "userID","in": "path","required": true,"schema": {"type": "string"}},{"$ref": "#/components/parameters/CSRFToken"},{"name": "base_revision","in": "query","description": "Optional exact comparison pin. Both revision parameters must be supplied together.","schema": {"type": "string","pattern": "^[0-9a-fA-F]{64}$"}},{"name": "head_revision","in": "query","description": "Optional exact comparison pin. Both revision parameters must be supplied together.","schema": {"type": "string","pattern": "^[0-9a-fA-F]{64}$"}}]},
       "delete": {"tags": ["work"],"summary": "Remove a pull request assignee or reviewer","operationId": "removeWorkPullPerson","responses": {"204": {"description": "No content."},"400": {"description": "Invalid request.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},"401": {"description": "Authentication required.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},"403": {"description": "Forbidden.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},"404": {"description": "Resource not found.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},"422": {"description": "Invalid options.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}},"parameters": [{"name": "id","in": "path","required": true,"schema": {"type": "string"}},{"name": "kind","in": "path","required": true,"schema": {"type": "string"}},{"name": "userID","in": "path","required": true,"schema": {"type": "string"}},{"$ref": "#/components/parameters/CSRFToken"}]}
     },
     "/api/v1/user/work/pulls/{id}/discussion": {
@@ -4953,6 +5042,11 @@ const openAPISpecJSON = `{
         }
       }
     },
+    "/api/v1/repos/{repo_id}/ci-pipeline-plan": {"parameters": [{"$ref": "#/components/parameters/RepoID"}],"get": {"tags": ["repositories"],"operationId": "previewCIPipelinePlan","summary": "Preview the pinned CI pipeline","description": "Returns safe job, dependency and stage metadata without commands, credentials or queue side effects.","parameters": [{"name": "branch","in": "query","required": true,"schema": {"type": "string","pattern": "^[0-9a-f]{32}$"}},{"name": "revision","in": "query","required": true,"schema": {"type": "string","pattern": "^[0-9a-f]{64}$"}}],"responses": {"200": {"description": "Validated plan.","content": {"application/json": {"schema": {"type": "object","required": ["branch_id","revision","version","jobs"],"properties": {"branch_id": {"type": "string","pattern": "^[0-9a-f]{32}$"},"revision": {"type": "string","pattern": "^[0-9a-f]{64}$"},"version": {"type": "integer","enum": [1,2]},"approval_plan_sha256": {"type": "string","pattern": "^[0-9a-f]{64}$"},"jobs": {"type": "array","maxItems": 16,"items": {"type": "object"}}}}}}},"422": {"description": "Invalid branch, revision or pipeline definition."},"401": {"description": "Sign-in required."},"403": {"description": "Repository administration permission and, when applicable, CSRF proof required."},"404": {"description": "Repository, plan or job not found."}}}},
+    "/api/v1/repos/{repo_id}/ci-pipelines": {"parameters": [{"$ref": "#/components/parameters/RepoID"}],"post": {"tags": ["repositories"],"operationId": "queueCIManualPipeline","summary": "Queue a pinned manual pipeline","description": "For a deployment approval graph supply its previewed approval_plan_sha256 with parallel true. This requires the current protected native revision, a compatible repository Docker runner and no managed CI/CD variables.","parameters": [{"$ref": "#/components/parameters/CSRFToken"}],"requestBody": {"required": true,"content": {"application/json": {"schema": {"type": "object","required": ["branch_id","revision"],"properties": {"branch_id": {"type": "string","pattern": "^[0-9a-f]{32}$"},"revision": {"type": "string","pattern": "^[0-9a-f]{64}$"},"approval_plan_sha256": {"type": "string","pattern": "^[0-9a-f]{64}$"},"parallel": {"type": "boolean"},"executor": {"type": "string","enum": ["docker","kubernetes"]},"tags": {"type": "array","items": {"type": "string"}}}}}}},"responses": {"201": {"description": "Durable run queued. Approval-aware jobs wait for a distinct administrator."},"409": {"description": "The selected deployment plan, current protection or repository policy does not allow this run."},"422": {"description": "Invalid pipeline arguments or unsupported execution mode."},"401": {"description": "Sign-in required."},"403": {"description": "Repository administration permission and, when applicable, CSRF proof required."},"404": {"description": "Repository, plan or job not found."}}},"get": {"tags": ["repositories"],"operationId": "listCIManualPipelines","summary": "List recent repository CI runs","description": "Returns at most 30 recent pipeline roots. Repository administration is required.","responses": {"200": {"description": "Recent run summaries."},"401": {"description": "Sign-in required."},"403": {"description": "Repository administrator required."}}}},
+    "/api/v1/repos/{repo_id}/ci-pipelines/{run_id}/jobs": {"parameters": [{"$ref": "#/components/parameters/RepoID"},{"name": "run_id","in": "path","required": true,"schema": {"type": "string","format": "uuid"}}],"get": {"tags": ["repositories"],"operationId": "listCIManualPipelineJobs","summary": "Inspect exact pipeline jobs","description": "Repository administrators can see current job state, preview pins and an active approval receipt. Worker credentials, commands and actor identities are not returned.","responses": {"200": {"description": "Named jobs and optional approval context for an approval-aware run."},"401": {"description": "Sign-in required."},"403": {"description": "Repository administration permission and, when applicable, CSRF proof required."},"404": {"description": "Repository, plan or job not found."}}}},
+    "/api/v1/repos/{repo_id}/ci-pipelines/{run_id}/jobs/{job_name}/approval": {"parameters": [{"$ref": "#/components/parameters/RepoID"},{"name": "run_id","in": "path","required": true,"schema": {"type": "string","format": "uuid"}},{"name": "job_name","in": "path","required": true,"schema": {"type": "string","pattern": "^[A-Za-z][A-Za-z0-9_-]{0,31}$"}}],"put": {"tags": ["repositories"],"operationId": "approveCIManualPipelineJob","summary": "Approve a deployment job for five minutes","description": "A different current repository administrator must approve. The branch, revision and digest must match the displayed protected plan exactly.","parameters": [{"$ref": "#/components/parameters/CSRFToken"}],"requestBody": {"required": true,"content": {"application/json": {"schema": {"type": "object","required": ["branch_id","revision","plan_sha256"],"properties": {"branch_id": {"type": "string","pattern": "^[0-9a-f]{32}$"},"revision": {"type": "string","pattern": "^[0-9a-f]{64}$"},"plan_sha256": {"type": "string","pattern": "^[0-9a-f]{64}$"}}}}}},"responses": {"201": {"description": "One attempt approved.","content": {"application/json": {"schema": {"type": "object","required": ["approval_id","expires_at"],"properties": {"approval_id": {"type": "string","format": "uuid"},"expires_at": {"type": "integer","format": "int64","description": "UTC Unix seconds."}}}}}},"409": {"description": "Self-approval, stale plan, already-approved job or unavailable approval."},"401": {"description": "Sign-in required."},"403": {"description": "Repository administration permission and, when applicable, CSRF proof required."},"404": {"description": "Repository, plan or job not found."}}}},
+    "/api/v1/repos/{repo_id}/ci-pipelines/{run_id}/jobs/{job_name}/approval/{approval_id}": {"parameters": [{"$ref": "#/components/parameters/RepoID"},{"name": "run_id","in": "path","required": true,"schema": {"type": "string","format": "uuid"}},{"name": "job_name","in": "path","required": true,"schema": {"type": "string","pattern": "^[A-Za-z][A-Za-z0-9_-]{0,31}$"}},{"name": "approval_id","in": "path","required": true,"schema": {"type": "string","format": "uuid"}}],"delete": {"tags": ["repositories"],"operationId": "revokeCIManualPipelineJobApproval","summary": "Revoke the displayed deployment approval","description": "Only the exact decision is revoked. An admitted external action cannot be recalled.","parameters": [{"$ref": "#/components/parameters/CSRFToken"}],"responses": {"204": {"description": "The decision and its active lease, if any, were revoked."},"409": {"description": "The decision is stale or the job is terminal."},"401": {"description": "Sign-in required."},"403": {"description": "Repository administration permission and, when applicable, CSRF proof required."},"404": {"description": "Repository, plan or job not found."}}}},
     "/api/v1/repos/{repo_id}/ci-variables": {
       "parameters": [{"name": "repo_id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}],
       "get": {

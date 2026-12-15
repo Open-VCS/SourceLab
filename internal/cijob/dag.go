@@ -45,20 +45,22 @@ func (DAGRun) TableName() string { return "ci_pipeline_dag_runs" }
 
 // DAGJobSpec is scheduling metadata for a job in a validated immutable plan.
 type DAGJobSpec struct {
-	Name           string   `json:"name"`
-	Stage          int      `json:"stage"`
-	StageName      string   `json:"stage_name,omitempty"`
-	Needs          []string `json:"needs,omitempty"`
-	CacheKeyDigest string   `json:"cache_key_digest,omitempty"`
+	Name             string   `json:"name"`
+	Stage            int      `json:"stage"`
+	StageName        string   `json:"stage_name,omitempty"`
+	Needs            []string `json:"needs,omitempty"`
+	RequiresApproval bool     `json:"requires_approval,omitempty"`
+	CacheKeyDigest   string   `json:"cache_key_digest,omitempty"`
 }
 
 type dagJob struct {
 	DAGJobSpec
-	State    string `json:"state"`
-	Worker   string `json:"worker,omitempty"`
-	Lease    string `json:"lease,omitempty"`
-	Until    int64  `json:"until,omitempty"`
-	Attempts int    `json:"attempts,omitempty"`
+	State    string       `json:"state"`
+	Worker   string       `json:"worker,omitempty"`
+	Lease    string       `json:"lease,omitempty"`
+	Until    int64        `json:"until,omitempty"`
+	Attempts int          `json:"attempts,omitempty"`
+	Approval *dagApproval `json:"approval,omitempty"`
 }
 
 // DAGAssignment binds one job and one attempt to the pipeline's source pin.
@@ -70,6 +72,7 @@ type DAGAssignment struct {
 	Branch         string
 	Revision       string
 	PlanSHA256     string
+	ApprovalID     string
 	CacheKeyDigest string
 }
 
@@ -144,11 +147,24 @@ func allDAGNeeds(names []string, ready func(string) bool) bool {
 // the worker against the exact repository and pipeline pin. A conflicting
 // update returns ErrDAGChanged; callers may poll again with fresh authority.
 func ClaimDAGJob(ctx context.Context, db *gorm.DB, repository, runID, worker string, now, until int64) (DAGAssignment, error) {
+	return claimDAGJob(ctx, db, repository, runID, worker, now, until, false)
+}
+
+// ClaimApprovedDAGJob is for a worker that negotiated the approval-aware
+// protocol. It must not be called from a legacy scheduler entry point.
+func ClaimApprovedDAGJob(ctx context.Context, db *gorm.DB, repository, runID, worker string, now, until int64) (DAGAssignment, error) {
+	return claimDAGJob(ctx, db, repository, runID, worker, now, until, true)
+}
+
+func claimDAGJob(ctx context.Context, db *gorm.DB, repository, runID, worker string, now, until int64, gated bool) (DAGAssignment, error) {
 	if worker == "" || len(worker) > 36 || until <= now {
 		return DAGAssignment{}, ErrDAGLease
 	}
 	var result DAGAssignment
 	err := updateDAG(ctx, db, repository, runID, func(run DAGRun, jobs []dagJob) (bool, error) {
+		if slices.ContainsFunc(jobs, func(job dagJob) bool { return job.RequiresApproval }) != gated {
+			return false, nil
+		}
 		changed := false
 		active := false
 		for i := range jobs {
@@ -160,10 +176,7 @@ func ClaimDAGJob(ctx context.Context, db *gorm.DB, repository, runID, worker str
 				active = active || j.Worker == worker
 				continue
 			}
-			j.State, j.Worker, j.Lease, j.Until = "queued", "", "", 0
-			if j.Attempts >= maxDAGAttempts {
-				j.State = "failed"
-			}
+			expireDAGAttempt(j)
 			changed = true
 		}
 		changed = skipBlockedDAGJobs(jobs) || changed
@@ -175,9 +188,16 @@ func ClaimDAGJob(ctx context.Context, db *gorm.DB, repository, runID, worker str
 			if j.State != "queued" || !dagPredecessorsAre(j, jobs, func(state string) bool { return state == "passed" }, true) {
 				continue
 			}
-			j.State, j.Worker, j.Lease, j.Until = "running", worker, uuid.NewString(), until
+			expiry, approvalID := until, ""
+			if j.RequiresApproval {
+				if j.Approval == nil || !j.Approval.live(now) {
+					continue
+				}
+				expiry, approvalID = min(expiry, j.Approval.ExpiresAt), j.Approval.ID
+			}
+			j.State, j.Worker, j.Lease, j.Until = "running", worker, uuid.NewString(), expiry
 			j.Attempts++
-			result = DAGAssignment{Job: j.Name, Lease: j.Lease, Until: j.Until, NativeID: run.NativeID, Branch: run.Branch, Revision: run.Revision, PlanSHA256: run.PlanSHA256, CacheKeyDigest: j.CacheKeyDigest}
+			result = DAGAssignment{Job: j.Name, Lease: j.Lease, Until: j.Until, NativeID: run.NativeID, Branch: run.Branch, Revision: run.Revision, PlanSHA256: run.PlanSHA256, ApprovalID: approvalID, CacheKeyDigest: j.CacheKeyDigest}
 			break
 		}
 		return changed || result.Lease != "", nil
@@ -186,6 +206,13 @@ func ClaimDAGJob(ctx context.Context, db *gorm.DB, repository, runID, worker str
 		return DAGAssignment{}, err
 	}
 	return result, nil
+}
+
+func expireDAGAttempt(j *dagJob) {
+	j.State, j.Worker, j.Lease, j.Until, j.Approval = "queued", "", "", 0, nil
+	if j.Attempts >= maxDAGAttempts {
+		j.State = "failed"
+	}
 }
 
 // FinishDAGJob accepts only the current worker and exact live lease. Repeated
@@ -224,6 +251,12 @@ func RenewDAGJob(ctx context.Context, db *gorm.DB, repository, runID, job, worke
 		for i := range jobs {
 			j := &jobs[i]
 			if j.Name == job && j.Lease == lease && j.Worker == worker && j.State == "running" && j.Until > now {
+				if j.RequiresApproval {
+					if j.Approval == nil || !j.Approval.live(now) {
+						return false, ErrDAGLease
+					}
+					until = min(until, j.Approval.ExpiresAt)
+				}
 				if until <= j.Until {
 					return false, nil
 				}
@@ -244,6 +277,7 @@ func CancelDAGRun(ctx context.Context, db *gorm.DB, repository, runID string) er
 			j := &jobs[i]
 			if j.State == "queued" || j.State == "running" {
 				j.State, j.Lease, j.Worker, j.Until = "cancelled", "", "", 0
+				j.Approval = nil
 				changed = true
 			}
 		}
@@ -367,8 +401,18 @@ func (run DAGRun) JobStates(now int64) ([]DAGJobState, error) {
 		case "running":
 			if job.Until <= now {
 				state = "queued"
+				if job.RequiresApproval {
+					state = "awaiting_approval"
+					if job.Attempts >= maxDAGAttempts {
+						state = "failed"
+					}
+				}
 			}
-		case "queued", "passed", "failed", "skipped", "cancelled":
+		case "queued":
+			if job.RequiresApproval && (job.Approval == nil || !job.Approval.live(now)) {
+				state = "awaiting_approval"
+			}
+		case "passed", "failed", "skipped", "cancelled":
 		default:
 			return nil, errors.New("invalid persisted pipeline job state")
 		}

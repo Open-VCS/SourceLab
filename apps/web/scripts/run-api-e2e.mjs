@@ -62,7 +62,7 @@ if (isCliEntry(import.meta.url, process.argv[1])) {
     const vitest = spawn('npx', ['vitest', 'run', '--config', 'vitest.api.config.ts'], { cwd: webRoot, stdio: 'inherit' });
     if ((await new Promise((done) => vitest.on('exit', done))) !== 0) throw new Error('SourceLab API contract suite failed');
     // Playwright tests must pass — exit non-zero on failure.
-    const playwright = spawn('npx', ['playwright', 'test', '--project=api', '--reporter=list', 'tests/playwright/api-browse.spec.ts', 'tests/playwright/smoke.spec.ts'], { cwd: webRoot, stdio: 'inherit' });
+    const playwright = spawn('npx', ['playwright', 'test', '--project=api', '--reporter=list', 'tests/playwright/api-browse.spec.ts', 'tests/playwright/smoke.spec.ts', 'tests/playwright/repository-template.spec.ts'], { cwd: webRoot, stdio: 'inherit' });
     if ((await new Promise((done) => playwright.on('exit', done))) !== 0) throw new Error('SourceLab Playwright project failed');
   } finally {
     await stopProcess(child);

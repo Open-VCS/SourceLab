@@ -23,14 +23,22 @@ and new path can match a rule.
 
 Suggestions never assign a reviewer, change permissions or enforce an approval.
 Use the existing reviewer picker and **Save** to make an explicit request.
+If the comparison changed while you were selecting a reviewer, the server
+rejects the save. Reload and find code owners again for the new comparison.
 The match is bounded to a 64 KiB rules file, 256 rules, 2,048 changed paths,
 512 KiB of changed path text, and 30 distinct matched names. SourceLab reports unavailable data when a
 limit is exceeded or Lore cannot prove the pinned comparison.
 
 ## Require approvals
 
-Repository administrators can opt in under **Settings → Pull requests**.
-SourceLab requires a current non-author reviewer to approve the exact source
+Instance administrators can require Code Owner approvals under **Instance
+Settings → Repositories**, Team owners under **Merge policies**, and repository
+administrators under **Settings → Pull requests**. Any one scope can require
+approval. Unchecking a Team or repository rule removes only that scope's
+requirement, and the page shows what remains inherited. The instance TOML key
+is `repositories.require_code_owner_approval` and the environment override is
+`SOURCELAB_REQUIRE_CODE_OWNER_APPROVAL`. Both new parent settings default to
+off. SourceLab requires a current non-author reviewer to approve the exact source
 revision for each applicable last-match owner set. One eligible owner in a rule
 is enough for that rule; separate rules may require different reviewers.
 Matching evidence comes from the pinned target file. A missing or unreadable

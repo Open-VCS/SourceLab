@@ -34,10 +34,11 @@ var (
 )
 
 type handler struct {
-	db             *sql.DB
-	userID         func(*http.Request) (string, error)
-	writeAuthError func(http.ResponseWriter, error)
-	managedMerge   bool
+	instanceCodeOwners func() bool
+	db                 *sql.DB
+	userID             func(*http.Request) (string, error)
+	writeAuthError     func(http.ResponseWriter, error)
+	managedMerge       bool
 }
 
 type item struct {
@@ -84,7 +85,11 @@ func Register(mux *http.ServeMux, db *sql.DB, userID func(*http.Request) (string
 // RegisterManaged enables the merge affordance only when the repository
 // service has a managed Lore remote and per-user native credentials.
 func RegisterManaged(mux *http.ServeMux, db *sql.DB, userID func(*http.Request) (string, error), managedMerge bool, writeAuthError ...func(http.ResponseWriter, error)) {
-	h := handler{db: db, userID: userID, managedMerge: managedMerge}
+	RegisterManagedWithConfiguration(mux, db, userID, managedMerge, nil, writeAuthError...)
+}
+
+func RegisterManagedWithConfiguration(mux *http.ServeMux, db *sql.DB, userID func(*http.Request) (string, error), managedMerge bool, instanceCodeOwners func() bool, writeAuthError ...func(http.ResponseWriter, error)) {
+	h := handler{db: db, userID: userID, managedMerge: managedMerge, instanceCodeOwners: instanceCodeOwners}
 	if len(writeAuthError) > 0 {
 		h.writeAuthError = writeAuthError[0]
 	}

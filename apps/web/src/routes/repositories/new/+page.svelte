@@ -4,11 +4,12 @@
   import { createRepository } from '$lib/api/create-repo';
   import { fetchRepositoryDestinations, type RepositoryDestination } from '$lib/api/projects';
   import { repositoryLicenses, type RepositoryLicense } from '$lib/api/repository-initialization';
+  import { fetchRepositoryTemplate, type RepositoryTemplateSource } from '$lib/api/repository-templates';
   import { authState, initialiseAuth } from '$lib/auth.svelte';
   import Icon from '$lib/components/Icon.svelte';
   import { instanceInfo } from '$lib/instance-info.svelte';
 
-  let { data }: { data?: { project: string | null } } = $props();
+  let { data }: { data?: { project: string | null; template?: string | null } } = $props();
 
   initialiseAuth();
 
@@ -30,6 +31,24 @@
   let destinationState = $state<'loading' | 'ready' | 'error'>('loading');
   let destinationError = $state('');
   let retry = $state(0);
+  let template = $state<RepositoryTemplateSource>();
+  let templateError = $state('');
+  let templateRetry = $state(0);
+  const templateRequested = $derived(data?.template ?? '');
+  $effect(() => {
+    const id = templateRequested;
+    void templateRetry;
+    template = undefined;
+    templateError = '';
+    if (!id || !authState.isAuthenticated || !instanceInfo.ready || !instanceInfo.canCreateRepository) return;
+    const controller = new AbortController();
+    void fetchRepositoryTemplate(id, controller.signal).then((source) => {
+      if (!controller.signal.aborted) template = source;
+    }).catch((reason: unknown) => {
+      if (!controller.signal.aborted) templateError = reason instanceof Error ? reason.message : 'Template unavailable.';
+    });
+    return () => controller.abort();
+  });
 
   $effect(() => {
     if (authState.status === 'anonymous') {
@@ -69,13 +88,14 @@
   const profileVisibility = $derived(slug === '.sourcelab' ? 'public' : slug === '.sourcelab-private' ? 'private' : undefined);
   const publicProfileBlocked = $derived(profileVisibility === 'public' && !instanceInfo.canMakeRepositoryPublic);
   const isValid = $derived(slug.length > 0 && slug.length <= 255);
+  const templateBlocked = $derived(Boolean(templateRequested && (!template || profileVisibility || slug.endsWith('.wiki'))));
 
   const handleSubmit = async (): Promise<void> => {
-    if (!instanceInfo.canCreateRepository || loading || destinationState !== 'ready' || !projectId || !isValid || publicProfileBlocked) return;
+    if (!instanceInfo.canCreateRepository || loading || destinationState !== 'ready' || !projectId || !isValid || publicProfileBlocked || templateBlocked) return;
     loading = true;
     error = null;
     try {
-      const created = await createRepository({ projectId, slug, visibility: profileVisibility ?? visibility, description, initial: { initializeReadme, license }, governingAccessGroupID: selectedProject?.governing_access_group_id });
+      const created = await createRepository({ projectId, slug, visibility: profileVisibility ?? visibility, description, initial: template ? undefined : { initializeReadme, license }, template, governingAccessGroupID: selectedProject?.governing_access_group_id });
       await goto(`/${created.owner}/${created.slug}`);
     } catch (reason: unknown) {
       error = reason instanceof Error ? reason.message : 'Failed to create repository';
@@ -190,6 +210,19 @@
 
       <section class="form-section" aria-labelledby="initialize-heading">
         <h2 id="initialize-heading">Initialize repository</h2>
+        {#if templateRequested}
+          {#if template}
+            <p>Copy files from <a href={`/${encodeURIComponent(template.owner)}/${encodeURIComponent(template.slug)}`}>{template.owner}/{template.slug}</a> at <code>{template.revision.slice(0, 12)}</code>.</p>
+            <p class="field-help">The new repository starts with its own history. The source README and license are copied if present.</p>
+            {#if profileVisibility || slug.endsWith('.wiki')}<p class="form-error" role="alert">Templates cannot initialize a Team profile or wiki repository.</p>{/if}
+          {:else if templateError}
+            <p class="form-error" role="alert">{templateError}</p>
+            <button type="button" class="button button--secondary" onclick={() => { templateRetry++; }}>Reload template</button>
+          {:else}
+            <p role="status">Verifying template revision…</p>
+          {/if}
+          <a href={`/repositories/new${data?.project ? `?${new URLSearchParams({ project: data.project })}` : ''}`}>Create without this template</a>
+        {:else}
         <div class="config-card initialization-options">
           <label class="config-row">
             <span class="config-label">
@@ -210,6 +243,7 @@
             </select>
           </label>
         </div>
+        {/if}
       </section>
 
       {#if error}
@@ -218,7 +252,7 @@
 
       <div class="form-actions">
         <a class="button button--secondary" href="/dashboard">Cancel</a>
-        <button type="submit" class="button button--primary" disabled={loading || !isValid || publicProfileBlocked || destinationState !== 'ready' || !projectId}>
+        <button type="submit" class="button button--primary" disabled={loading || !isValid || publicProfileBlocked || templateBlocked || destinationState !== 'ready' || !projectId}>
           {loading ? 'Creating…' : 'Create repository'}
         </button>
       </div>
