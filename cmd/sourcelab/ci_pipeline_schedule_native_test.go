@@ -112,6 +112,20 @@ func TestOfficialLoreScheduledPipeline(t *testing.T) {
 		t.Fatal("a pending occurrence did not coalesce")
 	}
 	mirrorCLI(t, lore, workspace, home, certPath, "--remote", "branch", "unprotect", branch)
+	d.seed(t, selected, ".sourcelab-ci.yml", []byte(`version: 2
+stages: [deploy]
+jobs:
+  - name: Deploy
+    stage: deploy
+    requires_approval: true
+    steps: [[echo, gated]]
+`))
+	mirrorCLI(t, lore, workspace, home, certPath, "--remote", "branch", "protect", branch)
+	setDue(false)
+	if blocked := waitResult("approval_required"); blocked.LastRun != run.ID || blocked.NextAt <= time.Now().Unix() {
+		t.Fatalf("approval-required occurrence did not preserve the previous run or schedule cadence: %+v", blocked)
+	}
+	mirrorCLI(t, lore, workspace, home, certPath, "--remote", "branch", "unprotect", branch)
 	setDue(false)
 	waitResult("branch_unavailable")
 	if err := orm.Model(&cijob.PoolRun{}).Where("repository_id=?", selected.ID).Count(&count).Error; err != nil || count != 1 {

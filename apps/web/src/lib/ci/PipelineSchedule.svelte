@@ -20,8 +20,9 @@
     already_queued: 'Previous scheduled run is still pending',
     administrator_unavailable: 'Schedule owner no longer has repository administration access',
     branch_unavailable: 'The branch or its protection could not be verified',
+    approval_required: 'This revision requires deployment approval. Queue it manually as a parallel pipeline.',
     queue_full: 'Pipeline queue is full',
-  };
+  } satisfies Record<NonNullable<PipelineSchedule['last_result']>, string>;
 
   $effect(() => {
     const repo = repositoryId;
