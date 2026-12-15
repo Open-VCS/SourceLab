@@ -18,6 +18,7 @@ import { setWorkStar } from '$lib/api/work';
 import { authState, initialiseAuth } from '$lib/auth.svelte';
 import RepositoryAvatar from '$lib/components/RepositoryAvatar.svelte';
 import Icon from '$lib/components/Icon.svelte';
+import { instanceInfo } from '$lib/instance-info.svelte';
 import MarkdownView from '$lib/components/MarkdownView.svelte';
 
 import { recordViewedWork } from '$lib/dashboard/record-work-visit';
@@ -421,6 +422,9 @@ async function toggleStar(): Promise<void> {
                   {/if}
                 {/snippet}
                 {#snippet actions()}
+                  {#if repository?.template_available && authState.isAuthenticated && instanceInfo.canCreateRepository}
+                    <a class="button button--secondary" href={`/repositories/new?${new URLSearchParams({ template: repository.id })}`}>Use template</a>
+                  {/if}
                   <CodeDropdown loreRemoteUrl={repository?.lore_remote_url ?? null} />
                 {/snippet}
               </RepositoryBrowser>

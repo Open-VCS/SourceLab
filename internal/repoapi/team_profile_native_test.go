@@ -183,7 +183,7 @@ func TestOfficialTeamProfileLicenseRetryPreservesOldNativeCommit(t *testing.T) {
 		t.Fatal(err)
 	}
 	scope := teamcreation.Scope{TeamID: seed.TeamNamespaceID, ProjectID: seed.ProjectID}
-	if _, err := server.createRepositorySafely(t.Context(), repo, false, files, scope, nil); err == nil || !lost {
+	if _, err := server.createRepositorySafely(t.Context(), repo, false, files, scope, nil, nil); err == nil || !lost {
 		t.Fatalf("interrupted pre-upgrade initialization not exercised: lost=%t err=%v", lost, err)
 	}
 	endpoint := "/api/v1/projects/" + seed.ProjectID + "/repos"

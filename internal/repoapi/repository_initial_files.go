@@ -9,9 +9,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"io/fs"
 	"net/http"
 	"os"
-	"path/filepath"
+	"path"
+	"strconv"
 	"strings"
 )
 
@@ -220,24 +223,32 @@ func (s *Server) commitRepositoryInitialFiles(ctx context.Context, workspace str
 // commit whose positive CLI response was lost. A directory or a committed path
 // outside of the requested set rejects recovery.
 func (s *Server) verifyRepositoryInitialTree(ctx context.Context, workspace, loreID, revision string, files []repositoryInitialFile) bool {
-	events, err := s.runLore(ctx, workspace, true, "repository", "dump", "--max-depth", "1", "--revision", revision)
+	tree, err := initialRepositoryTree(files)
 	if err != nil {
 		return false
 	}
-	wanted := make(map[string]int64, len(files))
-	for _, file := range files {
-		wanted[file.name] = int64(len(file.data))
+	events, err := s.runLore(ctx, workspace, true, "repository", "dump", "--max-depth", strconv.Itoa(tree.depth), "--revision", revision)
+	if err != nil {
+		return false
 	}
 	err = walkPinnedRoot(events, loreID, revision, func(node pinnedRootNode) error {
-		size, ok := wanted[node.Name]
+		if directory, isDirectory := strings.CutSuffix(node.Name, "/"); isDirectory {
+			if !tree.directories[directory] || node.Flags != 0 || node.Mode != 0 || !strings.HasPrefix(node.TypeData, "child ") {
+				return errPinnedRootUnverified
+			}
+			delete(tree.directories, directory)
+			return nil
+		}
+		data, ok := tree.files[node.Name]
+		size := int64(len(data))
 		// Initial files are created without executable permissions.
 		if !ok || !node.boundedRegularFile(size) || *node.Size != size || node.Mode&0o7111 != 0 {
 			return errPinnedRootUnverified
 		}
-		delete(wanted, node.Name)
+		delete(tree.files, node.Name)
 		return nil
 	})
-	if err != nil || len(wanted) != 0 {
+	if err != nil || len(tree.files) != 0 || len(tree.directories) != 0 {
 		return false
 	}
 	for _, file := range files {
@@ -260,31 +271,87 @@ func (s *Server) verifyRepositoryInitialTree(ctx context.Context, workspace, lor
 	return true
 }
 
+type initialRepositoryPaths struct {
+	files       map[string][]byte
+	directories map[string]bool
+	depth       int
+}
+
+func initialRepositoryTree(files []repositoryInitialFile) (initialRepositoryPaths, error) {
+	tree := initialRepositoryPaths{files: make(map[string][]byte, len(files)), directories: make(map[string]bool), depth: 1}
+	for _, file := range files {
+		key, ok := portableZIPPath(file.name)
+		top, _, _ := strings.Cut(key, "/")
+		if !ok || top == ".lore" || tree.directories[file.name] {
+			return initialRepositoryPaths{}, errBranchSnapshotTree
+		}
+		if _, duplicate := tree.files[file.name]; duplicate {
+			return initialRepositoryPaths{}, errBranchSnapshotTree
+		}
+		tree.files[file.name] = file.data
+		tree.depth = max(tree.depth, 1+strings.Count(file.name, "/"))
+		for ancestor := path.Dir(file.name); ancestor != "."; ancestor = path.Dir(ancestor) {
+			if _, isFile := tree.files[ancestor]; isFile {
+				return initialRepositoryPaths{}, errBranchSnapshotTree
+			}
+			tree.directories[ancestor] = true
+		}
+	}
+	return tree, nil
+}
+
 func writeRepositoryInitialFiles(workspace string, files []repositoryInitialFile) error {
-	entries, err := os.ReadDir(workspace)
+	tree, err := initialRepositoryTree(files)
 	if err != nil {
 		return err
 	}
-	wanted := make(map[string][]byte, len(files))
-	for _, file := range files {
-		wanted[file.name] = file.data
+	root, err := os.OpenRoot(workspace)
+	if err != nil {
+		return err
 	}
-	for _, entry := range entries {
-		if entry.Name() == ".lore" && entry.IsDir() {
-			continue
+	defer root.Close()
+	if err := fs.WalkDir(root.FS(), ".", func(name string, entry fs.DirEntry, err error) error {
+		if err != nil || name == "." {
+			return err
 		}
-		expected, ok := wanted[entry.Name()]
+		if name == ".lore" && entry.IsDir() {
+			return fs.SkipDir
+		}
+		if entry.IsDir() {
+			if !tree.directories[name] {
+				return errors.New("unexpected workspace directory")
+			}
+			return nil
+		}
+		expected, ok := tree.files[name]
 		if !ok || !entry.Type().IsRegular() {
 			return errors.New("unexpected workspace entry")
 		}
-		data, err := os.ReadFile(filepath.Join(workspace, entry.Name()))
-		if err != nil || !bytes.Equal(data, expected) {
+		file, info, err := openSnapshotEntry(root, snapshotEntry{name, int64(len(expected))})
+		if err != nil {
+			return err
+		}
+		data, err := io.ReadAll(io.LimitReader(file, int64(len(expected))+1))
+		_ = file.Close()
+		if err != nil || info.Mode().Perm()&0o111 != 0 || !bytes.Equal(data, expected) {
 			return errors.New("existing workspace file is not the expected template")
 		}
-		delete(wanted, entry.Name())
+		delete(tree.files, name)
+		return nil
+	}); err != nil {
+		return err
 	}
-	for name, data := range wanted {
-		file, err := os.OpenFile(filepath.Join(workspace, name), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	for _, item := range files {
+		data, pending := tree.files[item.name]
+		if !pending {
+			continue
+		}
+		if parent := path.Dir(item.name); parent != "." {
+			if err := root.MkdirAll(parent, 0o755); err != nil {
+				return err
+			}
+		}
+		file, err := root.OpenFile(item.name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
 		if err != nil {
 			return err
 		}
