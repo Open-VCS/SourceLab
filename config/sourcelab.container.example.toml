@@ -1,6 +1,3 @@
-Warning: truncated output (original token count: 14075)
-Total output lines: 1129
-
 # SourceLab instance configuration. Environment overrides do not change this file.
 # Configuration format version; managed by SourceLab.
 config_version = 2
@@ -528,7 +525,11 @@ require_resolved_merge_threads = false
 # Environment: SOURCELAB_DIFF_MAX_PATCH_BYTES.
 diff_max_patch_bytes = 0
 
-# Limit files shown…75 tokens truncated…ff_max_files = 0
+# Limit files shown in comparisons, pull request Changes and commit diffs. Overall counts still cover the entire comparison. Does not limit what a branch or merge can change.
+# Default: 0. Restart required: no (live).
+# Supported: 0–16777216 files; 0 adds no display limit.
+# Environment: SOURCELAB_DIFF_MAX_FILES.
+diff_max_files = 0
 
 # Budget for text patch lines across files shown in comparisons, pull request Changes and commit diffs, including patch headers and context. Omit complete text patches that do not fit the remaining budget.
 # Default: 0. Restart required: no (live).
