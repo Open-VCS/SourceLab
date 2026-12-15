@@ -225,7 +225,6 @@ func (s *Server) admitQueuedPublish(ctx context.Context, j mergejob.Job, revisio
 	if len(evidence) != 0 {
 		proof = evidence[0]
 	}
-	ownerSQL, ownerArgs := proof.condition()
 	return s.orm.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		frozenSQL := ""
 		args := append([]any{revision}, s.queuedPolicyArgs(j)...)
@@ -251,6 +250,7 @@ func (s *Server) admitQueuedPublish(ctx context.Context, j mergejob.Job, revisio
 				" AND report.status_context IN ?) = ?"
 			args = append(args, names, len(names))
 		}
+		ownerSQL, ownerArgs := s.codeOwnerCondition(proof)
 		args = append(args, ownerArgs...)
 		args = append(args, j.ID, j.Lease, time.Now().Unix())
 		pin := tx.Exec("UPDATE pull_requests SET merge_revision=? WHERE "+eligibleQueuedPull+" AND COALESCE(merge_revision,'')='' AND "+queuedLivePolicies+frozenSQL+" AND "+ownerSQL+

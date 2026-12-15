@@ -162,7 +162,7 @@ func (s *Server) enqueueMergeJob(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, http.StatusConflict, ownerStatus.Detail)
 		return
 	}
-	ownerSQL, ownerArgs := ownerProof.condition()
+	ownerSQL, ownerArgs := s.codeOwnerCondition(ownerProof)
 
 	j := mergejob.Job{PullID: pull.ID, ID: uuid.NewString(), RepositoryID: repo.ID, NativeID: *repo.LoreRepositoryID, ActorID: actor,
 		SourceID: pull.SourceBranchID, TargetID: pull.TargetBranchID, Head: pull.HeadRevision, Base: pull.BaseRevision, State: "queued", RequestedAt: time.Now().Unix()}

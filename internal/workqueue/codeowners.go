@@ -12,7 +12,11 @@ import (
 type CodeOwnerMatcher func(ctx context.Context, user, repository, base, head string) ([]string, bool, error)
 
 func RegisterCodeOwnerSuggestions(mux *http.ServeMux, db *sql.DB, userID func(*http.Request) (string, error), match CodeOwnerMatcher, authError func(http.ResponseWriter, error), prepared ...PreparedCodeOwnerMatcher) {
-	h := handler{db: db, userID: userID, writeAuthError: authError}
+	RegisterCodeOwnerSuggestionsWithConfiguration(mux, db, userID, match, authError, nil, prepared...)
+}
+
+func RegisterCodeOwnerSuggestionsWithConfiguration(mux *http.ServeMux, db *sql.DB, userID func(*http.Request) (string, error), match CodeOwnerMatcher, authError func(http.ResponseWriter, error), instanceCodeOwners func() bool, prepared ...PreparedCodeOwnerMatcher) {
+	h := handler{db: db, userID: userID, writeAuthError: authError, instanceCodeOwners: instanceCodeOwners}
 	if len(prepared) > 0 && prepared[0] != nil {
 		registerPreparedOwnerApproval(mux, h, prepared[0])
 	}
