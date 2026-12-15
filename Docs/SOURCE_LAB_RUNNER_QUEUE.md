@@ -212,10 +212,13 @@ backfilling every interval. An outstanding scheduled run also absorbs the
 next occurrence. The current schedule is independent of queued or completed
 runs: removing it stops future scheduling, but does not cancel them.
 Read-only mode and the instance pause for new runner assignments both defer
-scheduling. Scheduled runs use the existing serial pipeline path. If the
-current revision requires deployment approval, the schedule reports that
-reason and leaves the next occurrence intact. Queue the protected revision
-manually as a parallel pipeline for approval.
+scheduling. Schedules use the existing serial pipeline path by default.
+Choose **Run scheduled jobs in parallel** to queue a version 2 pipeline
+as independently leased jobs on compatible repository-scoped shared Docker
+runners. The graph and its protected native revision are captured together.
+The schedule never substitutes serial execution for an incompatible parallel
+plan. Version 3 cache plans and approval-required pipelines remain manual.
+A blocked occurrence reports the reason and leaves the next occurrence intact.
 
 ### Example: check SourceLab itself
 

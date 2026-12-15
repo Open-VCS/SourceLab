@@ -469,18 +469,24 @@ func (s *Server) queueCIPoolRun(w http.ResponseWriter, r *http.Request, repo *re
 		if err := makeCIPoolQueueRoom(tx.orm, row.RepositoryID, row.RetryOf); err != nil {
 			return err
 		}
-		if graph.ID != "" {
-			if err := tx.orm.Create(&graph).Error; err != nil {
-				return err
-			}
-		}
-		return tx.orm.Create(&row).Error
+		return insertCIPoolRun(tx.orm, row, graph)
 	})
 	if err != nil {
 		statusMutationError(w, r, err, "could not queue manual pipeline")
 		return
 	}
 	writeJSON(w, status, ciPoolRunFrom(row))
+}
+
+// insertCIPoolRun publishes the immutable graph and root in the same
+// transaction as manual admission or the scheduled occurrence.
+func insertCIPoolRun(tx *gorm.DB, row cijob.PoolRun, graph cijob.DAGRun) error {
+	if graph.ID != "" {
+		if err := tx.Create(&graph).Error; err != nil {
+			return err
+		}
+	}
+	return tx.Create(&row).Error
 }
 
 func makeCIPoolQueueRoom(db *gorm.DB, repository, retryOf string) error {

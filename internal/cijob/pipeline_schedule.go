@@ -8,6 +8,7 @@ type PipelineSchedule struct {
 	ActorID         string `gorm:"type:varchar(36);not null" json:"-"`
 	Branch          string `gorm:"type:varchar(32);not null" json:"branch_id"`
 	IntervalMinutes int    `gorm:"not null" json:"interval_minutes"`
+	Parallel        bool   `gorm:"not null;default:false" json:"parallel,omitempty"`
 	NextAt          int64  `gorm:"not null;index" json:"next_at"`
 	Lease           string `gorm:"type:varchar(36);not null" json:"-"`
 	LeaseUntil      int64  `gorm:"not null" json:"-"`

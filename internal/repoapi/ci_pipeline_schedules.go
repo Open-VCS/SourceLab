@@ -59,6 +59,7 @@ func (s *Server) saveCIPipelineSchedule(w http.ResponseWriter, r *http.Request) 
 	var in struct {
 		Branch          string `json:"branch_id"`
 		IntervalMinutes int    `json:"interval_minutes"`
+		Parallel        *bool  `json:"parallel"`
 	}
 	if !decodeStatusRequest(w, r, &in) {
 		return
@@ -85,7 +86,17 @@ func (s *Server) saveCIPipelineSchedule(w http.ResponseWriter, r *http.Request) 
 		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 			return err
 		}
-		if err == nil && prior.NativeID == row.NativeID && prior.ActorID == actor && prior.Branch == row.Branch && prior.IntervalMinutes == row.IntervalMinutes {
+		if in.Parallel != nil {
+			row.Parallel = *in.Parallel
+		} else if err == nil && prior.NativeID == row.NativeID {
+			// Older clients only send the branch and interval. An edit with
+			// that schema must not switch a saved parallel schedule to serial.
+			row.Parallel = prior.Parallel
+		}
+		if row.Parallel && s.issueRunnerCheckoutToken == nil {
+			return &apiError{http.StatusConflict, "scheduled parallel pipelines require shared Docker runners"}
+		}
+		if err == nil && prior.NativeID == row.NativeID && prior.ActorID == actor && prior.Branch == row.Branch && prior.IntervalMinutes == row.IntervalMinutes && prior.Parallel == row.Parallel {
 			row = prior
 			return errAuditNoChange
 		}
@@ -171,14 +182,15 @@ func (s *Server) scanCIPipelineSchedule(ctx context.Context, now int64) {
 		}
 		return
 	}
-	if err := s.checkSerialPipelineApproval(ctx, repo, row.ActorID, revision); err != nil {
-		if errors.Is(err, errCIPipelineApprovalRequired) {
-			s.advanceUnavailableSchedule(ctx, row, lease, now, "approval_required")
+	run := cijob.PoolRun{ID: uuid.NewString(), RepositoryID: row.RepositoryID, NativeID: row.NativeID, ActorID: row.ActorID, Branch: row.Branch, Revision: revision,
+		State: "queued", Created: now, ProtectedVariablePin: true}
+	graph, unavailable := s.prepareScheduledPipeline(ctx, repo, row.Parallel, &run)
+	if unavailable != "" {
+		if unavailable != "retry" {
+			s.advanceUnavailableSchedule(ctx, row, lease, now, unavailable)
 		}
 		return
 	}
-	run := cijob.PoolRun{ID: uuid.NewString(), RepositoryID: row.RepositoryID, NativeID: row.NativeID, ActorID: row.ActorID, Branch: row.Branch, Revision: revision,
-		State: "queued", Created: now, ProtectedVariablePin: true, SerialApprovalPolicy: ciSerialApprovalPolicy}
 	_ = s.auditMutation(ctx, row.ActorID, row.RepositoryID, "evaluate_ci_pipeline_schedule", func(tx *Server) error {
 		if s.ciRunnerClaimsPaused() {
 			return errAuditNoChange
@@ -213,8 +225,51 @@ func (s *Server) scanCIPipelineSchedule(ctx context.Context, now int64) {
 			}
 			return err
 		}
-		return tx.orm.Create(&run).Error
+		return insertCIPoolRun(tx.orm, run, graph)
 	})
+}
+
+// A schedule never promotes a serial or version-3 pipeline to the version-2
+// named-job protocol. Approval-required graphs are still manual only.
+func (s *Server) prepareScheduledPipeline(ctx context.Context, repo *repository, parallel bool, run *cijob.PoolRun) (cijob.DAGRun, string) {
+	if parallel && s.issueRunnerCheckoutToken == nil {
+		return cijob.DAGRun{}, "runner_unavailable"
+	}
+	select {
+	case statusVerificationSlots <- struct{}{}:
+		defer func() { <-statusVerificationSlots }()
+	default:
+		return cijob.DAGRun{}, "retry"
+	}
+	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	defer cancel()
+	if !parallel {
+		if err := s.checkSerialPipelineApproval(ctx, repo, run.ActorID, run.Revision); err != nil {
+			if errors.Is(err, errCIPipelineApprovalRequired) {
+				return cijob.DAGRun{}, "approval_required"
+			}
+			return cijob.DAGRun{}, "retry"
+		}
+		run.SerialApprovalPolicy = ciSerialApprovalPolicy
+		return cijob.DAGRun{}, ""
+	}
+	plan, err := s.readPinnedPipeline(ctx, repo, run.ActorID, run.Revision)
+	if err != nil {
+		var problem *apiError
+		if errors.As(err, &problem) && (problem.status == http.StatusNotFound || problem.status == http.StatusUnprocessableEntity || problem.status == http.StatusRequestEntityTooLarge) {
+			return cijob.DAGRun{}, "parallel_plan_incompatible"
+		}
+		return cijob.DAGRun{}, "retry"
+	}
+	graph, err := plan.newDAGRun(run.ID, run.RepositoryID, run.NativeID, run.Branch, run.Revision)
+	if errors.Is(err, errCIPipelineApprovalRequired) {
+		return cijob.DAGRun{}, "approval_required"
+	}
+	if err != nil {
+		return cijob.DAGRun{}, "parallel_plan_incompatible"
+	}
+	run.Executor, run.DAGRole = "docker", ciDAGRoot
+	return graph, ""
 }
 
 func scheduleAdvance(db *gorm.DB, row cijob.PipelineSchedule, lease string, now int64, run, result string) *gorm.DB {
