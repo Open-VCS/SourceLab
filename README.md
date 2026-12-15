@@ -45,7 +45,7 @@ These highlights describe the current `main` branch. The stable image may not in
 
 ### Build, release, and mirror
 
-- Run [pipelines](Docs/SOURCE_LAB_RUNNER_QUEUE.md) pinned to exact Lore revisions with the separate [SourceLab Runner](https://github.com/Open-VCS/sourcelab-runner). Scope runners to an instance, team, or repository. Choose Docker or Kubernetes. Supported Docker setups add parallel jobs, per-job output, deployment approvals, and opt-in caching.
+- Run [pipelines](Docs/SOURCE_LAB_RUNNER_QUEUE.md) pinned to exact Lore revisions with the separate [SourceLab Runner](https://github.com/Open-VCS/sourcelab-runner). Scope runners to an instance, team, or repository. Choose Docker or Kubernetes. Supported Docker setups can run parallel jobs and report per-job output. [Deployment approvals](Docs/SOURCE_LAB_RUNNER_QUEUE.md#require-approval-for-an-individual-deployment-job) and [opt-in caching](Docs/SOURCE_LAB_RUNNER_QUEUE.md#reuse-a-job-cache) are separate modes that require a compatible Linux Docker Runner.
 - Publish [releases](Docs/repository-releases.md) and [generic packages](Docs/repository-packages.md), or connect a separate [OCI registry](Docs/OCI_REGISTRY.md). Integrate external CI with [webhooks](Docs/REPOSITORY_WEBHOOKS.md) and [revision status checks](Docs/REVISION_STATUS_REPORTING.md).
 - Schedule push, pull, or two-way [Git and Lore mirrors](Docs/REPOSITORY_MIRROR_CONFIGURATION.md), with Git LFS and multiple branch mappings. Conflicting syncs can open a resolution pull request. Cross-system mirrors sync tracked contents, not identical history.
 
