@@ -126,6 +126,8 @@
       if (request !== generation) return;
       if (cannotReadBoard(cause)) {
         board = undefined;
+        searchGeneration++;
+        searching = false;
         candidates = [];
         chosen = '';
         error = 'This issue board is no longer available to you.';
