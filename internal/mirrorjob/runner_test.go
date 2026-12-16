@@ -425,7 +425,17 @@ func TestPullReviewSettlesWithoutPeerWrite(t *testing.T) {
 	}
 }
 
-func TestInstancePausePreservesDueJobAndInterruptedLease(t *testing.T) {
+func TestPolicyPausePreservesDueJobAndInterruptedLease(t *testing.T) {
+	for _, policy := range []struct {
+		name string
+		err  error
+	}{{"instance", ErrInstancePaused}, {"team", ErrTeamPaused}} {
+		t.Run(policy.name, func(t *testing.T) { testPausePreservesDueJob(t, policy.err) })
+	}
+}
+
+func testPausePreservesDueJob(t *testing.T, policyPaused error) {
+	t.Helper()
 	for _, direction := range []mirrorpolicy.Direction{mirrorpolicy.Pull, mirrorpolicy.Push, mirrorpolicy.TwoWay} {
 		t.Run(string(direction), func(t *testing.T) {
 			db := openDB(t, filepath.Join(t.TempDir(), "mirrors.db"))
@@ -440,7 +450,7 @@ func TestInstancePausePreservesDueJobAndInterruptedLease(t *testing.T) {
 					openCalls++
 					if openCalls == 1 {
 						paused = true // Pause races with the already claimed job.
-						return Session{}, nil, ErrInstancePaused
+						return Session{}, nil, policyPaused
 					}
 					return Session{Local: src, Peer: src}, nil, nil
 				}}

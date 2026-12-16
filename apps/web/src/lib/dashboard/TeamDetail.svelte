@@ -15,6 +15,7 @@
   import RepositoryCreationPolicy from './RepositoryCreationPolicy.svelte';
   import TeamIssueDefaults from './TeamIssueDefaults.svelte';
   import TeamIssueIntake from './TeamIssueIntake.svelte';
+  import TeamMirroringPolicy from './TeamMirroringPolicy.svelte';
   import TeamVisibilityDefaults from './TeamVisibilityDefaults.svelte';
 
   let { id, children, standalone = false, createAccessGroup = false, onAccessGroupRequestHandled }:
@@ -28,7 +29,7 @@
   let teamNotice = $state('');
   let hasOwnedTeams = $state(false);
   let busy = $state(false);
-  let section = $state<'repositories' | 'board' | 'project-board' | 'members' | 'teams' | 'creation' | 'webhooks' | 'governance'>('repositories');
+  let section = $state<'repositories' | 'board' | 'project-board' | 'members' | 'teams' | 'creation' | 'webhooks' | 'governance' | 'mirroring'>('repositories');
   let username = $state('');
   let role = $state<EditableTeamRole>('guest');
   let edits = $state<Record<string, EditableTeamRole>>({});
@@ -228,6 +229,7 @@
       {/if}
       {#if canManage}
         <button type="button" aria-pressed={section === 'governance'} onclick={() => { section = 'governance'; }}>Merge policies</button>
+        <button type="button" aria-pressed={section === 'mirroring'} onclick={() => { section = 'mirroring'; }}>Mirroring policy</button>
         <button type="button" aria-pressed={section === 'webhooks'} onclick={() => { section = 'webhooks'; }}>Webhooks</button>
       {/if}
     </fieldset>
@@ -240,6 +242,8 @@
       {#key id}<TeamProjectBoard teamId={id} />{/key}
     {:else if section === 'governance' && canManage}
       {#key id}<TeamMergeGovernance teamId={id} />{/key}
+    {:else if section === 'mirroring' && canManage}
+      {#key id}<TeamMirroringPolicy teamId={id} />{/key}
     {:else if section === 'webhooks' && canManage}
       {#key id}<WebhookSettings webhookScope={{ kind: 'team', id }} />{/key}
     {:else if section === 'creation' && (canManage || hasOwnedTeams)}

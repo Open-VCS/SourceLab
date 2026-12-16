@@ -84,6 +84,9 @@ func (e localMirrorEndpoint) replayPullPipeline(remote mirrorjob.Endpoint, guard
 			if tip, err := e.server.mirrorBranchTip(ctx, base, token, e.branch); err != nil || tip != expected {
 				return errors.New("native Lore destination moved before publishing replay")
 			}
+			if err := guard(ctx); err != nil {
+				return err
+			}
 			// Official unforced push publishes the verified multi-commit chain
 			// in one operation, rejecting a stale or protected branch. Never
 			// fetch/sync the local candidate or force the update.

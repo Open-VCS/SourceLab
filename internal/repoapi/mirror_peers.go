@@ -107,7 +107,7 @@ func (s *Server) createManagedMirrorPeer(w http.ResponseWriter, r *http.Request)
 	if !ok {
 		return
 	}
-	if !s.requireMirrorPolicy(w, r) {
+	if !s.requireMirrorPolicy(w, r, repo.ID) {
 		return
 	}
 

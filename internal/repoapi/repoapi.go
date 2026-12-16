@@ -236,7 +236,7 @@ func RegisterWithOptions(
 
 	if (opts.Mirrors != nil || opts.MirrorWorkspace != "") && opts.SetMirrorRunner != nil {
 		server.mirrorWake = make(chan struct{}, 1)
-		opts.SetMirrorRunner(mirrorjob.Runner{DB: server.orm, Open: server.openMirror, Wake: server.mirrorWake, Paused: server.mirrorPolicyPaused})
+		opts.SetMirrorRunner(mirrorjob.Runner{DB: server.orm, Open: server.openMirror, Wake: server.mirrorWake, Paused: server.mirrorPolicyPaused, RespectTeamPause: true})
 	}
 	server.registerCodeSearch(mux)
 	server.registerMirrors(mux)

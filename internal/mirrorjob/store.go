@@ -77,30 +77,60 @@ func Create(ctx context.Context, db *gorm.DB, job Job, now time.Time) (Job, erro
 	return entry, db.WithContext(ctx).Create(&entry).Error
 }
 
-// Claim uses a conditional update as the lease boundary. Two workers may read
+// claim uses a conditional update as the lease boundary. Two workers may read
 // the same due row, but only the winning worker receives its lease token.
-func claim(ctx context.Context, db *gorm.DB, now time.Time) (*Job, error) {
-	eligible := "enabled = ? AND next_due <= ? AND lease_until <= ?"
-	unix := now.Unix()
+func claim(ctx context.Context, db *gorm.DB, now time.Time, scopes ...func(*gorm.DB) *gorm.DB) (*Job, error) {
 	q := db.WithContext(ctx)
 	var job Job
-	r := q.Where(eligible, true, unix, unix).Order("next_due, id").Limit(1).Find(&job)
+	r := dueMirrors(q, now, scopes).Order("next_due, id").Limit(1).Find(&job)
 	if r.Error != nil || r.RowsAffected == 0 {
 		return nil, r.Error
 	}
+	return acquireDueMirror(q, job.ID, now, scopes)
+}
+
+func dueMirrors(db *gorm.DB, now time.Time, scopes []func(*gorm.DB) *gorm.DB) *gorm.DB {
+	unix := now.Unix()
+	return db.Where("enabled = ? AND next_due <= ? AND lease_until <= ?", true, unix, unix).Scopes(scopes...)
+}
+
+func acquireDueMirror(db *gorm.DB, id string, now time.Time, scopes []func(*gorm.DB) *gorm.DB) (*Job, error) {
 	token := uuid.NewString()
 	until := now.Add(leaseTime).Unix()
-	r = q.Model(&Job{}).Where("id = ?", job.ID).Where(eligible, true, unix, unix).
+	r := dueMirrors(db.Model(&Job{}).Where("id = ?", id), now, scopes).
 		Updates(map[string]any{"lease_until": until, "lease_token": token})
 	if r.Error != nil || r.RowsAffected == 0 {
 		return nil, r.Error
 	}
 	// Read the leased row again, so configuration or checkpoints changed
 	// between selection and acquisition cannot be used for this run.
-	if err := q.Where("id = ? AND lease_token = ?", job.ID, token).Take(&job).Error; err != nil {
+	var job Job
+	if err := db.Where("id = ? AND lease_token = ?", id, token).Take(&job).Error; err != nil {
 		return nil, err
 	}
 	return &job, nil
+}
+
+// withoutTeamPausedMirrors filters due and conditional lease queries on the
+// owning Team. Repositories with no owning Team still reach the regular
+// repository and operator validation before any mirror is opened.
+func withoutTeamPausedMirrors(db *gorm.DB) *gorm.DB {
+	return db.Where("NOT EXISTS (?)", pausedTeamRepositories(db.Session(&gorm.Session{NewDB: true})).
+		Where("r.id = repository_mirror_jobs.repository_id"))
+}
+
+func pausedTeamRepositories(db *gorm.DB) *gorm.DB {
+	return db.Table("repositories r").Select("1").
+		Joins("JOIN projects p ON p.id = r.project_id").
+		Joins("JOIN teams t ON t.id = p.team_id").
+		Where("t.pause_managed_mirrors = ?", true)
+}
+
+// TeamPaused checks the current owner rather than a previous job's owner.
+func TeamPaused(ctx context.Context, db *gorm.DB, repositoryID string) (bool, error) {
+	var matches []int
+	err := pausedTeamRepositories(db.WithContext(ctx)).Where("r.id = ?", repositoryID).Limit(1).Scan(&matches).Error
+	return len(matches) != 0, err
 }
 
 func renewLease(ctx context.Context, db *gorm.DB, job Job, now time.Time) error {
