@@ -12,6 +12,7 @@ for (const width of [1440, 390]) {
     let schedulingPaused = false;
     let dispatchPaused = true;
     let readOnly = false;
+    let webhookPaused = false;
     let responseStatus = 200;
     await page.route('**/api/v1/admin/background-jobs?*', (route) => {
       const params = new URL(route.request().url()).searchParams;
@@ -28,6 +29,7 @@ for (const width of [1440, 390]) {
         ...(readOnly ? { instance_read_only: true } : {}),
         sampled_at: '2026-12-12T03:00:00Z', has_more: hasNext, next_after: hasNext ? 'second-ci-page' : null,
         ...((params.get('queue') === 'mirrors' && schedulingPaused ||
+           params.get('queue') === 'webhooks' && webhookPaused ||
            (params.get('queue') === 'ci' || params.get('queue') === 'revision_checks' || isSchedule) && dispatchPaused) ? { scheduling_paused: true } : {}),
       } });
     });
@@ -110,6 +112,15 @@ for (const width of [1440, 390]) {
     await expect(page.getByRole('list', { name: 'Webhook deliveries' })).toBeVisible();
     await expect(dispatchNotice).toHaveCount(0);
     readOnly = false;
+    webhookPaused = true;
+    await refreshJobs.click();
+    const webhookNotice = page.getByText('Outbound webhook delivery is paused by instance policy.', { exact: false });
+    await expect(webhookNotice).toBeVisible();
+    await expect(page.getByRole('list', { name: 'Webhook deliveries' })).toBeVisible();
+    await expect(dispatchNotice).toHaveCount(0);
+    webhookPaused = false;
+    await refreshJobs.click();
+    await expect(webhookNotice).toHaveCount(0);
     await page.getByLabel('Queue', { exact: true }).selectOption('mirrors');
     await expect(readOnlyNotice).toHaveCount(0);
 

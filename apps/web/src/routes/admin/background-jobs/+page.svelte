@@ -213,6 +213,8 @@
       {:else if snapshot.scheduling_paused && !failed}
         {#if queue === 'mirrors'}
           <p>New mirror runs are paused by instance policy. Existing runs may still be finishing.</p>
+        {:else if queue === 'webhooks'}
+          <p>Outbound webhook delivery is paused by instance policy. Events can still queue within existing limits, and requests that already started may finish.</p>
         {:else if queue === 'pipeline_schedules'}
           <p>New scheduled pipelines are paused by instance policy.</p>
         {:else}
