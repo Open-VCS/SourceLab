@@ -2,7 +2,7 @@
   import { untrack } from 'svelte';
   import { fetchRevisionStatuses, type RevisionStatus } from '$lib/api/revision-status';
 
-  let { repoId, revision, title = 'Revision statuses' }: { repoId: string; revision: string; title?: string } = $props();
+  let { repoId, revision, title = 'Revision statuses', onRefreshed }: { repoId: string; revision: string; title?: string; onRefreshed?: () => void } = $props();
   let items = $state<RevisionStatus[]>([]);
   let error = $state('');
   let loading = $state(true);
@@ -14,7 +14,7 @@
   };
   const current = $derived(applied === `${repoId}:${revision}`);
 
-  async function load(id: string, pin: string) {
+  async function load(id: string, pin: string, explicitRefresh = false) {
     if (!/^[0-9a-f]{64}$/i.test(pin)) return;
     const epoch = ++sequence;
     controller?.abort();
@@ -26,6 +26,7 @@
       if (epoch !== sequence) return;
       applied = `${id}:${pin}`;
       items = result.items;
+      if (explicitRefresh) onRefreshed?.();
     } catch (cause) {
       if (epoch === sequence) error = cause instanceof Error ? cause.message : 'Could not load revision statuses.';
     } finally {
@@ -46,7 +47,7 @@
   <div class="heading">
     <h2>{title}</h2>
     <code title={revision}>{revision.slice(0, 12)}</code>
-    <button type="button" aria-label="Refresh revision statuses" disabled={loading} onclick={() => void load(repoId, revision)}>Refresh</button>
+    <button type="button" aria-label="Refresh revision statuses" disabled={loading} onclick={() => void load(repoId, revision, true)}>Refresh</button>
   </div>
   {#if error}
     <p role="status">{error}</p>

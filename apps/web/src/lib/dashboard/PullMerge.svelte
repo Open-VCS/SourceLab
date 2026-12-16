@@ -6,12 +6,13 @@
   import WorkIcon from './WorkIcon.svelte';
   import PullMergeChecklist from './PullMergeChecklist.svelte';
 
-  let { pull, refresh, busyChanged, externalBusy = false, nativeChecksReady, conflicts }: {
+  let { pull, refresh, busyChanged, externalBusy = false, nativeChecksReady, conflicts, statusVersion = 0 }: {
     pull: WorkPullDetail;
     refresh: () => Promise<void>;
     busyChanged: (busy: boolean) => void;
     externalBusy?: boolean;
     nativeChecksReady: boolean;
+    statusVersion?: number;
     conflicts?: PullConflictReport;
   } = $props();
 
@@ -29,6 +30,8 @@
   let cancelFocus = $state<HTMLButtonElement>();
   let attempt = 0;
   let attemptedFacts = '';
+  let retryFacts = '';
+  let retryTimer: ReturnType<typeof setTimeout> | undefined;
 
   let jobStatus = $state<WorkPullMergeJob>();
   let jobError = $state('');
@@ -48,13 +51,13 @@
     publishing: 'SourceLab is publishing or confirming the merge in Lore. It can no longer be cancelled.',
     merged: 'Background merge completed.',
     cancelled: 'Background merge cancelled.',
-    failed: 'Background merge failed. Check merge status before starting another attempt.',
+    failed: 'Background merge failed.',
     indeterminate: 'SourceLab could not confirm the outcome. Do not retry. Inspect the target branch in Lore before taking further action.',
   } as const;
 
   const merged = $derived(pull.state === 'merged' || postedMerge);
   const canCheck = $derived(Boolean(pull.can_merge && !merged));
-  const facts = $derived(JSON.stringify([pull.id, pull.state, pull.draft, pull.source_branch, pull.target_branch, pull.head_revision, pull.base_revision]));
+  const facts = $derived(JSON.stringify([pull.id, pull.state, pull.draft, pull.source_branch, pull.target_branch, pull.head_revision, pull.base_revision, statusVersion]));
   const pinConflictState = $derived(conflicts && conflicts.base_revision === pull.base_revision &&
     conflicts.head_revision === pull.head_revision ? conflicts.state : undefined);
   const fileConflictBlocksNewMerge = $derived(pinConflictState === 'conflicting' &&
@@ -96,6 +99,7 @@
     return () => {
       session.abort();
       clearTimeout(jobTimer);
+      clearTimeout(retryTimer);
     };
   });
 
@@ -105,7 +109,7 @@
     // observations to settle instead of racing them on every open.
     if (canCheck && pull.state === 'open' && nativeChecksReady && jobAvailable && !jobChecking && !externalBusy && !operation
       && checkedFacts !== currentFacts && attemptedFacts !== currentFacts) {
-      untrack(() => void runCheck(false));
+      untrack(() => void runCheck());
     }
   });
 
@@ -115,6 +119,7 @@
 
   function observeJob(next: WorkPullMergeJob, session: AbortController, repositoryID: string, pullID: string): void {
     clearTimeout(jobTimer);
+    const wasActive = jobActive;
     jobStatus = next;
     jobError = '';
     const state = next.job?.state;
@@ -129,6 +134,8 @@
     } else if (state === 'indeterminate') {
       result = undefined;
       confirmation?.close();
+    } else if (wasActive) {
+      invalidateCheck();
     }
   }
 
@@ -161,7 +168,7 @@
     setOperation(method === 'POST' ? 'queue' : 'cancel-job');
     warning = '';
     confirmation?.close();
-    result = undefined;
+    invalidateCheck();
     try {
       const next = await pullMergeJob(repositoryID, pullID, command, session.signal);
       if (!session.signal.aborted) observeJob(next, session, repositoryID, pullID);
@@ -192,35 +199,46 @@
     }
   }
 
-  async function runCheck(manual = true): Promise<void> {
-    if (!canCheck || operation || externalBusy || jobLocked || jobChecking || !nativeChecksReady) return;
+  function invalidateCheck(): void {
+    clearTimeout(retryTimer);
+    attemptedFacts = '';
+    checkedFacts = '';
+    retryFacts = '';
+    result = undefined;
+  }
+
+  async function runCheck(): Promise<void> {
+    if (!canCheck || pull.state !== 'open' || operation || externalBusy || !jobAvailable || jobChecking || !nativeChecksReady) return;
     const session = jobSession;
     if (!session || session.signal.aborted) return;
     const request = ++attempt;
     const currentFacts = facts;
+    const reuseWarning = Boolean(warning);
     attemptedFacts = currentFacts;
-    warning = '';
-    if (manual) refreshSuccess = '';
     result = undefined;
-    if (manual) setOperation('check');
-    else operation = 'check';
+    operation = 'check';
     try {
-      if (manual) await loadJob(session, pull.repository_id, pull.id);
-      if (session.signal.aborted || request !== attempt || currentFacts !== facts || jobLocked || merged) return;
       const next = await checkPullMerge(pull.repository_id, pull.id, session.signal);
-      if (session.signal.aborted || request !== attempt || currentFacts !== facts) return;
+      if (session.signal.aborted || request !== attempt || currentFacts !== facts || jobLocked || merged) return;
+      warning = '';
       checkedFacts = currentFacts;
       result = next;
       if (next.state === 'merged') await syncDetail();
     } catch (cause) {
-      if (!session.signal.aborted && request === attempt && currentFacts === facts) {
-        warning = cause instanceof Error ? cause.message : 'Could not verify merge status.';
+      if (!session.signal.aborted && request === attempt && currentFacts === facts && !jobLocked && !merged) {
+        const message = cause instanceof Error ? cause.message : 'Could not verify merge status.';
+        if (retryFacts !== currentFacts) {
+          retryFacts = currentFacts;
+          if (!reuseWarning) warning = message;
+          retryTimer = setTimeout(() => {
+            if (!session.signal.aborted && currentFacts === facts && request === attempt) void runCheck();
+          }, 400);
+        } else {
+          warning = `${message} Reload this pull request to check again.`;
+        }
       }
     } finally {
-      if (request === attempt) {
-        if (manual) setOperation();
-        else operation = undefined;
-      }
+      if (request === attempt) operation = undefined;
     }
   }
 
@@ -312,7 +330,8 @@
     } catch (cause) {
       if (request !== attempt) return;
       const message = cause instanceof Error ? cause.message : 'The server did not confirm the outcome.';
-      warning = `${message} Check merge status before retrying.`;
+      warning = `${message} Checking the outcome in Lore…`;
+      invalidateCheck();
     } finally {
       if (request === attempt) setOperation();
     }
@@ -382,11 +401,8 @@
     <p>Push the resolved changes to the Lore branch <code>{pull.source_branch}</code> before refreshing it here. Refreshing pins the new revision and requires new approvals.</p>
   {/if}
   {#if operation}<p role="status">{operation === 'check' ? 'Checking merge status…' : operation === 'refresh' ? 'Refreshing the resolution branch…' : operation === 'refresh-source' ? 'Refreshing the source revision…' : operation === 'queue' ? 'Queueing merge…' : operation === 'cancel-job' ? 'Cancelling merge…' : 'Verifying and merging…'}</p>{/if}
-  {#if canCheck && !jobLocked}
+  {#if canRefreshMirror || canRefreshSource}
     <div class="actions">
-      <button type="button" disabled={Boolean(operation) || externalBusy || jobChecking || !nativeChecksReady} onclick={() => void runCheck()}>
-        Check merge status
-      </button>
       {#if canRefreshMirror}
         <button type="button" class="primary" disabled={Boolean(operation) || externalBusy} onclick={() => void refreshResolution()}>
           Refresh resolution branch
