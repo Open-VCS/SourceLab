@@ -1,16 +1,17 @@
 <script lang="ts">
   import { feedback } from '$lib/feedback';
-  let { label, filters, active, segmented = false }: {
+  let { label, filters, active, current = 'true', segmented = false }: {
     label: string;
     filters: ReadonlyArray<{ label: string; key: string; href: string; count?: number }>;
     active: string;
+    current?: 'true' | 'page';
     segmented?: boolean;
   } = $props();
 </script>
 
 <nav aria-label={label} class={segmented ? "segmented" : undefined}>
   {#each filters as option (option.key)}
-    <a data-sveltekit-noscroll href={option.href} aria-current={option.key === active ? 'true' : undefined}>
+    <a data-sveltekit-reset="false" href={option.href} aria-current={option.key === active ? current : undefined}>
       {option.label}
       {#if option.count !== undefined}<span use:feedback={option.count}>{option.count}</span>{/if}
     </a>
@@ -26,4 +27,7 @@
   .segmented { gap: 0; margin: var(--space-1) 0; border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); background: var(--color-surface-2); }
   .segmented a { flex: 1 1 70px; min-height: 34px; margin: 0; border: 0; font-size: 12px; }
   .segmented a[aria-current] { border-radius: calc(var(--radius-control) - 1px); background: var(--color-surface-selected); color: var(--color-signal-1); }
+  @media (max-width: 640px), (pointer: coarse) {
+    a, .segmented a { min-height: 44px; }
+  }
 </style>
