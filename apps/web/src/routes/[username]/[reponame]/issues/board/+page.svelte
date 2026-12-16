@@ -5,6 +5,7 @@
   import { boardLanes as lanes, changeIssueBoard, getIssueBoard, type BoardLane, type BoardOperation, type IssueBoard } from '$lib/api/issue-board';
   import { listRepositoryIssues, type Issue } from '$lib/api/issues';
   import { authState, initialiseAuth } from '$lib/auth.svelte';
+  import { instanceInfo } from '$lib/instance-info.svelte';
   import { useRepositoryWorkspace } from '$lib/repositories/workspace.svelte';
 
   const workspace = useRepositoryWorkspace();
@@ -30,6 +31,7 @@
   let destination = $state<BoardLane>('todo');
   let generation = 0;
   let searchGeneration = 0;
+  const canEdit = $derived(board?.can_edit === true && instanceInfo.repositoryWritesEnabled);
   const alreadyAdded = $derived(new Set(board?.cards.map((card) => card.issue_id)));
   const options = $derived(candidates.filter((issue) => !alreadyAdded.has(issue.id)));
 
@@ -95,7 +97,7 @@
   }
 
   async function apply(operation: BoardOperation, id: string, lane?: BoardLane) {
-    if (!board?.can_edit || saving) return;
+    if (!board || !canEdit || saving) return;
     const request = generation;
     saving = true;
     error = '';
@@ -136,11 +138,13 @@
   {:else}
     {#if board.archived}
       <p>This repository is archived. The board is read-only.</p>
+    {:else if instanceInfo.readOnly}
+      <p>This instance is read-only. You can still view the board.</p>
     {:else if !board.can_edit}
       <p>Repository writers can add and move cards. You have read-only access.</p>
     {/if}
     {#if error}<button type="button" onclick={() => load(user, name)}>Reload board</button>{/if}
-    {#if board.can_edit}
+    {#if canEdit}
       <section class="add" aria-label="Add existing issue">
         <h2>Add an existing issue</h2>
         <p>{board.cards.length} of {board.limit} cards used.</p>
@@ -183,7 +187,7 @@
     {/if}
     <IssueBoardColumns cards={board.cards} busy={saving} issueHref={(card) => `${issuesHref}/${card.issue_id}`}>
       {#snippet actions(card, index, count)}
-                {#if board?.can_edit}
+                {#if canEdit}
                   <div class="actions">
                     <label>Move to
                       <select aria-label={`Move ${card.title} to column`} value={card.lane} disabled={saving}

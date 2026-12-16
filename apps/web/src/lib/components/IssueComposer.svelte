@@ -11,6 +11,7 @@
   } from '$lib/api/labels';
   import { fetchRepositoryMarkdownTemplate } from '$lib/repositories/markdown-template';
   import { authState } from '$lib/auth.svelte';
+  import { instanceInfo } from '$lib/instance-info.svelte';
   import MarkdownComposer from './MarkdownComposer.svelte';
 
   type Props = {
@@ -45,12 +46,14 @@
   let assigneeSearching = $state(false);
   let searchGeneration = 0;
 
+  const writesEnabled = $derived(instanceInfo.repositoryWritesEnabled);
   const titleValid = $derived(title.trim().length > 0 && title.trim().length <= 255);
   const currentUser = $derived(authState.user?.id && authState.user?.username
     ? { id: authState.user.id, username: authState.user.username }
     : null);
 
   $effect(() => {
+    if (!writesEnabled) return;
     const id = repositoryId;
     const abort = new AbortController();
     template = undefined;
@@ -67,7 +70,7 @@
   }
 
   $effect(() => {
-    if (!canManage) return;
+    if (!writesEnabled || !canManage) return;
     void retry;
     const id = repositoryId;
     let current = true;
@@ -123,7 +126,7 @@
 
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault();
-    if (!titleValid || submitting || createdHref) return;
+    if (!writesEnabled || !titleValid || submitting || createdHref) return;
     submitting = true;
     formError = '';
     try {
@@ -146,6 +149,7 @@
   }
 </script>
 
+{#if writesEnabled}
 <form onsubmit={submit}>
   <div class="fields" class:fields--metadata={canManage}>
     <div class="main-fields">
@@ -238,9 +242,20 @@
     </button>
   </footer>
 </form>
+{:else}
+  <div class="draft">
+    <p role="status">This instance is read-only. New issues cannot be created.</p>
+    {#if title || body}
+      <p>Your unsent draft is still here. You can copy it below.</p>
+      <label class="field"><span>Title</span><input type="text" value={title} readonly /></label>
+      <label class="field"><span>Description</span><textarea value={body} rows="4" readonly></textarea></label>
+    {/if}
+    {#if onCancel}<button type="button" disabled={submitting} class="draft-close" onclick={onCancel}>Close</button>{/if}
+  </div>
+{/if}
 
 <style>
-  form { display: grid; gap: var(--space-4); min-width: 0; }
+  form, .draft { display: grid; gap: var(--space-4); min-width: 0; }
   .fields { display: grid; gap: var(--space-5); min-width: 0; }
   .fields--metadata { grid-template-columns: minmax(0, 1fr) minmax(10rem, 26%); }
   .main-fields, .field { display: grid; align-content: start; min-width: 0; }
@@ -256,7 +271,7 @@
   button { cursor: pointer; }
   button:hover:not(:disabled) { border-color: var(--color-signal-1); }
   button:disabled { cursor: not-allowed; opacity: .55; }
-  .template-action { justify-self: start; }
+  .template-action, .draft-close { justify-self: start; }
   .text-button { padding: 0; margin-bottom: var(--space-1); min-height: 28px; border: 0; background: transparent; color: var(--color-signal-1); font: var(--type-caption) var(--font-ui); }
   .text-button:hover { text-decoration: underline; }
   .search { display: flex; align-items: stretch; gap: var(--space-1); }

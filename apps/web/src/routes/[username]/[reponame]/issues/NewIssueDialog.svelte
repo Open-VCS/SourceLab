@@ -2,6 +2,7 @@
   import { tick } from 'svelte';
   import { dismissOnBackdrop } from '$lib/components/dismiss-on-backdrop';
   import Icon from '$lib/components/Icon.svelte';
+  import { instanceInfo } from '$lib/instance-info.svelte';
   import IssueComposer from '$lib/components/IssueComposer.svelte';
 
   const { repositoryId, issuesHref, canManage }: {
@@ -15,11 +16,12 @@
   let composerSubmitting = $state(false);
 
   async function openComposer(event: MouseEvent): Promise<void> {
-    if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || !composerDialog) return;
+    if (!instanceInfo.repositoryWritesEnabled || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || !composerDialog) return;
     event.preventDefault();
     if (composerDialog.open) return;
     composerMounted = true;
     await tick();
+    if (!instanceInfo.repositoryWritesEnabled) return;
     if (!composerDialog?.open) composerDialog?.showModal();
     composerDialog?.querySelector<HTMLElement>('[data-issue-title]')?.focus();
   }
@@ -29,9 +31,11 @@
   }
 </script>
 
-<a class="new-issue" href={`${issuesHref}/new`} aria-haspopup="dialog" onclick={(event) => { void openComposer(event); }}>
-  <Icon name="plus" /> New issue
-</a>
+{#if instanceInfo.repositoryWritesEnabled}
+  <a class="new-issue" href={`${issuesHref}/new`} aria-haspopup="dialog" onclick={(event) => { void openComposer(event); }}>
+    <Icon name="plus" /> New issue
+  </a>
+{/if}
 
 <dialog use:dismissOnBackdrop bind:this={composerDialog} aria-labelledby="new-issue-title"
   oncancel={(event) => { if (composerSubmitting) event.preventDefault(); }}>

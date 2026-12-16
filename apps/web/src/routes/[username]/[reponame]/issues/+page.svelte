@@ -21,6 +21,7 @@ import {
 import type { Repository } from '$lib/api/repos';
 import type { RepositoryPermissions } from '$lib/api/settings';
 import { authState, initialiseAuth } from '$lib/auth.svelte';
+import { instanceInfo } from '$lib/instance-info.svelte';
 import Icon from '$lib/components/Icon.svelte';
 import PageNavigation from '$lib/components/PageNavigation.svelte';
 import NewIssueDialog from './NewIssueDialog.svelte';
@@ -299,7 +300,7 @@ const clearAssignee = (): void => {
           <a class="button" href={`/${username}/${reponame}/issues/board`}>Issue board</a>
           {#if canCreateIssue}
             <NewIssueDialog repositoryId={repository.id} issuesHref={`/${username}/${reponame}/issues`} canManage={permissions?.can_write === true} />
-          {:else if !isAuthenticated}
+          {:else if !isAuthenticated && instanceInfo.repositoryWritesEnabled}
             <a class="button" href={signInHref}>Sign in to create an issue</a>
           {/if}
         </div>

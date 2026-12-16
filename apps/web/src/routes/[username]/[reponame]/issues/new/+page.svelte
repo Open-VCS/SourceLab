@@ -5,6 +5,7 @@ import { page } from '$app/state';
 import type { Repository } from '$lib/api/repos';
 import type { RepositoryPermissions } from '$lib/api/settings';
 import { authState, initialiseAuth } from '$lib/auth.svelte';
+import { instanceInfo } from '$lib/instance-info.svelte';
 import Icon from '$lib/components/Icon.svelte';
 import IssueComposer from '$lib/components/IssueComposer.svelte';
 
@@ -66,7 +67,7 @@ const load = async (): Promise<void> => {
   <title>New issue · {username}/{reponame} — SourceLab</title>
 </svelte:head>
 
-{#if authState.status === 'loading' || loading}
+{#if authState.status === 'loading' || loading || !instanceInfo.ready}
   <IssuePageStatus loadingText="Loading…" />
 {:else if error}
   <IssuePageStatus {error} heading="Repository unavailable" backHref={issuesHref} backLabel="Back to issues" />
@@ -84,6 +85,11 @@ const load = async (): Promise<void> => {
           An administrator can enable issue tracking from the repository
           settings.
         </p>
+      </section>
+    {:else if instanceInfo.readOnly && !canCreateIssue}
+      <section class="issue-notice" role="status">
+        <h2>This instance is read-only</h2>
+        <p>New issues cannot be created.</p>
       </section>
     {:else if !authState.isAuthenticated}
       <section class="issue-notice" role="status">
