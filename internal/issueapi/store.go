@@ -504,6 +504,9 @@ func (s *sqlStore) createIssue(ctx context.Context, repositoryID, authorID, titl
 	}
 	err = s.orm.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := issueintake.LockAdmission(tx, repositoryID); err != nil {
+			if errors.Is(err, issueintake.ErrAdmissionTeamChanged) {
+				return fmt.Errorf("%w: %s", errConflict, err)
+			}
 			return err
 		}
 		var instanceReason string
@@ -541,7 +544,7 @@ func (s *sqlStore) createIssue(ctx context.Context, repositoryID, authorID, titl
 			}
 		}
 		return nil
-	})
+	}, issueintake.AdmissionOptions(s.orm)...)
 	if err != nil {
 		return issueDTO{}, err
 	}
