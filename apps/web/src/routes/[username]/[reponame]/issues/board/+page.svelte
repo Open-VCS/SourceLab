@@ -4,6 +4,7 @@
   import { tick } from 'svelte';
   import { boardLanes as lanes, changeIssueBoard, getIssueBoard, type BoardLane, type BoardOperation, type IssueBoard } from '$lib/api/issue-board';
   import { listRepositoryIssues, type Issue } from '$lib/api/issues';
+  import { isRequestAccessDenied, RequestStatusError } from '$lib/api/request';
   import { authState, initialiseAuth } from '$lib/auth.svelte';
   import { instanceInfo } from '$lib/instance-info.svelte';
   import { useRepositoryWorkspace } from '$lib/repositories/workspace.svelte';
@@ -27,6 +28,9 @@
   let searched = $state(false);
   let searching = $state(false);
   let search = $state<HTMLInputElement>();
+  let boardTitle = $state<HTMLHeadingElement>();
+  let errorNotice = $state<HTMLParagraphElement>();
+  let reloadButton = $state<HTMLButtonElement>();
   let chosen = $state('');
   let destination = $state<BoardLane>('todo');
   let generation = 0;
@@ -96,25 +100,97 @@
     }
   }
 
+  function cannotReadBoard(cause: unknown): boolean {
+    // The private-board endpoint also masks lost view access as not found.
+    return isRequestAccessDenied(cause) || (cause instanceof RequestStatusError && cause.status === 404);
+  }
+
+  function canRestoreFocus(origin: Element | null): boolean {
+    return document.activeElement === document.body || document.activeElement === origin;
+  }
+
+  async function refreshBoard(repositoryId: string, request: number, scope: 'snapshot' | 'capabilities') {
+    try {
+      const current = await getIssueBoard(repositoryId);
+      if (request !== generation || !board) return;
+      if (scope === 'capabilities') {
+        // A rejected mutation does not silently adopt another board revision.
+        const { can_edit, enabled, archived } = current;
+        board = { ...board, can_edit, enabled, archived };
+      } else {
+        board = current;
+        if (current.cards.some((card) => card.issue_id === chosen)) chosen = '';
+        status = 'Board reloaded.';
+      }
+    } catch (cause) {
+      if (request !== generation) return;
+      if (cannotReadBoard(cause)) {
+        board = undefined;
+        candidates = [];
+        chosen = '';
+        error = 'This issue board is no longer available to you.';
+      } else if (scope === 'snapshot') {
+        error = cause instanceof Error ? cause.message : 'Could not reload the issue board.';
+      }
+      // A transient verification failure must not infer a role or discard the draft.
+    }
+  }
+
+  async function reloadBoard() {
+    if (!board || saving) return;
+    const request = generation;
+    const origin = document.activeElement;
+    saving = true;
+    error = '';
+    status = '';
+    await refreshBoard(repo, request, 'snapshot');
+    if (request !== generation) return;
+    saving = false;
+    await tick();
+    if (request !== generation || !canRestoreFocus(origin)) return;
+    (error ? reloadButton ?? errorNotice : boardTitle)?.focus();
+  }
+
   async function apply(operation: BoardOperation, id: string, lane?: BoardLane) {
     if (!board || !canEdit || saving) return;
     const request = generation;
+    const repositoryId = repo;
+    const origin = document.activeElement;
+    let failed = false;
+    let conflict = false;
     saving = true;
     error = '';
     status = '';
     try {
-      const result = await changeIssueBoard(repo, { revision: board.revision, operation, issue_id: id, ...(lane ? { lane } : {}) });
+      const result = await changeIssueBoard(repositoryId, { revision: board.revision, operation, issue_id: id, ...(lane ? { lane } : {}) });
       if (request !== generation) return;
       board = result;
       if (operation === 'add') chosen = '';
       status = operation === 'remove' ? 'Card removed from the board.' : 'Board saved.';
       await tick();
+      if (request !== generation) return;
       if (operation === 'remove') search?.focus();
       else document.getElementById(`board-card-${id}`)?.focus();
     } catch (cause) {
-      if (request === generation) error = cause instanceof Error ? cause.message : 'Could not save this board change.';
+      if (request !== generation) return;
+      failed = true;
+      conflict = cause instanceof RequestStatusError && cause.status === 409;
+      error = cause instanceof Error ? cause.message : 'Could not save this board change.';
+      if (cannotReadBoard(cause)) {
+        // Bring the original denial into view while the read-only request is pending.
+        await tick();
+        if (request !== generation) return;
+        if (canRestoreFocus(origin)) errorNotice?.focus();
+        await refreshBoard(repositoryId, request, 'capabilities');
+      }
     } finally {
       if (request === generation) saving = false;
+    }
+    if (failed && request === generation) {
+      await tick();
+      if (request === generation && canRestoreFocus(origin)) {
+        (conflict ? reloadButton ?? errorNotice : errorNotice)?.focus();
+      }
     }
   }
 </script>
@@ -124,11 +200,11 @@
 <section class="board" aria-labelledby="issue-board-title">
   <header>
     <a href={issuesHref}>Back to issues</a>
-    <h1 id="issue-board-title">Issue board</h1>
+    <h1 id="issue-board-title" tabindex="-1" bind:this={boardTitle}>Issue board</h1>
     <p>Organise existing issues. Moving a card does not open or close its issue.</p>
   </header>
   {#if status}<p role="status">{status}</p>{/if}
-  {#if error}<p role="alert">{error}</p>{/if}
+  {#if error}<p id="issue-board-error" role="alert" tabindex="-1" bind:this={errorNotice}>{error}</p>{/if}
   {#if loading}
     <p role="status">Loading issue board…</p>
   {:else if !board}
@@ -143,7 +219,11 @@
     {:else if !board.can_edit}
       <p>Repository writers can add and move cards. You have read-only access.</p>
     {/if}
-    {#if error}<button type="button" onclick={() => load(user, name)}>Reload board</button>{/if}
+    {#if error}
+      <button type="button" bind:this={reloadButton} aria-describedby="issue-board-error" disabled={saving} onclick={() => void reloadBoard()}>
+        Reload board
+      </button>
+    {/if}
     {#if canEdit}
       <section class="add" aria-label="Add existing issue">
         <h2>Add an existing issue</h2>

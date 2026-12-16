@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { mutationHeaders } from './csrf';
-import { requestJson } from './request';
+import { requestErrorWithStatus, requestJson } from './request';
 
 const lane = z.enum(['todo', 'in_progress', 'done']);
 const card = z.object({
@@ -32,13 +32,15 @@ export type BoardOperation = 'add' | 'move' | 'up' | 'down' | 'remove';
 const path = (repo: string) => `/api/v1/repos/${encodeURIComponent(repo)}/issue-board`;
 
 export async function getIssueBoard(repo: string): Promise<IssueBoard> {
-  return board.parse(await requestJson(path(repo), { cache: 'no-store' }));
+  return board.parse(await requestJson(path(repo), { cache: 'no-store', createError: requestErrorWithStatus }));
 }
 
 export async function changeIssueBoard(repo: string, update: {
   revision: number; operation: BoardOperation; issue_id: string; lane?: BoardLane;
 }): Promise<IssueBoard> {
-  return board.parse(await requestJson(path(repo), { method: 'PATCH', headers: mutationHeaders(), body: JSON.stringify(update) }));
+  return board.parse(await requestJson(path(repo), {
+    method: 'PATCH', headers: mutationHeaders(), body: JSON.stringify(update), createError: requestErrorWithStatus,
+  }));
 }
 
 export type TeamIssueBoardPage = z.infer<typeof teamBoard>;
