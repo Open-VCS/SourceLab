@@ -46,16 +46,20 @@
   const canArchive = $derived(showArchive && !archiveUnavailable);
   const name = $derived(branchName(branch));
 
-  function dismiss(event: PointerEvent): void {
+  function dismiss(event: PointerEvent | FocusEvent): void {
     if (menu?.open && event.target instanceof Node && !menu.contains(event.target))
       menu.open = false;
   }
 
-  function leave(event: KeyboardEvent): void {
-    if (event.key === 'Escape' && menu?.open) {
-      menu.open = false;
-      menu.querySelector('summary')?.focus();
-    }
+  function returnToTrigger(): void {
+    if (!menu?.open) return;
+    menu.open = false;
+    // Native dialogs restore focus to the element focused when showModal runs.
+    menu.querySelector('summary')?.focus({ preventScroll: true });
+  }
+
+  function revealActions(): void {
+    if (menu?.open) menu.querySelector('.action-items')?.scrollIntoView({ block: 'nearest' });
   }
 
   let protection = $state<{ open: (protectedState: boolean) => Promise<void> }>();
@@ -63,15 +67,15 @@
   function askProtection(): void {
     const current = details?.protected;
     if (typeof current !== 'boolean' || !canManageProtection) return;
+    returnToTrigger();
     void protection?.open(current);
-    if (menu) menu.open = false;
   }
 
   function askArchive(): void {
     if (!canArchive) return;
     archiveName = '';
     archiveError = '';
-    if (menu) menu.open = false;
+    returnToTrigger();
     confirm?.showModal();
   }
 
@@ -98,7 +102,7 @@
 
 </script>
 
-<svelte:window onpointerdown={dismiss} onkeydown={leave} />
+<svelte:window onpointerdown={dismiss} onfocusin={dismiss} onkeydown={(event) => { if (event.key === 'Escape') returnToTrigger(); }} />
 
 <div class="row-actions">
   {#if details?.counts}
@@ -116,7 +120,7 @@
       <Icon name="download" />
     </a>
   {/if}
-  <details bind:this={menu}>
+  <details bind:this={menu} ontoggle={revealActions}>
     <summary class="control icon-control" aria-label={`Actions for ${name}`} title="Branch actions"><span class="ellipsis" aria-hidden="true">⋮</span></summary>
     <div class="action-items overlay-glass">
       <a href={browseHref}>Browse files</a>
@@ -140,8 +144,7 @@
 
 {#if showArchive}
   <dialog use:dismissOnBackdrop bind:this={confirm} aria-labelledby={`archive-${branch.id}`}
-    oncancel={(event) => { if (busy) event.preventDefault(); }}
-    onclose={() => menu?.querySelector('summary')?.focus()}>
+    oncancel={(event) => { if (busy) event.preventDefault(); }}>
     <h2 id={`archive-${branch.id}`}>Archive branch?</h2>
     <p>This removes <strong>{name}</strong> from the active branch list. It does not delete its revision history in Lore. Pull requests using this branch may no longer be mergeable.</p>
     <p>Revision <code>{branch.revision.slice(0, 12)}</code></p>

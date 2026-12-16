@@ -52,6 +52,7 @@
   let copied = $state('');
   let notice = $state('');
   let createDialog = $state<HTMLDialogElement>();
+  let nameInput = $state<HTMLInputElement>();
   let newName = $state('');
   let source = $state('');
   let createError = $state('');
@@ -200,6 +201,7 @@
     source = defaultBranch?.id ?? branches[0]?.id ?? '';
     createError = '';
     createDialog?.showModal();
+    nameInput?.focus();
   }
 
   async function create(event: SubmitEvent) {
@@ -235,8 +237,10 @@
           <li>
             <div class="branch-main">
               <div class="name">
-                <a href={browseHref(branch)}>{branchName(branch)}</a>
-                <button class="copy" type="button" data-success={copied === branch.id} aria-label={`Copy ${branchName(branch)}`} onclick={() => { void copy(branch); }}><Icon name={copied === branch.id ? 'check' : 'copy'} /></button>
+                <span class="branch-label">
+                  <a href={browseHref(branch)}>{branchName(branch)}</a>
+                  <button class="copy" type="button" data-success={copied === branch.id} aria-label={`Copy ${branchName(branch)}`} onclick={() => { void copy(branch); }}><Icon name={copied === branch.id ? 'check' : 'copy'} /></button>
+                </span>
                 {#if branch.id === defaultID}<span class="badge">Default</span>{/if}
                 {#if actions[branch.id]?.protected}<span class="badge" title="Native Lore protection restricts direct pushes">Protected</span>
                 {:else if canPublish && actions[branch.id]?.protected === null}<span class="badge" title="Lore did not confirm protection for this branch">Protection unavailable</span>{/if}
@@ -289,12 +293,12 @@
       {:else if loadError}
         <p class="empty" role="alert">{loadError} <button class="button" type="button" onclick={() => { reload += 1; }}>Try again</button></p>
       {:else}
-        <nav class="tabs" aria-label="Branch views">
+        <nav class="tabs" aria-label="Branch views" data-sveltekit-reset="false">
           {#each branchViews as item (item)}
             <a href={viewHref(item)} aria-current={item === view ? 'page' : undefined}>{labels[item]}</a>
           {/each}
         </nav>
-        <form class="search" action={`${repoHref}/branches`} onsubmit={(event) => { event.preventDefault(); void goto(viewHref(view, search.trim())); }}>
+        <form class="search" action={`${repoHref}/branches`} onsubmit={(event) => { event.preventDefault(); void goto(viewHref(view, search.trim()), { reset: false }); }}>
           {#if view !== 'overview'}<input type="hidden" name="view" value={view} />{/if}
           <input type="search" aria-label="Filter by branch name" name="q" bind:value={search} placeholder="Filter by branch name" maxlength="128" />
           <button type="submit" class="button" aria-label="Search branches"><Icon name="search" /></button>
@@ -326,7 +330,7 @@
   <dialog use:dismissOnBackdrop bind:this={createDialog} aria-labelledby="new-branch-title" oncancel={(event) => { if (creating) event.preventDefault(); }}>
     <form class="create" onsubmit={create}>
       <header><h2 id="new-branch-title">New branch</h2><button class="button" type="button" aria-label="Close" disabled={creating} onclick={() => createDialog?.close()}><Icon name="close" /></button></header>
-      <label>Branch name<input bind:value={newName} placeholder="Feature/my-branch" maxlength="128" required disabled={creating} /></label>
+      <label>Branch name<input bind:this={nameInput} bind:value={newName} placeholder="Feature/my-branch" maxlength="128" required disabled={creating} /></label>
       <label>Create from<select bind:value={source} required disabled={creating}>{#each branches as branch (branch.id)}<option value={branch.id}>{branchName(branch)} · {branch.revision.slice(0, 8)}</option>{/each}</select></label>
       <p>The new branch starts at the selected revision. The source branch is not changed.</p>
       {#if createError}<p class="error" role="alert">{createError}</p>{/if}
@@ -354,11 +358,12 @@
   li { display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-3); border-top: var(--border-width) solid var(--color-line-1); }
   .branch-main { min-width: 0; display: grid; gap: 1px; }
   .name, .revision, .row-actions { flex-wrap: wrap; }
+  .branch-label { display: inline-flex; align-items: center; gap: var(--space-1); min-width: 0; }
   .name a { color: var(--color-ink-1); font: 600 var(--type-meta) var(--font-mono); overflow-wrap: anywhere; }
   .revision { color: var(--color-ink-3); font: var(--type-caption) var(--font-ui); overflow-wrap: anywhere; }
   .revision a { font-family: var(--font-mono); }
-  .row-actions { justify-content: flex-end; }
-  .copy { display: inline-grid; place-items: center; padding: 2px; border: 0; background: transparent; color: var(--color-ink-2); cursor: pointer; }
+  .row-actions { justify-content: flex-end; flex: none; max-width: 100%; }
+  .copy { display: inline-grid; place-items: center; flex: none; min-width: 32px; min-height: 32px; padding: var(--space-1); border: 0; background: transparent; color: var(--color-ink-2); cursor: pointer; }
   .button, .more { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-1); padding: var(--space-1) var(--space-2); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); background: var(--color-surface-2); color: var(--color-ink-1); font: 600 var(--type-meta) var(--font-ui); text-decoration: none; cursor: pointer; min-height: 32px; }
   .button:hover, .copy:hover { color: var(--color-signal-1); }
   .primary { background: var(--color-signal-1); color: var(--color-surface-1); border-color: var(--color-signal-1); }
@@ -368,6 +373,7 @@
   .load-details { justify-self: start; }
   .empty, .standalone, .note, .notice { color: var(--color-ink-2); font: var(--type-meta) var(--font-ui); }
   .empty, .standalone { padding: var(--space-3); }
+  .note, .notice, .error { overflow-wrap: anywhere; }
   .note, .notice { margin: 0; }
   .notice { padding: var(--space-2) 0; color: var(--color-signal-1); }
   dialog { width: min(28rem, calc(100% - var(--space-4) * 2)); max-height: calc(100dvh - var(--space-4) * 2); padding: var(--space-4); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-panel); background: var(--color-surface-2); color: var(--color-ink-1); }
@@ -377,5 +383,13 @@
   .create header, .create p { margin: 0; }
   .dialog-actions { justify-content: flex-end; }
   .error { color: var(--color-status-error); }
-  @media (max-width: 640px) { li { align-items: flex-start; flex-direction: column; } .row-actions { justify-content: flex-start; } .button { min-height: 36px; } }
+  @media (max-width: 640px) {
+    h1 { font: 700 var(--type-heading) var(--font-ui); }
+    .tabs { gap: var(--space-1); }
+    .tabs a { padding-inline: var(--space-2); }
+    li { align-items: flex-start; flex-direction: column; }
+    .branch-main { max-width: 100%; }
+    .row-actions { justify-content: flex-start; }
+    .button { min-height: 36px; }
+  }
 </style>
