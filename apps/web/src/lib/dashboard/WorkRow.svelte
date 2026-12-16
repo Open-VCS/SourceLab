@@ -7,7 +7,7 @@
     kind: string;
     href: string;
     title: string;
-    context?: string;
+    context?: string | Snippet;
     actor?: string;
     occurredAt?: string;
     state?: string;
@@ -23,7 +23,9 @@
   <div class="work-copy">
     {#if actor}<p class="actor">{actor}</p>{/if}
     <a {href}>{title}</a>
-    {#if context}<p>{context}</p>{/if}
+    {#if context}
+      <p>{#if typeof context === 'string'}{context}{:else}{@render context()}{/if}</p>
+    {/if}
   </div>
   {#if state}<span class="state" class:open={state === 'open'}>{state}</span>{/if}
   {#if occurredAt}<time datetime={occurredAt} title={formatDateTime(occurredAt)}>{formatRelativeTime(occurredAt)}</time>{/if}
@@ -39,7 +41,15 @@
   .timeline { position: relative; }
   .timeline::before { position: absolute; top: 0; bottom: 0; left: 11px; border-left: var(--border-width) solid var(--color-line-2); content: ''; }
   .work-copy { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-  a { color: var(--color-ink-1); font-weight: 650; text-decoration: none; }
+  a {
+    display: flex; align-items: center; width: fit-content; min-width: min(44px, 100%); min-height: 32px;
+    color: var(--color-ink-1); font-weight: 650; text-decoration: none;
+  }
+  a:first-child { margin-top: calc(-1 * var(--space-1)); }
+  @media (max-width: 640px), (pointer: coarse) {
+    a { min-height: 44px; }
+    a:first-child { margin-top: calc(-1 * var(--space-2)); }
+  }
   a:hover { color: var(--color-signal-1); text-decoration: underline; text-underline-offset: 3px; }
   p { margin: 2px 0 0; color: var(--color-ink-2); font: var(--type-caption) var(--font-ui); }
   time { color: var(--color-ink-3); white-space: nowrap; font: var(--type-caption) var(--font-ui); }
