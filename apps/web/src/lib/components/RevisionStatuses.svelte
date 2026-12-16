@@ -34,6 +34,10 @@
     }
   }
 
+  function refresh(): void {
+    if (!loading) void load(repoId, revision, true);
+  }
+
   $effect(() => {
     const id = repoId, pin = revision;
     applied = '';
@@ -47,7 +51,7 @@
   <div class="heading">
     <h2>{title}</h2>
     <code title={revision}>{revision.slice(0, 12)}</code>
-    <button type="button" aria-label="Refresh revision statuses" disabled={loading} onclick={() => void load(repoId, revision, true)}>Refresh</button>
+    <button type="button" aria-label="Refresh revision statuses" aria-disabled={loading || undefined} onclick={refresh}>Refresh</button>
   </div>
   {#if error}
     <p role="status">{error}</p>
@@ -82,9 +86,9 @@
     color: var(--color-ink-1); background: var(--color-surface-2);
     font: 650 var(--type-meta) var(--font-ui); cursor: pointer;
   }
-  button:not(:disabled):hover { background: var(--color-surface-3); }
+  button:not([aria-disabled='true']):hover { background: var(--color-surface-3); }
   @media (max-width: 640px) { button { min-height: 44px; } }
-  button:disabled { opacity: .6; cursor: wait; }
+  button[aria-disabled='true'] { opacity: .6; cursor: wait; }
   ul { list-style: none; padding: 0; margin: var(--space-2) 0 0; }
   li { border-top: var(--border-width) solid var(--color-line-1); padding-block: var(--space-2); overflow-wrap: anywhere; }
   li span:not(.sr-only) { font: 650 var(--type-caption) var(--font-ui); padding: 0 var(--space-2); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-pill); }

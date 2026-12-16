@@ -20,6 +20,12 @@
   const supported = $derived(fullPin(base) && fullPin(head));
   const nativeCheckKey = $derived(pullNativeCheckKey(pull));
 
+  function recheck(): void {
+    if (checking) return;
+    checking = true;
+    attempt++;
+  }
+
   $effect(() => {
     void attempt;
     result = undefined;
@@ -68,7 +74,7 @@
         {/if}
       </div>
       {#if supported}
-        <button type="button" onclick={() => attempt++} disabled={checking}>Recheck conflicts</button>
+        <button type="button" onclick={recheck} aria-disabled={checking || undefined}>Recheck conflicts</button>
       {/if}
     </div>
     {#if result?.state === 'conflicting' && result.paths.length}
@@ -88,7 +94,7 @@
   .has-conflicts strong { color: var(--color-status-error); }
   p { margin: var(--space-1) 0 0; color: var(--color-ink-2); font: var(--type-meta) var(--font-ui); }
   button { padding: var(--space-1) var(--space-2); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); background: var(--color-surface-1); color: var(--color-ink-1); cursor: pointer; }
-  button:disabled { opacity: .65; cursor: wait; }
+  button[aria-disabled='true'] { opacity: .65; cursor: wait; }
   ul { margin: var(--space-2) 0 0; padding-inline-start: var(--space-4); }
   code { overflow-wrap: anywhere; }
 </style>
