@@ -57,8 +57,15 @@ async function codeFixture(page: Page) {
     treeRequests.push(`${folder}:${revision}`);
     if (failed && folder && revision === mainHead) return route.fulfill({ status: 503, json: { error: 'Tree unavailable' } });
     const entries = folder
-      ? [{ path: `${folder}/${revision === mainHead || revision === otherHead ? 'after' : 'before'}.txt`, kind: 'file' }]
-      : [{ path: 'src', kind: 'dir' }];
+      ? [
+          { path: `${folder}/${revision === mainHead || revision === otherHead ? 'after' : 'before'}.txt`, kind: 'file' },
+          { path: `${folder}/README.md`, kind: 'file' },
+        ]
+      : [
+          { path: 'src', kind: 'dir' },
+          { path: `${revision === mainHead || revision === otherHead ? 'after' : 'before'}.txt`, kind: 'file' },
+          { path: 'README.md', kind: 'file' },
+        ];
     return route.fulfill({ json: { entries, revision, verified_revision: revision } });
   });
   await page.route(`${api}/history**`, (route) => {
@@ -68,9 +75,16 @@ async function codeFixture(page: Page) {
     return route.fulfill({ json: { entries: [{ revision, summary: commits[revision] }], has_more: false, total: 1 } });
   });
   await page.route(`${api}/readme**`, (route) => {
-    const pin = new URL(route.request().url()).searchParams.get('revision');
-    readmePins.push(pin);
+    const params = new URL(route.request().url()).searchParams;
+    const pin = params.get('revision');
+    const folder = params.get('path');
     const revision = pin ?? main;
+    if (folder) {
+      expect(folder).toBe('src');
+      expect(pin).toBeTruthy();
+      return route.fulfill({ json: { path: 'src/README.md', content: `# README ${commits[revision]}`, revision } });
+    }
+    readmePins.push(pin);
     sidebarRequests.push(`readme:${revision}`);
     if (readmeMissing && revision === otherHead) return route.fulfill({ status: 404, json: { error: 'README not found' } });
     if (readmeFailed && (revision === mainHead || readmeFailInitial)) return route.fulfill({ status: 503, json: { error: 'README unavailable' } });
@@ -159,7 +173,7 @@ test('production surface retries only unavailable sidebar content after a push',
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.clock.install();
   const fixture = await codeFixture(page);
-  await page.goto(`${path}?path=src`);
+  await page.goto(path);
   await expect(page.getByRole('button', { name: 'before.txt', exact: true })).toBeVisible();
   await expect(page.getByText('README Initial main snapshot', { exact: true })).toBeVisible();
 
@@ -190,7 +204,7 @@ test('production surface retries branch history without retrying an absent READM
   await page.emulateMedia({ colorScheme: 'dark' });
   await page.clock.install();
   const fixture = await codeFixture(page);
-  await page.goto(`${path}?branch=feature&path=src`);
+  await page.goto(`${path}?branch=feature`);
   await expect(page.getByText('README Initial feature snapshot', { exact: true })).toBeVisible();
 
   fixture.failHistory(true);
@@ -213,7 +227,7 @@ test('production surface pins a first-load sidebar retry to the observed branch 
   await page.clock.install();
   const fixture = await codeFixture(page);
   fixture.failReadme(true, true);
-  await page.goto(`${path}?path=src`);
+  await page.goto(path);
   await expect(page.getByRole('button', { name: 'before.txt', exact: true })).toBeVisible();
   await expect(page.getByText('README could not be loaded.', { exact: true })).toBeVisible();
   expect(fixture.readmePins).toEqual([null]);
