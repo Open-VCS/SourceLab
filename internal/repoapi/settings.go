@@ -152,8 +152,10 @@ func (s *Server) getRepositoryPermissions(w http.ResponseWriter, r *http.Request
 			permissions.CanCreateIssue = allowed && !repo.Archived && permissions.IssueCreationRestriction == ""
 		}
 		if repo.IssuesEnabled && !repo.Archived {
-			// Pausing new submissions does not close existing discussions.
-			if allowed, err := s.hasRepositoryPermission(r.Context(), repo, callerID, repositoryacl.CommentOnIssue); err == nil {
+			// Pausing intake doesn't close discussions. Match the issue API's
+			// legacy role aliases without expanding any repository privileges.
+			if allowed, err := s.hasRepositoryPermissionWithPolicy(r.Context(), repo, callerID,
+				repositoryacl.CommentOnIssue, repositoryacl.IssueCompatibility); err == nil {
 				permissions.CanCommentOnIssue = allowed
 			}
 		}

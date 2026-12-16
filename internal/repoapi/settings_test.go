@@ -178,6 +178,22 @@ func TestRepositoryPermissionsCanCreateIssueMatchesIssueAuthorization(t *testing
 	if permissions.CanCreateIssue || !permissions.CanCommentOnIssue {
 		t.Fatalf("pausing intake must allow existing discussions: %+v", permissions)
 	}
+	if _, err := db.Exec("UPDATE repository_collaborators SET role = 'developer' WHERE repository_id = ? AND user_id = ?", repoID, writeID); err != nil {
+		t.Fatal(err)
+	}
+	permissions = decode[repositoryPermissionsResponse](t, request(t, mux, http.MethodGet,
+		"/api/v1/repos/"+repoID+"/permissions", writeID, nil))
+	if !permissions.CanCommentOnIssue || permissions.CanWrite || permissions.CanAdmin {
+		t.Fatalf("legacy issue grant must not convey repository privileges: %+v", permissions)
+	}
+	if _, err := db.Exec("UPDATE repositories SET archived = TRUE WHERE id = ?", repoID); err != nil {
+		t.Fatal(err)
+	}
+	permissions = decode[repositoryPermissionsResponse](t, request(t, mux, http.MethodGet,
+		"/api/v1/repos/"+repoID+"/permissions", seed.OwnerID, nil))
+	if !permissions.Archived || permissions.CanCommentOnIssue {
+		t.Fatalf("archived repositories must not offer mutations: %+v", permissions)
+	}
 }
 
 func TestRepositoryRenameNormalizationAndConflicts(t *testing.T) {
