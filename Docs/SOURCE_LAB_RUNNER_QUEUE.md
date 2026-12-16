@@ -141,8 +141,10 @@ a new run.
 
 Approval-aware runs are manual only. Scheduled, legacy serial and unapproved
 named paths reject gated plans rather than stripping the requirement.
-Do not configure managed CI/CD variables for these runs. Managed log and
-artifact upload is not available for them; local Runner logs remain subject
+SourceLab does not queue or assign these runs while the repository has any
+[managed CI/CD variables](CI_VARIABLES.md), even when the gated job does not
+reference them. It rechecks this policy at checkout and heartbeat. Managed log
+and artifact upload is not available for these runs; local Runner logs remain subject
 to its normal retention. This is an approval gate for a job, not a managed
 deployment environment or an issuer of deployment credentials.
 

@@ -48,6 +48,12 @@ protected head at checkout to receive protected values. An already running job c
 a value that was previously delivered to it. Use a freshly queued pipeline
 after rotating or changing policy.
 
+Pipelines with [deployment approval](SOURCE_LAB_RUNNER_QUEUE.md) have a
+separate restriction: SourceLab cannot queue or assign them while any managed
+CI/CD variable is defined in the repository. This applies even if the gated
+job does not use the variable. Adding a definition after queueing also blocks
+new checkout and heartbeat requests for an approved attempt.
+
 ## Runner protocol v1
 
 The worker POST endpoint remains `/api/v1/ci/pool-worker-job`. Compatible
