@@ -3,6 +3,7 @@ import { dismissOnBackdrop } from '$lib/components/dismiss-on-backdrop';
 import { onMount, type Snippet, tick, untrack } from 'svelte';
 import type { AssetMetadata, FileResponse, TreeEntry } from '$lib/api/lore';
 import { fetchLastChanges, type LastChange } from '$lib/api/last-changes';
+import { isRequestAccessDenied, RequestStatusError } from '$lib/api/request';
 import { formatDateTime, formatRelativeTime } from '$lib/format-date';
 import { previewPlugins } from '$lib/preview-plugins.svelte';
 import GLBPreview from '$lib/components/GLBPreview.svelte';
@@ -121,6 +122,8 @@ $effect(() => {
 });
 let status = $state<'loading' | 'ready' | 'error'>('loading');
 let error = $state<string | null>(null);
+let failedRead = $state<(() => Promise<void>) | null>(null);
+let fileBrowser = $state<HTMLElement>();
 let requestNumber = 0;
 let selectedLines = $state<SourceLineRange | null>(null);
 let codeLines = $state<ReturnType<typeof CodeLines>>();
@@ -165,6 +168,10 @@ const setLocation = (path: string, file?: string, pin?: string): void => {
   window.history.pushState({}, '', query === '?' ? window.location.pathname : query);
 };
 
+function isRetryableRead(cause: unknown): boolean {
+  return !(cause instanceof RequestStatusError) || cause.status === 408 || cause.status === 429 || cause.status >= 500;
+}
+
 const loadTree = async (path: string, background = false): Promise<void> => {
   const request = ++requestNumber;
   if (!background) {
@@ -174,6 +181,7 @@ const loadTree = async (path: string, background = false): Promise<void> => {
     assetMetadata = null;
     onFileSelection?.(false);
     error = null;
+    failedRead = null;
     status = 'loading';
   }
   try {
@@ -185,15 +193,17 @@ const loadTree = async (path: string, background = false): Promise<void> => {
     clearLastChanges();
     entries = response.entries;
     error = null;
+    failedRead = null;
     onVerifiedRevision?.(response.verified_revision ?? null);
     if (response.verified_revision && response.entries.length > 0) {
       lastChangeSource = { path, revision: response.verified_revision };
     }
     status = 'ready';
-  } catch {
+  } catch (cause: unknown) {
     if (request !== requestNumber) return;
     if (background && status === 'ready') return;
     error = 'Failed to load repository content';
+    failedRead = isRetryableRead(cause) ? () => loadTree(path) : null;
     status = 'error';
   }
 };
@@ -206,6 +216,7 @@ const loadFile = async (path: string, treePin?: string, contentsOnly = false): P
   assetMetadata = null;
   rasterFailed = false;
   error = null;
+  failedRead = null;
   selectedLines = null;
   fileView = 'default';
   jumpValue = '';
@@ -241,10 +252,19 @@ const loadFile = async (path: string, treePin?: string, contentsOnly = false): P
     }
   } catch (cause: unknown) {
     if (request !== requestNumber) return;
-    error = cause instanceof Error ? cause.message : 'Failed to load file';
+    const unavailable = isRequestAccessDenied(cause) || (cause instanceof RequestStatusError && cause.status === 404);
+    error = unavailable ? 'This file is unavailable.' : cause instanceof Error ? cause.message : 'Failed to load file';
+    failedRead = isRetryableRead(cause) ? () => loadFile(path, treePin, contentsOnly) : null;
     status = 'error';
   }
 };
+
+function retryRead(event: MouseEvent): void {
+  if (!failedRead) return;
+  // Retry replaces the error actions while loading. Keep keyboard focus in Code.
+  if (document.activeElement === event.currentTarget) fileBrowser?.focus({ preventScroll: true });
+  void failedRead();
+}
 
 const setLineSelection = ({ start, end }: SourceLineRange): void => {
   selectedLines = { start, end };
@@ -461,7 +481,7 @@ onMount(() => {
   {/if}
 </dialog>
 
-<section class="file-browser" aria-labelledby="files-heading">
+<section class="file-browser" aria-labelledby="files-heading" tabindex="-1" bind:this={fileBrowser}>
   <h2 id="files-heading" class="sr-only">{currentPath || 'Repository files'}</h2>
   {#if commitCount !== undefined}<a class="commit-count" href={commitsHref}>{commitCount} commit{commitCount !== 1 ? 's' : ''}</a>{/if}
   {#if status === 'loading'}
@@ -469,7 +489,10 @@ onMount(() => {
   {:else if error}
     <div class="file-status file-status--error" role="alert">
       <p>{error}</p>
-      <a href={locationQuery('')} onclick={(event) => openDirectory('', event)}>Back to repository root</a>
+      <div class="browse-actions">
+        {#if failedRead}<button class="browse-button" type="button" onclick={retryRead}>Retry</button>{/if}
+        <a href={locationQuery('')} onclick={(event) => openDirectory('', event)}>Back to repository root</a>
+      </div>
     </div>
   {:else if currentFile}
     <div class="file-content">
