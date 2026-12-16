@@ -56,7 +56,7 @@
 
 <SettingsSection id="repository-icon" title="Repository icon">
   <div class="current">
-    <span class="avatar" aria-hidden="true"><RepositoryAvatar slug={repo.slug} repositoryId={repo.id} version={repo.icon_version} /></span>
+    <span class="avatar repository-avatar-surface" aria-hidden="true"><RepositoryAvatar slug={repo.slug} repositoryId={repo.id} version={repo.icon_version} /></span>
     <span>{repo.icon_version ? 'Using a custom icon' : 'Using repository initials'}</span>
   </div>
   <form class="settings-form" onsubmit={(event) => { event.preventDefault(); void change(false); }}>
@@ -81,6 +81,7 @@
 <style>
   .current, .icon-actions { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; }
   .current { margin-bottom: var(--space-4); }
-  .avatar { width: 48px; height: 48px; display: grid; place-items: center; border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); background: var(--color-surface-selected); color: var(--color-signal-1); font: 650 var(--type-subheading) var(--font-ui); }
+  .avatar { width: 48px; height: 48px; display: grid; place-items: center; border-radius: var(--radius-control); font: 650 var(--type-subheading) var(--font-ui); }
+  .settings-form { overflow-wrap: anywhere; }
   .error { color: var(--color-status-error); }
 </style>
