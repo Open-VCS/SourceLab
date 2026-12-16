@@ -135,7 +135,7 @@ func TestOfficialLoreDedicatedWindowsRunner(t *testing.T) {
 	if err != nil || len(nativeID) != 16 || !strings.EqualFold(registration.Native, hex.EncodeToString(nativeID)) {
 		t.Fatal("Runner registration does not match the native Lore checkout")
 	}
-	t.Log("created a native repository, pushed a branch, and verified Runner registration");
+	t.Log("created a native repository, pushed a branch, and verified Runner registration")
 
 	site, err := url.Parse(d.webURL)
 	if err != nil {
