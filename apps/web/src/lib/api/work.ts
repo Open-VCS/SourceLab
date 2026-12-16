@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import { mutationHeaders } from './csrf';
 import { requestJson } from './request';
+import { workNumberSchema } from './work-number';
 
 const endpoint = '/api/v1/user/work';
 const internalPath = z.string().refine((value) => /^\/(?![\\/])/.test(value));
@@ -13,7 +14,7 @@ const itemBase = z.object({
   occurred_at: z.string().min(1),
   href: internalPath,
 });
-const workItem = itemBase.extend({ state: z.string(), draft: z.boolean().optional() });
+const workItem = itemBase.extend({ number: workNumberSchema, state: z.string(), draft: z.boolean().optional() });
 const workActivity = itemBase.extend({ actor: z.string() });
 const workAccess = itemBase.extend({
   repository_id: z.string().min(1),
@@ -29,6 +30,8 @@ const pullDetail = workItem.extend({
   can_change_draft: z.boolean().optional(),
   can_merge: z.boolean().optional(),
   can_delete_source_branch: z.boolean().optional(),
+  can_delete: z.boolean().optional(),
+  delete_blocked_reason: z.string().optional(),
   merged_revision: z.string().min(1).optional(),
   assignees: z.array(workPerson),
   reviewers: z.array(workPerson),
@@ -438,5 +441,11 @@ export async function approvePreparedOwnerMerge(id: string, pins: PreparedOwnerP
 export async function setPullState(id: string, state: 'open' | 'closed'): Promise<void> {
   await requestJson(`${endpoint}/pulls/${encodeURIComponent(id)}/state`, {
     method: 'PATCH', headers: mutationHeaders(), body: JSON.stringify({ state }), errorLabel: 'Pull request API',
+  });
+}
+
+export async function deleteWorkPull(id: string): Promise<void> {
+  await requestJson(`${endpoint}/pulls/${encodeURIComponent(id)}`, {
+    method: 'DELETE', headers: mutationHeaders(), errorLabel: 'Delete pull request',
   });
 }

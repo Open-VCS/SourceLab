@@ -9,6 +9,7 @@ import (
 	"github.com/Open-VCS/SourceLab/internal/mirrorpolicy"
 	"github.com/Open-VCS/SourceLab/internal/pullversion"
 	"github.com/Open-VCS/SourceLab/internal/repositoryacl"
+	slstore "github.com/Open-VCS/SourceLab/internal/store"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 	"path/filepath"
@@ -248,15 +249,19 @@ func (m localMirrorReviews) Ensure(ctx context.Context, conflict mirrorjob.Confl
 	}
 	now := nowTimestamp()
 	err = m.server.orm.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		number, err := slstore.ReserveRepositoryWorkNumber(tx, repo.ID, slstore.PullRequestNumber)
+		if err != nil {
+			return err
+		}
 		if err := m.server.admitPullCommitCount(tx, repo.ID, commitCount); err != nil {
 			return err
 		}
 		r := tx.Exec(`INSERT INTO pull_requests
-			(id, repository_id, author_id, title, description, state, source_branch, target_branch, created_at, updated_at, base_revision, head_revision, source_branch_id, target_branch_id)
-			SELECT ?,r.id,?,'Review diverged mirror branches',?,'open',?,?,?,?,?,?,?,? FROM repositories r
+			(id, repository_id, work_number, author_id, title, description, state, source_branch, target_branch, created_at, updated_at, base_revision, head_revision, source_branch_id, target_branch_id)
+			SELECT ?,r.id,?,?,'Review diverged mirror branches',?,'open',?,?,?,?,?,?,?,? FROM repositories r
 			WHERE r.id=? AND r.archived=FALSE AND r.pulls_enabled=TRUE AND r.provisioning_state='active'
 			AND `+repositoryacl.Canonical.SQL(repositoryacl.PushRepository, "r", "?")+``,
-			id, m.actor, description, name, targetLabel, now, now, tip, candidate, branchID, m.branch, repo.ID, m.actor, m.actor, m.actor)
+			id, number, m.actor, description, name, targetLabel, now, now, tip, candidate, branchID, m.branch, repo.ID, m.actor, m.actor, m.actor)
 		if r.Error != nil {
 			return r.Error
 		}

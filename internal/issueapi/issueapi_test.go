@@ -84,6 +84,10 @@ func (f *fakeStore) createIssue(ctx context.Context, repositoryID, authorID, tit
 	return f.createIssueFn(ctx, repositoryID, authorID, title, body, options)
 }
 
+func (f *fakeStore) issueRepository(context.Context, string) (string, error) {
+	return testUUID, nil
+}
+
 func (f *fakeStore) getIssue(ctx context.Context, issueID, userID string) (issueDTO, error) {
 	if f.getIssueFn == nil {
 		return issueDTO{}, nil

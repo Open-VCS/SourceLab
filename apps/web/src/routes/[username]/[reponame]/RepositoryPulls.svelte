@@ -96,7 +96,7 @@ async function load(repository: string, state: RepositoryPullState, q: string, n
         <li>
           <WorkRow kind="pull" href={`${repositoryHref}/pulls/${encodeURIComponent(pull.id)}`} title={pull.title}
             state={pull.draft && pull.state === 'open' ? 'Draft' : pull.state}>
-            {#snippet context()}<code>{pull.source_branch}</code> → <code>{pull.target_branch}</code>{/snippet}
+            {#snippet context()}{#if pull.number}<span>#{pull.number}</span> · {/if}<code>{pull.source_branch}</code> → <code>{pull.target_branch}</code>{/snippet}
           </WorkRow>
         </li>
       {/each}

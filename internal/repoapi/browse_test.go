@@ -463,3 +463,70 @@ func TestBrowseTreeFullPinReadsWithoutWorkspaceSync(t *testing.T) {
 		})
 	}
 }
+
+func TestBrowseReadmeFullPinAvoidsWorkspaceSync(t *testing.T) {
+	pin := strings.Repeat("a", 64)
+	for _, tc := range []struct {
+		name, revision string
+		cold           bool
+		steps          []string
+	}{
+		{"warm exact pin", pin, false, []string{"offline"}},
+		{"cold exact pin", pin, true, []string{"offline", "remote"}},
+		{"short revision", pin[:8], false, []string{"sync", "offline"}},
+		{"moving tip", "", false, []string{"sync", "history", "offline"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db := newTestDB(t)
+			seed := seedBase(t, db)
+			repoID, storageID := insertActiveRepository(t, db, seed, "private")
+			root := t.TempDir()
+			if err := os.MkdirAll(filepath.Join(root, storageID), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			var steps []string
+			fake := &fakeCLI{run: func(_ context.Context, _ string, offline bool, args []string) (string, error) {
+				joined := strings.Join(args, " ")
+				if strings.Contains(joined, "--cache sync") {
+					steps = append(steps, "sync")
+					return "", nil
+				}
+				if strings.Contains(joined, "history") {
+					steps = append(steps, "history")
+					return fmt.Sprintf(`{"tagName":"revisionHistoryEntry","data":{"revision":%q}}`, pin), nil
+				}
+				if offline {
+					steps = append(steps, "offline")
+					if tc.cold {
+						return "", errors.New("file not cached")
+					}
+				} else {
+					steps = append(steps, "remote")
+					if got := argValue(args, "--access-token"); got != "caller-token" {
+						t.Errorf("remote README token = %q", got)
+					}
+				}
+				wantRevision := tc.revision
+				if wantRevision == "" {
+					wantRevision = pin
+				}
+				if got := argValue(args, "--revision"); got != wantRevision {
+					t.Errorf("Lore read uses %q, want %q", got, wantRevision)
+				}
+				if got := argValue(args, "--path"); got != "docs/README.md" {
+					t.Errorf("Lore read path = %q", got)
+				}
+				return "", os.WriteFile(argValue(args, "--output"), []byte("pinned folder readme\n"), 0o600)
+			}}
+			mux := http.NewServeMux()
+			RegisterWithOptions(mux, db, testUserID, fake, Options{
+				Root: root, RemoteBaseURL: "lore://loopback",
+				Tokens: TokenProviderFunc(func(_ context.Context, _ string) (string, error) { return "caller-token", nil }),
+			})
+			rec := request(t, mux, http.MethodGet, "/api/v1/repos/"+repoID+"/readme?path=docs&revision="+tc.revision, seed.OwnerID, nil)
+			if rec.Code != http.StatusOK || !slices.Equal(steps, tc.steps) {
+				t.Fatalf("README HTTP %d, commands %v (want %v): %s", rec.Code, steps, tc.steps, rec.Body.String())
+			}
+		})
+	}
+}

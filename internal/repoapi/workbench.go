@@ -188,6 +188,7 @@ func (s *Server) workbenchStar(w http.ResponseWriter, r *http.Request) {
 
 type workbenchPull struct {
 	ID           string `json:"id"`
+	Number       *int64 `json:"number,omitempty" gorm:"column:work_number"`
 	Title        string `json:"title"`
 	State        string `json:"state"`
 	Draft        bool   `json:"draft,omitempty"`
@@ -238,7 +239,7 @@ func (s *Server) listWorkbenchPulls(w http.ResponseWriter, r *http.Request) {
 		offset, limit = page.Offset(), page.Size
 	}
 	query := s.orm.WithContext(r.Context()).Table("pull_requests").
-		Where("repository_id = ?", repo.ID)
+		Where("repository_id = ? AND state <> 'deleted'", repo.ID)
 	switch state := r.URL.Query().Get("state"); state {
 	case "":
 	case "open", "merged":
@@ -268,7 +269,7 @@ func (s *Server) listWorkbenchPulls(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if legacy || int64(offset) < total {
-		if err := query.Select("id,title,state,source_branch,target_branch,updated_at,draft").
+		if err := query.Select("id,work_number,title,state,source_branch,target_branch,updated_at,draft").
 			Order("updated_at DESC, id ASC").Limit(limit + 1).Offset(offset).Scan(&items).Error; err != nil {
 			fail(w, r, http.StatusInternalServerError, "unable to load repository pull requests")
 			return

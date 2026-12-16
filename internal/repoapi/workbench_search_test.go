@@ -35,6 +35,10 @@ func TestWorkbenchPullSearch(t *testing.T) {
 	insert(private, "Fix 100%_! error", "Only in the text", "open")
 	insert(private, "Fix 100AB! error", "", "closed")
 	insert(private, "Fix merged", "Only in the text", "merged")
+	insert(private, "Fix deleted", "Only in the text", "deleted")
+	if _, err := db.Exec("UPDATE pull_requests SET work_number=17 WHERE repository_id=? AND title='Fix 100%_! error'", private); err != nil {
+		t.Fatal(err)
+	}
 	insert(public, "Fix outside", "Only in the text", "open")
 	mux := newTestMux(t, db, nil, t.TempDir())
 	get := func(repo, user, term, filters string, status int) []workbenchPull {
@@ -47,6 +51,28 @@ func TestWorkbenchPullSearch(t *testing.T) {
 			return nil
 		}
 		return decode[struct{ Items []workbenchPull }](t, rec).Items
+	}
+
+	rec := request(t, mux, http.MethodGet, "/api/v1/repos/"+private+"/pulls?q=fix&page=1&per_page=3", seed.OwnerID, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("numbered pull search: %d %s", rec.Code, rec.Body)
+	}
+	filtered := decode[struct {
+		Items      []workbenchPull `json:"items"`
+		Total      int             `json:"total"`
+		TotalPages int             `json:"total_pages"`
+	}](t, rec)
+	if filtered.Total != 3 || filtered.TotalPages != 1 || len(filtered.Items) != 3 {
+		t.Fatalf("deleted pull changed visible rows or total: %s", rec.Body)
+	}
+	for _, item := range filtered.Items {
+		if item.State == "deleted" {
+			t.Fatalf("deleted pull disclosed: %s", rec.Body)
+		}
+	}
+	matches := get(private, seed.OwnerID, "%_!", "&offset=0", http.StatusOK)
+	if len(matches) != 1 || matches[0].Number == nil || *matches[0].Number != 17 {
+		t.Fatalf("legacy offset lost exact number projection: %+v", matches)
 	}
 
 	get(private, seed.OutsiderID, "fix", "", 404)

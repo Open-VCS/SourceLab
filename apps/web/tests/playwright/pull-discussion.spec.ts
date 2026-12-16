@@ -12,6 +12,7 @@ const details = {
   id: pullId,
   kind: 'pull',
   state: 'open',
+  number: 1,
   title: 'Document repository review workflows',
   description: 'Please use the **official Lore client** for validation.',
   repository: 'river/sourcelab',
@@ -130,6 +131,7 @@ for (const width of [320, 390, 1440]) {
     await expect(
       page.getByRole('heading', { name: details.title }),
     ).toBeVisible();
+    await expect(page.getByText('#1', { exact: true })).toBeVisible();
     await expect(
       page.getByText('official Lore client', { exact: true }),
     ).toBeVisible();

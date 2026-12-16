@@ -1,5 +1,6 @@
 <script lang="ts">
   import { goto } from '$app/navigation';
+  import { tick } from 'svelte';
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
   import { createWikiHome, getWikiHistory, getWikiPage, getWikiRevision, setWikiEnabled, updateWikiPage, wikiAttachmentHref, type WikiHome } from '$lib/api/repository-wiki';
@@ -29,6 +30,10 @@
   let loading = $state(true);
   let saving = $state(false);
   let showingHistory = $state(false);
+  let composer = $state<ReturnType<typeof MarkdownComposer>>();
+  let pathField = $state<HTMLInputElement>();
+  let editButton = $state<HTMLButtonElement>();
+  let newPageButton = $state<HTMLButtonElement>();
   let requestSequence = 0;
   const refreshInterval = 20_000;
   const wikiIsOpen = $derived(home?.state === 'active');
@@ -167,22 +172,19 @@
     }
   }
 
-  function beginEdit() {
+  async function openEditor(create: boolean) {
     if (!home?.can_edit || home.state !== 'active' || saving) return;
-    markdown = home.markdown;
-    editingRevision = home.revision;
-    error = '';
-    notice = '';
-  }
-
-  function beginCreatePage() {
-    if (!home?.can_edit || home.state !== 'active' || saving) return;
-    creatingPage = true;
+    const who = context;
+    creatingPage = create;
     newPage = '';
-    markdown = '';
+    markdown = create ? '' : home.markdown;
     editingRevision = home.revision;
     error = '';
     notice = '';
+    await tick();
+    if (context !== who || !editingRevision) return;
+    if (create) pathField?.focus();
+    else await composer?.focus();
   }
 
   function discardEdit() {
@@ -192,6 +194,15 @@
     creatingPage = false;
     newPage = '';
     error = '';
+  }
+
+  async function cancelEditing() {
+    if (saving) return;
+    const who = context;
+    const create = creatingPage;
+    discardEdit();
+    await tick();
+    if (context === who && !editingRevision) (create ? newPageButton : editButton)?.focus();
   }
 
   async function save(event: SubmitEvent) {
@@ -258,10 +269,10 @@
       {#if editingRevision}
         <form onsubmit={save}>
           {#if creatingPage}
-            <label>Page path <input bind:value={newPage} placeholder="Guides/Build.md" maxlength="240" required spellcheck={false} disabled={saving} /></label>
+            <label>Page path <input bind:this={pathField} bind:value={newPage} placeholder="Guides/Build.md" maxlength="240" required spellcheck={false} disabled={saving} /></label>
             <p>Use a relative path ending in .md. Folders are created as needed.</p>
           {/if}
-          <MarkdownComposer bind:value={markdown} label={creatingPage ? 'New page Markdown' : `${pageTitle} page Markdown`} disabled={saving} {relativeLink} />
+          <MarkdownComposer bind:this={composer} bind:value={markdown} label={creatingPage ? 'New page Markdown' : `${pageTitle} page Markdown`} disabled={saving} {relativeLink} />
           {#if draftIsStale}
             <p role="status">A newer revision is available. Review it before applying your draft.</p>
             <details>
@@ -276,7 +287,7 @@
           {/if}
           <div class="wiki-actions">
             <button type="submit" disabled={saving || draftIsStale || !home.can_edit || !markdown.trim() || (creatingPage && !newPageValid)}>{saving ? 'Saving…' : creatingPage ? 'Create page' : 'Save changes'}</button>
-            <button type="button" disabled={saving} onclick={discardEdit}>{creatingPage ? 'Cancel new page' : 'Cancel editing'}</button>
+            <button type="button" disabled={saving} onclick={cancelEditing}>{creatingPage ? 'Cancel new page' : 'Cancel editing'}</button>
           </div>
         </form>
       {:else}
@@ -286,8 +297,8 @@
         <span title={home.revision}>Revision <code>{home.revision.slice(0, 12)}</code></span>
         <button type="button" disabled={saving} onclick={() => refresh(id)}>Refresh wiki</button>
         {#if home.can_edit && !editingRevision}
-          <button type="button" disabled={saving} onclick={beginEdit}>Edit {pageTitle}</button>
-          <button type="button" disabled={saving} onclick={beginCreatePage}>New page</button>
+          <button type="button" bind:this={editButton} disabled={saving} onclick={() => openEditor(false)}>Edit {pageTitle}</button>
+          <button type="button" bind:this={newPageButton} disabled={saving} onclick={() => openEditor(true)}>New page</button>
         {/if}
         {#if home.can_manage && !editingRevision}<button type="button" disabled={saving} onclick={() => changeWikiAccess(false)}>Disable wiki</button>{/if}
       </div>

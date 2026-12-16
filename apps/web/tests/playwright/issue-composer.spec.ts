@@ -19,7 +19,7 @@ const milestone = {
   state: 'open', description: '', due_date: null, created_at: timestamp, closed_at: null,
 };
 const baseIssue = {
-  id: issueId, repository_id: repositoryId, title: 'Track navigation',
+  id: issueId, number: 1, repository_id: repositoryId, title: 'Track navigation',
   body: '**First step**', state: 'open', author_id: ownerId, author_username: owner.username,
   created_at: timestamp, updated_at: timestamp, assignees: [owner], labels: [label], milestone,
 };
@@ -91,6 +91,7 @@ for (const width of [1440, 390]) {
     try {
       await page.goto(`${repositoryPath}/issues`);
       await expect(page.getByRole('link', { name: baseIssue.title, exact: true })).toBeVisible();
+      await expect(page.getByText(/^#1 opened /)).toBeVisible();
       await expect(page.getByRole('link', { name: 'New issue', exact: true })).toHaveCount(0);
     } finally {
       releaseInstance();
@@ -100,6 +101,9 @@ for (const width of [1440, 390]) {
     await expect(page.getByRole('link', { name: 'New issue', exact: true })).toHaveCount(0);
     await page.getByRole('link', { name: baseIssue.title, exact: true }).click();
     await expect(page.getByRole('heading', { name: baseIssue.title })).toBeVisible();
+    await expect(page.locator('#issue-number')).toHaveText('#1');
+    await expect(page.locator('h1')).toContainText(`${baseIssue.title} #1`);
+    await expect(page).toHaveURL(new RegExp(`/issues/${issueId}$`));
     await expect(page.getByText('First step', { exact: true })).toBeVisible();
     await expect(page.getByRole('complementary', { name: 'Issue metadata' }).getByText('Aurora 1.0 open', { exact: true })).toBeVisible();
     await expect(page.getByRole('link', { name: 'New issue', exact: true })).toHaveCount(0);
@@ -286,7 +290,7 @@ test('production surface keeps the selected issue when an earlier detail respons
   await page.emulateMedia({ colorScheme: 'dark' });
   await mockIssueApi(page, true);
   const secondId = '10000000-0000-4000-8000-000000000007';
-  const second = { ...baseIssue, id: secondId, title: 'Second issue' };
+  const second = { ...baseIssue, id: secondId, number: 2, title: 'Second issue' };
   const firstPath = `${repositoryPath}/issues/${issueId}`;
   const secondPath = `${repositoryPath}/issues/${secondId}`;
   let releaseFirst!: () => void;
@@ -365,3 +369,74 @@ for (const width of [390, 1440]) {
     expect(payloads).toEqual([{ title: 'Template test', body: source }]);
   });
 }
+
+for (const [width, colorScheme] of [[320, 'dark'], [390, 'light'], [1440, 'dark']] as const) {
+  test(`issue deletion requires confirmation and supports a keyboard retry at ${width}px`, async ({ page }, info) => {
+    test.skip(info.project.name !== 'preview', 'Exercises the compiled dialog with controlled server responses.');
+    await page.setViewportSize({ width, height: 840 });
+    await page.emulateMedia({ colorScheme });
+    await mockIssueApi(page, false);
+    const pending = Promise.withResolvers<void>();
+    let deleteRequests = 0;
+    await page.route(`${api}/issues/${issueId}`, async (route) => {
+      if (route.request().method() === 'GET') {
+        await route.fulfill({ json: { ...baseIssue, can_close: true, can_delete: true } });
+      } else {
+        expect(route.request().method()).toBe('DELETE');
+        if (++deleteRequests === 1) {
+          await pending.promise;
+          await route.fulfill({ status: 503, json: { error: 'Could not delete the issue. Try again.' } });
+        } else {
+          await route.fulfill({ status: 204 });
+        }
+      }
+    });
+    await page.goto(`${repositoryPath}/issues/${issueId}`);
+    const trigger = page.getByRole('button', { name: 'Delete issue', exact: true });
+    const dialog = page.getByRole('dialog', { name: 'Delete issue?' });
+    const cancel = dialog.getByRole('button', { name: 'Cancel' });
+    await expect(page.getByRole('button', { name: 'Close issue', exact: true })).toBeVisible();
+    await trigger.press('Enter');
+    await expect(cancel).toBeFocused();
+    await cancel.press('Enter');
+    await expect(dialog).toBeHidden();
+    await expect(trigger).toBeFocused();
+    expect(deleteRequests).toBe(0);
+
+    await trigger.press('Enter');
+    const confirm = dialog.getByRole('button', { name: 'Delete issue', exact: true });
+    try {
+      await confirm.press('Enter');
+      await expect.poll(() => deleteRequests).toBe(1);
+      const deleting = dialog.getByRole('button', { name: 'Deleting…' });
+      await expect(deleting).toBeFocused();
+      await expect(deleting).toHaveAttribute('aria-disabled', 'true');
+      await page.keyboard.press('Enter');
+    } finally {
+      pending.resolve();
+    }
+    await expect(dialog.getByRole('alert')).toContainText('Try again.');
+    await expect(confirm).toBeFocused();
+    expect(deleteRequests).toBe(1);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(`${repositoryPath}/issues`);
+    await expect(dialog).toBeHidden();
+    expect(deleteRequests).toBe(2);
+  });
+}
+
+test('issue actions follow the server capabilities and stay unavailable in read-only mode', async ({ page }, info) => {
+  test.skip(info.project.name !== 'preview', 'Uses fixture capabilities.');
+  for (const readOnly of [false, true]) {
+    await mockIssueApi(page, true, readOnly);
+    await page.route(`${api}/issues/${issueId}`, (route) => route.fulfill({
+      json: { ...baseIssue, can_close: readOnly, can_delete: readOnly },
+    }));
+    await page.goto(`${repositoryPath}/issues/${issueId}`);
+    await expect(page.getByRole('heading', { name: baseIssue.title })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Close issue', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Delete issue', exact: true })).toHaveCount(0);
+    if (!readOnly) await expect(page.getByRole('textbox', { name: 'Add a comment' })).toBeVisible();
+  }
+});

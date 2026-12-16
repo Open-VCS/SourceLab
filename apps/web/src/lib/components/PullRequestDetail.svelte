@@ -18,6 +18,8 @@
   import PullSourceStatus from '$lib/dashboard/PullSourceStatus.svelte';
   import PullPeople from '$lib/dashboard/PullPeople.svelte';
   import TodoAction from '$lib/dashboard/TodoAction.svelte';
+  import PullDeleteAction from '$lib/dashboard/PullDeleteAction.svelte';
+  import { instanceInfo } from '$lib/instance-info.svelte';
 
   let { repositoryId, repositoryHref }: { repositoryId?: string; repositoryHref?: string } = $props();
   const backHref = $derived(repositoryHref ? `${repositoryHref}?view=pulls` : undefined);
@@ -39,6 +41,7 @@
   let readinessMessage = $state('');
   let stateBusy = $state(false);
   let mergeBusy = $state(false);
+  let deleteBusy = $state(false);
   let reviewRefresh = $state(0);
   let mergeStatusVersion = $state(0);
   function recheckMergeStatus(): void { mergeStatusVersion++; }
@@ -61,7 +64,7 @@
   }
 
   async function changeState(pull: WorkPullDetail) {
-    if (stateBusy || mergeBusy) return;
+    if (stateBusy || mergeBusy || deleteBusy) return;
     const request = generation;
     stateError = '';
     stateBusy = true;
@@ -76,7 +79,7 @@
   }
 
   async function changeReadiness(pull: WorkPullDetail) {
-    if (stateBusy || mergeBusy || !pull.can_change_draft) return;
+    if (stateBusy || mergeBusy || deleteBusy || !pull.can_change_draft) return;
     const epoch = generation;
     const draft = !pull.draft;
     stateError = '';
@@ -168,6 +171,7 @@
       readinessMessage = '';
       stateBusy = false;
       mergeBusy = false;
+      deleteBusy = false;
       error = '';
       void load(page.params.id);
     }
@@ -186,6 +190,7 @@
   {:else if detail}
     <div class="pull-header-meta">
       <div class="meta">
+        {#if detail.number}<span class="pull-number">#{detail.number}</span>{/if}
         <span class="state" class:draft={detail.draft && detail.state === 'open'} class:open={detail.state === 'open' && !detail.draft} class:merged={detail.state === 'merged'}>
           {detail.draft && detail.state === 'open' ? 'Draft' : detail.state}
         </span>
@@ -193,26 +198,33 @@
         <span class="branches"><code>{detail.source_branch}</code> <span>into</span> <code>{detail.target_branch}</code></span>
         <time datetime={detail.occurred_at}>{new Date(detail.occurred_at).toLocaleDateString()}</time>
       </div>
-      {#if detail.can_change_state || detail.can_change_draft}
+      {#if !instanceInfo.readOnly && (detail.can_change_state || detail.can_change_draft || detail.can_delete)}
         <div class="state-actions">
           {#if detail.can_change_draft && detail.state === 'open' && !detail.draft}
-            <button type="button" disabled={stateBusy || mergeBusy} onclick={() => { if (detail) void changeReadiness(detail); }}>
+            <button type="button" disabled={stateBusy || mergeBusy || deleteBusy} onclick={() => { if (detail) void changeReadiness(detail); }}>
               Convert to draft
             </button>
           {/if}
           {#if detail.can_change_state && (detail.state === 'open' || detail.state === 'closed')}
-            <button type="button" disabled={stateBusy || mergeBusy} onclick={() => { if (detail) void changeState(detail); }}>
+            <button type="button" disabled={stateBusy || mergeBusy || deleteBusy} onclick={() => { if (detail) void changeState(detail); }}>
               {detail.state === 'open' ? 'Close pull request' : 'Reopen pull request'}
             </button>
+          {/if}
+          {#if detail.can_delete}
+            {#key detail.id}
+              <PullDeleteAction pullId={detail.id} returnHref={backHref ?? `${detail.repository_href}?view=pulls`}
+                disabled={stateBusy || mergeBusy} busyChanged={(busy) => deleteBusy = busy} />
+            {/key}
           {/if}
         </div>
       {/if}
     </div>
+    {#if !instanceInfo.readOnly && detail.delete_blocked_reason}<p>{detail.delete_blocked_reason}</p>{/if}
     {#if detail.draft && detail.state === 'open'}
       <section class="draft-banner" aria-label="Draft pull request">
         <div><strong>Draft</strong><p>Work in progress. Mark this pull request ready when you want reviews.</p></div>
-        {#if detail.can_change_draft}
-          <button type="button" disabled={stateBusy || mergeBusy} onclick={() => { if (detail) void changeReadiness(detail); }}>Mark ready for review</button>
+        {#if !instanceInfo.readOnly && detail.can_change_draft}
+          <button type="button" disabled={stateBusy || mergeBusy || deleteBusy} onclick={() => { if (detail) void changeReadiness(detail); }}>Mark ready for review</button>
         {/if}
       </section>
     {/if}
@@ -228,7 +240,7 @@
     <div hidden={showChanges}>
       {#key detail.id}
         {#if !detail.draft || detail.state !== 'open'}
-          <PullMerge pull={detail} refresh={refreshDetail} busyChanged={(busy) => mergeBusy = busy} externalBusy={stateBusy} {nativeChecksReady} {conflicts} statusVersion={mergeStatusVersion} />
+          <PullMerge pull={detail} refresh={refreshDetail} busyChanged={(busy) => mergeBusy = busy} externalBusy={stateBusy || deleteBusy} {nativeChecksReady} {conflicts} statusVersion={mergeStatusVersion} />
         {/if}
       {/key}
     </div>
@@ -299,6 +311,7 @@
   .meta { gap: var(--space-2) var(--space-3); min-width: 0; }
   .state-actions { gap: var(--space-2); }
   .meta a { color: var(--color-signal-1); overflow-wrap: anywhere; }
+  .pull-number { color: var(--color-ink-2); }
   .state { border: var(--border-width) solid var(--color-line-2); padding: var(--space-1) var(--space-2); border-radius: var(--radius-pill); text-transform: capitalize; font: 650 var(--type-caption) var(--font-ui); }
   .state.open, .state.merged { color: var(--color-signal-1); background: var(--color-surface-selected); }
   time { color: var(--color-ink-2); font: var(--type-caption) var(--font-ui); }
@@ -314,9 +327,9 @@
   .description > p { margin: 0; color: var(--color-ink-2); }
   .description :global(.markdown-body) { padding: var(--space-4); }
   .views { min-width: 0; margin: var(--space-4) 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-3); border: 0; border-bottom: var(--border-width) solid var(--color-line-1); }
-  button { min-height: 36px; padding: var(--space-2) var(--space-3); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-2); cursor: pointer; font: 600 var(--type-meta) var(--font-ui); }
-  button:not(:disabled):hover { background: var(--color-surface-3); }
-  button:disabled { opacity: .65; cursor: not-allowed; }
+  button, .state-actions :global(.pull-delete-trigger) { min-height: 36px; padding: var(--space-2) var(--space-3); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-2); cursor: pointer; font: 600 var(--type-meta) var(--font-ui); }
+  button:not(:disabled):hover, .state-actions :global(.pull-delete-trigger:not(:disabled):hover) { background: var(--color-surface-3); }
+  button:disabled, .state-actions :global(.pull-delete-trigger:disabled) { opacity: .65; cursor: not-allowed; }
   .views button { border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: transparent; color: var(--color-ink-2); }
   .views button[aria-pressed='true'] { color: var(--color-signal-1); border-bottom-color: var(--color-signal-1); }
   .conversation, .people { min-width: 0; }
@@ -330,6 +343,6 @@
   }
   @container (max-width: 600px) {
     .repository-detail h1 { font: 700 var(--type-heading) var(--font-ui); }
-    .repository-detail button { min-height: 44px; }
+    .repository-detail button, .repository-detail :global(.pull-delete-trigger) { min-height: 44px; }
   }
 </style>

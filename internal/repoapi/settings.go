@@ -357,12 +357,7 @@ func (s *Server) changeRepositoryArchive(ctx context.Context, actor, id string, 
 	if instanceAdmin {
 		return s.auditRepositoryMutation(ctx, actor, id, action,
 			func(tx *Server, _ *repository) (bool, error) {
-				// Serialize authority with account suspension and role changes,
-				// including SQLite, before committing the repository update.
-				if err := tx.orm.Exec("UPDATE users SET id=id WHERE id=?", actor).Error; err != nil {
-					return false, err
-				}
-				return tx.canAdministerRepositoryInventory(ctx, actor)
+				return tx.lockInventoryAdministrator(ctx, actor)
 			}, mutate)
 	}
 	return s.auditMutation(ctx, actor, id, action, mutate)

@@ -382,6 +382,18 @@ func TestDatabaseMatrix(t *testing.T) {
 		t.Fatalf("post-restart stats: got %+v, want 2 users, 1 active admin, repository counts, and %s backend, error = %v", result, dialect, err)
 	}
 
+	t.Run("repository work number migration and concurrent reservations", func(t *testing.T) {
+		var otherDB *sql.DB
+		var otherHandler http.Handler
+		if dialect == store.DialectSQLite {
+			// SQLite's supported deployment uses a single pool/single writer.
+			otherDB, otherHandler = db, handler
+		} else {
+			otherDB, otherHandler = start()
+		}
+		databaseMatrixWorkNumbers(t, db, otherDB, [2]http.Handler{handler, otherHandler}, signIn.Result().Cookies(), repositoryID, ownerID)
+	})
+
 	// The same invariant must hold across independently opened database
 	// pools and handlers (not merely an in-process mutex or SQLite test).
 	adminPath := "/api/v1/admin/users/" + ownerID

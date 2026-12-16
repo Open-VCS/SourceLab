@@ -65,3 +65,18 @@ does not change whether the repository's Issues feature is enabled.
 For API clients, set `pause_new_issues` through the existing repository PATCH
 endpoint. The repository settings response exposes the local choice and
 the inherited and effective restrictions in `issue_intake`.
+
+### Administrative moderation without repository access
+
+An instance administrator without repository access can still close or delete
+one exact issue. In **Administration → Repositories**, find the repository and
+choose **Manage issue**. Paste the UUID from the end of the issue link shared
+by someone who can access it, then choose and confirm the action. Closing
+preserves the discussion; deletion is permanent. This workflow doesn't list
+private issues or disclose their titles, discussions or repository contents.
+
+Both actions require the issue to belong to the selected, unarchived
+repository with Issues enabled. Neither action is available on a read-only
+instance. Completed changes are recorded in the repository audit log; the
+operational log records the administrator, repository and issue IDs and action
+only.

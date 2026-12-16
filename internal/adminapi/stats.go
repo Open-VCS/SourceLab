@@ -85,7 +85,7 @@ func (s *server) getStats(w http.ResponseWriter, r *http.Request) {
 			COUNT(CASE WHEN visibility = ? THEN 1 END) AS private_repositories,
 			COUNT(CASE WHEN archived = ? THEN 1 END) AS archived_repositories`, []any{"public", "private", true}, []any{&stats.Repositories, &stats.PublicRepositories, &stats.PrivateRepositories, &stats.ArchivedRepositories}},
 		{"issues", "COUNT(*) AS issues, COUNT(CASE WHEN state = ? THEN 1 END) AS open_issues", []any{"open"}, []any{&stats.Issues, &stats.OpenIssues}},
-		{"pull_requests", "COUNT(*) AS pull_requests, COUNT(CASE WHEN state = ? THEN 1 END) AS open_pull_requests", []any{"open"}, []any{&stats.PullRequests, &stats.OpenPullRequests}},
+		{"pull_requests", "COUNT(CASE WHEN state <> ? THEN 1 END) AS pull_requests, COUNT(CASE WHEN state = ? THEN 1 END) AS open_pull_requests", []any{"deleted", "open"}, []any{&stats.PullRequests, &stats.OpenPullRequests}},
 		{"repository_packages", "COUNT(*) AS active_package_versions, COALESCE(SUM(size_bytes), 0) AS package_payload_bytes", nil, []any{&stats.ActivePackageVersions, &stats.PackagePayloadBytes}},
 	}
 	for _, q := range queries {

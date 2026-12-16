@@ -48,6 +48,7 @@ type store interface {
 	listUserPullRequests(ctx context.Context, userID string) ([]pullRequestDTO, error)
 
 	// Issue point lookups and mutations.
+	issueRepository(ctx context.Context, issueID string) (string, error)
 	createIssue(ctx context.Context, repositoryID, authorID, title, body string, options issueCreateOptions) (issueDTO, error)
 	getIssue(ctx context.Context, issueID, userID string) (issueDTO, error)
 	updateIssue(ctx context.Context, issueID, userID, title, body, state string) (issueDTO, error)
@@ -66,6 +67,7 @@ type store interface {
 // updated_at column, so updated_at mirrors created_at.
 type issueDTO struct {
 	ID             string               `json:"id"`
+	Number         *int64               `json:"number,omitempty"`
 	RepositoryID   string               `json:"repository_id"`
 	Title          string               `json:"title"`
 	Body           string               `json:"body"`
@@ -79,6 +81,8 @@ type issueDTO struct {
 	Milestone      *milestoneSummaryDTO `json:"milestone"`
 	Assignees      []assigneeSummaryDTO `json:"assignees"`
 	CommentsCount  int                  `json:"comments_count"`
+	CanClose       *bool                `json:"can_close,omitempty"`
+	CanDelete      *bool                `json:"can_delete,omitempty"`
 }
 
 // issueFilter carries the optional repository issue list filters. The zero
@@ -114,6 +118,7 @@ type commentDTO struct {
 // pullRequestDTO matches the frontend pull request schema.
 type pullRequestDTO struct {
 	ID           string `json:"id"`
+	Number       *int64 `json:"number,omitempty"`
 	RepositoryID string `json:"repository_id"`
 	Title        string `json:"title"`
 	Description  string `json:"description"`
@@ -131,6 +136,7 @@ type pullRequestDTO struct {
 
 type issueRow struct {
 	ID           string  `gorm:"column:id;primaryKey"`
+	Number       *int64  `gorm:"column:work_number"`
 	RepositoryID string  `gorm:"column:repository_id"`
 	AuthorID     string  `gorm:"column:author_id"`
 	Title        string  `gorm:"column:title"`
@@ -154,6 +160,7 @@ func (commentRow) TableName() string { return "issue_comments" }
 
 type pullRequestRow struct {
 	ID           string `gorm:"column:id;primaryKey"`
+	Number       *int64 `gorm:"column:work_number"`
 	RepositoryID string `gorm:"column:repository_id"`
 	AuthorID     string `gorm:"column:author_id"`
 	Title        string `gorm:"column:title"`
@@ -199,6 +206,7 @@ type repositoryGrant struct {
 	teamNamespaceRole string
 	teamWrite         bool
 	archived          bool
+	issuesEnabled     bool
 }
 
 func (g repositoryGrant) allows(required permission) bool {
@@ -218,14 +226,15 @@ func (g repositoryGrant) allows(required permission) bool {
 // may apply to userID. A missing repository is reported as not found.
 func (s *sqlStore) resolveRepositoryGrant(ctx context.Context, repositoryID, userID string) (repositoryGrant, error) {
 	var repo struct {
-		Archived   bool   `gorm:"column:archived"`
-		OwnerID    string `gorm:"column:owner_id"`
-		Visibility string `gorm:"column:visibility"`
-		ProjectID  string `gorm:"column:project_id"`
+		Archived      bool   `gorm:"column:archived"`
+		IssuesEnabled bool   `gorm:"column:issues_enabled"`
+		OwnerID       string `gorm:"column:owner_id"`
+		Visibility    string `gorm:"column:visibility"`
+		ProjectID     string `gorm:"column:project_id"`
 	}
 	err := s.orm.WithContext(ctx).
 		Table("repositories").
-		Select("owner_id, visibility, project_id, archived").
+		Select("owner_id, visibility, project_id, archived, issues_enabled").
 		Where("id = ? AND provisioning_state = ?", repositoryID, "active").
 		Take(&repo).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -236,9 +245,10 @@ func (s *sqlStore) resolveRepositoryGrant(ctx context.Context, repositoryID, use
 	}
 
 	grant := repositoryGrant{
-		owner:      userID != "" && repo.OwnerID == userID,
-		visibility: repo.Visibility,
-		archived:   repo.Archived,
+		owner:         userID != "" && repo.OwnerID == userID,
+		visibility:    repo.Visibility,
+		archived:      repo.Archived,
+		issuesEnabled: repo.IssuesEnabled,
 	}
 	if userID == "" {
 		return grant, nil
@@ -292,30 +302,33 @@ func (s *sqlStore) authorizeRepositoryPermission(ctx context.Context, repository
 	if grant.allows(required) {
 		return nil
 	}
+	return grant.denied(repositoryID, userID)
+}
+
+func (g repositoryGrant) denied(repositoryID, userID string) error {
 	// Conceal private repositories from anonymous callers, matching the
 	// repository metadata surface.
-	if userID == "" && grant.visibility != "public" {
+	if userID == "" && g.visibility != "public" {
 		return fmt.Errorf("%w: repository %s", errNotFound, repositoryID)
 	}
 	return fmt.Errorf("%w: repository %s", errForbidden, repositoryID)
 }
 
-func (s *sqlStore) issueRepository(ctx context.Context, issueID string) (string, error) {
-	var row struct {
-		RepositoryID string `gorm:"column:repository_id"`
-	}
+func (s *sqlStore) issueIdentity(ctx context.Context, issueID string) (issueRow, error) {
+	var row issueRow
 	err := s.orm.WithContext(ctx).
-		Table("issues").
-		Select("repository_id").
+		Select("repository_id, author_id").
 		Where("id = ?", issueID).
 		Take(&row).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return "", fmt.Errorf("%w: issue %s", errNotFound, issueID)
+		return issueRow{}, fmt.Errorf("%w: issue %s", errNotFound, issueID)
 	}
-	if err != nil {
-		return "", err
-	}
-	return row.RepositoryID, nil
+	return row, err
+}
+
+func (s *sqlStore) issueRepository(ctx context.Context, issueID string) (string, error) {
+	row, err := s.issueIdentity(ctx, issueID)
+	return row.RepositoryID, err
 }
 
 func (s *sqlStore) authorizeIssuePermission(ctx context.Context, issueID, userID string, required permission) error {
@@ -408,7 +421,7 @@ func (s *sqlStore) listUserIssues(ctx context.Context, userID string) ([]issueDT
 	var rows []issueRow
 	err := s.orm.WithContext(ctx).
 		Model(&issueRow{}).
-		Select("issues.id, issues.repository_id, issues.author_id, issues.title, issues.body, issues.state, issues.created_at, issues.closed_at").
+		Select("issues.id, issues.work_number, issues.repository_id, issues.author_id, issues.title, issues.body, issues.state, issues.created_at, issues.closed_at").
 		Joins("JOIN repositories ON repositories.id = issues.repository_id").
 		Joins("JOIN projects ON projects.id = repositories.project_id").
 		Joins("JOIN memberships ON memberships.team_id = projects.team_id").
@@ -447,11 +460,11 @@ func (s *sqlStore) listUserPullRequests(ctx context.Context, userID string) ([]p
 	var rows []pullRequestRow
 	err := s.orm.WithContext(ctx).
 		Model(&pullRequestRow{}).
-		Select("pull_requests.id, pull_requests.repository_id, pull_requests.author_id, pull_requests.title, pull_requests.description, pull_requests.state, pull_requests.source_branch, pull_requests.target_branch, pull_requests.created_at, pull_requests.updated_at").
+		Select("pull_requests.id, pull_requests.work_number, pull_requests.repository_id, pull_requests.author_id, pull_requests.title, pull_requests.description, pull_requests.state, pull_requests.source_branch, pull_requests.target_branch, pull_requests.created_at, pull_requests.updated_at").
 		Joins("JOIN repositories ON repositories.id = pull_requests.repository_id").
 		Joins("JOIN projects ON projects.id = repositories.project_id").
 		Joins("JOIN memberships ON memberships.team_id = projects.team_id").
-		Where("memberships.user_id = ? AND repositories.provisioning_state = ?", userID, "active").
+		Where("memberships.user_id = ? AND repositories.provisioning_state = ? AND pull_requests.state <> 'deleted'", userID, "active").
 		Order("pull_requests.updated_at DESC").
 		Find(&rows).Error
 	if err != nil {
@@ -503,6 +516,9 @@ func (s *sqlStore) createIssue(ctx context.Context, repositoryID, authorID, titl
 	}
 	err = s.orm.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := issueintake.LockAdmission(tx, repositoryID); err != nil {
+			if errors.Is(err, issueintake.ErrAdmissionTeamChanged) {
+				return fmt.Errorf("%w: %s", errConflict, err)
+			}
 			return err
 		}
 		var instanceReason string
@@ -516,6 +532,11 @@ func (s *sqlStore) createIssue(ctx context.Context, repositoryID, authorID, titl
 		if reason != "" {
 			return fmt.Errorf("%w: %s", errNewIssuesPaused, reason)
 		}
+		number, err := slstore.ReserveRepositoryWorkNumber(tx, repositoryID, slstore.IssueNumber)
+		if err != nil {
+			return err
+		}
+		row.Number = &number
 		if err := tx.Create(&row).Error; err != nil {
 			return err
 		}
@@ -535,25 +556,81 @@ func (s *sqlStore) createIssue(ctx context.Context, repositoryID, authorID, titl
 			}
 		}
 		return nil
-	})
+	}, issueintake.AdmissionOptions(s.orm)...)
 	if err != nil {
 		return issueDTO{}, err
 	}
 	return s.queryOneIssue(ctx, id)
 }
 
+type issueLifecycleAccess struct {
+	repositoryID string
+	canEdit      bool
+	canClose     bool
+	canDelete    bool
+}
+
+// issueLifecycle uses the issue's actual repository and creator. An instance
+// admin can moderate a visible repository without acquiring repository code
+// access; authorship and administration never override an archived repository.
+func (s *sqlStore) issueLifecycle(ctx context.Context, issueID, userID string) (issueLifecycleAccess, error) {
+	row, err := s.issueIdentity(ctx, issueID)
+	if err != nil {
+		return issueLifecycleAccess{}, err
+	}
+	grant, err := s.resolveRepositoryGrant(ctx, row.RepositoryID, userID)
+	if err != nil {
+		return issueLifecycleAccess{}, err
+	}
+	if !grant.allows(permViewRepository) {
+		return issueLifecycleAccess{}, grant.denied(row.RepositoryID, userID)
+	}
+	access := issueLifecycleAccess{repositoryID: row.RepositoryID}
+	if userID == "" || grant.archived || !grant.issuesEnabled {
+		return access, nil
+	}
+	moderator := grant.allows(permAdministerRepository) || row.AuthorID == userID
+	if !moderator {
+		var count int64
+		err := s.orm.WithContext(ctx).Table("users").
+			Where("id = ? AND is_admin = ? AND suspended = ?", userID, true, false).
+			Count(&count).Error
+		if err != nil {
+			return issueLifecycleAccess{}, err
+		}
+		moderator = count != 0
+	}
+	access.canEdit = grant.allows(permCommentOnIssue)
+	access.canClose = moderator || access.canEdit
+	access.canDelete = moderator
+	return access, nil
+}
+
+func (s *sqlStore) issueWithActions(ctx context.Context, issueID string, access issueLifecycleAccess) (issueDTO, error) {
+	issue, err := s.queryOneIssue(ctx, issueID)
+	if err == nil {
+		issue.CanClose = &access.canClose
+		issue.CanDelete = &access.canDelete
+	}
+	return issue, err
+}
+
 func (s *sqlStore) getIssue(ctx context.Context, issueID, userID string) (issueDTO, error) {
-	if err := s.authorizeIssuePermission(ctx, issueID, userID, permViewRepository); err != nil {
+	access, err := s.issueLifecycle(ctx, issueID, userID)
+	if err != nil {
 		return issueDTO{}, err
 	}
-	return s.queryOneIssue(ctx, issueID)
+	return s.issueWithActions(ctx, issueID, access)
 }
 
 func (s *sqlStore) updateIssue(ctx context.Context, issueID, userID, title, body, state string) (issueDTO, error) {
-	if err := s.authorizeIssuePermission(ctx, issueID, userID, permCommentOnIssue); err != nil {
+	access, err := s.issueLifecycle(ctx, issueID, userID)
+	if err != nil {
 		return issueDTO{}, err
 	}
-
+	if !access.canEdit {
+		return issueDTO{}, fmt.Errorf("%w: issue %s", errForbidden, issueID)
+	}
 	updates := map[string]any{"title": title, "body": body, "state": state}
 	if state == "closed" {
 		updates["closed_at"] = storedTime(time.Now().UTC())
@@ -564,79 +641,84 @@ func (s *sqlStore) updateIssue(ctx context.Context, issueID, userID, title, body
 		Updates(updates).Error; err != nil {
 		return issueDTO{}, err
 	}
-	return s.queryOneIssue(ctx, issueID)
+	return s.issueWithActions(ctx, issueID, access)
+}
+
+func (s *sqlStore) setIssueState(ctx context.Context, issueID, userID, state string) (issueDTO, error) {
+	access, err := s.issueLifecycle(ctx, issueID, userID)
+	if err != nil {
+		return issueDTO{}, err
+	}
+	if !access.canClose {
+		return issueDTO{}, fmt.Errorf("%w: issue %s", errForbidden, issueID)
+	}
+	if _, err := writeIssueState(s.orm.WithContext(ctx), access.repositoryID, issueID, state); err != nil {
+		return issueDTO{}, err
+	}
+	return s.issueWithActions(ctx, issueID, access)
+}
+
+func writeIssueState(tx *gorm.DB, repoID, issueID, state string) (int64, error) {
+	var closedAt any
+	if state == "closed" {
+		closedAt = storedTime(time.Now().UTC())
+	}
+	result := tx.Model(&issueRow{}).
+		Where("repository_id = ? AND id = ?", repoID, issueID).
+		Updates(map[string]any{"state": state, "closed_at": closedAt})
+	return result.RowsAffected, result.Error
 }
 
 func (s *sqlStore) closeIssue(ctx context.Context, issueID, userID string) (issueDTO, error) {
-	if err := s.authorizeIssuePermission(ctx, issueID, userID, permCommentOnIssue); err != nil {
-		return issueDTO{}, err
-	}
-	if err := s.orm.WithContext(ctx).
-		Model(&issueRow{}).
-		Where("id = ?", issueID).
-		Updates(map[string]any{
-			"state":     "closed",
-			"closed_at": storedTime(time.Now().UTC()),
-		}).Error; err != nil {
-		return issueDTO{}, err
-	}
-	return s.queryOneIssue(ctx, issueID)
+	return s.setIssueState(ctx, issueID, userID, "closed")
 }
 
 func (s *sqlStore) reopenIssue(ctx context.Context, issueID, userID string) (issueDTO, error) {
-	if err := s.authorizeIssuePermission(ctx, issueID, userID, permCommentOnIssue); err != nil {
-		return issueDTO{}, err
-	}
-	if err := s.orm.WithContext(ctx).
-		Model(&issueRow{}).
-		Where("id = ?", issueID).
-		Updates(map[string]any{
-			"state":     "open",
-			"closed_at": nil,
-		}).Error; err != nil {
-		return issueDTO{}, err
-	}
-	return s.queryOneIssue(ctx, issueID)
+	return s.setIssueState(ctx, issueID, userID, "open")
 }
 
 func (s *sqlStore) deleteIssue(ctx context.Context, issueID, userID string) error {
-	if err := s.authorizeIssuePermission(ctx, issueID, userID, permAdministerRepository); err != nil {
-		return err
-	}
-	repo, err := s.issueRepository(ctx, issueID)
+	access, err := s.issueLifecycle(ctx, issueID, userID)
 	if err != nil {
 		return err
 	}
+	if !access.canDelete {
+		return fmt.Errorf("%w: issue %s", errForbidden, issueID)
+	}
 	return s.orm.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		// Serialize deletion with card placement. A changed board revision
-		// stops a second client reordering against a vanished neighbor.
-		if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&slstore.IssueBoard{RepositoryID: repo}).Error; err != nil {
-			return err
-		}
-		var board slstore.IssueBoard
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("repository_id=?", repo).Take(&board).Error; err != nil {
-			return err
-		}
-		res := tx.Where("id = ?", issueID).Delete(&issueRow{})
-		if res.Error != nil {
-			return res.Error
-		}
-		if res.RowsAffected == 0 {
-			return fmt.Errorf("%w: issue %s", errNotFound, issueID)
-		}
-		if err := tx.Where("repository_id=? AND issue_id=?", repo, issueID).Delete(&slstore.TeamProjectBoardCard{}).Error; err != nil {
-			return err
-		}
-
-		cards := tx.Where("repository_id=? AND issue_id = ?", repo, issueID).Delete(&slstore.IssueBoardCard{})
-		if cards.Error != nil {
-			return cards.Error
-		}
-		if cards.RowsAffected == 0 {
-			return nil
-		}
-		return tx.Model(&board).UpdateColumn("revision", gorm.Expr("revision+1")).Error
+		return deleteIssueAndBoardCards(tx, access.repositoryID, issueID)
 	})
+}
+
+func deleteIssueAndBoardCards(tx *gorm.DB, repo, issueID string) error {
+	// Serialize deletion with card placement. A changed board revision
+	// stops a second client reordering against a vanished neighbor.
+	if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&slstore.IssueBoard{RepositoryID: repo}).Error; err != nil {
+		return err
+	}
+	var board slstore.IssueBoard
+	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("repository_id=?", repo).Take(&board).Error; err != nil {
+		return err
+	}
+	res := tx.Where("repository_id = ? AND id = ?", repo, issueID).Delete(&issueRow{})
+	if res.Error != nil {
+		return res.Error
+	}
+	if res.RowsAffected == 0 {
+		return fmt.Errorf("%w: issue %s", errNotFound, issueID)
+	}
+	if err := tx.Where("repository_id=? AND issue_id=?", repo, issueID).Delete(&slstore.TeamProjectBoardCard{}).Error; err != nil {
+		return err
+	}
+
+	cards := tx.Where("repository_id=? AND issue_id = ?", repo, issueID).Delete(&slstore.IssueBoardCard{})
+	if cards.Error != nil {
+		return cards.Error
+	}
+	if cards.RowsAffected == 0 {
+		return nil
+	}
+	return tx.Model(&board).UpdateColumn("revision", gorm.Expr("revision+1")).Error
 }
 
 func (s *sqlStore) createComment(ctx context.Context, issueID, authorID, body string) (commentDTO, error) {
@@ -845,6 +927,7 @@ func issueDTOFromRow(row issueRow) (issueDTO, error) {
 	}
 	item := issueDTO{
 		ID:           row.ID,
+		Number:       row.Number,
 		RepositoryID: row.RepositoryID,
 		Title:        row.Title,
 		Body:         row.Body,
@@ -899,6 +982,7 @@ func pullRequestDTOsFromRows(rows []pullRequestRow) ([]pullRequestDTO, error) {
 		}
 		items = append(items, pullRequestDTO{
 			ID:           row.ID,
+			Number:       row.Number,
 			RepositoryID: row.RepositoryID,
 			Title:        row.Title,
 			Description:  row.Description,
