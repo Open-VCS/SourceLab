@@ -22,6 +22,7 @@ let active = $state<string | null>(null);
 let list = $state<HTMLUListElement>();
 let refreshButton = $state<HTMLButtonElement>();
 let controller: AbortController | undefined;
+let readsDuringRefresh: Set<string> | undefined;
 const date = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
 $effect(() => {
@@ -42,11 +43,19 @@ function loadOlder(button: HTMLButtonElement): void {
 async function load(offset: number, signal: AbortSignal, from?: HTMLButtonElement): Promise<void> {
   loading = true;
   error = '';
+  if (offset === 0) {
+    markError = '';
+    readsDuringRefresh = new Set();
+  }
   try {
     const result = await readRepositoryNotifications(offset, signal);
     if (signal.aborted) return;
     const firstOlder = rows.length;
-    rows = offset === 0 ? result.items : [
+    // A refresh can return an older snapshot than a concurrent successful
+    // Mark read. Reconcile only those IDs still present in this response.
+    rows = offset === 0 ? result.items.map((row) =>
+      readsDuringRefresh?.has(row.id) ? { ...row, read: true } : row,
+    ) : [
       ...rows, ...result.items.filter((item) => !rows.some((row) => row.id === item.id)),
     ];
     if (from) {
@@ -67,6 +76,7 @@ async function load(offset: number, signal: AbortSignal, from?: HTMLButtonElemen
   } catch {
     if (!signal.aborted) error = 'Unable to load notifications.';
   } finally {
+    readsDuringRefresh = undefined;
     if (!signal.aborted) loading = false;
   }
 }
@@ -77,6 +87,7 @@ async function mark(item: RepositoryNotification, button: HTMLButtonElement): Pr
   markError = '';
   try {
     await markRepositoryNotificationRead(item);
+    readsDuringRefresh?.add(item.id);
     // The successful update replaces the button with a label. Keep keyboard
     // users on this notification without taking focus back if they moved on.
     if (document.activeElement === button) {
