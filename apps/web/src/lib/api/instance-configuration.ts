@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { mutationHeaders } from './csrf';
-import { requestJson } from './request';
+import { requestErrorWithStatus, requestJson } from './request';
 
 const configurationValueSchema = z.union([
   z.string(),
@@ -52,10 +52,12 @@ export type InstanceConfiguration = z.infer<typeof instanceConfigurationSchema>;
 const configurationPath = '/api/v1/admin/configuration';
 
 export const fetchInstanceConfiguration =
-  async (): Promise<InstanceConfiguration> =>
+  async (signal?: AbortSignal): Promise<InstanceConfiguration> =>
     instanceConfigurationSchema.parse(
       await requestJson(configurationPath, {
         cache: 'no-store',
+        signal,
+        createError: requestErrorWithStatus,
         errorLabel: 'Instance configuration API',
       }),
     );
@@ -63,10 +65,13 @@ export const fetchInstanceConfiguration =
 export const updateInstanceConfiguration = async (
   revision: string,
   changes: Record<string, ConfigurationValue>,
+  signal?: AbortSignal,
 ): Promise<InstanceConfiguration> =>
   instanceConfigurationSchema.parse(
     await requestJson(configurationPath, {
       method: 'PATCH',
+      signal,
+      createError: requestErrorWithStatus,
       headers: mutationHeaders(),
       body: JSON.stringify({ revision, changes }),
       errorLabel: 'Instance configuration API',

@@ -14,6 +14,7 @@
     type ConfigurationValue,
     type InstanceConfiguration,
   } from '$lib/api/instance-configuration';
+  import { isRequestAccessDenied } from '$lib/api/request';
   import { authState, initialiseAuth } from '$lib/auth.svelte';
   import { refreshMarkdownEmbedPolicy } from '$lib/markdown-embed-policy.svelte';
   import { refreshPreviewPlugins } from '$lib/preview-plugins.svelte';
@@ -26,7 +27,7 @@
 
   let configuration = $state<InstanceConfiguration>();
   let drafts = $state<Record<string, string | boolean>>({});
-  let requested = $state(false);
+  let activeSession: AbortController | undefined;
   let busy = $state(false);
   let error = $state('');
   let notice = $state('');
@@ -162,22 +163,37 @@
   const showThemeSearchResult = $derived(Boolean(filter.trim()) &&
     matchingSettings.some((setting) => setting.key === themeCatalogKey));
 
+  function clearConfiguration(): void {
+    configuration = undefined;
+    drafts = {};
+    clearIconUpload();
+  }
+
+  function reportConfigurationError(cause: unknown, fallback: string): void {
+    if (isRequestAccessDenied(cause)) clearConfiguration();
+    error = cause instanceof Error ? cause.message : fallback;
+  }
+
   async function loadConfiguration(): Promise<void> {
+    const signal = activeSession?.signal;
+    if (!signal || signal.aborted || busy) return;
     busy = true;
     error = '';
     notice = '';
     try {
-      applyResponse(await fetchInstanceConfiguration());
+      const response = await fetchInstanceConfiguration(signal);
+      if (!signal.aborted) applyResponse(response);
     } catch (cause: unknown) {
-      error = cause instanceof Error ? cause.message : 'Unable to load instance configuration.';
+      if (!signal.aborted) reportConfigurationError(cause, 'Unable to load instance configuration.');
     } finally {
-      busy = false;
+      if (!signal.aborted) busy = false;
     }
   }
 
   async function saveConfiguration(event: SubmitEvent): Promise<void> {
     event.preventDefault();
-    if (busy || iconPending || !configuration || changed.length === 0) return;
+    const signal = activeSession?.signal;
+    if (!signal || signal.aborted || busy || iconPending || !configuration || changed.length === 0) return;
     error = '';
     notice = '';
     const changes: Record<string, ConfigurationValue> = {};
@@ -202,7 +218,8 @@
     }
     busy = true;
     try {
-      const response = await updateInstanceConfiguration(configuration.revision, changes);
+      const response = await updateInstanceConfiguration(configuration.revision, changes, signal);
+      if (signal.aborted) return;
       void refreshInstanceInfo();
       if (Object.keys(changes).some((key) => key.startsWith('preview_plugins.'))) {
         void refreshPreviewPlugins({ force: true });
@@ -214,19 +231,28 @@
         ? 'Configuration saved.'
         : 'Configuration saved and applied.';
     } catch (cause: unknown) {
-      error = cause instanceof Error ? cause.message : 'Unable to save instance configuration.';
+      if (!signal.aborted) reportConfigurationError(cause, 'Unable to save instance configuration.');
     } finally {
-      busy = false;
+      if (!signal.aborted) busy = false;
     }
   }
 
   $effect(() => {
-    if (authState.status === 'anonymous') {
+    const status = authState.status;
+    const actor = status === 'authenticated' && authState.isAdmin ? authState.user?.id : undefined;
+    activeSession = undefined;
+    clearConfiguration();
+    busy = false;
+    error = '';
+    notice = '';
+    if (status === 'anonymous') {
       void goto(resolve('/sign-in'), { replaceState: true });
-    } else if (authState.isAdmin && !requested) {
-      requested = true;
-      void loadConfiguration();
     }
+    if (!actor) return;
+    const controller = new AbortController();
+    activeSession = controller;
+    untrack(() => void loadConfiguration());
+    return () => controller.abort();
   });
 </script>
 
