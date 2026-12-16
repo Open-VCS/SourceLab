@@ -27,6 +27,7 @@ const mirrorSchema = z.object({
   last_run: timestamp,
   next_due: timestamp,
   review_id: z.string().nullish(),
+  review_pending: z.boolean().optional(),
   running: z.boolean(),
 });
 const listingSchema = z.object({

@@ -98,7 +98,12 @@ after cutover, wait for the mirror's **Synced** status before editing the same
 Lore branch again. To pause without losing the checkpoint, edit the existing
 mapping and clear **Enabled** after the current run finishes. This does not
 revert any previously published changes. Reconcile both tips before enabling
-it again or changing direction.
+it again or changing direction. If the sync review is closed without merging,
+the next manual or scheduled sync checks the current tips. Matching snapshots
+settle without publishing. If both branches still exist and differ, SourceLab
+opens a new pinned review and links to it. The old review stays closed. This
+does not move either mapped branch or bypass normal merge checks. To stop
+automatic retries, disable the mapping's schedule.
 
 The native integration test
 `TestOfficialMirrorResolveKeepsIndependentChanges` rehearses this with stock

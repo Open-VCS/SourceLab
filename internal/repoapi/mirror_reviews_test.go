@@ -33,6 +33,49 @@ import (
 	"github.com/google/uuid"
 )
 
+func TestClosedTwoWayReviewBaseline(t *testing.T) {
+	db := newPullSettingsDB(t)
+	seed := seedBase(t, db)
+	repoID, _ := insertActiveRepository(t, db, seed, "private")
+	orm, err := store.OpenGORMFromDB(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	job := mirrorjob.Job{
+		ID: uuid.NewString(), Direction: mirrorpolicy.TwoWay, RepositoryID: repoID, LocalBranch: strings.Repeat("a", 32),
+		IntentLocal: strings.Repeat("b", 64), IntentPeer: strings.Repeat("c", 40),
+	}
+	job.ReviewedPeerRevision = job.IntentPeer
+	job.IntentKey = mirrorjob.ReviewIntentKey(job.ID, "", job.IntentLocal, job.IntentPeer, "")
+	job.ReviewID = mirrorIdentity("review", job.IntentKey).String()
+	if _, err := db.Exec(`INSERT INTO pull_requests
+		(id,repository_id,author_id,title,description,state,source_branch,target_branch,created_at,updated_at,
+		 source_branch_id,target_branch_id,base_revision,head_revision)
+		VALUES (?,?,?,'Mirror','','closed','feature','main',?,?,?,?,?,?)`,
+		job.ReviewID, repoID, seed.OwnerID, nowTimestamp(), nowTimestamp(), strings.Repeat("d", 32),
+		job.LocalBranch, job.IntentLocal, strings.Repeat("e", 64)); err != nil {
+		t.Fatal(err)
+	}
+	reviews := localMirrorReviews{localMirrorEndpoint{server: &Server{orm: orm}, repositoryID: repoID, branch: job.LocalBranch}}
+	check := func(current string, replace bool, wantReview, wantSnapshot string) {
+		t.Helper()
+		closed, previous, snapshot, err := reviews.replacementBaseline(t.Context(), job, current)
+		if err != nil || closed != replace || previous != wantReview || snapshot != wantSnapshot {
+			t.Fatalf("unexpected replacement baseline: closed=%t review=%q snapshot=%q err=%v", closed, previous, snapshot, err)
+		}
+	}
+	check(job.IntentLocal, false, "", "") // A closed ordinary pull is not a mirror receipt.
+	if err := orm.Create(&mirrorjob.ResolutionRecord{PullID: job.ReviewID, PeerRevision: job.IntentPeer}).Error; err != nil {
+		t.Fatal(err)
+	}
+	check(job.IntentLocal, true, "", "") // First divergence; no earlier merge to reuse.
+	job.IntentPreviousReview, job.IntentPreviousPeerSnapshot = uuid.NewString(), strings.Repeat("f", 64)
+	check(job.IntentLocal, true, job.IntentPreviousReview, job.IntentPreviousPeerSnapshot)
+	check(strings.Repeat("0", 64), true, "", "") // A later Lore tip cannot use the old merge receipt.
+	job.ReviewedPeerRevision = strings.Repeat("1", 40)
+	check(job.IntentLocal, false, "", "") // Never substitute an unrelated peer revision.
+}
+
 func TestOfficialMirrorResolveKeepsIndependentChanges(t *testing.T) {
 	f := newNativeMergeTrial(t)
 	t.Setenv("HOME", f.home)
@@ -1128,6 +1171,45 @@ func checkScheduledGitLoreMirror(t *testing.T, f nativeMergeTrial, local localMi
 		t.Fatalf("legacy review was not replaced with a new exact review: %+v", repaired)
 	}
 	followup = repaired
+
+	closedID := followup.ReviewID
+	statePath := "/api/v1/user/work/pulls/" + closedID + "/state"
+	assertReviewView := func(id, want string) {
+		t.Helper()
+		rec := request(t, mux, http.MethodGet, path, local.actor, nil)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("mirror listing: %d %s", rec.Code, rec.Body)
+		}
+		listing := decode[struct{ Mirrors []mirrorView }](t, rec)
+		if len(listing.Mirrors) != 1 || listing.Mirrors[0].ReviewID != id || listing.Mirrors[0].Status != want {
+			t.Fatalf("expected exact review %s with status %s: %+v", id, want, listing.Mirrors)
+		}
+	}
+	localPin := f.get(fresh, "main", true).Latest
+	gitPin := strings.TrimSpace(gitOutput(bare, "rev-parse", "refs/heads/main"))
+	if rec := request(t, mux, http.MethodPatch, statePath, local.actor, map[string]string{"state": "closed"}); rec.Code != http.StatusNoContent {
+		t.Fatalf("close mirror review: %d %s", rec.Code, rec.Body)
+	}
+	assertReviewView("", "review_closed")
+	replacement := run("awaiting_resolution")
+	if replacement.ReviewID == "" || replacement.ReviewID == closedID ||
+		replacement.IntentLocal != localPin || replacement.ReviewedPeerRevision != gitPin ||
+		replacement.CommonLocalRevision != followup.CommonLocalRevision ||
+		replacement.IntentPreviousReview != followup.IntentPreviousReview || replacement.IntentPreviousPeerSnapshot != followup.IntentPreviousPeerSnapshot {
+		t.Fatalf("retry did not create a replacement pinned to the same tips: %+v", replacement)
+	}
+	assertReviewView(replacement.ReviewID, "awaiting_resolution")
+	if retry := run("awaiting_resolution"); retry.ReviewID != replacement.ReviewID {
+		t.Fatalf("retry created a duplicate review: %+v", retry)
+	}
+	var closedState string
+	if err := sqlDB.QueryRow("SELECT state FROM pull_requests WHERE id=?", closedID).Scan(&closedState); err != nil || closedState != "closed" {
+		t.Fatalf("original review changed: %q %v", closedState, err)
+	}
+	if f.get(fresh, "main", true).Latest != localPin || strings.TrimSpace(gitOutput(bare, "rev-parse", "refs/heads/main")) != gitPin {
+		t.Fatal("closing or replacing the review changed a target branch")
+	}
+	followup = replacement
 
 	// Resolve the fresh review independently, preserving both sides.
 	followupBranch := "mirror-sync-" + followup.IntentKey[:12]

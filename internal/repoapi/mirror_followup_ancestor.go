@@ -7,6 +7,7 @@ import (
 	"github.com/Open-VCS/SourceLab/internal/mirrorjob"
 	"github.com/Open-VCS/SourceLab/internal/mirrorpolicy"
 	"github.com/Open-VCS/SourceLab/internal/pullversion"
+	"gorm.io/gorm"
 )
 
 // followupAncestor identifies the original imported peer tree of a prior
@@ -57,25 +58,47 @@ func (m localMirrorReviews) verifyFollowupAncestor(ctx context.Context, repo *re
 	return version.Head, pull.SourceBranchID, digest, nil
 }
 
-// recoverClosedFollowup recognizes only the legacy follow-up that the
-// operator deliberately closed. A normal closed review remains paused. Never
-// close or modify any review here; the worker can only create a new one.
-func (m localMirrorReviews) recoverClosedFollowup(ctx context.Context, job mirrorjob.Job, current string) (string, string, error) {
-	if current == "" || current != job.IntentLocal || job.IntentPreviousReview != "" ||
-		job.Direction != mirrorpolicy.TwoWay || job.RepositoryID != m.repositoryID || job.LocalBranch != m.branch {
+// replacementBaseline recognizes only a closed, unmerged resolution review
+// belonging to this mapping. The new review uses the last common snapshot,
+// except when an earlier verified merge supplied a more precise baseline.
+func (m localMirrorReviews) replacementBaseline(ctx context.Context, job mirrorjob.Job, current string) (bool, string, string, error) {
+	if job.Direction != mirrorpolicy.TwoWay || job.RepositoryID != m.repositoryID || job.LocalBranch != m.branch ||
+		!fullMergeHash(job.IntentKey, 64) || mirrorIdentity("review", job.IntentKey).String() != job.ReviewID {
+		return false, "", "", nil
+	}
+	closed, err := closedMirrorReview(ctx, m.server.orm, job)
+	if err != nil || !closed {
+		return false, "", "", err
+	}
+	if job.IntentPreviousReview != "" {
+		// The previous merge receipt only proves this exact Lore tip.
+		// After a later Lore push, use the last common verified snapshot,
+		// as when a merged review is overtaken by a new Lore revision.
+		if current != job.IntentLocal {
+			return true, "", "", nil
+		}
+		return true, job.IntentPreviousReview, job.IntentPreviousPeerSnapshot, nil
+	}
+	previous, digest, err := m.recoverLegacyFollowupBaseline(ctx, job, current)
+	return true, previous, digest, err
+}
+
+func closedMirrorReview(ctx context.Context, db *gorm.DB, job mirrorjob.Job) (bool, error) {
+	var closed bool
+	err := db.WithContext(ctx).Raw(`SELECT EXISTS (
+		SELECT 1 FROM pull_requests p JOIN mirror_resolution_reviews r ON r.pull_id=p.id
+		WHERE p.id=? AND p.repository_id=? AND p.target_branch_id=? AND p.state='closed'
+		AND COALESCE(p.merged_revision,'')='' AND COALESCE(p.merge_revision,'')=''
+		AND r.peer_revision=?
+	)`, job.ReviewID, job.RepositoryID, job.LocalBranch, job.ReviewedPeerRevision).Row().Scan(&closed)
+	return closed, err
+}
+
+// Some pre-existing follow-ups were created without recording their imported
+// baseline. Recover it only when an exact prior native merge proves it.
+func (m localMirrorReviews) recoverLegacyFollowupBaseline(ctx context.Context, job mirrorjob.Job, current string) (string, string, error) {
+	if current == "" || current != job.IntentLocal {
 		return "", "", nil
-	}
-	legacyKey := mirrorjob.ReviewIntentKey(job.ID, job.CommonLocalRevision, current, job.IntentPeer, "")
-	if legacyKey != job.IntentKey || mirrorIdentity("review", legacyKey).String() != job.ReviewID {
-		return "", "", nil
-	}
-	closed, found, err := m.server.readMergePull(ctx, job.RepositoryID, job.ReviewID)
-	if err != nil || !found || closed.State != "closed" || closed.BaseRevision != current || closed.TargetBranchID != m.branch {
-		return "", "", err
-	}
-	owned, err := m.server.isMirrorResolution(ctx, closed.ID)
-	if err != nil || !owned {
-		return "", "", err
 	}
 	// Find a prior review with a receipt for exactly this merge. Its
 	// deterministic original id must bind it to this mapping, not merely
