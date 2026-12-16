@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { mutationHeaders } from './csrf';
 import { repositoryEndpoint } from './repository-endpoint';
-import { requestJson, requestResponse } from './request';
+import { requestErrorWithStatus, requestJson } from './request';
 
 const route = (repository: string) => repositoryEndpoint(repository, 'ci-pipeline-schedule');
 const schedule = z.object({
@@ -16,17 +16,20 @@ const schedule = z.object({
 export type PipelineSchedule = z.infer<typeof schedule>;
 
 export async function fetchPipelineSchedule(repo: string, signal: AbortSignal) {
-  return schedule.nullable().parse(await requestJson(route(repo), { cache: 'no-store', signal }));
+  return schedule.nullable().parse(await requestJson(route(repo), { cache: 'no-store', signal, createError: requestErrorWithStatus }));
 }
 
 export async function savePipelineSchedule(repo: string, branch: string, interval: number, parallel: boolean, signal: AbortSignal) {
   return schedule.parse(await requestJson(route(repo), {
-    method: 'PUT', headers: mutationHeaders(), signal,
+    method: 'PUT', headers: mutationHeaders(), signal, createError: requestErrorWithStatus,
     body: JSON.stringify({ branch_id: branch, interval_minutes: interval, parallel }),
   }));
 }
 
 export async function removePipelineSchedule(repo: string, signal: AbortSignal) {
-  const response = await requestResponse(route(repo), { method: 'DELETE', headers: mutationHeaders(), signal });
-  if (response.status !== 204) throw new Error('Could not remove the pipeline schedule.');
+  const result = await requestJson(route(repo), {
+    method: 'DELETE', headers: mutationHeaders(), signal, createError: requestErrorWithStatus,
+    fallbackMessage: 'Could not remove the pipeline schedule.',
+  });
+  if (result !== undefined) throw new Error('Could not remove the pipeline schedule.');
 }

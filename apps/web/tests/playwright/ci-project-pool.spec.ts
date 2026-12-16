@@ -76,6 +76,7 @@ for (const { width, theme, cache } of [{ width: 390, theme: 'dark', cache: false
     }] : [] } }));
     let scheduled = false;
     let requiresScheduledApproval = false;
+    let scheduleFailure = 0;
     const pendingSchedule = { branch_id: b.id, interval_minutes: 30, next_at: run.created_at + 1800, last_at: 0, parallel: true };
     await page.route(`${api}/ci-pipeline-schedule`, (route) => {
       const request = route.request();
@@ -84,6 +85,7 @@ for (const { width, theme, cache } of [{ width: 390, theme: 'dark', cache: false
         return route.fulfill({ contentType: 'application/json', body: JSON.stringify(scheduled ? { ...pendingSchedule, ...approvalResult } : null) });
       }
       expect(request.headers()['x-csrf-token']).toBe(csrf);
+      if (scheduleFailure) return route.fulfill({ status: scheduleFailure, json: { error: 'Schedule request rejected' } });
       if (request.method() === 'PUT') {
         expect(request.postDataJSON()).toEqual({ branch_id: b.id, interval_minutes: 30, parallel: true });
         scheduled = true;
@@ -210,6 +212,26 @@ for (const { width, theme, cache } of [{ width: 390, theme: 'dark', cache: false
     await expect(schedule.getByText('Last attempt: This revision requires deployment approval. Queue it manually as a parallel pipeline.')).toBeVisible();
     await expect(schedule.getByRole('checkbox', { name: 'Run scheduled jobs in parallel' })).toBeChecked();
     await expect(schedule.getByText('Next run:', { exact: false })).toBeVisible();
+    const editSchedule = schedule.getByRole('button', { name: cache ? 'Save schedule' : 'Remove schedule' });
+    scheduleFailure = 503;
+    await editSchedule.click();
+    await expect(schedule.getByRole('alert')).toHaveText('Schedule request rejected');
+    await expect(schedule.getByText('Next run:', { exact: false })).toBeVisible();
+    await expect(editSchedule).toBeEnabled();
+
+    scheduleFailure = width === 390 ? 401 : 403;
+    await editSchedule.click();
+    await expect(schedule.getByRole('alert')).toHaveText('Schedule request rejected');
+    await expect(schedule.getByText('Next run:', { exact: false })).toHaveCount(0);
+    await expect(schedule.getByText('Last attempt:', { exact: false })).toHaveCount(0);
+    await expect(schedule.getByRole('button', { name: 'Save schedule' })).toHaveCount(0);
+    await expect(schedule.getByRole('button', { name: 'Remove schedule' })).toHaveCount(0);
+    expect(scheduled).toBe(true);
+    scheduleFailure = 0;
+    await schedule.getByRole('button', { name: 'Retry loading schedule' }).click();
+    await expect(schedule.getByRole('alert')).toHaveCount(0);
+    await expect(schedule.getByText('Next run:', { exact: false })).toBeVisible();
+
     await schedule.getByRole('button', { name: 'Remove schedule' }).click();
     await expect(schedule.getByRole('status')).toHaveText('Pipeline schedule removed. Existing runs are unchanged.');
     expect(scheduled).toBe(false);
