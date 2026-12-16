@@ -24,10 +24,10 @@ const baseIssue = {
   created_at: timestamp, updated_at: timestamp, assignees: [owner], labels: [label], milestone,
 };
 
-async function mockIssueApi(page: Page, canWrite: boolean) {
+async function mockIssueApi(page: Page, canWrite: boolean, readOnly = false) {
   const payloads: unknown[] = [];
   await page.route('**/api/v1/instance', (route) => route.fulfill({
-    json: { name: 'SourceLab', allow_public_registration: true, default_repository_visibility: 'private' },
+    json: { name: 'SourceLab', read_only: readOnly, allow_public_registration: true, default_repository_visibility: 'private' },
   }));
   await page.route('**/api/v1/auth/me', (route) => route.fulfill({ json: { user: owner } }));
   await page.route('**/api/v1/repos/by-path/river/aurora', (route) => route.fulfill({
@@ -38,7 +38,7 @@ async function mockIssueApi(page: Page, canWrite: boolean) {
     },
   }));
   await page.route(`${api}/permissions`, (route) => route.fulfill({
-    json: { can_view: true, can_create_issue: true, can_write: canWrite, can_admin: canWrite, archived: false, issues_enabled: true, pulls_enabled: true },
+    json: { can_view: true, can_create_issue: true, can_comment_on_issue: true, can_write: canWrite, can_admin: canWrite, archived: false, issues_enabled: true, pulls_enabled: true },
   }));
   await page.route(`**/api/v1/issues/${issueId}/comments?*`, (route) => route.fulfill({
     json: { items: [], total: 0, page: 1, per_page: 20, total_pages: 0 },
@@ -61,6 +61,68 @@ async function mockIssueApi(page: Page, canWrite: boolean) {
     json: { items: [], total: 0, page: 1, per_page: 20, total_pages: 0 },
   }));
   return payloads;
+}
+
+for (const width of [1440, 390]) {
+  test(`read-only mode keeps existing repository issues and board cards browsable at ${width}px without write controls`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 850 });
+    await mockIssueApi(page, true, true);
+    await page.route(`${api}/issues?*`, (route) => route.fulfill({ json: {
+      items: [baseIssue], total: 1, page: 1, per_page: 20, total_pages: 1,
+    } }));
+    await page.route(`${api}/issue-board`, (route) => route.fulfill({ json: {
+      revision: 1, enabled: true, archived: false, can_edit: true, limit: 100,
+      cards: [{ issue_id: issueId, title: baseIssue.title, state: 'open', lane: 'todo', position: 1 }],
+    } }));
+    const writes: string[] = [];
+    page.on('request', (request) => {
+      const path = new URL(request.url()).pathname;
+      if (path.startsWith('/api/v1/') && !['GET', 'HEAD', 'OPTIONS'].includes(request.method())) {
+        writes.push(`${request.method()} ${path}`);
+      }
+    });
+
+    let releaseInstance = () => {};
+    const instancePolicy = new Promise<void>((resolve) => { releaseInstance = resolve; });
+    await page.route('**/api/v1/instance', async (route) => {
+      await instancePolicy;
+      await route.fallback();
+    });
+    try {
+      await page.goto(`${repositoryPath}/issues`);
+      await expect(page.getByRole('link', { name: baseIssue.title, exact: true })).toBeVisible();
+      await expect(page.getByRole('link', { name: 'New issue', exact: true })).toHaveCount(0);
+    } finally {
+      releaseInstance();
+    }
+    await expect(page.getByText('Read-only mode.', { exact: true })).toBeVisible();
+    await expect(page.getByRole('searchbox', { name: 'Search issues' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'New issue', exact: true })).toHaveCount(0);
+    await page.getByRole('link', { name: baseIssue.title, exact: true }).click();
+    await expect(page.getByRole('heading', { name: baseIssue.title })).toBeVisible();
+    await expect(page.getByText('First step', { exact: true })).toBeVisible();
+    await expect(page.getByRole('complementary', { name: 'Issue metadata' }).getByText('Aurora 1.0 open', { exact: true })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'New issue', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('textbox', { name: 'Add a comment' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Close issue' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Add to to-do list' })).toHaveCount(0);
+    await expect(page.getByRole('searchbox', { name: 'Search users to assign' })).toHaveCount(0);
+    await expect(page.getByRole('checkbox', { name: 'Bug' })).toHaveCount(0);
+    await expect(page.getByRole('combobox', { name: 'Change milestone' })).toHaveCount(0);
+
+    await page.goto(`${repositoryPath}/issues/new`);
+    await expect(page.getByText('This instance is read-only. New issues cannot be created.')).toBeVisible();
+    await expect(page.getByRole('textbox', { name: 'Title' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Create issue' })).toHaveCount(0);
+
+    await page.goto(`${repositoryPath}/issues/board`);
+    await expect(page.getByText('This instance is read-only. You can still view the board.')).toBeVisible();
+    await expect(page.getByRole('searchbox', { name: 'Find an issue' })).toHaveCount(0);
+    await expect(page.getByRole('combobox', { name: /Move .* to column/ })).toHaveCount(0);
+    await page.getByRole('link', { name: baseIssue.title, exact: true }).click();
+    await expect(page.getByRole('heading', { name: baseIssue.title })).toBeVisible();
+    expect(writes).toEqual([]);
+  });
 }
 
 test('production surface opens a responsive issue modal with Markdown and metadata', async ({ page }) => {

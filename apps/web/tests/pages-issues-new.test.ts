@@ -1,5 +1,6 @@
-import { cleanup, fireEvent, render } from '@testing-library/svelte';
+import { cleanup, fireEvent, render, within } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { setIssueInstanceReadOnly } from './fixtures/issue-instance-policy';
 
 const repositoryId = '550e8400-e29b-41d4-a716-446655440001';
 const issueId = '550e8400-e29b-41d4-a716-446655440000';
@@ -84,6 +85,7 @@ const renderNewPage = async (
 ) => {
   installMocks();
   authMode = mode;
+  await setIssueInstanceReadOnly(false);
   fetchRepositoryMock.mockResolvedValue({
     ...repository,
     ...options.repositoryOverrides,
@@ -135,6 +137,19 @@ describe('new issue page', () => {
         `/alice/demo-repository/issues/${issueId}`,
       ),
     );
+  });
+
+  it('preserves a direct-link draft without providing a submit action in read-only mode', async () => {
+    const view = within((await renderNewPage()).container);
+    const title = await view.findByRole<HTMLInputElement>('textbox', { name: 'Title' });
+    await fireEvent.input(title, { target: { value: 'Still unsent' } });
+    await setIssueInstanceReadOnly(true);
+    await view.findByText('This instance is read-only. New issues cannot be created.');
+    expect(view.getByRole<HTMLInputElement>('textbox', { name: 'Title' }).readOnly).toBe(true);
+    expect(view.queryByRole('button', { name: 'Create issue' })).toBeNull();
+    expect(createIssueMock).not.toHaveBeenCalled();
+    await setIssueInstanceReadOnly(false);
+    expect((await view.findByRole<HTMLInputElement>('textbox', { name: 'Title' })).value).toBe('Still unsent');
   });
 
   it('validates the title before enabling submission', async () => {

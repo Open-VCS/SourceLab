@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, within } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { setIssueInstanceReadOnly } from './fixtures/issue-instance-policy';
 
 const repositoryId = '550e8400-e29b-41d4-a716-446655440001';
 const issueId = '550e8400-e29b-41d4-a716-446655440000';
@@ -103,6 +104,7 @@ const listRepositoryLabelsMock = vi.fn();
 const listRepositoryMilestonesMock = vi.fn();
 const searchAssigneeCandidatesMock = vi.fn();
 const replaceIssueLabelsMock = vi.fn();
+const recordViewedWorkMock = vi.fn();
 const replaceIssueAssigneesMock = vi.fn();
 const setIssueMilestoneMock = vi.fn();
 let mocksInstalled = false;
@@ -142,6 +144,7 @@ const installMocks = (): void => {
   vi.doMock('$lib/api/settings', () => ({
     fetchRepositoryPermissions: fetchPermissionsMock,
   }));
+  vi.doMock('$lib/dashboard/record-work-visit', () => ({ recordViewedWork: recordViewedWorkMock }));
   vi.doMock('$lib/api/issues', () => ({
     listRepositoryIssues: listIssuesMock,
     getRepositoryIssue: getIssueMock,
@@ -168,6 +171,7 @@ const renderListPage = async (
 ) => {
   installMocks();
   authMode = mode;
+  await setIssueInstanceReadOnly(false);
   fetchRepositoryMock.mockResolvedValue({ ...repository, ...overrides });
   listIssuesMock.mockResolvedValue(page([openIssue]));
   fetchPermissionsMock.mockResolvedValue({
@@ -205,6 +209,7 @@ const renderDetailPage = async (
 ) => {
   installMocks();
   authMode = mode;
+  await setIssueInstanceReadOnly(false);
   fetchRepositoryMock.mockResolvedValue(repository);
   fetchPermissionsMock.mockResolvedValue({
     can_view: true,
@@ -254,6 +259,39 @@ describe('issues list page', () => {
       name: 'Repository navigation',
     });
     expect(within(nav).queryByRole('link', { name: 'Settings' })).toBeNull();
+  });
+
+  it('keeps an open new-issue draft when instance policy changes', async () => {
+    const view = await renderListPage();
+    const trigger = await view.findByRole('link', { name: 'New issue' });
+    const dialog = view.container.querySelector('dialog');
+    if (!dialog) throw new Error('Missing new-issue dialog');
+    // jsdom cannot open a native modal; browser coverage checks the real dialog.
+    dialog.showModal = () => { dialog.open = true; };
+
+    await fireEvent.click(trigger);
+    const form = within(dialog);
+    await fireEvent.input(await form.findByRole('textbox', { name: 'Title' }), {
+      target: { value: 'Unsent issue' },
+    });
+    await fireEvent.input(form.getByRole('textbox', { name: 'Description' }), {
+      target: { value: 'Keep the **draft**' },
+    });
+    await fireEvent.click(await form.findByRole('checkbox', { name: 'bug' }));
+
+    await setIssueInstanceReadOnly(true);
+    await form.findByText('This instance is read-only. New issues cannot be created.');
+    expect(dialog.open).toBe(true);
+    expect(view.queryByRole('link', { name: 'New issue' })).toBeNull();
+    expect(form.queryByRole('button', { name: 'Create issue' })).toBeNull();
+    const description = form.getByRole<HTMLTextAreaElement>('textbox', { name: 'Description' });
+    expect(description.readOnly).toBe(true);
+    expect(description.value).toBe('Keep the **draft**');
+
+    await setIssueInstanceReadOnly(false);
+    expect((await form.findByRole<HTMLInputElement>('textbox', { name: 'Title' })).value).toBe('Unsent issue');
+    expect(form.getByRole<HTMLTextAreaElement>('textbox', { name: 'Description' }).value).toBe('Keep the **draft**');
+    expect((await form.findByRole<HTMLInputElement>('checkbox', { name: 'bug' })).checked).toBe(true);
   });
 
   it('loads repository issues using the resolved repository id', async () => {
@@ -510,6 +548,29 @@ describe('issue detail page', () => {
       view.getByRole('link', { name: 'Sign in' }).getAttribute('href'),
     ).toBe('/sign-in');
     expect(gotoMock).not.toHaveBeenCalled();
+  });
+
+  it('keeps existing issue content and the unsent reply when the instance becomes read-only', async () => {
+    const view = within((await renderDetailPage(issueWithRelations)).container);
+    const commentBox = await view.findByRole<HTMLTextAreaElement>('textbox', { name: 'Add a comment' });
+    await fireEvent.input(commentBox, { target: { value: '**Unsent** reply' } });
+    await setIssueInstanceReadOnly(true);
+
+    const retained = await view.findByRole<HTMLTextAreaElement>('textbox', { name: 'Unsent comment' });
+    expect(retained.readOnly).toBe(true);
+    expect(retained.value).toBe('**Unsent** reply');
+    expect(view.getByText('A comment body')).toBeTruthy();
+    expect(view.getByText('bob')).toBeTruthy();
+    expect(view.getByText('v1.0')).toBeTruthy();
+    expect(view.queryByRole('checkbox')).toBeNull();
+    expect(view.queryByRole('link', { name: 'New issue' })).toBeNull();
+    expect(view.queryByRole('button', { name: 'Close issue' })).toBeNull();
+    expect(view.queryByRole('button', { name: 'Add to to-do list' })).toBeNull();
+    expect(createCommentMock).not.toHaveBeenCalled();
+    expect(closeIssueMock).not.toHaveBeenCalled();
+
+    await setIssueInstanceReadOnly(false);
+    expect((await view.findByRole<HTMLTextAreaElement>('textbox', { name: 'Add a comment' })).value).toBe('**Unsent** reply');
   });
 
   it('renders the issue body and comments', async () => {
