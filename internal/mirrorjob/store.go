@@ -54,6 +54,10 @@ type Job struct {
 	IntentLocal              string                 `gorm:"size:128;not null"`
 	IntentPeerSnapshot       string                 `gorm:"size:64;not null;default:''"`
 	IntentPeer               string                 `gorm:"size:128;not null"`
+
+	// Separate review provenance from the last matching sync checkpoint.
+	IntentPreviousReview       string `gorm:"size:36;not null;default:''"`
+	IntentPreviousPeerSnapshot string `gorm:"size:64;not null;default:''"`
 }
 
 func (Job) TableName() string { return "repository_mirror_jobs" }
@@ -177,8 +181,9 @@ func finish(ctx context.Context, db *gorm.DB, job Job, state checkpoint, now tim
 			"accepted_pull_peer_snapshot": state.acceptedPullPeer,
 			"reviewed_peer_revision":      state.reviewedPeer,
 			"intent_key":                  state.intentKey, "intent_local": state.intentLocal, "intent_peer": state.intentPeer,
-			"intent_peer_snapshot": state.intentPeerSnapshot,
-			"replay_peer":          state.replayPeer, "replay_candidate": state.replayCandidate, "replay_source": state.replaySource, "replay_digest": state.replayDigest,
+			"intent_peer_snapshot":   state.intentPeerSnapshot,
+			"intent_previous_review": state.previousReviewID, "intent_previous_peer_snapshot": state.previousPeerSnapshot,
+			"replay_peer": state.replayPeer, "replay_candidate": state.replayCandidate, "replay_source": state.replaySource, "replay_digest": state.replayDigest,
 		})
 	if r.Error != nil {
 		return r.Error
@@ -206,6 +211,7 @@ func saveIntent(ctx context.Context, db *gorm.DB, job Job, state checkpoint, now
 			job.ID, job.LeaseToken, now.Unix(), job.IntentKey, job.ReviewID).
 		Updates(map[string]any{"intent_key": state.intentKey, "intent_local": state.intentLocal, "intent_peer": state.intentPeer, "intent_peer_snapshot": state.intentPeerSnapshot,
 			"review_id": state.reviewID, "reviewed_peer_revision": state.reviewedPeer,
+			"intent_previous_review": state.previousReviewID, "intent_previous_peer_snapshot": state.previousPeerSnapshot,
 			"replay_peer": state.replayPeer, "replay_candidate": state.replayCandidate, "replay_source": state.replaySource, "replay_digest": state.replayDigest})
 	if res.Error != nil {
 		return res.Error

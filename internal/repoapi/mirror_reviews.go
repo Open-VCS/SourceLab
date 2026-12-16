@@ -151,7 +151,13 @@ func (m localMirrorReviews) Ensure(ctx context.Context, conflict mirrorjob.Confl
 	id := mirrorIdentity("review", conflict.Key).String()
 	branchID := strings.ReplaceAll(mirrorIdentity("branch", conflict.Key).String(), "-", "")
 	name := "mirror-sync-" + conflict.Key[:12]
-	ancestor := conflict.CommonLocal
+	ancestor, ancestorBranch := conflict.CommonLocal, m.branch
+	if conflict.PreviousReviewID != "" {
+		ancestor, ancestorBranch, err = m.followupAncestor(ctx, repo, base, token, conflict)
+		if err != nil {
+			return mirrorjob.Review{}, err
+		}
+	}
 	description := "Both mirror branches changed since their last matching snapshot. Review this pull request to reconcile them before syncing again. Divergence does not necessarily mean the same files conflict."
 	if conflict.Direction == mirrorpolicy.Pull {
 		description = "The incoming mirror differs from the protected SourceLab branch. Review the incoming files and resolve any conflicts before merging. This pull-only mirror never writes back to the remote."
@@ -207,7 +213,7 @@ func (m localMirrorReviews) Ensure(ctx context.Context, conflict mirrorjob.Confl
 			return mirrorjob.Review{}, errors.Join(mirrorjob.ErrReviewCommitPolicy, err)
 		}
 	} else {
-		dir, clean, err := m.pinnedClone(ctx, repo, token, m.branch, ancestor)
+		dir, clean, err := m.pinnedClone(ctx, repo, token, ancestorBranch, ancestor)
 		if err != nil {
 			return mirrorjob.Review{}, err
 		}
