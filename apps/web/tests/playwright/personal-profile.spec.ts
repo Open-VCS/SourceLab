@@ -57,12 +57,19 @@ for (const [width, theme] of [[320, 'light'], [390, 'dark'], [1440, 'light'], [1
       const readme = '**Tools for artists** and developers.';
       const noCSRF = await context.request.put('/api/v1/user/profile', { headers: { Origin: baseURL }, data: { published: true } });
       expect([401, 403]).toContain(noCSRF.status());
-      await page.getByRole('button', { name: 'Edit profile' }).click();
+      const editProfile = page.getByRole('button', { name: 'Edit profile' });
+      await editProfile.press('Enter');
+      const editorHeading = page.getByRole('heading', { name: 'Edit profile' });
+      await expect(editorHeading).toBeFocused();
+      await expect(editorHeading).toBeInViewport({ ratio: 1 });
+      await page.keyboard.press('Tab');
+      await expect(page.getByLabel('Display name')).toBeFocused();
       await page.getByLabel('Display name').fill(displayName);
       await page.getByLabel('Bio').fill(bio);
       await page.getByLabel('Profile README (Markdown)').fill(readme);
       await page.getByRole('checkbox', { name: 'Make this profile public' }).check();
       await page.getByRole('button', { name: 'Save profile', exact: true }).click();
+      await expect(editProfile).toBeFocused();
       await expect(page.getByRole('heading', { name: displayName })).toBeVisible();
       await expect(page.getByRole('link', { name: 'View public profile' })).toHaveAttribute('href', new RegExp(`users/${username}/profile$`));
 
