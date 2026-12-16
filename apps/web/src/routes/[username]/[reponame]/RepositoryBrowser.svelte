@@ -124,6 +124,7 @@ let status = $state<'loading' | 'ready' | 'error'>('loading');
 let error = $state<string | null>(null);
 let failedRead = $state<(() => Promise<void>) | null>(null);
 let fileBrowser = $state<HTMLElement>();
+let breadcrumbs = $state<HTMLElement>();
 let requestNumber = 0;
 let selectedLines = $state<SourceLineRange | null>(null);
 let codeLines = $state<ReturnType<typeof CodeLines>>();
@@ -293,16 +294,26 @@ const jumpToLine = (event: SubmitEvent): void => {
 
 const copyText = async (text: string): Promise<void> => { await navigator.clipboard.writeText(text); };
 
-const openDirectory = (path: string, event: MouseEvent): void => {
-  if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+function beginNavigation(event: MouseEvent): boolean {
+  if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return false;
   event.preventDefault();
+  // Rows and the file's Back link disappear during loading. Keep focus in
+  // Code and reveal the path before replacing them, not after a slow read.
+  if (event.currentTarget instanceof HTMLElement && fileBrowser?.contains(event.currentTarget)) {
+    if (document.activeElement === event.currentTarget) fileBrowser.focus({ preventScroll: true });
+    breadcrumbs?.scrollIntoView?.({ block: 'nearest' });
+  }
+  return true;
+}
+
+const openDirectory = (path: string, event: MouseEvent): void => {
+  if (!beginNavigation(event)) return;
   setLocation(path);
   void loadTree(path);
 };
 
 const openFile = (path: string, event: MouseEvent): void => {
-  if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
-  event.preventDefault();
+  if (!beginNavigation(event)) return;
   const dir = path.split('/').slice(0, -1).join('/') || currentPath;
   const explicitPin = revision ?? new URLSearchParams(window.location.search).get('revision');
   const treePin = !explicitPin && status === 'ready' && !currentFile && lastChangeSource?.path === dir &&
@@ -423,7 +434,7 @@ onMount(() => {
 <div class="browse-toolbar">
   <div class="browse-reference">
     {#if reference}{@render reference()}{/if}
-    <nav class="repo-breadcrumbs" aria-label="Repository path">
+    <nav class="repo-breadcrumbs" aria-label="Repository path" bind:this={breadcrumbs}>
       <a href={locationQuery('')} onclick={(event) => openDirectory('', event)}>{repoSlug}</a>
       {#each currentPath.split('/').filter(Boolean) as segment, index}
         <span aria-hidden="true">/</span>
