@@ -134,6 +134,10 @@
         cause instanceof Error ? cause.message : 'Failed to delete label';
     } finally {
       labelBusy = false;
+      if (labelError) {
+        await tick();
+        if (confirmation?.open) cancelDelete?.focus({ preventScroll: true });
+      }
     }
   };
 

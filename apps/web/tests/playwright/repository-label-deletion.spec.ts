@@ -83,6 +83,7 @@ for (const [width, colorScheme] of [[320, 'dark'], [1440, 'light']] as const) {
       firstDelete.resolve();
     }
     await expect(dialog.getByRole('alert')).toHaveText('Service unavailable. Try again.');
+    await expect(cancel).toBeFocused();
     await expect(confirm).toBeEnabled();
     await confirm.click();
     await expect(dialog).toBeHidden();
