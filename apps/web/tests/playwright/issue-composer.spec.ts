@@ -19,7 +19,7 @@ const milestone = {
   state: 'open', description: '', due_date: null, created_at: timestamp, closed_at: null,
 };
 const baseIssue = {
-  id: issueId, repository_id: repositoryId, title: 'Track navigation',
+  id: issueId, number: 1, repository_id: repositoryId, title: 'Track navigation',
   body: '**First step**', state: 'open', author_id: ownerId, author_username: owner.username,
   created_at: timestamp, updated_at: timestamp, assignees: [owner], labels: [label], milestone,
 };
@@ -91,6 +91,7 @@ for (const width of [1440, 390]) {
     try {
       await page.goto(`${repositoryPath}/issues`);
       await expect(page.getByRole('link', { name: baseIssue.title, exact: true })).toBeVisible();
+      await expect(page.getByText(/^#1 opened /)).toBeVisible();
       await expect(page.getByRole('link', { name: 'New issue', exact: true })).toHaveCount(0);
     } finally {
       releaseInstance();
@@ -100,6 +101,8 @@ for (const width of [1440, 390]) {
     await expect(page.getByRole('link', { name: 'New issue', exact: true })).toHaveCount(0);
     await page.getByRole('link', { name: baseIssue.title, exact: true }).click();
     await expect(page.getByRole('heading', { name: baseIssue.title })).toBeVisible();
+    await expect(page.locator('#issue-number')).toHaveText('#1');
+    await expect(page).toHaveURL(new RegExp(`/issues/${issueId}$`));
     await expect(page.getByText('First step', { exact: true })).toBeVisible();
     await expect(page.getByRole('complementary', { name: 'Issue metadata' }).getByText('Aurora 1.0 open', { exact: true })).toBeVisible();
     await expect(page.getByRole('link', { name: 'New issue', exact: true })).toHaveCount(0);
@@ -286,7 +289,7 @@ test('production surface keeps the selected issue when an earlier detail respons
   await page.emulateMedia({ colorScheme: 'dark' });
   await mockIssueApi(page, true);
   const secondId = '10000000-0000-4000-8000-000000000007';
-  const second = { ...baseIssue, id: secondId, title: 'Second issue' };
+  const second = { ...baseIssue, id: secondId, number: 2, title: 'Second issue' };
   const firstPath = `${repositoryPath}/issues/${issueId}`;
   const secondPath = `${repositoryPath}/issues/${secondId}`;
   let releaseFirst!: () => void;

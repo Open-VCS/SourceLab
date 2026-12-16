@@ -63,6 +63,7 @@ func newTestDB(t *testing.T) *sql.DB {
 		`CREATE TABLE access_group_repositories (access_group_id TEXT, repository_id TEXT, generation INTEGER)`,
 		`CREATE TABLE projects (id TEXT PRIMARY KEY, team_id TEXT NOT NULL, slug TEXT NOT NULL, name TEXT NOT NULL, created_at TEXT NOT NULL)`,
 		`CREATE TABLE repositories (
+			last_issue_number INTEGER NOT NULL DEFAULT 0, last_pull_request_number INTEGER NOT NULL DEFAULT 0,
             pull_max_commits INTEGER NOT NULL DEFAULT 0,
 			require_code_owner_approval BOOLEAN NOT NULL DEFAULT FALSE,
 			id TEXT PRIMARY KEY, project_id TEXT NOT NULL, storage_id TEXT NOT NULL UNIQUE,
@@ -111,6 +112,7 @@ func newTestDB(t *testing.T) *sql.DB {
 			role TEXT NOT NULL, created_at TEXT NOT NULL,
 			UNIQUE(repository_id, user_id))`,
 		`CREATE TABLE issues (
+			work_number INTEGER,
 			id TEXT PRIMARY KEY, repository_id TEXT NOT NULL, author_id TEXT NOT NULL,
 			title TEXT NOT NULL, body TEXT NOT NULL, state TEXT NOT NULL,
 			created_at TEXT NOT NULL, closed_at TEXT NULL)`,
@@ -123,6 +125,7 @@ func newTestDB(t *testing.T) *sql.DB {
 			body TEXT NOT NULL, created_at TEXT NOT NULL)`,
 		`CREATE TABLE pull_comparison_versions (pull_id TEXT NOT NULL, version_number INTEGER NOT NULL, base_revision TEXT NOT NULL, head_revision TEXT NOT NULL, reason TEXT NOT NULL, recorded_at TEXT NOT NULL, PRIMARY KEY (pull_id,version_number))`,
 		`CREATE TABLE pull_requests (
+			work_number INTEGER,
 			id TEXT PRIMARY KEY, repository_id TEXT NOT NULL, author_id TEXT NOT NULL,
 			title TEXT NOT NULL, description TEXT NOT NULL, state TEXT NOT NULL,
 			source_branch TEXT NOT NULL, target_branch TEXT NOT NULL, base_revision TEXT, head_revision TEXT,

@@ -38,12 +38,12 @@ for (const width of [1440, 390]) {
       const state = query.get('state');
       const offset = query.get('offset');
       if (state === 'open') return route.fulfill({ json: offset === '0' ? {
-        items: [pull('open', 'Open revision', 'open'), pull('draft', 'Draft revision', 'open', true)], next_offset: 25,
+        items: [{ ...pull('open', 'Open revision', 'open'), number: 1 }, pull('draft', 'Draft revision', 'open', true)], next_offset: 25,
       } : { items: [pull('next', 'Next open revision', 'open')], next_offset: null } });
       expect(offset).toBe('0');
       expect(state).toBe('closed');
       return route.fulfill({ json: { items: [
-        pull('merged', 'Merged revision', 'merged'), pull('closed', 'Closed without merging', 'closed'),
+        { ...pull('merged', 'Merged revision', 'merged'), number: 2 }, pull('closed', 'Closed without merging', 'closed'),
       ], next_offset: null } });
     });
 
@@ -55,6 +55,7 @@ for (const width of [1440, 390]) {
     const closed = tabs.getByRole('link', { name: 'Closed', exact: true });
     await expect(open).toHaveAttribute('aria-current', 'page');
     await expect(page.getByRole('link', { name: 'Open revision', exact: true })).toBeVisible();
+    await expect(page.getByRole('listitem').filter({ hasText: 'Open revision' }).getByText('#1', { exact: true })).toBeVisible();
     await expect(page.getByRole('listitem').filter({ hasText: 'Draft revision' })).toContainText('Draft');
     const create = page.getByRole('link', { name: 'New pull request' });
     if (width > 400) await expect(create).toHaveAttribute('href', `${path}/pulls/new`);
@@ -69,6 +70,7 @@ for (const width of [1440, 390]) {
     await expect(page.getByRole('link', { name: 'Closed without merging' })).toBeVisible();
     const mergedRow = page.getByRole('listitem').filter({ hasText: 'Merged revision' });
     await expect(mergedRow.getByText('merged', { exact: true })).toBeVisible();
+    await expect(mergedRow.getByText('#2', { exact: true })).toBeVisible();
     await expect(closed).toBeFocused();
     await page.keyboard.press('Tab');
     const mergedLink = mergedRow.getByRole('link', { name: 'Merged revision' });
