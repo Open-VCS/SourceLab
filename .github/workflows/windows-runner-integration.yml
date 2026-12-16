@@ -35,7 +35,7 @@ jobs:
       - name: Build and install the exact Windows Runner package
         shell: pwsh
         env:
-          RUNNER_REVISION: 81aa5d6f442c033edffa4d966a1d96025f9e5826
+          RUNNER_REVISION: 4033c857b7f10ed34e18609af72a99452ffed0fc
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           $root = Join-Path $env:RUNNER_TEMP 'sourcelab-windows-native-proof'
