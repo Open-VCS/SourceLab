@@ -129,6 +129,8 @@
     }
 
     requestFullRefresh = () => {
+      // Keep the button focusable while busy, but ignore repeat activation.
+      if (loading) return;
       if (current === 'resources') {
         fullQueued = true;
         loading = true;
@@ -220,7 +222,7 @@
           Collected <time datetime={stats.sampled_at}>{date.format(new Date(stats.sampled_at))} UTC</time>
         {/if}
       </p>
-      <button type="button" disabled={loading} onclick={() => requestFullRefresh()}>
+      <button type="button" aria-disabled={loading || undefined} onclick={() => requestFullRefresh()}>
         {failure ? 'Try again' : 'Refresh statistics'}
       </button>
     </div>
@@ -345,7 +347,7 @@
   a { color: var(--color-signal-1); width: fit-content; }
   .snapshot { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); flex-wrap: wrap; min-width: 0; }
   .snapshot button { min-height: 2.5rem; padding-inline: var(--space-3); border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-control); background: var(--color-surface-selected); color: var(--color-ink-1); }
-  .snapshot button:disabled { opacity: .6; }
+  .snapshot button[aria-disabled="true"] { opacity: .6; cursor: default; }
   .cards { display: grid; gap: var(--space-4); grid-template-columns: repeat(auto-fit, minmax(min(100%, 23rem), 1fr)); }
   .card { display: grid; align-content: start; min-width: 0; gap: var(--space-3); padding: clamp(1rem, 2vw, 1.5rem); border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-panel); background: var(--color-surface-1); }
   h2 { font-size: 1.1rem; }
