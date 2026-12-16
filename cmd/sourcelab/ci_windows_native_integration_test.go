@@ -81,7 +81,11 @@ func TestOfficialLoreDedicatedWindowsRunner(t *testing.T) {
 	for _, field := range []string{"HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA"} {
 		t.Setenv(field, clientHome)
 	}
-	d := startMirrorInstanceWithAuth(t, lore, server, true)
+	// The Linux container default /backups has no Windows drive. Keep the
+	// real config validation and provision a drive-qualified fixture path.
+	d := startMirrorInstanceWithAuthAndWeb(t, lore, server, true, "", func(root, localURL string) (string, string, http.RoundTripper) {
+		return localURL, fmt.Sprintf("\n[backups]\nstorage_root = %q\n", filepath.Join(root, "backups")), nil
+	})
 	var roots []byte
 	for _, cert := range []string{d.ca, d.authCA} {
 		certPEM, err := os.ReadFile(cert)
