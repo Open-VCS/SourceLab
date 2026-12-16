@@ -280,3 +280,73 @@ test('terminal older page with no unique rows retains the reader at the last ite
   await expect(links).toHaveText([title, secondTitle]);
   await expect(links.last()).toBeFocused();
 });
+
+for (const width of [320, 1440]) {
+  test(`refresh cannot undo a confirmed mark as read at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 830 });
+    const { links, refresh, release, offsets } = await setupPages(page, 'refresh');
+    const row = page.getByRole('listitem').filter({ hasText: title });
+    const mark = row.getByRole('button', { name: /Mark.*as read/ });
+    const read = row.getByText('Read', { exact: true });
+    await page.route(`**${endpoint}/issue_opened/*/read`, (route) => {
+      expect(route.request().method()).toBe('PUT');
+      return route.fulfill({ status: 204 });
+    });
+    try {
+      await refresh.click();
+      await expect.poll(() => offsets).toEqual([0, 0]);
+      await mark.click();
+      await expect(read).toBeVisible();
+    } finally {
+      // The refresh snapshot still says unread, but includes a new notification.
+      release();
+    }
+    await expect(links).toHaveText([older.title, title, secondTitle]);
+    await expect(read).toBeVisible();
+    await expect(mark).toHaveCount(0);
+    await expect(page.getByRole('button', { name: `Mark “${older.title}” as read` })).toBeVisible();
+  });
+}
+
+for (const fails of [false, true]) {
+  test(`refresh replaces stale mark guidance on ${fails ? 'failure and retry' : 'success'}`, async ({ page }) => {
+    const { mark, finish } = await setupInbox(page);
+    finish(500);
+    await mark.press('Enter');
+    const status = page.getByRole('status');
+    await expect(status).toHaveText(/Could not mark this notification as read/);
+    const refresh = page.getByRole('button', { name: 'Refresh', exact: true });
+    if (fails) {
+      await page.route(`**${endpoint}?offset=0`, (route) =>
+        route.fulfill({ status: 503, json: { error: 'Unable to load notifications' } }), { times: 1 });
+      await refresh.press('Enter');
+      await expect(status).toHaveText('Unable to load notifications.');
+      await expect(refresh).toBeFocused();
+      await expect(mark).toBeEnabled();
+    }
+    await refresh.press('Enter');
+    await expect(status).toHaveCount(0);
+    await expect(refresh).toBeFocused();
+    await expect(mark).toBeEnabled();
+  });
+}
+
+test('a mark failure during refresh still shows the error and leaves the item unread', async ({ page }) => {
+  const { links, refresh, offsets, release } = await setupPages(page, 'refresh');
+  const mark = page.getByRole('button', { name: `Mark “${title}” as read` });
+  const error = page.getByText('Could not mark this notification as read.', { exact: false });
+  await page.route(`**${endpoint}/issue_opened/*/read`, (route) =>
+    route.fulfill({ status: 500, json: { error: 'Unable to record a read notification' } }));
+  try {
+    await refresh.press('Enter');
+    await expect.poll(() => offsets).toEqual([0, 0]);
+    await mark.press('Enter');
+    await expect(error).toBeVisible();
+  } finally {
+    release();
+  }
+  await expect(links).toHaveText([older.title, title, secondTitle]);
+  await expect(error).toBeVisible();
+  await expect(mark).toBeEnabled();
+  await expect(mark).toBeFocused();
+});
