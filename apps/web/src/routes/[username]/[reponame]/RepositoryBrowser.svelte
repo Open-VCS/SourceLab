@@ -198,7 +198,7 @@ const loadTree = async (path: string, background = false): Promise<void> => {
     error = null;
     failedRead = null;
     onVerifiedRevision?.(response.verified_revision ?? null);
-    onDirectorySelection?.(path, response.verified_revision ?? ref);
+    onDirectorySelection?.(path, response.verified_revision ?? (ref && /^[a-f0-9]{64}$/i.test(ref) ? ref.toLowerCase() : undefined));
     if (response.verified_revision && response.entries.length > 0) {
       lastChangeSource = { path, revision: response.verified_revision };
     }

@@ -878,7 +878,11 @@ func (s *Server) getReadme(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, http.StatusUnprocessableEntity, "invalid revision")
 		return
 	}
-	s.syncForBrowse(r.Context(), target.workspace, target.callerID)
+	// An exact README already has a revision. The file reader tries the
+	// workspace first and fetches from Lore only if those bytes are absent.
+	if !fullMergeHash(revision, 64) {
+		s.syncForBrowse(r.Context(), target.workspace, target.callerID)
+	}
 	revision = s.resolveRevision(r.Context(), target.workspace, target.callerID, revision)
 	candidates := []string{"README.md", "readme.md", "README.rst", "README.txt", "README"}
 	for _, name := range candidates {
