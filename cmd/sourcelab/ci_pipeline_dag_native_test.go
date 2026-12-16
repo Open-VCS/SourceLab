@@ -60,7 +60,15 @@ func verifyOfficialLoreParallelPipelineJobLeases(t *testing.T, scheduled bool) {
 		workspace := filepath.Join(t.TempDir(), "protected-schedule")
 		mirrorCLI(t, lore, t.TempDir(), owner, certs, "clone", remote, workspace)
 		mirrorCLI(t, lore, workspace, owner, certs, "--remote", "branch", "protect", branch)
-		scheduledRun := queueScheduledParallelFixture(t, d, selected, branch, pin)
+		scheduledRun := queueScheduledParallelFixture(t, d, selected, branch, pin, false)
+		scheduleURL := base + "/ci-pipeline-schedule"
+		save := map[string]any{"branch_id": branch, "interval_minutes": 15, "parallel": true, "cache": true}
+		drillJSON(t, d.owner, http.MethodPut, scheduleURL, save, nil, 200)
+		if attempted := driveParallelScheduleFixture(t, d, selected, "cache_plan_incompatible"); attempted.LastRun != scheduledRun.ID {
+			t.Fatal("version 2 plan silently fell back from cache mode")
+		}
+		save["cache"] = false
+		drillJSON(t, d.owner, http.MethodPut, scheduleURL, save, nil, 200)
 		mirrorCLI(t, lore, workspace, owner, certs, "--remote", "branch", "unprotect", branch)
 		d.seed(t, selected, ".sourcelab-ci.yml", legacyPlan)
 		mirrorCLI(t, lore, workspace, owner, certs, "--remote", "branch", "protect", branch)
@@ -124,19 +132,28 @@ func verifyOfficialLoreParallelPipelineJobLeases(t *testing.T, scheduled bool) {
 	}
 }
 
-func queueScheduledParallelFixture(t *testing.T, d mirrorInstance, selected mirrorRepo, branch, revision string) cijob.PoolRun {
+func queueScheduledParallelFixture(t *testing.T, d mirrorInstance, selected mirrorRepo, branch, revision string, cache bool) cijob.PoolRun {
 	t.Helper()
 	path := "/api/v1/repos/" + selected.ID + "/ci-pipeline-schedule"
 	input := map[string]any{"branch_id": branch, "interval_minutes": 15, "parallel": true}
+	role := cijob.PoolDAGRootRole
+	if cache {
+		input["cache"] = true
+		role = cijob.PoolCacheDAGRootRole
+	}
 	code, body := d.owner.request(t, http.MethodPut, path, input)
 	var first cijob.PipelineSchedule
-	if code != 200 || json.Unmarshal(body, &first) != nil || !first.Parallel || first.Branch != branch {
+	if code != 200 || json.Unmarshal(body, &first) != nil || !first.Parallel || first.Cache != cache || first.Branch != branch {
 		t.Fatalf("parallel schedule was not saved: HTTP %d %s", code, body)
 	}
-	delete(input, "parallel")
+	if cache {
+		delete(input, "cache")
+	} else {
+		delete(input, "parallel")
+	}
 	code, body = d.owner.request(t, http.MethodPut, path, input)
 	var olderClient cijob.PipelineSchedule
-	if code != 200 || json.Unmarshal(body, &olderClient) != nil || !olderClient.Parallel || olderClient.NextAt != first.NextAt {
+	if code != 200 || json.Unmarshal(body, &olderClient) != nil || !olderClient.Parallel || olderClient.Cache != cache || olderClient.NextAt != first.NextAt {
 		t.Fatalf("legacy edit altered scheduled parallel mode or cadence: HTTP %d %s", code, body)
 	}
 	occurrence := driveParallelScheduleFixture(t, d, selected, "queued")
@@ -145,7 +162,7 @@ func queueScheduledParallelFixture(t *testing.T, d mirrorInstance, selected mirr
 	if err := orm.Where("id=? AND repository_id=?", occurrence.LastRun, selected.ID).Take(&run).Error; err != nil {
 		t.Fatal(err)
 	}
-	if run.DAGRole != cijob.PoolDAGRootRole || run.Executor != "docker" || run.Revision != revision || run.Branch != branch || !run.ProtectedVariablePin {
+	if run.DAGRole != role || run.DAGCacheProtected != cache || run.Executor != "docker" || run.Revision != revision || run.Branch != branch || !run.ProtectedVariablePin {
 		t.Fatalf("scheduled root did not preserve the exact revision and parallel mode: %+v", run)
 	}
 	return run
@@ -179,7 +196,10 @@ func driveParallelScheduleFixture(t *testing.T, d mirrorInstance, selected mirro
 		if code != 200 || json.Unmarshal(body, &row) != nil {
 			t.Fatalf("could not read schedule: HTTP %d %s", code, body)
 		}
-		if row.LastResult == result && row.NextAt > time.Now().Unix() {
+		if row.NextAt > time.Now().Unix() {
+			if row.LastResult != result {
+				t.Fatalf("scheduled occurrence result = %q, want %q (run=%q)", row.LastResult, result, row.LastRun)
+			}
 			if result == "parallel_plan_incompatible" {
 				var runs int64
 				if err := orm.Model(&cijob.PoolRun{}).Where("repository_id=?", selected.ID).Count(&runs).Error; err != nil || runs != 1 {

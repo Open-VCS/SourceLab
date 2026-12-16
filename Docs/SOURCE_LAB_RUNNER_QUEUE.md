@@ -215,12 +215,27 @@ next occurrence. The current schedule is independent of queued or completed
 runs: removing it stops future scheduling, but does not cancel them.
 Read-only mode and the instance pause for new runner assignments both defer
 scheduling. Schedules use the existing serial pipeline path by default.
-Choose **Run scheduled jobs in parallel** to queue a version 2 pipeline
-as independently leased jobs on compatible repository-scoped shared Docker
-runners. The graph and its protected native revision are captured together.
-The schedule never substitutes serial execution for an incompatible parallel
-plan. Version 3 cache plans and approval-required pipelines remain manual.
-A blocked occurrence reports the reason and leaves the next occurrence intact.
+
+| Pipeline | Schedule settings |
+| --- | --- |
+| Trusted command without a plan, version 1 or ordinary serial version 2 | Leave both options off. |
+| Parallel version 2 | Select **Run scheduled jobs in parallel**. |
+| [Version 3 with job caches](#reuse-a-job-cache) | Select **Run scheduled jobs in parallel** and **Use version 3 job caches**. |
+| Deployment approval required | Queue manually for independent approval. |
+
+Parallel jobs require a repository-scoped shared Linux Docker runner.
+For a cached schedule, enable `pipeline_cache` on the runner and do not
+configure managed CI/CD variables. SourceLab checks the protected tip
+again after reading the plan and checks variable policy when queueing.
+An incompatible revision skips that occurrence with an explanation under
+**Last attempt**. It never falls back to another mode or cancels a previous
+run. Version 3 is never scheduled as a serial command.
+
+In the schedule API, use `"parallel": true, "cache": true` for version 3.
+Existing schedules remain uncached after upgrade. Omitting `cache` on an
+interval edit preserves a saved choice for the same branch. Set `cache`
+to `false` to switch back to version 2. Turning off parallel mode clears
+cache access; changing branches requires a fresh cache opt-in.
 
 ### Example: check SourceLab itself
 
@@ -330,4 +345,6 @@ unprotected branch state, job name, cache key, runner architecture, and pinned
 build image. The first successful upload is immutable for 24 hours. Use a new
 key when you need to invalidate an entry; each repository can retain eight
 entries. Cache scope is rechecked against the current native pin and lease.
-Older runners and serial or scheduled jobs do not participate.
+Eligible manual and scheduled jobs share the same cache when all these
+fields match. Schedules only use the protected namespace. Older runners
+and serial jobs do not participate.

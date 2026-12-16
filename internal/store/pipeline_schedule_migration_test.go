@@ -12,6 +12,9 @@ func TestPipelineScheduleParallelMigrationPreservesActiveSerialLease(t *testing.
 	if err := Migrate(ctx, db); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := db.ExecContext(ctx, "ALTER TABLE ci_pipeline_schedules DROP COLUMN cache_enabled"); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := db.ExecContext(ctx, "ALTER TABLE ci_pipeline_schedules DROP COLUMN parallel"); err != nil {
 		t.Fatal(err)
 	}
@@ -25,14 +28,31 @@ func TestPipelineScheduleParallelMigrationPreservesActiveSerialLease(t *testing.
 			t.Fatal(err)
 		}
 	}
-	var parallel bool
+	var parallel, cache bool
 	var interval, next, until int
 	var lease string
-	if err := db.QueryRowContext(ctx, "SELECT parallel, interval_minutes, next_at, lease, lease_until FROM ci_pipeline_schedules WHERE repository_id='repo'").
-		Scan(&parallel, &interval, &next, &lease, &until); err != nil {
+	if err := db.QueryRowContext(ctx, "SELECT parallel, cache_enabled, interval_minutes, next_at, lease, lease_until FROM ci_pipeline_schedules WHERE repository_id='repo'").
+		Scan(&parallel, &cache, &interval, &next, &lease, &until); err != nil {
 		t.Fatal(err)
 	}
-	if parallel || interval != 15 || next != 100 || lease != "active-lease" || until != 200 {
+	if parallel || cache || interval != 15 || next != 100 || lease != "active-lease" || until != 200 {
 		t.Fatal("migration changed an existing serial schedule or lease")
+	}
+	// Upgrade the previous parallel-capable schema without granting cache access.
+	if _, err := db.ExecContext(ctx, "ALTER TABLE ci_pipeline_schedules DROP COLUMN cache_enabled"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, "UPDATE ci_pipeline_schedules SET parallel=true WHERE repository_id='repo'"); err != nil {
+		t.Fatal(err)
+	}
+	if err := Migrate(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRowContext(ctx, "SELECT parallel, cache_enabled, lease, lease_until FROM ci_pipeline_schedules WHERE repository_id='repo'").
+		Scan(&parallel, &cache, &lease, &until); err != nil {
+		t.Fatal(err)
+	}
+	if !parallel || cache || lease != "active-lease" || until != 200 {
+		t.Fatal("migration changed an existing parallel schedule, cache opt-in, or lease")
 	}
 }

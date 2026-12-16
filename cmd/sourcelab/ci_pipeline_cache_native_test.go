@@ -19,6 +19,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Open-VCS/SourceLab/internal/cijob"
+	"github.com/Open-VCS/SourceLab/internal/civariable"
 	"github.com/Open-VCS/SourceLab/internal/repoapi"
 	"github.com/Open-VCS/sourcelab-runner/pipeline"
 )
@@ -143,22 +145,106 @@ func TestOfficialLoreSharedPipelineCacheTransfer(t *testing.T) {
 		t.Fatal("new job did not receive the first cache entry intact")
 	}
 	finish(id, lease)
-	drillJSON(t, d.owner, http.MethodPut, base+"/branches/"+branch+"/protection",
-		map[string]any{"expected_protected": false, "protected": true, "revision": pin}, nil, 200)
+	setCacheFixtureProtection(t, d, repo, branch, pin, true)
 	enqueue()
 	id, lease = assigned()
 	// Same repository, branch, image and requested key: a different
 	// protection state must never inherit the old cache.
 	request(http.MethodGet, "/"+id+"/cache", lease, nil, false, false, 204)
-	drillJSON(t, d.owner, http.MethodPut, base+"/branches/"+branch+"/protection",
-		map[string]any{"expected_protected": true, "protected": false, "confirm_unprotect": true, "revision": pin}, nil, 200)
+	setCacheFixtureProtection(t, d, repo, branch, pin, false)
 	request(http.MethodPut, "/"+id+"/cache", lease, payload.Bytes(), false, true, 403)
 	finish(id, lease)
 
+	// A version 3 plan must never fall through to a trusted serial command,
+	// nor opt an existing version 2 schedule into sharing data.
+	setCacheFixtureProtection(t, d, repo, branch, pin, true)
+	scheduleURL := base + "/ci-pipeline-schedule"
+	save := map[string]any{"branch_id": branch, "interval_minutes": 15}
+	for _, parallel := range []bool{false, true} {
+		save["parallel"] = parallel
+		drillJSON(t, d.owner, http.MethodPut, scheduleURL, save, nil, 200)
+		if got := driveParallelScheduleFixture(t, d, repo, "cache_required"); got.LastRun != "" {
+			t.Fatal("scheduled a version 3 run without an explicit cache opt-in")
+		}
+	}
+	save["parallel"], save["cache"] = false, true
+	drillJSON(t, d.owner, http.MethodPut, scheduleURL, save, nil, 422)
+	save["parallel"] = true
+	variableURL := base + "/ci-variables/CACHE_FIXTURE"
+	addVariable := func() {
+		t.Helper()
+		drillJSON(t, d.owner, http.MethodPut, variableURL, map[string]any{
+			"kind": civariable.KindVariable, "visibility": "masked_and_hidden", "protected": true, "value": "disposable-test-value",
+		}, nil, 200)
+	}
+	addVariable()
+	drillJSON(t, d.owner, http.MethodPut, scheduleURL, save, nil, 409)
+	drillJSON(t, d.owner, http.MethodDelete, variableURL, nil, nil, 204)
+	drillJSON(t, d.owner, http.MethodPut, scheduleURL, save, nil, 200)
+	addVariable()
+	if got := driveParallelScheduleFixture(t, d, repo, "cache_variables"); got.LastRun != "" {
+		t.Fatal("admitted cache graph after a managed variable was added")
+	}
+	drillJSON(t, d.owner, http.MethodDelete, variableURL, nil, nil, 204)
+	first := queueScheduledParallelFixture(t, d, repo, branch, pin, true).ID
+	if got := driveParallelScheduleFixture(t, d, repo, "already_queued"); got.LastRun != first {
+		t.Fatal("pending cached graph did not coalesce")
+	}
+	id, lease = assigned()
+	checkout, _ = json.Marshal(map[string]string{"action": "checkout", "id": id, "lease": lease})
+	response, _ = request(http.MethodPost, "", "", checkout, false, false, 200)
+	var scheduledGrant map[string]string
+	if err := json.Unmarshal(response, &scheduledGrant); err != nil || scheduledGrant["lore_token"] == "" {
+		t.Fatal("scheduled job did not issue a stock Lore checkout credential")
+	}
+	workerHome, dir := filepath.Join(t.TempDir(), "worker"), filepath.Join(t.TempDir(), "checkout")
+	mirrorLogin(t, lore, t.TempDir(), workerHome, certs, d.authURL, remote, scheduledGrant["lore_token"])
+	mirrorCLI(t, lore, t.TempDir(), workerHome, certs, "clone", "--revision", branch+"@"+pin, remote, dir)
+	data, err := os.ReadFile(filepath.Join(dir, pipeline.Filename))
+	planSum := sha256.Sum256(data)
+	if err != nil || hex.EncodeToString(planSum[:]) != scheduledGrant["pipeline_digest"] {
+		t.Fatal("scheduled checkout did not match the immutable pipeline bytes")
+	}
+	request(http.MethodGet, "/"+id+"/cache", lease, nil, false, false, 204)
+	request(http.MethodPut, "/"+id+"/cache", lease, payload.Bytes(), false, true, 204)
+	finish(id, lease)
+	second := queueScheduledParallelFixture(t, d, repo, branch, pin, true).ID
+	if second == first {
+		t.Fatal("new occurrence reused a completed pipeline")
+	}
+	id, lease = assigned()
+	got, sha = request(http.MethodGet, "/"+id+"/cache", lease, nil, false, false, 200)
+	if !bytes.Equal(got, payload.Bytes()) || sha != hex.EncodeToString(sum[:]) {
+		t.Fatal("scheduled cache did not survive the next occurrence")
+	}
+	addVariable()
+	request(http.MethodGet, "/"+id+"/cache", lease, nil, false, false, 403)
+	request(http.MethodPut, "/"+id+"/cache", lease, payload.Bytes(), false, true, 403)
+	drillJSON(t, d.owner, http.MethodDelete, variableURL, nil, nil, 204)
+	drillJSON(t, d.owner, http.MethodPost, base+"/ci-pipelines/"+second+"/cancel", nil, nil, 200)
+	request(http.MethodGet, "/"+id+"/cache", lease, nil, false, false, 403)
+	request(http.MethodPut, "/"+id+"/cache", lease, payload.Bytes(), false, true, 403)
+	// An older client switching off parallel mode must clear the cache grant.
+	delete(save, "cache")
+	save["parallel"] = false
+	var serial cijob.PipelineSchedule
+	drillJSON(t, d.owner, http.MethodPut, scheduleURL, save, &serial, 200)
+	if serial.Parallel || serial.Cache || serial.LastRun != second {
+		t.Fatal("switching to serial retained cache authority or lost the previous run")
+	}
+	if got := driveParallelScheduleFixture(t, d, repo, "cache_required"); got.LastRun != second {
+		t.Fatal("disabled cache schedule created a replacement run")
+	}
 }
 
-// Success requires two independent real Docker workloads. The second runner
-// starts with fresh local state and its pinned command cannot seed the cache.
+func setCacheFixtureProtection(t *testing.T, d mirrorInstance, repo mirrorRepo, branch, pin string, protect bool) {
+	t.Helper()
+	drillJSON(t, d.owner, http.MethodPut, "/api/v1/repos/"+repo.ID+"/branches/"+branch+"/protection",
+		map[string]any{"expected_protected": !protect, "protected": protect, "confirm_unprotect": !protect, "revision": pin}, nil, 200)
+}
+
+// Each mode needs two real Docker workloads. A fresh second worker cannot
+// seed the cache. The protected schedule must miss the unprotected entry.
 func TestOfficialLoreSharedPipelineCacheDocker(t *testing.T) {
 	runner := os.Getenv("SOURCELAB_TEST_CACHE_DOCKER_RUNNER")
 	if runner == "" {
@@ -205,8 +291,16 @@ jobs:
 	secret := filepath.Join(dir, "worker-token")
 	mirrorWrite(t, secret, []byte(registration.Token))
 
-	for _, stage := range []struct{ phase, message string }{{"cold", "real-cache-seeded"}, {"warm", "real-cache-restored"}} {
-		t.Run(stage.phase, func(t *testing.T) {
+	for _, stage := range []struct {
+		name, phase, message string
+		scheduled            bool
+	}{
+		{"cold", "cold", "real-cache-seeded", false},
+		{"warm", "warm", "real-cache-restored", false},
+		{"scheduled-cold", "cold", "real-cache-seeded", true},
+		{"scheduled-warm", "warm", "real-cache-restored", true},
+	} {
+		t.Run(stage.name, func(t *testing.T) {
 			pin := d.seed(t, repo, "phase.txt", []byte(stage.phase))
 			state := filepath.Join(t.TempDir(), "state")
 			conf := filepath.Join(t.TempDir(), "runner.toml")
@@ -229,15 +323,23 @@ memory_mib = 512
 work_mib = 128
 timeout_seconds = 75
 `, state, root, machineURL, d.authURL, d.loreURL, lore, ca, secret, docker, image)))
-			var queued struct {
-				ID    string
-				Cache bool
-			}
-			drillJSON(t, d.owner, http.MethodPost, base+"/ci-pipelines", map[string]any{
-				"branch_id": branch, "revision": pin, "parallel": true, "cache": true,
-			}, &queued, 201)
-			if queued.ID == "" || !queued.Cache {
-				t.Fatal("expected independently queued cached pipeline")
+			var runID string
+			if stage.scheduled {
+				setCacheFixtureProtection(t, d, repo, branch, pin, true)
+				defer setCacheFixtureProtection(t, d, repo, branch, pin, false)
+				runID = queueScheduledParallelFixture(t, d, repo, branch, pin, true).ID
+			} else {
+				var queued struct {
+					ID    string
+					Cache bool
+				}
+				drillJSON(t, d.owner, http.MethodPost, base+"/ci-pipelines", map[string]any{
+					"branch_id": branch, "revision": pin, "parallel": true, "cache": true,
+				}, &queued, 201)
+				if queued.ID == "" || !queued.Cache {
+					t.Fatal("expected independently queued cached pipeline")
+				}
+				runID = queued.ID
 			}
 			ctx, cancel := context.WithTimeout(t.Context(), 100*time.Second)
 			cmd := exec.CommandContext(ctx, runner, "-config", conf)
@@ -256,7 +358,7 @@ timeout_seconds = 75
 				var latest []struct{ ID, Revision, State string }
 				drillJSON(t, d.owner, http.MethodGet, base+"/ci-pipelines", nil, &latest, 200)
 				for _, run := range latest {
-					if run.ID != queued.ID {
+					if run.ID != runID {
 						continue
 					}
 					if run.Revision != pin {
