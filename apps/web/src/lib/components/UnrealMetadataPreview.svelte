@@ -14,8 +14,8 @@
   let error = $state('');
   let busy = $state(false);
   let active: AbortController | null = null;
-  let retryButton: HTMLButtonElement | undefined;
-  let resultHeading: HTMLHeadingElement | undefined;
+  let retryButton = $state<HTMLButtonElement>();
+  let resultHeading = $state<HTMLHeadingElement>();
 
   function cancel() {
     active?.abort();
