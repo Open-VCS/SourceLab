@@ -275,3 +275,78 @@ test('a newer but already delayed sample does not disguise a stalled sampler', a
   await expect(resources.getByText('30%', { exact: true })).toBeVisible();
   await expect(resources.getByText('Resource readings are delayed.')).toHaveCount(0);
 });
+
+test('statistics refresh keeps keyboard focus and ignores repeat activation while busy', async ({ page }) => {
+  const collected = '2026-12-11T17:04:00Z';
+  const refreshed = '2026-12-11T17:04:05Z';
+  let reads = 0;
+  const failRefresh = Promise.withResolvers<void>();
+  const finishRetry = Promise.withResolvers<void>();
+  const finishLaterRefresh = Promise.withResolvers<void>();
+
+  await page.clock.install();
+  await page.setViewportSize({ width: 320, height: 760 });
+  await mockAdmin(page);
+  await page.route('**/api/v1/admin/stats', async (route) => {
+    switch (++reads) {
+      case 2:
+        await failRefresh.promise;
+        return route.fulfill({ status: 503 });
+      case 3:
+        await finishRetry.promise;
+        break;
+      case 4:
+        await finishLaterRefresh.promise;
+        break;
+    }
+    return route.fulfill({ json: statistics(reads === 1 ? collected : refreshed) });
+  });
+  await page.goto('/admin/stats');
+  const resources = page.getByRole('region', { name: 'Server resources' });
+  const refresh = page.getByRole('button', { name: 'Refresh statistics' });
+  const retry = page.getByRole('button', { name: 'Try again' });
+  await expect(resources.getByText('10%', { exact: true })).toBeVisible();
+  await refresh.focus();
+  const initialScroll = await page.evaluate(() => window.scrollY);
+
+  await page.keyboard.press('Enter');
+  try {
+    await expect(refresh).toBeDisabled();
+    await expect(refresh).toBeFocused();
+    await expect(page.getByText('Refreshing statistics…')).toBeVisible();
+    await page.keyboard.press('Enter');
+    await refresh.click({ force: true });
+    expect(reads).toBe(2);
+  } finally {
+    failRefresh.resolve();
+  }
+  await expect(page.getByRole('alert')).toContainText('Showing the last successful results.');
+  await expect(resources.locator('time')).toHaveAttribute('datetime', collected);
+  await expect(retry).toBeEnabled();
+  await expect(retry).toBeFocused();
+  expect(await page.evaluate(() => window.scrollY)).toBe(initialScroll);
+
+  await page.keyboard.press('Enter');
+  try {
+    await expect(refresh).toBeDisabled();
+    await expect(refresh).toBeFocused();
+  } finally {
+    finishRetry.resolve();
+  }
+  await expect(refresh).toBeEnabled();
+  await expect(resources.locator('time')).toHaveAttribute('datetime', refreshed);
+  await expect(refresh).toBeFocused();
+
+  await page.keyboard.press('Enter');
+  const usageTrends = page.getByRole('link', { name: 'Usage trends', exact: true });
+  try {
+    await expect(refresh).toBeDisabled();
+    await page.keyboard.press('Shift+Tab');
+    await expect(usageTrends).toBeFocused();
+  } finally {
+    finishLaterRefresh.resolve();
+  }
+  await expect(refresh).toBeEnabled();
+  await expect(usageTrends).toBeFocused();
+  expect(reads).toBe(4);
+});
