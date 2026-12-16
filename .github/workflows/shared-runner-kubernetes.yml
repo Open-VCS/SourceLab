@@ -3,6 +3,11 @@ name: Shared Runner real Kubernetes
 on:
   pull_request:
     paths:
+      - 'go.mod'
+      - 'go.sum'
+      - 'config/lore.version'
+      - 'scripts/lore-version.sh'
+      - 'scripts/lore-release-archives.sh'
       - '.github/workflows/shared-runner-kubernetes.yml'
       - 'cmd/sourcelab/runner_shared_*_integration_test.go'
       - 'internal/repoapi/ci_pool*'

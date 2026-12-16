@@ -3,6 +3,11 @@ name: Shared Runner real Docker
 on:
   pull_request:
     paths:
+      - 'go.mod'
+      - 'go.sum'
+      - 'config/lore.version'
+      - 'scripts/lore-version.sh'
+      - 'scripts/lore-release-archives.sh'
       - '.github/workflows/shared-runner-docker.yml'
       - 'cmd/sourcelab/runner_shared_docker_integration_test.go'
       - 'cmd/sourcelab/runner_approval_docker_fixture_test.go'
