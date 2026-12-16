@@ -128,12 +128,39 @@ sourcelab verify /backups/sourcelab-2026-12-06.tar.gz
 # 4. Restore.
 sourcelab restore /backups/sourcelab-2026-12-06.tar.gz --confirm
 
-# 5. Start SourceLab and confirm readiness.
+# 5. Start SourceLab with external access blocked and confirm readiness.
 curl -fsS http://127.0.0.1:8080/ready
 ```
 
 `restore --dry-run` verifies and prints the plan without writing; it does not
 require `--confirm`.
+
+### Review restored access before reopening
+
+Keep the restored instance away from public web and native Lore traffic while
+you verify it. A restore brings back the database state at the archive's
+timestamp, including sessions, active credentials and access rules. It does not
+carry forward account suspensions, password changes, token revocations,
+membership removals or branch policy changes made after that point.
+
+1. Compare the archive timestamp with your administrative audit records and
+   incident notes. Reapply security changes made after the archive before
+   reopening. Use the surviving logs or records from outside the restored
+   database if the local history ended at the same timestamp.
+2. Check privileged memberships, private repository access and protected
+   branches. Use Administration → Users to reapply account restrictions.
+   Account owners can revoke their own obsolete managed credentials in
+   Preferences → Lore tokens. Review integration credentials separately; a
+   database rollback does not change secrets already held by external systems.
+3. Test from a separate authorized account and from an account that should
+   not have access, using a fresh official Lore connection as well as the web
+   interface. A green `/ready` is a startup check, not an access check.
+   Keep external access blocked if you cannot establish the correct state.
+
+Read-only mode alone is not an isolation boundary: authorized sign-in, reads
+and clones can still work in that mode. Use the deployment's network controls
+to keep both listeners private until these checks are complete. See the
+[offline restore drill](PRODUCTION_DRILLS.md) for a disposable rehearsal.
 
 ### Overwrite behaviour
 
