@@ -202,8 +202,10 @@ func ScheduleNow(ctx context.Context, db *gorm.DB, repoID, id string, now time.T
 
 func saveIntent(ctx context.Context, db *gorm.DB, job Job, state checkpoint, now time.Time) error {
 	res := db.WithContext(ctx).Model(&Job{}).
-		Where("id = ? AND lease_token = ? AND lease_until > ? AND intent_key = ?", job.ID, job.LeaseToken, now.Unix(), "").
+		Where("id = ? AND lease_token = ? AND lease_until > ? AND intent_key = ? AND review_id = ?",
+			job.ID, job.LeaseToken, now.Unix(), job.IntentKey, job.ReviewID).
 		Updates(map[string]any{"intent_key": state.intentKey, "intent_local": state.intentLocal, "intent_peer": state.intentPeer, "intent_peer_snapshot": state.intentPeerSnapshot,
+			"review_id": state.reviewID, "reviewed_peer_revision": state.reviewedPeer,
 			"replay_peer": state.replayPeer, "replay_candidate": state.replayCandidate, "replay_source": state.replaySource, "replay_digest": state.replayDigest})
 	if res.Error != nil {
 		return res.Error

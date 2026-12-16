@@ -79,8 +79,12 @@ A resumed job must never publish over a tip it did not observe.
   find/reuse that record, including after a restart. Do not auto-merge.
 - **Resume:** verify the resolution PR was merged, then apply the resolved
   snapshot to the other side only if its tip still matches the reviewed
-  tip. If it moved again, surface a new conflict rather than overwriting
-  work that was not reviewed. An abandoned or closed-unmerged PR does not
+  tip. Matching current file snapshots settle without a write, even if the
+  Git commit ID changed. If either tip moved and the files still differ,
+  a two-way mapping opens a new review for the current tips while keeping the
+  last verified common snapshot and the old merged PR for audit. It does not
+  copy either tree automatically. A deleted branch still pauses the mirror.
+  An abandoned or closed-unmerged PR does not
   resume mirroring.
 
 ## Operational acceptance

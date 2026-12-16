@@ -844,7 +844,7 @@ func checkScheduledGitLoreMirror(t *testing.T, f nativeMergeTrial, local localMi
 			if got["common.txt"] != "local conflict" {
 				t.Fatalf("native conflict resolution not propagated: %v", got)
 			}
-			for _, name := range []string{"git-incoming.md", "local-second.txt", "git-second.txt"} {
+			for _, name := range []string{"git-incoming.md", "local-second.txt", "git-second.txt", "peer-after-review.txt"} {
 				if got[name] != name {
 					t.Fatalf("missing resolved change %s in Git: %v", name, got)
 				}
@@ -1036,7 +1036,47 @@ func checkScheduledGitLoreMirror(t *testing.T, f nativeMergeTrial, local localMi
 		versions[1].Reason != pullversion.Opened || versions[1].Head != oldPin || versions[1].Base != versions[0].Base {
 		t.Fatalf("incorrect mirror comparison versions: %+v", versions)
 	}
-	synced := run("synced") // only the verified resolution may go back to Git
+	// The reviewed Git pin is no longer current when the scheduled
+	// worker resumes. It must never publish the old resolution over the
+	// new peer commit or link back to the already merged PR.
+	gitSide("peer-after-review.txt")
+	latePeer := strings.TrimSpace(gitOutput(bare, "rev-parse", "refs/heads/main"))
+	mergedPin := f.get(fresh, "main", true).Latest
+	if !fullMergeHash(mergedPin, 64) {
+		t.Fatalf("expected original merge on Lore, got %q", mergedPin)
+	}
+	followup := run("awaiting_resolution")
+	if followup.ReviewID == "" || followup.ReviewID == pending.ReviewID || followup.IntentLocal != mergedPin ||
+		followup.ReviewedPeerRevision != latePeer || followup.CommonLocalRevision != pulled.CommonLocalRevision ||
+		f.get(fresh, "main", true).Latest != mergedPin ||
+		strings.TrimSpace(gitOutput(bare, "rev-parse", "refs/heads/main")) != latePeer {
+		t.Fatalf("new review did not preserve both tips and the last common base: %+v", followup)
+	}
+	var oldState, oldMerge string
+	if err := sqlDB.QueryRow("SELECT state,merged_revision FROM pull_requests WHERE id=?", pending.ReviewID).
+		Scan(&oldState, &oldMerge); err != nil || oldState != "merged" || oldMerge != mergedPin {
+		t.Fatalf("original review changed: %s %s %v", oldState, oldMerge, err)
+	}
+	if retry := run("awaiting_resolution"); retry.ReviewID != followup.ReviewID {
+		t.Fatalf("retry created a duplicate review: %+v", retry)
+	}
+
+	// Resolve the fresh review independently, preserving both sides.
+	followupBranch := "mirror-sync-" + followup.IntentKey[:12]
+	followupResolver := f.clone("late-peer-review-resolver", followupBranch)
+	f.commit(followupResolver, "common.txt", "local conflict")
+	followupPath := "/api/v1/repos/" + local.repositoryID + "/pulls/" + followup.ReviewID
+	refreshed := request(t, mux, http.MethodPost, followupPath+"/refresh-mirror", local.actor, nil)
+	if refreshed.Code != http.StatusOK {
+		t.Fatalf("refresh fresh review: %d %s", refreshed.Code, refreshed.Body)
+	}
+	followupPin := decode[pullMergeResponse](t, refreshed).HeadRevision
+	discussion = "/api/v1/user/work/pulls/" + followup.ReviewID + "/discussion"
+	approve(followupPin, http.StatusCreated)
+	if merged := request(t, mux, http.MethodPost, followupPath+"/merge", local.actor, nil); merged.Code != http.StatusOK {
+		t.Fatalf("merge fresh review: %d %s", merged.Code, merged.Body)
+	}
+	synced := run("synced") // only the newly verified resolution may go back to Git
 	if synced.ReviewID != "" || synced.CommonLocalRevision == pulled.CommonLocalRevision {
 		t.Fatal(synced)
 	}
