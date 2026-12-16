@@ -28,11 +28,13 @@ grant push. Invalid authenticated requests do not fall back to anonymous
 access. The issuer never grants catalog or delete access and never issues
 refresh tokens.
 
-The grant is evaluated at exchange. A released bearer is still valid for
-up to two minutes, even if a user's role changes. If an operation needs
-current governance or a tag rule, enforce it at ingress before handing it
-to Distribution: a repository-wide push grant alone cannot enforce a live
-policy. The exchange requires a dedicated signing certificate and a
+Grants are evaluated at exchange. Expired or revoked persisted credentials
+cannot obtain a new bearer. A bearer already issued has a two-minute expiry
+claim; stock Distribution [allows clock skew](https://github.com/distribution/distribution/blob/v3.1.4/registry/auth/token/token.go)
+when checking it. A role change or credential revocation does not immediately
+invalidate it. If an operation needs current governance or a tag rule, enforce
+it at ingress before handing it to Distribution: a repository-wide push grant
+alone cannot enforce a live policy. The exchange requires a dedicated signing certificate and a
 registry-only credential verifier. A Lore token or web session must not be
 used as a registry credential. The existing package API and its recovery
 procedures do not represent Registry storage or recovery.
