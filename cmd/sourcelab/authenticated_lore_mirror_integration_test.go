@@ -221,7 +221,9 @@ func startMirrorProcess(t *testing.T, root, webURL, configPath string, listeners
 		}
 		home := filepath.Join(root, "home")
 		child.Env = append(child.Env, "USERPROFILE="+home, "APPDATA="+filepath.Join(home, "appdata"),
-			"LOCALAPPDATA="+filepath.Join(home, "localappdata"), "TEMP="+root, "TMP="+root)
+			"LOCALAPPDATA="+filepath.Join(home, "localappdata"), "TEMP="+root, "TMP="+root,
+			"LORE_GLOBAL_PATH="+filepath.Join(home, "lore-global"), "LORE_AUTH_PATH="+filepath.Join(home, "lore-auth"),
+			"LORE_AUTH_STORE=fallback")
 	}
 	child.Stdout, child.Stderr = output, output
 	if err := child.Start(); err != nil {
