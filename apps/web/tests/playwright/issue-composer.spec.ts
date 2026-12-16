@@ -109,6 +109,36 @@ test('production surface opens a responsive issue modal with Markdown and metada
   })));
 });
 
+test.describe('Issue comments on touch screens', () => {
+  test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
+
+  test('previews and posts a formatted comment from the shared editor', async ({ page }) => {
+    await mockIssueApi(page, true);
+    await page.route(`**/api/v1/issues/${issueId}/comments`, (route) => {
+      expect(route.request().method()).toBe('POST');
+      expect(route.request().postDataJSON()).toEqual({ body: '**Touch review**' });
+      return route.fulfill({ status: 201, json: {
+        id: '10000000-0000-4000-8000-000000000007', issue_id: issueId,
+        body: '**Touch review**', created_at: timestamp,
+      } });
+    });
+    await page.goto(`${repositoryPath}/issues/${issueId}`);
+    const comments = page.getByRole('region', { name: /Comments/ });
+    const field = comments.getByRole('textbox', { name: 'Add a comment' });
+    await field.fill('Touch review');
+    await field.selectText();
+    await comments.getByRole('button', { name: 'Bold' }).tap();
+    await expect(field).toHaveValue('**Touch review**');
+    const toggle = comments.getByRole('button', { name: 'Preview' });
+    await toggle.tap();
+    await expect(comments.locator('strong')).toHaveText('Touch review');
+    await comments.getByRole('button', { name: 'Comment', exact: true }).tap();
+    await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+    await expect(field).toHaveValue('');
+    await expect(comments.getByRole('listitem').locator('strong')).toHaveText('Touch review');
+  });
+});
+
 test('production surface preserves the direct issue form without restricted metadata controls', async ({ page }) => {
   await mockIssueApi(page, false);
   await page.goto(`${repositoryPath}/issues/new`);

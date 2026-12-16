@@ -18,9 +18,30 @@ describe('Markdown composer', () => {
     await fireEvent.click(view.getByRole('button', { name: 'Preview' }));
     const preview = within(view.getByRole('region', { name: 'Description preview' }));
     expect(preview.getByText('this').tagName).toBe('STRONG');
-    await fireEvent.click(view.getByRole('button', { name: 'Write' }));
+    expect(view.queryByRole('button', { name: 'Write' })).toBeNull();
+    const toggle = view.getByRole('button', { name: 'Preview' });
+    expect(toggle.getAttribute('aria-pressed')).toBe('true');
+    await fireEvent.click(toggle);
+    expect(toggle.getAttribute('aria-pressed')).toBe('false');
+    expect(document.activeElement).toBe(textarea);
     expect(view.getByRole('textbox', { name: 'Description' })).toBe(textarea);
     expect(textarea.value).toBe('Focus **this** branch');
+  });
+
+  it('does not let toolbar formatting exceed a field limit or truncate the draft', async () => {
+    const view = render(MarkdownComposer, { label: 'Reply', value: 'draft', maxlength: 8 });
+    const field = view.getByRole('textbox');
+    if (!(field instanceof HTMLTextAreaElement)) throw new Error('Expected a textarea');
+    field.select();
+    await fireEvent.click(view.getByRole('button', { name: 'Bold' }));
+    expect(field.value).toBe('draft');
+    expect(field.maxLength).toBe(8);
+    expect(view.getByRole('alert').textContent).toContain('Shorten');
+    await fireEvent.input(field, { target: { value: 'note' } });
+    field.select();
+    await fireEvent.click(view.getByRole('button', { name: 'Bold' }));
+    expect(field.value).toBe('**note**');
+    expect(view.queryByRole('alert')).toBeNull();
   });
 
   it('adds a working table and allows editing the selected header', async () => {

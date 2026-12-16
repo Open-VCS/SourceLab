@@ -3,6 +3,7 @@
     createReviewReply, fetchReviewReplies, setReviewThreadResolved,
     type ReviewReply, type ReviewThread,
   } from '$lib/api/review-threads';
+  import MarkdownComposer from '$lib/components/MarkdownComposer.svelte';
   import MarkdownView from '$lib/components/MarkdownView.svelte';
   import PullReviewSuggestion from './PullReviewSuggestion.svelte';
 
@@ -11,6 +12,7 @@
     draft: string; draftChanged: (value: string) => void;
   } = $props();
   let expanded = $state(false);
+  let preview = $state(false);
   let loaded = $state(false);
   let replies = $state<ReviewReply[]>([]);
   let next = $state<number | null>(null);
@@ -45,6 +47,7 @@
       const saved = await createReviewReply(pullId, thread.id, draft.trim());
       replies = [...replies, saved];
       draftChanged('');
+      preview = false;
     } catch (cause) {
       error = cause instanceof Error ? cause.message : 'Could not post the reply.';
     } finally {
@@ -94,7 +97,7 @@
       {#if next !== null}<button type="button" disabled={busy} onclick={() => load(next ?? 0)}>Load more replies</button>{/if}
       {#if canReply}
         <form onsubmit={reply}>
-          <label>Reply <textarea value={draft} oninput={(event) => draftChanged(event.currentTarget.value)} required maxlength="16384" rows="2" disabled={busy}></textarea></label>
+          <MarkdownComposer bind:value={() => draft, draftChanged} bind:preview label="Reply" required maxlength={16384} rows={2} disabled={busy} />
           <button type="submit" disabled={busy || !draft.trim()}>Post reply</button>
         </form>
       {:else if !replies.length}<p>No replies yet.</p>{/if}
@@ -108,7 +111,6 @@
   header span { color: var(--color-ink-2); font: var(--type-caption) var(--font-ui); }
   .resolved { padding-inline: var(--space-2); border-radius: var(--radius-pill); background: var(--color-surface-3); }
   .reply { border-top: var(--border-width) solid var(--color-line-2); padding-top: var(--space-2); }
-  form, label { display: grid; gap: var(--space-2); min-width: 0; }
-  textarea { box-sizing: border-box; width: 100%; border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-2); font: inherit; }
+  form { display: grid; gap: var(--space-2); min-width: 0; }
   button { justify-self: start; padding: var(--space-1) var(--space-2); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-2); }
 </style>

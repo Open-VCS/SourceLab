@@ -75,6 +75,24 @@ describe('pull request discussion', () => {
     ).toBeNull();
   });
 
+  it('keeps a copyable draft but no submission actions when permissions change during preview', async () => {
+    fetchPullDiscussion
+      .mockResolvedValueOnce(result())
+      .mockResolvedValueOnce(result({ can_comment: false, can_review: false }));
+    const view = render(PullDiscussion, { pullId: 'pull-1', refreshToken: 0 });
+    const editor = await screen.findByRole('textbox');
+    await fireEvent.input(editor, { target: { value: '**Unsaved** draft' } });
+    await fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
+    await view.rerender({ pullId: 'pull-1', refreshToken: 1 });
+    const draft = await screen.findByRole<HTMLTextAreaElement>('textbox', {
+      name: 'Unsent Markdown draft',
+    });
+    expect(draft.value).toBe('**Unsaved** draft');
+    expect(draft.readOnly).toBe(true);
+    expect(screen.queryByRole('button', { name: /Comment|Approve|Request changes|Preview/ })).toBeNull();
+    expect(postPullDiscussion).not.toHaveBeenCalled();
+  });
+
   it('previews Markdown, posts the comment and keeps submitted content visible', async () => {
     fetchPullDiscussion.mockResolvedValue(result());
     postPullDiscussion.mockResolvedValue({

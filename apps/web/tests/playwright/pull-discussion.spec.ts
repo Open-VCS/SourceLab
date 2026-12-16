@@ -1,4 +1,4 @@
-import { expect, test } from './fixture';
+import { expect, test, type Page } from './fixture';
 import type {
   PullDiscussionDraft,
   PullDiscussionEvent,
@@ -26,17 +26,9 @@ const details = {
   reviewers: [{ id: userId, username: 'fern', pending: true }],
 };
 
-test('production surface previews pull feedback and submits a review using the discussion endpoint', async ({
-  page,
-  context,
-  baseURL,
-}) => {
-  if (!baseURL) throw new Error('Preview server URL is required');
-  await page.setViewportSize({ width: 390, height: 900 });
-  await context.addCookies([
-    { name: 'sourcelab_csrf', value: 'fixture-csrf', url: baseURL },
-  ]);
+async function mockDiscussion(page: Page) {
   const entries: PullDiscussionEvent[] = [];
+  let canReview = true;
   let latest: PullDiscussionDraft['verdict'] | undefined;
   await page.route('**/api/v1/auth/me', (route) =>
     route.fulfill({
@@ -94,7 +86,7 @@ test('production surface previews pull feedback and submits a review using the d
             items: entries,
             next_offset: null,
             can_comment: true,
-            can_review: true,
+            can_review: canReview,
             summary: {
               approved: Number(latest === 'approve'),
               changes_requested: Number(latest === 'request_changes'),
@@ -115,43 +107,97 @@ test('production surface previews pull feedback and submits a review using the d
       return route.fulfill({ status: 201, json: item });
     },
   );
+  return {
+    entries,
+    restrictToComments: () => { canReview = false; },
+  };
+}
 
-  await page.goto(details.href);
-  await expect(
-    page.getByRole('heading', { name: details.title }),
-  ).toBeVisible();
-  await expect(
-    page.getByText('official Lore client', { exact: true }),
-  ).toBeVisible();
-  const discussion = page.getByRole('region', { name: 'Discussion' });
-  await discussion
-    .getByRole('textbox', { name: 'Write a comment or review' })
-    .fill('**Please test** clone on Linux.');
-  await discussion.getByRole('button', { name: 'Preview' }).click();
-  await expect(
-    discussion
-      .getByRole('region', { name: 'Markdown preview' })
-      .locator('strong'),
-  ).toHaveText('Please test');
-  await discussion.getByRole('button', { name: 'Request changes' }).click();
-  await expect(
-    discussion.getByText('1 changes requested', { exact: true }),
-  ).toBeVisible();
-  await expect(
-    discussion.getByText('Please test', { exact: true }),
-  ).toBeVisible();
-  await discussion
-    .getByRole('button', { name: 'Approve', exact: true })
-    .click();
-  await expect(
-    discussion.getByText('1 approved', { exact: true }),
-  ).toBeVisible();
-  await expect(
-    discussion.getByText('0 changes requested', { exact: true }),
-  ).toBeVisible();
-  expect(entries).toHaveLength(2);
-  expect(entries[0]?.body).toBe('**Please test** clone on Linux.');
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
-    390,
-  );
-});
+for (const width of [320, 390, 1440]) {
+  test(`production surface previews pull feedback and submits a review using the discussion endpoint at ${width}px`, async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    if (!baseURL) throw new Error('Preview server URL is required');
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ colorScheme: width === 390 ? 'light' : 'dark' });
+    await context.addCookies([
+      { name: 'sourcelab_csrf', value: 'fixture-csrf', url: baseURL },
+    ]);
+    const { entries, restrictToComments } = await mockDiscussion(page);
+    await page.goto(details.href);
+    await expect(
+      page.getByRole('heading', { name: details.title }),
+    ).toBeVisible();
+    await expect(
+      page.getByText('official Lore client', { exact: true }),
+    ).toBeVisible();
+    const discussion = page.getByRole('region', { name: 'Discussion' });
+    const editor = discussion.getByRole('textbox', { name: 'Write a comment or review' });
+    const toggle = discussion.getByRole('button', { name: 'Preview', exact: true });
+    await editor.fill('Please test');
+    const submit = discussion.getByRole('button', { name: 'Comment', exact: true });
+    await expect(submit).toBeEnabled();
+    expect(await discussion.locator('form').evaluate((form) => form.scrollWidth <= form.clientWidth)).toBe(true);
+    await expect(discussion.getByRole('button', { name: 'Write', exact: true })).toHaveCount(0);
+    await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+    const control = await toggle.boundingBox();
+    const field = await editor.boundingBox();
+    const action = await submit.boundingBox();
+    if (!control || !field || !action) throw Error('Expected editor, preview control and comment action');
+    expect(Math.abs(action.x + action.width - (field.x + field.width))).toBeLessThanOrEqual(2);
+    expect(action.y).toBeGreaterThan(field.y + field.height);
+    expect(Math.abs(control.x - field.x)).toBeLessThanOrEqual(8);
+    expect(control.y + control.height).toBeLessThanOrEqual(field.y);
+    await editor.selectText();
+    await discussion.getByRole('button', { name: 'Bold' }).click();
+    await expect(editor).toHaveValue('**Please test**');
+    await editor.press('End');
+    await editor.pressSequentially(' clone on Linux.');
+    await toggle.press('Space');
+    await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+    await expect(
+      discussion
+        .getByRole('region', { name: 'Markdown preview' })
+        .locator('strong'),
+    ).toHaveText('Please test');
+    await toggle.press('Enter');
+    await expect(editor).toBeFocused();
+    await expect(editor).toHaveValue('**Please test** clone on Linux.');
+    await toggle.click();
+    await discussion.getByRole('button', { name: 'Request changes' }).click();
+    await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+    await expect(editor).toHaveValue('');
+    await expect(
+      discussion.getByText('1 changes requested', { exact: true }),
+    ).toBeVisible();
+    await expect(
+      discussion.getByText('Please test', { exact: true }),
+    ).toBeVisible();
+    await discussion
+      .getByRole('button', { name: 'Approve', exact: true })
+      .click();
+    await expect(
+      discussion.getByText('1 approved', { exact: true }),
+    ).toBeVisible();
+    await expect(
+      discussion.getByText('0 changes requested', { exact: true }),
+    ).toBeVisible();
+    expect(entries).toHaveLength(2);
+    expect(entries[0]?.body).toBe('**Please test** clone on Linux.');
+    restrictToComments();
+    await page.reload();
+    const commenter = discussion.getByRole('textbox', { name: 'Write a comment', exact: true });
+    await commenter.fill('Confirmed on `Linux`.');
+    await expect(discussion.getByRole('button', { name: 'Approve' })).toHaveCount(0);
+    await toggle.click();
+    await expect(discussion.getByRole('region', { name: 'Markdown preview' }).locator('code')).toHaveText('Linux');
+    await submit.click();
+    await expect(discussion.getByRole('list', { name: 'Your recent submissions' }).locator('code')).toHaveText('Linux');
+    expect(entries[2]).toMatchObject({ kind: 'comment', body: 'Confirmed on `Linux`.', verdict: 'comment' });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+      width,
+    );
+  });
+}
