@@ -39,7 +39,7 @@ for (const [width, colorScheme] of [[390, 'dark'], [1440, 'light']] as const) {
     let publishedReview = false;
     await page.route(`${path}/discussion?*`, (route) => route.fulfill({ json: {
       can_comment: true, can_review: true, next_offset: null,
-      items: publishedReview ? [{ ...description, id: 'review-event', kind: 'review', verdict, body: summary }] : [],
+      items: publishedReview ? [{ ...description, id: 'review-event', kind: 'review', verdict, body: `**${summary}**` }] : [],
       summary: { approved: publishedReview && verdict === 'approve' ? 1 : 0, changes_requested: publishedReview && verdict === 'request_changes' ? 1 : 0 },
     } }));
     let comparisons = 0;
@@ -104,7 +104,7 @@ for (const [width, colorScheme] of [[390, 'dark'], [1440, 'light']] as const) {
         expect(method).toBe('POST');
         expect(request.postDataJSON()).toEqual({
           drafts: [{ id: 'pending-1', version: 'edited' }, { id: 'pending-2', version: 'v-new' }],
-          review: { body: summary, verdict, base_revision: base, head_revision: head },
+          review: { body: `**${summary}**`, verdict, base_revision: base, head_revision: head },
         });
         if (++submissions === 1) return route.fulfill({ status: 409, json: { error: 'The pending review changed' } });
         for (const draft of drafts) {
@@ -203,7 +203,17 @@ for (const [width, colorScheme] of [[390, 'dark'], [1440, 'light']] as const) {
     await page.getByRole('button', { name: 'Comment on src/game.cpp, new line 7' }).click();
     await expect(page.getByLabel('Inline comment', { exact: true })).toBeFocused();
     await page.getByLabel('Through line').fill('8');
-    await page.getByLabel('Inline comment', { exact: true }).fill('**Check the new branch**');
+    const inline = page.getByLabel('Inline comment', { exact: true });
+    await inline.fill('Check the new branch');
+    await inline.selectText();
+    const editor = page.getByRole('region', { name: 'src/game.cpp', exact: true });
+    await expect(editor.getByRole('button', { name: 'Bold' })).toBeVisible();
+    await editor.getByRole('button', { name: 'Bold' }).click();
+    const preview = editor.getByRole('button', { name: 'Preview', exact: true });
+    await preview.click();
+    await expect(editor.getByRole('region', { name: 'Inline comment preview' }).locator('strong')).toHaveText('Check the new branch');
+    await preview.click();
+    await expect(inline).toBeFocused();
     await split.click();
     await expect(split).toHaveAttribute('aria-pressed', 'true');
     await expect(page.locator('.diff-pane--base .hljs-type').first()).toHaveText('const');
@@ -228,13 +238,19 @@ for (const [width, colorScheme] of [[390, 'dark'], [1440, 'light']] as const) {
     await expect(item.getByText('Refresh the pull request', { exact: false })).toBeVisible();
     await item.getByRole('button', { name: 'Hide suggestion' }).click();
     await item.getByRole('button', { name: 'Show replies' }).click();
-    await item.getByLabel('Reply').fill('Adjusted on the branch.');
+    await item.getByLabel('Reply', { exact: true }).fill('Adjusted on the branch.');
     await unified.click();
     await expect(page.locator('.diff-line--add .hljs-string')).toHaveText('"string"');
     await expect(item).toHaveCount(1);
     await item.getByRole('button', { name: 'Show replies' }).click();
-    await expect(item.getByLabel('Reply')).toHaveValue('Adjusted on the branch.');
+    await expect(item.getByLabel('Reply', { exact: true })).toHaveValue('Adjusted on the branch.');
+    await item.getByLabel('Reply', { exact: true }).selectText();
+    await item.getByRole('button', { name: 'Italic' }).click();
+    await item.getByRole('button', { name: 'Preview' }).click();
+    await expect(item.getByRole('region', { name: 'Reply preview' }).locator('em')).toHaveText('Adjusted on the branch.');
     await item.getByRole('button', { name: 'Post reply' }).click();
+    await expect(item.getByLabel('Reply', { exact: true })).toHaveValue('');
+    await expect(item.locator('em')).toHaveText('Adjusted on the branch.');
     await expect(item.getByText('Adjusted on the branch.')).toBeVisible();
     await item.getByRole('button', { name: 'Resolve thread' }).click();
     await expect(item.getByText('Resolved', { exact: true })).toBeVisible();
@@ -272,10 +288,16 @@ for (const [width, colorScheme] of [[390, 'dark'], [1440, 'light']] as const) {
     await page.getByLabel('Inline comment', { exact: true }).fill('Private old line note');
     await page.getByRole('button', { name: 'Save pending comment' }).click();
     await expect(pending.getByText('Private old line note', { exact: true })).toBeVisible();
-    await expect(page.getByRole('article').getByText('Private old line note')).toHaveCount(0);
+    await expect(page.getByRole('article', { name: /Review thread on/ }).getByText('Private old line note')).toHaveCount(0);
     await pending.getByRole('button', { name: 'Edit pending comment' }).click();
     await pending.getByLabel('Pending comment', { exact: true }).fill('Edited private line note');
+    await pending.getByLabel('Pending comment', { exact: true }).selectText();
+    await pending.getByRole('button', { name: 'Inline code' }).click();
+    await pending.getByRole('button', { name: 'Preview' }).click();
+    await expect(pending.getByRole('region', { name: 'Pending comment preview' }).locator('code')).toHaveText('Edited private line note');
     await pending.getByRole('button', { name: 'Save edit' }).click();
+    await expect(pending.getByRole('region', { name: 'Pending comment preview' })).toHaveCount(0);
+    await expect(pending.locator('code', { hasText: 'Edited private line note' })).toBeVisible();
     await expect(pending.getByText('Edited private line note', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Comment on src/game.cpp, new line 7' }).click();
     await page.getByLabel('Through line').fill('8');
@@ -289,18 +311,23 @@ for (const [width, colorScheme] of [[390, 'dark'], [1440, 'light']] as const) {
     await pending.getByRole('radio', { name: width === 1440 ? 'Approve' : 'Request changes', exact: true }).check();
     const reviewSummary = pending.getByRole('textbox', { name: 'Summary (optional)' });
     await reviewSummary.fill(summary);
+    await reviewSummary.selectText();
+    await pending.getByRole('button', { name: 'Bold' }).click();
+    await pending.getByRole('button', { name: 'Preview' }).click();
+    await expect(pending.getByRole('region', { name: 'Summary (optional) preview' }).locator('strong')).toHaveText(summary);
+    await pending.getByRole('button', { name: 'Preview' }).click();
     const submit = pending.getByRole('button', { name: 'Submit review' });
     await submit.click();
     await expect(pending.getByRole('alert')).toHaveText('The pending review changed');
-    await expect(reviewSummary).toHaveValue(summary);
+    await expect(reviewSummary).toHaveValue(`**${summary}**`);
     await expect(pending.getByText('Private range note', { exact: true })).toBeVisible();
-    await expect(page.getByRole('article').getByText('Private range note')).toHaveCount(0);
+    await expect(page.getByRole('article', { name: /Review thread on/ }).getByText('Private range note')).toHaveCount(0);
     await submit.click();
     await expect(pending.getByText('No pending comments.')).toBeVisible();
     await expect(page.getByText(width === 1440 ? 'Approval submitted. Published 2 inline comments.' : 'Changes requested. Published 2 inline comments.', { exact: true })).toBeVisible();
     expect(submissions).toBe(2);
-    await expect(page.getByRole('article').getByText('Edited private line note')).toBeVisible();
-    await expect(page.getByRole('article').getByText('Private range note')).toBeVisible();
+    await expect(page.getByRole('article', { name: /Review thread on/ }).getByText('Edited private line note')).toBeVisible();
+    await expect(page.getByRole('article', { name: /Review thread on/ }).getByText('Private range note')).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
     await page.getByRole('button', { name: 'Conversation', exact: true }).click();
     await expect(page.getByRole('region', { name: 'Discussion' }).getByText(summary, { exact: true })).toBeVisible();

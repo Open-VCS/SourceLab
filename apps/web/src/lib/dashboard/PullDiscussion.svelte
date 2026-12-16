@@ -9,6 +9,7 @@
     type PullDiscussionPage,
     postPullDiscussion,
   } from '$lib/api/work';
+  import CommentForm from '$lib/components/CommentForm.svelte';
   import MarkdownView from '$lib/components/MarkdownView.svelte';
   import { formatDateTime } from '$lib/format-date';
   import WorkIcon from './WorkIcon.svelte';
@@ -24,7 +25,6 @@
   let permissions = $state<{ comment: boolean; review: boolean }>();
   let summary = $state<PullDiscussionPage['summary']>();
   let body = $state('');
-  let preview = $state(false);
   let loading = $state(true);
   let submitting = $state(false);
   let loadError = $state('');
@@ -72,7 +72,6 @@
     if (currentPull !== id) {
       permissions = undefined;
       body = '';
-      preview = false;
       currentPull = id;
     }
     submitting = false;
@@ -93,7 +92,6 @@
   }
 
   async function submit(event: SubmitEvent): Promise<void> {
-    event.preventDefault();
     if (!permissions || submitting || loading || externalBusy) return;
     const choice = event.submitter instanceof HTMLButtonElement ? event.submitter.value : 'comment';
     const verdict: PullDiscussionDraft['verdict'] =
@@ -115,7 +113,6 @@
       if (epoch !== generation) return;
       submitted = [...submitted, entry];
       body = '';
-      preview = false;
       status = verdict === 'comment' ? 'Comment posted.' : verdict === 'approve' ? 'Approval submitted.' : 'Changes requested.';
       if (verdict !== 'comment') onReviewSubmitted?.();
       await refreshSummary(id, epoch);
@@ -227,34 +224,15 @@
   {/if}
 
   {#if permissions?.comment || permissions?.review}
-    <form class="composer" onsubmit={submit}>
-      <div class="compose-heading">
-        <label for="pull-discussion-text">{permissions.review ? 'Write a comment or review' : 'Write a comment'}</label>
-        <fieldset class="modes" aria-label="Markdown mode">
-          <button type="button" aria-pressed={!preview} onclick={() => preview = false}>Write</button>
-          <button type="button" aria-pressed={preview} onclick={() => preview = true}>Preview</button>
-        </fieldset>
-      </div>
-      {#if preview}
-        <section class="preview" aria-label="Markdown preview">
-          {#if body.trim()}<MarkdownView source={body} />
-          {:else}<p class="notice">Nothing to preview yet.</p>{/if}
-        </section>
+    <CommentForm bind:value={body} maxlength={16384} {submitting} blocked={loading || externalBusy}
+      label={permissions.review ? 'Write a comment or review' : 'Write a comment'}
+      help={permissions.review ? 'Markdown supported. A message is optional for a review decision.' : undefined}
+      canComment={permissions.comment} error={mutationError} {status} onsubmit={submit}>
+      {#if permissions.review}
+        <button class="approve-action" type="submit" value="approve" disabled={submitting || loading || externalBusy}><WorkIcon kind="check" /> Approve</button>
+        <button class="change-action" type="submit" value="request_changes" disabled={submitting || loading || externalBusy}>Request changes</button>
       {/if}
-      <textarea id="pull-discussion-text" class:hide={preview} value={body} oninput={(event) => { body = event.currentTarget.value; }}
-        placeholder="Leave feedback using Markdown…" maxlength="16384" rows="4" aria-describedby="pull-discussion-help"></textarea>
-      <p class="help" id="pull-discussion-help">Markdown is supported.{#if permissions.review} A message is optional for a review decision.{/if}</p>
-      <div class="composer-actions">
-        {#if permissions.comment}<button class="primary" type="submit" value="comment" disabled={submitting || loading || externalBusy || !body.trim()}>Comment</button>{/if}
-        {#if permissions.review}
-          <button class="approve-action" type="submit" value="approve" disabled={submitting || loading || externalBusy}><WorkIcon kind="check" /> Approve</button>
-          <button class="change-action" type="submit" value="request_changes" disabled={submitting || loading || externalBusy}>Request changes</button>
-        {/if}
-      </div>
-      {#if mutationError}<p class="notice error" role="alert">{mutationError}</p>{/if}
-      {#if submitting}<p class="notice" role="status">Submitting…</p>
-      {:else if status}<p class="notice" role="status">{status}</p>{/if}
-    </form>
+    </CommentForm>
   {:else if !loading && body.trim()}
     <div class="composer">
       <label for="pull-discussion-text">Unsent Markdown draft</label>
@@ -266,15 +244,14 @@
 
 <style>
   .discussion { min-width: 0; margin-block: var(--space-4); }
-  .heading, .entry-meta, .compose-heading, .composer-actions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); }
-  .heading, .entry-meta, .compose-heading { justify-content: space-between; }
+  .heading, .entry-meta { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: var(--space-2); }
   .heading { padding-block: var(--space-2); border-bottom: var(--border-width) solid var(--color-line-1); }
   h2 { margin: 0; font: 650 var(--type-subheading) var(--font-ui); }
   .summary { display: flex; flex-wrap: wrap; gap: var(--space-2); padding: 0; margin: 0; list-style: none; font: 600 var(--type-caption) var(--font-ui); }
   .summary li { display: flex; align-items: center; gap: var(--space-1); padding: var(--space-1) var(--space-2); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-pill); }
   .approved { color: var(--color-signal-1); }
   .changes { color: var(--color-status-attention); }
-  .notice, .help { margin: var(--space-2) 0; color: var(--color-ink-2); font: var(--type-meta) var(--font-ui); }
+  .notice { margin: var(--space-2) 0; color: var(--color-ink-2); font: var(--type-meta) var(--font-ui); }
   .error { color: var(--color-status-error); }
   .notice p { margin: 0 0 var(--space-2); }
   .timeline { list-style: none; margin: var(--space-3) 0; padding: 0; }
@@ -286,20 +263,14 @@
   .entry-meta p { margin: 0; overflow-wrap: anywhere; font: var(--type-meta) var(--font-ui); }
   strong { color: var(--color-ink-1); }
   time { color: var(--color-ink-2); font: var(--type-caption) var(--font-ui); }
-  .entry-card :global(.markdown-body), .preview :global(.markdown-body) { max-width: 100%; padding: var(--space-3); }
-  .entry-card :global(.markdown-body > :last-child), .preview :global(.markdown-body > :last-child) { margin-bottom: 0; }
+  .entry-card :global(.markdown-body) { max-width: 100%; padding: var(--space-3); }
+  .entry-card :global(.markdown-body > :last-child) { margin-bottom: 0; }
   .composer { display: grid; min-width: 0; gap: var(--space-2); margin-top: var(--space-3); padding: var(--space-3); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-panel); background: var(--color-surface-1); }
   label { font: 650 var(--type-meta) var(--font-ui); }
-  textarea, .preview { width: 100%; min-width: 0; min-height: 104px; border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); background: var(--color-surface-2); color: var(--color-ink-1); }
-  textarea { resize: vertical; padding: var(--space-2); font: var(--type-body) var(--font-ui); }
-  .preview > p { margin: var(--space-3); }
-  .hide { display: none; }
-  .help { margin: 0; }
+  textarea { width: 100%; min-width: 0; min-height: 104px; border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); background: var(--color-surface-2); color: var(--color-ink-1); resize: vertical; padding: var(--space-2); font: var(--type-body) var(--font-ui); }
   button { display: inline-flex; align-items: center; gap: var(--space-1); min-height: 36px; padding: var(--space-1) var(--space-2); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); background: var(--color-surface-2); color: var(--color-ink-1); font: 600 var(--type-meta) var(--font-ui); cursor: pointer; }
-  button:not(:disabled):hover { background: var(--color-surface-3); }
   button:disabled { opacity: .6; cursor: not-allowed; }
-  .modes { display: flex; gap: var(--space-1); padding: 0; margin: 0; border: 0; }
-  .modes button[aria-pressed="true"], .primary { color: var(--color-signal-1); background: var(--color-surface-selected); }
+  button:not(:disabled):hover { background: var(--color-surface-3); }
   .approve-action { color: var(--color-signal-1); }
   .change-action { color: var(--color-status-attention); }
   .load-more { margin-bottom: var(--space-1); }

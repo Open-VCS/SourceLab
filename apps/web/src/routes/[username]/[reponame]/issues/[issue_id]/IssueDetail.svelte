@@ -26,7 +26,7 @@ import {
 import type { Repository } from '$lib/api/repos';
 import type { RepositoryPermissions } from '$lib/api/settings';
 import { authState } from '$lib/auth.svelte';
-import MarkdownComposer from '$lib/components/MarkdownComposer.svelte';
+import CommentForm from '$lib/components/CommentForm.svelte';
 import MarkdownView from '$lib/components/MarkdownView.svelte';
 
 import TodoAction from '$lib/dashboard/TodoAction.svelte';
@@ -513,28 +513,7 @@ const changeMilestone = async (value: string): Promise<void> => {
       {/if}
 
       {#if isAuthenticated}
-        <form
-          class="comment-form"
-          onsubmit={(event) => {
-            event.preventDefault();
-            void submitComment();
-          }}
-        >
-          <MarkdownComposer bind:value={commentBody} label="Add a comment" rows={4}
-            placeholder="Leave a comment" disabled={commentSubmitting} />
-          {#if commentError}
-            <p class="message message--error" role="alert">{commentError}</p>
-          {/if}
-          <div class="actions">
-            <button
-              type="submit"
-              class="button button--primary"
-              disabled={commentSubmitting || commentBody.trim().length === 0}
-            >
-              {commentSubmitting ? 'Commenting…' : 'Comment'}
-            </button>
-          </div>
-        </form>
+        <CommentForm bind:value={commentBody} submitting={commentSubmitting} error={commentError} onsubmit={submitComment} />
       {:else}
         <p class="comment-signin">
           <a href="/sign-in">Sign in</a> to join the conversation.
@@ -580,14 +559,11 @@ const changeMilestone = async (value: string): Promise<void> => {
   .comment-list { display: grid; gap: var(--space-2); margin: 0 0 var(--space-4); padding: 0; list-style: none; }
   .comment { padding: var(--space-4); border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-control); background: var(--color-surface-2); }
   .comment__meta { margin: 0 0 var(--space-2); color: var(--color-ink-3); font: var(--type-caption) var(--font-ui); }
-  .comment-form { display: grid; gap: var(--space-3); padding: var(--space-5); border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-panel); background: var(--color-surface-2); }
   .comment-signin { margin: 0; padding: var(--space-4); border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-panel); color: var(--color-ink-2); background: var(--color-surface-2); font: var(--type-body) var(--font-ui); }
   .comment-signin a { color: var(--color-signal-1); font-weight: 600; }
   .field { display: grid; gap: var(--space-2); color: var(--color-ink-2); font: 500 var(--type-caption) var(--font-ui); }
   .button:focus-visible { outline: 2px solid var(--color-signal-1); outline-offset: 2px; }
-  .actions { display: flex; justify-content: flex-end; }
   .button { display: inline-flex; align-items: center; justify-content: center; min-height: 38px; padding: var(--space-2) var(--space-4); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-2); background: var(--color-surface-1); font: 500 var(--type-body) var(--font-ui); text-decoration: none; cursor: pointer; }
-  .button--primary { border-color: var(--color-signal-1); color: var(--color-surface-1); background: var(--color-signal-1); }
   .button--small { min-height: 30px; padding: var(--space-1) var(--space-3); font-size: var(--type-caption); }
   .button:disabled { color: var(--color-ink-disabled); cursor: not-allowed; }
   .message { margin: 0; font: var(--type-caption) var(--font-ui); }

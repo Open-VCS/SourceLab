@@ -8,6 +8,7 @@
     fetchReviewThreads, publishReviewDrafts, type ReviewAnchor, type ReviewDraft, type ReviewSubmission, type ReviewThread,
   } from '$lib/api/review-threads';
   import DiffView from '$lib/components/DiffView.svelte';
+  import MarkdownComposer from '$lib/components/MarkdownComposer.svelte';
   import Icon from '$lib/components/Icon.svelte';
   import { reviewFileHref, reviewFileId, reviewPatchLines, type PatchLine, type ReviewSide } from '$lib/repositories/review-patch';
   import PullReviewThread from './PullReviewThread.svelte';
@@ -44,7 +45,7 @@
   let end = $state<number | undefined>();
   let limit = $state(0);
   let body = $state('');
-  let textarea = $state<HTMLTextAreaElement>();
+  let composer = $state<ReturnType<typeof MarkdownComposer>>();
   let version = 0;
 
   const key = (path: string, side: ReviewSide, number: number) => JSON.stringify([path, side, number]);
@@ -246,7 +247,7 @@
     limit = last;
     composerError = '';
     notice = '';
-    void tick().then(() => textarea?.focus());
+    void tick().then(() => composer?.focus());
   }
 
   async function submit(event: SubmitEvent) {
@@ -290,8 +291,8 @@
   let selectedPreviewFile = $state<string>();
 
   function chooseReviewLine() {
-    if (textarea) {
-      textarea.focus();
+    if (composer) {
+      void composer.focus();
       return;
     }
     diff?.querySelector<HTMLButtonElement>('button.diff-number')?.focus();
@@ -324,7 +325,7 @@
           {#if limit > anchor.start_line}
             <label>Through line <input type="number" bind:value={end} min={anchor.start_line} max={limit} required disabled={saving} /></label>
           {/if}
-          <label>Inline comment <textarea bind:this={textarea} bind:value={body} required maxlength="16384" rows="3" disabled={saving}></textarea></label>
+          <MarkdownComposer bind:this={composer} bind:value={body} label="Inline comment" required maxlength={16384} rows={3} disabled={saving} />
           {#if composerError}<p role="alert">{composerError}</p>{/if}
           <div class="actions">
             <button type="button" disabled={saving} onclick={() => { anchor = undefined; body = ''; }}>Cancel comment</button>
@@ -441,6 +442,5 @@
   .review-composer, label { display: grid; gap: var(--space-2); min-width: 0; }
   .review-composer { padding: var(--space-3); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); background: var(--color-surface-1); font: var(--type-body) var(--font-ui); }
   .actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
-  textarea, input { box-sizing: border-box; max-width: 100%; color: var(--color-ink-1); background: var(--color-surface-2); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); font: inherit; }
-  input { width: 9em; }
+  input { width: 9em; box-sizing: border-box; max-width: 100%; color: var(--color-ink-1); background: var(--color-surface-2); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); font: inherit; }
 </style>
