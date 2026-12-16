@@ -1,9 +1,11 @@
 import { z } from 'zod';
 import { repositoryEndpoint, withQuery } from './repository-endpoint';
 import { requestJson } from './request';
+import { workNumberSchema } from './work-number';
 
 const repositoryPull = z.object({
   id: z.string().min(1),
+  number: workNumberSchema,
   title: z.string().min(1),
   state: z.string(),
   draft: z.boolean().optional(),

@@ -185,6 +185,7 @@ func (s *Server) workbenchStar(w http.ResponseWriter, r *http.Request) {
 
 type workbenchPull struct {
 	ID           string `json:"id"`
+	Number       *int64 `json:"number,omitempty" gorm:"column:work_number"`
 	Title        string `json:"title"`
 	State        string `json:"state"`
 	Draft        bool   `json:"draft,omitempty"`
@@ -216,7 +217,7 @@ func (s *Server) listWorkbenchPulls(w http.ResponseWriter, r *http.Request) {
 		}
 		offset = n
 	}
-	query := s.orm.WithContext(r.Context()).Table("pull_requests").Select("id,title,state,source_branch,target_branch,updated_at,draft").
+	query := s.orm.WithContext(r.Context()).Table("pull_requests").Select("id,work_number,title,state,source_branch,target_branch,updated_at,draft").
 		Where("repository_id = ?", repo.ID)
 	switch state := r.URL.Query().Get("state"); state {
 	case "":

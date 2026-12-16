@@ -7,6 +7,7 @@ import {
   milestoneSummarySchema,
 } from './labels';
 import { requestJson } from './request';
+import { workNumberSchema } from './work-number';
 
 export const issueStateSchema = z.enum(['open', 'closed']);
 export const issueSortSchema = z.enum(['created', 'title']);
@@ -14,6 +15,7 @@ export const issueOrderSchema = z.enum(['asc', 'desc']);
 
 export const issueResponseSchema = z.object({
   id: z.uuid(),
+  number: workNumberSchema,
   repository_id: z.uuid(),
   title: z.string().min(1),
   body: z.string(),

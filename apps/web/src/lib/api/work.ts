@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import { mutationHeaders } from './csrf';
 import { requestJson } from './request';
+import { workNumberSchema } from './work-number';
 
 const endpoint = '/api/v1/user/work';
 const internalPath = z.string().refine((value) => /^\/(?![\\/])/.test(value));
@@ -13,7 +14,7 @@ const itemBase = z.object({
   occurred_at: z.string().min(1),
   href: internalPath,
 });
-const workItem = itemBase.extend({ state: z.string(), draft: z.boolean().optional() });
+const workItem = itemBase.extend({ number: workNumberSchema, state: z.string(), draft: z.boolean().optional() });
 const workActivity = itemBase.extend({ actor: z.string() });
 const workAccess = itemBase.extend({
   repository_id: z.string().min(1),

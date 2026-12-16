@@ -186,6 +186,7 @@
   {:else if detail}
     <div class="pull-header-meta">
       <div class="meta">
+        {#if detail.number}<span class="pull-number">#{detail.number}</span>{/if}
         <span class="state" class:draft={detail.draft && detail.state === 'open'} class:open={detail.state === 'open' && !detail.draft} class:merged={detail.state === 'merged'}>
           {detail.draft && detail.state === 'open' ? 'Draft' : detail.state}
         </span>
@@ -299,6 +300,7 @@
   .meta { gap: var(--space-2) var(--space-3); min-width: 0; }
   .state-actions { gap: var(--space-2); }
   .meta a { color: var(--color-signal-1); overflow-wrap: anywhere; }
+  .pull-number { color: var(--color-ink-2); }
   .state { border: var(--border-width) solid var(--color-line-2); padding: var(--space-1) var(--space-2); border-radius: var(--radius-pill); text-transform: capitalize; font: 650 var(--type-caption) var(--font-ui); }
   .state.open, .state.merged { color: var(--color-signal-1); background: var(--color-surface-selected); }
   time { color: var(--color-ink-2); font: var(--type-caption) var(--font-ui); }

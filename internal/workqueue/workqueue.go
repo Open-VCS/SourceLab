@@ -43,6 +43,7 @@ type handler struct {
 
 type item struct {
 	ID         string `json:"id"`
+	Number     *int64 `json:"number,omitempty"`
 	Kind       string `json:"kind"`
 	Title      string `json:"title"`
 	Repository string `json:"repository"`
@@ -232,7 +233,7 @@ func (h handler) list(r *http.Request, selections []selection, offset int) ([]it
 		if s.kind == "pull" {
 			draft = "work.draft"
 		}
-		queries = append(queries, "SELECT '"+s.kind+"' AS kind, work.id AS item_id, work.title, work.state, "+
+		queries = append(queries, "SELECT '"+s.kind+"' AS kind, work.id AS item_id, work.work_number, work.title, work.state, "+
 			s.timestamp+" AS occurred_at, owner.username, r.slug, "+draft+" AS draft"+s.scope)
 		args = append(args, s.args...)
 	}
@@ -247,7 +248,7 @@ func (h handler) list(r *http.Request, selections []selection, offset int) ([]it
 	for rows.Next() {
 		var entry item
 		var kind, owner, slug string
-		if err := rows.Scan(&kind, &entry.ID, &entry.Title, &entry.State, &entry.OccurredAt, &owner, &slug, &entry.Draft); err != nil {
+		if err := rows.Scan(&kind, &entry.ID, &entry.Number, &entry.Title, &entry.State, &entry.OccurredAt, &owner, &slug, &entry.Draft); err != nil {
 			return nil, err
 		}
 		entry.setLink(kind, owner, slug)
@@ -299,7 +300,7 @@ func (h handler) pull(w http.ResponseWriter, r *http.Request) {
 	var result pullDetail
 	var owner, slug string
 	err := h.db.QueryRowContext(r.Context(), `
-		SELECT work.id, work.title, work.state, work.updated_at, owner.username, r.slug,
+		SELECT work.id, work.work_number, work.title, work.state, work.updated_at, owner.username, r.slug,
 			work.description, work.source_branch, work.target_branch, r.id,
 			COALESCE(work.base_revision, ''), COALESCE(work.head_revision, ''),
 			(work.state IN ('open', 'closed') AND COALESCE(work.merge_revision,'') = '' AND (`+pullStateGrant+`)),
@@ -311,7 +312,7 @@ func (h handler) pull(w http.ResponseWriter, r *http.Request) {
 			COALESCE(work.source_branch_id,''),
 			(r.archived = FALSE AND r.provisioning_state = 'active' AND `+repositoryacl.Canonical.SQL(repositoryacl.AdministerRepository, "r", "u.id")+`)
 	`+pullViewerScope+" AND work.id = ?", id, id, id, id, pullID).Scan(
-		&result.ID, &result.Title, &result.State, &result.OccurredAt, &owner, &slug,
+		&result.ID, &result.Number, &result.Title, &result.State, &result.OccurredAt, &owner, &slug,
 		&result.Description, &result.SourceBranch, &result.TargetBranch, &result.RepositoryID, &result.BaseRevision, &result.HeadRevision, &result.CanChangeState, &result.CanMerge, &result.MergedRevision, &result.Draft, &result.CanChangeDraft,
 		&result.SourceBranchID, &result.CanDeleteSourceBranch,
 	)
