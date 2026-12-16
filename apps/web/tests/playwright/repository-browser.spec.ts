@@ -205,6 +205,64 @@ test('directory navigation exposes the child tree and a breadcrumb location', as
   ).toBeVisible();
 });
 
+async function openLongTree(page: Page, width: number) {
+  // Keep the page tall even while the old rows are replaced by the loading state.
+  await page.route(`**/api/v1/repos/${repositoryId}/readme**`, (route) =>
+    fulfillJson(route, { path: 'README.md', content: 'Project documentation.\n\n'.repeat(100) }),
+  );
+  await page.route(`**/api/v1/repos/${repositoryId}/tree**`, (route) => {
+    const path = new URL(route.request().url()).searchParams.get('path');
+    const folders = Array.from({ length: 60 }, (_, i) => ({
+      path: `${path ? 'docs/' : ''}assets-${i}`,
+      kind: 'dir',
+    }));
+    return fulfillJson(route, {
+      entries: [...folders, ...(path ? childEntries : rootEntries)],
+      revision: 'abcdef0123456789',
+    });
+  });
+  await openRepository(page, width);
+}
+
+test('keyboard navigation keeps focus in Code when rows are replaced', async ({ page }) => {
+  await openLongTree(page, 1280);
+  const docs = page.getByRole('button', { name: 'docs' });
+  const directory = page.getByRole('region', { name: 'docs', exact: true });
+  const file = page.getByRole('button', { name: 'hello.txt' });
+  await docs.focus();
+  await expect(page.getByRole('navigation', { name: 'Repository path' })).not.toBeInViewport();
+  await docs.press('Enter');
+  await expect(file).toBeVisible();
+  await expect(directory).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('button', { name: 'Parent directory' })).toBeFocused();
+  await file.press('Enter');
+  const back = page.getByRole('link', { name: 'Back to directory' });
+  await expect(back).toBeVisible();
+  await expect(directory).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(back).toBeFocused();
+  await back.press('Enter');
+  await expect(file).toBeVisible();
+  await expect(directory).toBeFocused();
+});
+
+test.describe('touch navigation in a long repository tree', () => {
+  test.use({ hasTouch: true });
+  test('opening a folder or file reveals its location, not the old scroll position', async ({ page }) => {
+    await openLongTree(page, 375);
+    const path = page.getByRole('navigation', { name: 'Repository path' });
+    await page.getByRole('button', { name: 'docs' }).tap();
+    const file = page.getByRole('button', { name: 'hello.txt' });
+    await expect(file).toBeVisible();
+    await expect(path.getByRole('link', { name: 'docs' })).toBeInViewport({ ratio: 1 });
+    await expect(page.getByRole('button', { name: 'Parent directory' })).toBeInViewport({ ratio: 1 });
+    await file.tap();
+    await expect(page.getByRole('heading', { name: 'hello.txt' })).toBeInViewport({ ratio: 1 });
+    await expect(page.getByRole('link', { name: 'Back to directory' })).toBeInViewport({ ratio: 1 });
+  });
+});
+
 test('production surface: narrow file rows keep complete filenames above linked commit details', async ({ page }) => {
   const path = 'VehicleMaterialInterfaceOverrideParams_Standard_RoughnessMap.tga';
   const revision = '1'.repeat(64);
