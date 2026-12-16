@@ -646,11 +646,6 @@ onMount(() => {
   .last-change-summary a:hover { color: var(--color-signal-1); }
   .last-change-date { overflow-wrap: anywhere; }
   .last-change-status { margin: 0; padding: var(--space-2) var(--space-3); border-top: var(--border-width) solid var(--color-line-1); color: var(--color-ink-2); font: var(--type-caption) var(--font-ui); }
-  @media (max-width: 600px) {
-    .file-list th:first-child { width: 39%; }
-    .file-list th:last-child { width: 24%; }
-    .file-list th, .file-list td:last-child, .file-list td.last-change-summary { padding-inline: var(--space-2); }
-  }
   .file-list th:last-child, .file-list td:last-child { text-align: right; }
   .file-list tbody tr:last-child td { border-bottom: 0; }
   .file-list tbody tr:hover { background: var(--color-surface-selected); }
@@ -660,6 +655,17 @@ onMount(() => {
   .file-icon { display: flex; font-size: 16px; flex: none; color: var(--color-ink-3); }
   .file-name { min-width: 0; overflow-wrap: anywhere; }
   .file-row:hover .file-name { color: var(--color-signal-1); text-decoration: underline; }
+  @media (max-width: 600px) {
+    .file-list, .file-list tbody { display: block; }
+    .file-list thead { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+    .file-list tbody tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+    .file-list tbody tr + tr { border-top: var(--border-width) solid var(--color-line-1); }
+    .file-list td { min-width: 0; border: 0; }
+    .file-list td:first-child { grid-column: 1 / -1; }
+    .file-list td.last-change-summary { padding-inline: calc(var(--space-3) + var(--space-6)) 0; }
+    .last-change-summary a { padding-block: var(--space-1) var(--space-2); font: var(--type-caption) var(--font-ui); }
+    .last-change-date time { display: block; padding-block: var(--space-1) var(--space-2); }
+  }
   .file-finder { width: min(calc(100% - var(--space-6)), 32rem); max-height: min(75dvh, 38rem); padding: var(--space-4); border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-panel); color: var(--color-ink-1); font: var(--type-body) var(--font-ui); }
   .file-finder::backdrop { background: rgb(10 15 25 / 42%); }
   .finder-heading { display: flex; justify-content: space-between; align-items: center; gap: var(--space-2); margin-bottom: var(--space-3); }

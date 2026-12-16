@@ -205,6 +205,54 @@ test('directory navigation exposes the child tree and a breadcrumb location', as
   ).toBeVisible();
 });
 
+test('production surface: narrow file rows keep complete filenames above linked commit details', async ({ page }) => {
+  const path = 'VehicleMaterialInterfaceOverrideParams_Standard_RoughnessMap.tga';
+  const revision = '1'.repeat(64);
+  const commit = '2'.repeat(64);
+  const summary = 'Update internationalisation and validation across the component';
+  const committed_at = '2026-01-01T12:00:00Z';
+  const api = `**/api/v1/repos/${repositoryId}`;
+  await page.route(`${api}/tree**`, (route) => fulfillJson(route, {
+    revision, verified_revision: revision, entries: [...rootEntries, { path, kind: 'file' }],
+  }));
+  await page.route(`${api}/last-changes*`, (route) => fulfillJson(route, {
+    revision, complete: true, changes: [{ path, revision: commit, summary, committed_at }],
+  }));
+  await openRepository(page, 320);
+  const tree = page.getByRole('table', { name: 'Files and directories' });
+  const row = tree.getByRole('row').filter({ hasText: path });
+  const file = row.getByRole('button', { name: path, exact: true });
+  const link = row.getByRole('link', { name: summary });
+  await expect(link).toHaveAttribute('href', `/preview-user/dogfooding-mvp/commits?revision=${commit}`);
+  await expect(row.locator('time')).toHaveAttribute('datetime', committed_at);
+  await page.evaluate(() => document.fonts.ready);
+  for (const width of [320, 390, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    const [tableBox, fileBox, linkBox, dateBox] = await Promise.all(
+      [tree, file, link, row.locator('time')].map((locator) => locator.boundingBox()),
+    );
+    if (!tableBox || !fileBox || !linkBox || !dateBox) throw new Error('Missing file row content');
+    expect(linkBox.x + linkBox.width).toBeLessThanOrEqual(dateBox.x);
+    expect(dateBox.x + dateBox.width).toBeLessThanOrEqual(tableBox.x + tableBox.width);
+    if (width === 1440) {
+      expect(fileBox.x + fileBox.width).toBeLessThanOrEqual(linkBox.x);
+    } else {
+      expect(fileBox.width).toBeCloseTo(tableBox.width, 0);
+      expect(fileBox.y + fileBox.height).toBeLessThanOrEqual(linkBox.y);
+      expect(fileBox.height).toBeLessThan(80);
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  }
+  await page.setViewportSize({ width: 320, height: 900 });
+  await file.press('Tab');
+  await expect(link).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await expect(file).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('heading', { name: path, exact: true })).toBeVisible();
+  expect(new URL(page.url()).searchParams.get('file')).toBe(path);
+});
+
 test('text file navigation displays the exact text response', async ({
   page,
 }) => {
