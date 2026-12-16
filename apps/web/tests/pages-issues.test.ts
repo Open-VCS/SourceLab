@@ -338,7 +338,8 @@ describe('issues list page', () => {
     const earlier = { ...openIssue, title: 'Older issue' };
     listIssuesMock.mockResolvedValue({ ...page([earlier]), page: 2, total: 27, total_pages: 2 });
 
-    const next = view.getByRole<HTMLAnchorElement>('link', { name: 'Next' });
+    const next = view.getByRole('link', { name: 'Next' });
+    if (!(next instanceof HTMLAnchorElement)) throw new Error('Missing next page link');
     expect(next.getAttribute('href')).toBe('/alice/demo-repository/issues?page=2');
     // jsdom doesn't run the SvelteKit router. Follow the link through the reactive test URL.
     next.addEventListener('click', (event) => {
