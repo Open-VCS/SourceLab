@@ -272,7 +272,7 @@
   p { margin: 0; color: var(--color-ink-2); font: var(--type-body) var(--font-ui); }
   a { color: var(--color-signal-1); text-underline-offset: .15em; }
   .panel { display: grid; min-width: 0; gap: var(--space-3); padding: var(--space-5); border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-panel); background: var(--color-surface-1); }
-  .release { overflow-wrap: anywhere; }
+  .release { grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; }
   .empty { text-align: center; padding-block: var(--space-8); }
   .fields, .branch-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-3); }
   .branch-row { grid-template-columns: minmax(0, 1fr) auto; align-items: end; }
