@@ -106,8 +106,10 @@ for (const { width, theme, cache } of [{ width: 390, theme: 'dark', cache: false
       runState = 'queued';
       return route.fulfill({ status: 201, json: { ...run, ...(parallelRequested ? { executor: 'docker', parallel: true, ...(cache ? { cache: true } : {}) } : {}) } });
     });
+    let jobStatusFailure = 0;
     await page.route(`${api}/ci-pipelines/${run.id}/jobs`, (route) => {
       expect(route.request().method()).toBe('GET');
+      if (jobStatusFailure) return route.fulfill({ status: jobStatusFailure, json: { error: 'Job status request rejected.' } });
       return route.fulfill({ json: { id: run.id, jobs: [
         { name: 'Build', stage: 0, stage_name: 'build', state: 'passed', attempts: 1, log_available: true, artifact_available: true },
         { name: 'Assets', stage: 0, stage_name: 'build', state: 'passed', attempts: 1 },
@@ -311,6 +313,28 @@ for (const { width, theme, cache } of [{ width: 390, theme: 'dark', cache: false
     await expect(jobStates.getByText('Could not read the live job log.')).toBeVisible({ timeout: 10_000 });
     await expect(liveLog).toHaveCount(0);
     await jobStates.getByRole('button', { name: 'Hide live log' }).click();
+    jobStatusFailure = 503;
+    await jobStates.getByRole('button', { name: 'Refresh job status' }).click();
+    await expect(jobStates.getByRole('alert')).toContainText('Job status request rejected.');
+    await expect(jobStates.getByRole('status')).toContainText('Showing last verified job status');
+    await expect(jobStates.getByText('Verify · Running')).toBeVisible();
+    await expect(jobStates.getByRole('link', { name: 'Open log' })).toHaveCount(0);
+    await expect(jobStates.getByRole('button', { name: 'View live log' })).toHaveCount(0);
+    await expect(jobStates.getByRole('link', { name: 'Download artifacts' })).toHaveCount(0);
+    jobStatusFailure = 0;
+    await jobStates.getByRole('button', { name: 'Retry job status' }).click();
+    await expect(jobStates.getByRole('alert')).toHaveCount(0);
+    await expect(jobStates.getByRole('link', { name: 'Open log' })).toBeVisible();
+
+    jobStatusFailure = cache ? 404 : width === 390 ? 401 : 403;
+    await jobStates.getByRole('button', { name: 'Refresh job status' }).click();
+    await expect(jobStates.getByRole('alert')).toContainText('Job status request rejected.');
+    await expect(jobStates.getByText('Verify · Running')).toHaveCount(0);
+    await expect(jobStates.getByText('Showing last verified job status', { exact: false })).toHaveCount(0);
+    await expect(jobStates.getByRole('link', { name: 'Open log' })).toHaveCount(0);
+    jobStatusFailure = 0;
+    await jobStates.getByRole('button', { name: 'Retry job status' }).click();
+    await expect(jobStates.getByText('Verify · Running')).toBeVisible();
     await history.getByRole('button', { name: 'Hide jobs' }).click();
     await expect(jobStates).toHaveCount(0);
 
@@ -517,12 +541,16 @@ for (const width of [390, 1440]) {
       created = true;
       return route.fulfill({ status: 201, json: queued });
     });
-    await page.route(`${api}/ci-pipelines/${run.id}/jobs`, (route) => route.fulfill({ json: {
-      id: run.id,
-      approval_context: { branch_id: b.id, revision: b.revision, plan_sha256: digest, queued_by_you: self, can_approve: !self },
-      jobs: [{ name: 'Deploy', stage: 0, stage_name: 'deploy', requires_approval: true, attempts: 0,
-        state: approved ? 'queued' : 'awaiting_approval', ...(approved ? { approval } : {}) }],
-    } }));
+    let deploymentStatusFailure = false;
+    await page.route(`${api}/ci-pipelines/${run.id}/jobs`, (route) => {
+      if (deploymentStatusFailure) return route.fulfill({ status: 503, json: { error: 'Job status request rejected.' } });
+      return route.fulfill({ json: {
+        id: run.id,
+        approval_context: { branch_id: b.id, revision: b.revision, plan_sha256: digest, queued_by_you: self, can_approve: !self },
+        jobs: [{ name: 'Deploy', stage: 0, stage_name: 'deploy', requires_approval: true, attempts: 0,
+          state: approved ? 'queued' : 'awaiting_approval', ...(approved ? { approval } : {}) }],
+      } });
+    });
     await page.route(`${api}/ci-pipelines/${run.id}/jobs/Deploy/approval**`, (route) => {
       const req = route.request();
       expect(req.headers()['x-csrf-token']).toBe(csrf);
@@ -551,7 +579,16 @@ for (const width of [390, 1440]) {
     await expect(page.getByRole('button', { name: 'Approve Deploy' })).toHaveCount(0);
     self = false;
     await page.getByRole('button', { name: 'Refresh job status' }).click();
-    await page.getByRole('button', { name: 'Approve Deploy' }).click();
+    const approve = page.getByRole('button', { name: 'Approve Deploy' });
+    await expect(approve).toBeVisible();
+    deploymentStatusFailure = true;
+    await page.getByRole('button', { name: 'Refresh job status' }).click();
+    await expect(page.getByRole('status').filter({ hasText: 'Showing last verified job status' })).toBeVisible();
+    await expect(page.getByText('Deploy · Awaiting approval')).toBeVisible();
+    await expect(approve).toHaveCount(0);
+    deploymentStatusFailure = false;
+    await page.getByRole('button', { name: 'Retry job status' }).click();
+    await approve.click();
     await expect(page.getByRole('alert')).toContainText('approval requires the current protected Lore branch revision');
     await page.getByRole('button', { name: 'Approve Deploy' }).click();
     await expect(page.getByText('Approved until', { exact: false })).toBeVisible();
