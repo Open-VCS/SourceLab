@@ -15,10 +15,17 @@ const repositoryPull = z.object({
 
 export type RepositoryPull = z.infer<typeof repositoryPull>;
 
-export const fetchRepositoryPulls = async (repoId: string, offset = 0) =>
-  z.object({ items: z.array(repositoryPull), next_offset: z.int().nonnegative().nullable() }).parse(
+export type RepositoryPullState = 'open' | 'merged' | 'closed';
+
+export const fetchRepositoryPulls = async (
+  repoId: string, offset = 0, state?: RepositoryPullState, signal?: AbortSignal,
+) => {
+  const query = new URLSearchParams({ offset: offset.toString() });
+  if (state) query.set('state', state);
+  return z.object({ items: z.array(repositoryPull), next_offset: z.int().nonnegative().nullable() }).parse(
     await requestJson(
-      withQuery(repositoryEndpoint(repoId, 'pulls'), new URLSearchParams({ offset: offset.toString() })),
-      { cache: 'no-store' },
+      withQuery(repositoryEndpoint(repoId, 'pulls'), query),
+      { cache: 'no-store', signal },
     ),
   );
+};

@@ -212,6 +212,11 @@ func TestWorkbenchPullsAreRepositoryScopedGatedAndPaginated(t *testing.T) {
 		insert(private, fmt.Sprintf("pull-%02d", i), "Private pull", "open")
 	}
 	publicPull := uuid.NewString()
+	insert(private, "z-closed", "Closed without merge", "closed")
+	insert(private, "z-merged", "Merged pull", "merged")
+	if _, err := db.Exec("UPDATE pull_requests SET draft=TRUE WHERE id=? AND repository_id=?", "pull-00", private); err != nil {
+		t.Fatal(err)
+	}
 	insert(public, publicPull, "Public pull", "merged")
 	insert(disabled, uuid.NewString(), "Disabled pull", "open")
 	mux := newTestMux(t, db, nil, t.TempDir())
@@ -230,7 +235,7 @@ func TestWorkbenchPullsAreRepositoryScopedGatedAndPaginated(t *testing.T) {
 		}
 		return response{}
 	}
-	get(private, seed.OutsiderID, "", 404)
+	get(private, seed.OutsiderID, "?state=open", 404)
 	get(public, "", "", 401)
 	get(disabled, seed.OwnerID, "", 404)
 	get(public, seed.OwnerID, "?offset=-1", 400)
@@ -241,15 +246,22 @@ func TestWorkbenchPullsAreRepositoryScopedGatedAndPaginated(t *testing.T) {
 	}) {
 		t.Fatalf("public repo scope/shape: %+v", pub)
 	}
-	first := get(private, seed.OwnerID, "", 200)
-	if len(first.Items) != 25 || first.Items[0].ID != "pull-00" || first.Items[24].ID != "pull-24" || first.Next == nil || *first.Next != 25 {
+	get(public, seed.OwnerID, "?state=unknown", 400)
+	for _, state := range []string{"merged", "closed"} {
+		filtered := get(private, seed.OwnerID, "?state="+state, 200)
+		if len(filtered.Items) != 1 || filtered.Items[0].ID != "z-"+state || filtered.Items[0].State != state || filtered.Next != nil {
+			t.Fatalf("invalid %s page: %+v", state, filtered)
+		}
+	}
+	first := get(private, seed.OwnerID, "?state=open", 200)
+	if len(first.Items) != 25 || first.Items[0].ID != "pull-00" || !first.Items[0].Draft || first.Items[24].ID != "pull-24" || first.Next == nil || *first.Next != 25 {
 		t.Fatalf("invalid first pull page: %+v", first)
 	}
-	second := get(private, seed.OwnerID, "?offset=25", 200)
+	second := get(private, seed.OwnerID, "?state=open&offset=25", 200)
 	if len(second.Items) != 1 || second.Items[0].ID != "pull-25" || second.Next != nil {
 		t.Fatalf("invalid second pull page: %+v", second)
 	}
-	empty := get(private, seed.OwnerID, "?offset=26", 200)
+	empty := get(private, seed.OwnerID, "?state=open&offset=26", 200)
 	if empty.Items == nil || len(empty.Items) != 0 || empty.Next != nil {
 		t.Fatalf("empty pull page shape: %+v", empty)
 	}
