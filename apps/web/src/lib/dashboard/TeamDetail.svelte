@@ -5,6 +5,7 @@
     addTeamMember, changeTeamMemberRole, editableTeamRoles, fetchTeam, fetchAccessGroups,
     fetchTeamMembers, removeTeamMember, transferTeamOwnership, type EditableTeamRole, type Team, type TeamMembership,
   } from '$lib/api/teams';
+  import { dismissOnBackdrop } from '$lib/components/dismiss-on-backdrop';
   import WebhookSettings from '$lib/components/WebhookSettings.svelte';
   import { authState } from '$lib/auth.svelte';
   import DashboardSubpage from './DashboardSubpage.svelte';
@@ -34,7 +35,12 @@
   let username = $state('');
   let role = $state<EditableTeamRole>('guest');
   let edits = $state<Record<string, EditableTeamRole>>({});
-  let removal = $state<string>();
+  let removal = $state<TeamMembership>();
+  let removalDialog = $state<HTMLDialogElement>();
+  let removalCancel = $state<HTMLButtonElement>();
+  let membersButton = $state<HTMLButtonElement>();
+  let removalTrigger: HTMLButtonElement | undefined;
+  const dialogId = $props.id();
   let transfer = $state<string>();
   let confirmation = $state('');
   let transferInput = $state<HTMLInputElement>();
@@ -72,7 +78,9 @@
     members = [];
     section = 'repositories';
     edits = {};
+    untrack(() => removalDialog?.close());
     removal = undefined;
+    removalTrigger = undefined;
     transfer = undefined;
     returnFocus = undefined;
     confirmation = '';
@@ -158,20 +166,45 @@
     });
   }
 
-  async function remove(entry: TeamMembership) {
+  async function startRemoval(entry: TeamMembership, trigger: HTMLButtonElement) {
+    if (!canManage || busy || removalDialog?.open) return;
+    void cancelTransfer();
+    actionError = '';
+    message = '';
+    removal = entry;
+    removalTrigger = trigger;
+    const epoch = generation;
+    await tick();
+    if (epoch === generation) removalDialog?.showModal();
+  }
+
+  function finishRemoval() {
+    if (removalDialog?.open) return;
+    removal = undefined;
+    actionError = '';
+    if (removalTrigger?.isConnected) removalTrigger.focus();
+    else if (removalTrigger) membersButton?.focus();
+    removalTrigger = undefined;
+  }
+
+  async function remove(event: SubmitEvent) {
+    event.preventDefault();
+    if (!canManage || busy || !removal || !removalDialog?.open) return;
+    const entry = removal;
     const epoch = generation;
     await mutate(async () => {
       await removeTeamMember(id, entry.id);
-      if (epoch === generation) {
-        members = members.filter(({ id: memberId }) => memberId !== entry.id);
-        removal = undefined;
-      }
+      if (epoch === generation) members = members.filter(({ id: memberId }) => memberId !== entry.id);
       return `Removed ${label(entry)} from the team.`;
     });
+    if (epoch !== generation) return;
+    await tick();
+    if (epoch !== generation || !removalDialog?.open) return;
+    if (actionError) removalCancel?.focus();
+    else removalDialog.close();
   }
 
   async function startTransfer(entry: TeamMembership, trigger: HTMLButtonElement) {
-    removal = undefined;
     confirmation = '';
     transfer = entry.id;
     returnFocus = trigger;
@@ -223,7 +256,7 @@
       <button type="button" aria-pressed={section === 'repositories'} onclick={() => { section = 'repositories'; }}>Repositories</button>
       <button type="button" aria-pressed={section === 'board'} onclick={() => { section = 'board'; }}>Issue board</button>
       <button type="button" aria-pressed={section === 'project-board'} onclick={() => { section = 'project-board'; }}>Project board</button>
-      <button type="button" aria-pressed={section === 'members'} onclick={() => { section = 'members'; }}>Members</button>
+      <button type="button" bind:this={membersButton} aria-pressed={section === 'members'} onclick={() => { section = 'members'; }}>Members</button>
       {#if canManage || hasOwnedTeams}
         <button type="button" aria-pressed={section === 'teams'} onclick={() => { section = 'teams'; }}>Access groups</button>
         <button type="button" aria-pressed={section === 'creation'} onclick={() => { section = 'creation'; }}>Repository creation</button>
@@ -273,7 +306,7 @@
             <p>{roleDescription[role]}</p>
           </form>
         {/if}
-        {#if actionError}<p role="alert">{actionError}</p>{/if}
+        {#if actionError && !removal}<p role="alert">{actionError}</p>{/if}
         {#if message}<p role="status">{message}</p>{/if}
         <ul class="member-list">
           {#each members as entry (entry.id)}
@@ -293,14 +326,9 @@
                   {#if edits[entry.id] && edits[entry.id] !== entry.role}
                     <button type="button" disabled={busy} onclick={() => void change(entry)}>Save role</button>
                   {/if}
-                  {#if removal !== entry.id}
-                    <button type="button" disabled={busy} onclick={() => { void cancelTransfer(); removal = entry.id; }}>Remove {who}</button>
-                  {:else}
-                    <p class="confirm">Remove access granted through this team?</p>
-                    <button type="button" disabled={busy} onclick={() => { removal = undefined; }}>Cancel</button>
-                    <button type="button" class="danger" disabled={busy} onclick={() => void remove(entry)}>Confirm removal</button>
-                  {/if}
-                  {#if entry.username && entry.active !== false && removal !== entry.id}
+                  <button type="button" aria-haspopup="dialog" disabled={busy}
+                    onclick={(event) => void startRemoval(entry, event.currentTarget)}>Remove {who}</button>
+                  {#if entry.username && entry.active !== false}
                     {#if transfer === entry.id}
                       <form class="ownership" aria-label={`Transfer ownership to ${who}`} onsubmit={(event) => transferOwnership(event, entry)}>
                         <p><strong>{who}</strong> will become a team owner. You’ll become a guest. Existing access group grants, direct repository access and repository ownership do not change.</p>
@@ -337,6 +365,24 @@
   </DashboardSubpage>
 {/if}
 
+{#if canManage}
+  <dialog class="settings-dialog settings-controls overlay-glass" use:dismissOnBackdrop bind:this={removalDialog}
+    aria-labelledby={`${dialogId}-remove-title`} aria-describedby={`${dialogId}-remove-description`}
+    closedby={busy ? 'none' : 'closerequest'} oncancel={(event) => { if (busy) event.preventDefault(); }} onclose={finishRemoval}>
+    {#if removal}
+      <form onsubmit={remove}>
+        <h2 id={`${dialogId}-remove-title`}>Remove {label(removal)}?</h2>
+        <p id={`${dialogId}-remove-description`}>This removes access granted through this team.</p>
+        {#if actionError}<p role="alert">{actionError}</p>{/if}
+        <div class="settings-actions">
+          <button type="button" bind:this={removalCancel} disabled={busy} onclick={() => removalDialog?.close()}>Cancel</button>
+          <button type="submit" class="settings-danger" disabled={busy}>{busy ? 'Removing…' : 'Confirm removal'}</button>
+        </div>
+      </form>
+    {/if}
+  </dialog>
+{/if}
+
 <style>
   a { color: var(--color-signal-1); }
   .sections, .fields, .member-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
@@ -357,7 +403,6 @@
   .description { display: block; margin-block-start: var(--space-1); font: var(--type-meta) var(--font-ui); }
   .you, .role { color: var(--color-ink-2); font: var(--type-caption) var(--font-ui); border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-pill); padding: var(--space-1) var(--space-2); }
   .you { margin-inline-start: var(--space-2); }
-  .confirm { margin: 0; }
   .ownership { flex: 1 1 100%; min-width: 0; display: grid; gap: var(--space-2); background: var(--color-surface-2); border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-control); padding: var(--space-3); }
   .ownership label { display: grid; gap: var(--space-1); }
   button, select, input { max-width: 100%; min-width: 0; box-sizing: border-box; color: var(--color-ink-1); background: var(--color-surface-2); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); font: var(--type-body) var(--font-ui); padding: var(--space-2) var(--space-3); }
