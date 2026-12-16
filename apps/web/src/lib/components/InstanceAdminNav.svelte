@@ -8,6 +8,8 @@
   import RailContext from './RailContext.svelte';
   import WorkIcon from '$lib/dashboard/WorkIcon.svelte';
   import { instanceInfo } from '$lib/instance-info.svelte';
+  import { untrack } from 'svelte';
+  import { keepInVerticalScrollView } from './keep-in-scroll-view';
   let { collapsed = $bindable(false) }: { collapsed?: boolean } = $props();
   const groups = [
     {
@@ -91,6 +93,26 @@
       : candidates[0];
   });
 
+  let sectionsRoot = $state<HTMLDivElement>();
+
+  $effect(() => {
+    const group = groups.find(({ links }) => links.some((link) => link === activeLink));
+    if (!group) return;
+    // Reopen the destination's group on navigation, but respect manual
+    // collapse while staying on the same page.
+    untrack(() => {
+      if (openGroups[group.label] === false) openGroups = { ...openGroups, [group.label]: true };
+    });
+  });
+
+  $effect(() => {
+    if (!sectionsRoot || collapsed || !activeLink) return;
+    // Group toggles can move the selected row without resizing the rail.
+    void openGroups;
+    const current = sectionsRoot.querySelector<HTMLAnchorElement>('a[aria-current="page"]');
+    return current ? keepInVerticalScrollView(sectionsRoot, current) : undefined;
+  });
+
   function navigateSettings(event: MouseEvent, section: string | null): void {
     if (page.route.id !== '/admin/settings' || event.button !== 0 ||
       event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
@@ -121,7 +143,7 @@
     <span class="active-page">{activeLink?.label}</span>
     <span class="chevron" aria-hidden="true"></span>
   </button>
-  <div id="admin-sections" class:mobile-open={mobileOpen}>
+  <div id="admin-sections" bind:this={sectionsRoot} class:mobile-open={mobileOpen}>
     {#each groups as { label, links }, index (label)}
       {@const active = links.some(({ route }) => route === page.route.id)}
       {@const expanded = openGroups[label] ?? active}
