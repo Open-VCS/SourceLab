@@ -209,10 +209,17 @@ export async function fetchOptionalReadme(repoId: string, signal?: AbortSignal):
   return payload === undefined ? undefined : readmeResponseSchema.parse(payload);
 }
 
-export const fetchReadme = async (repoId: string, revision?: string): Promise<ReadmeResponse> => {
+export const fetchReadme = async (
+  repoId: string,
+  revision?: string,
+  options: { path?: string; signal?: AbortSignal } = {},
+): Promise<ReadmeResponse> => {
   const params = new URLSearchParams();
   if (revision) params.set('revision', revision);
-  const payload = await requestJson(withQuery(repositoryEndpoint(repoId, 'readme'), params));
+  if (options.path) params.set('path', options.path);
+  const payload = await requestJson(withQuery(repositoryEndpoint(repoId, 'readme'), params), {
+    signal: options.signal, createError: requestErrorWithStatus,
+  });
   return readmeResponseSchema.parse(payload);
 };
 

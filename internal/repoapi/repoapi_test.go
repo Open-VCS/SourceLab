@@ -424,6 +424,14 @@ func TestBrowseAndCommitWithLoreEvents(t *testing.T) {
 				`{"tagName":"complete","data":{"status":0,"error":{"errorCode":0,"message":""}}}`,
 			}, "\n"), nil
 		case strings.Contains(joined, "file write"):
+			content := fileContent
+			switch argValue(args, "--path") {
+			case "README.md":
+			case "sub/nested/readme.md":
+				content = "only the requested folder\n"
+			default:
+				return "", errors.New("file not found")
+			}
 			output := ""
 			for i, arg := range args {
 				if arg == "--output" && i+1 < len(args) {
@@ -433,7 +441,7 @@ func TestBrowseAndCommitWithLoreEvents(t *testing.T) {
 			if output == "" {
 				return "", errors.New("missing output")
 			}
-			if err := os.WriteFile(output, []byte(fileContent), 0o600); err != nil {
+			if err := os.WriteFile(output, []byte(content), 0o600); err != nil {
 				return "", err
 			}
 			return `{"tagName":"complete","data":{"status":0,"error":{"errorCode":0,"message":""}}}`, nil
@@ -483,6 +491,22 @@ func TestBrowseAndCommitWithLoreEvents(t *testing.T) {
 		"/api/v1/repos/"+repoID+"/readme", seed.OwnerID, nil))
 	if readme.Content != fileContent || readme.Path != "README.md" || readme.Revision != history.Entries[0].Revision {
 		t.Fatalf("readme = %+v", readme)
+	}
+
+	pin := strings.Repeat("a", 64)
+	readmeRoute := "/api/v1/repos/" + repoID + "/readme"
+	folder := decode[readmeResponse](t, request(t, mux, http.MethodGet,
+		readmeRoute+"?path=sub%2Fnested&revision="+pin, seed.OwnerID, nil))
+	if folder.Path != "sub/nested/readme.md" || folder.Content != "only the requested folder\n" || folder.Revision != pin {
+		t.Fatalf("folder README = %+v", folder)
+	}
+	missing := request(t, mux, http.MethodGet, readmeRoute+"?path=sub", seed.OwnerID, nil)
+	if missing.Code != http.StatusNotFound {
+		t.Fatalf("folder without its own README = %d, %s", missing.Code, missing.Body)
+	}
+	invalid := request(t, mux, http.MethodGet, readmeRoute+"?path=sub%2F..", seed.OwnerID, nil)
+	if invalid.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("invalid README folder = %d, %s", invalid.Code, invalid.Body)
 	}
 
 	commit := decode[commitResponse](t, request(t, mux, http.MethodPost,

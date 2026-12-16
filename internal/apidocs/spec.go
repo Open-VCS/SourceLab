@@ -4105,14 +4105,19 @@ const openAPISpecJSON = `{
     "/api/v1/repos/{repo_id}/readme": {
       "get": {
         "tags": ["browse"],
-        "summary": "Read the repository README",
+        "summary": "Read the README of a repository or folder",
         "operationId": "getReadme",
         "security": [],
-        "parameters": [ { "$ref": "#/components/parameters/RepoID" } ],
+        "parameters": [
+          { "$ref": "#/components/parameters/RepoID" },
+          { "name": "path", "in": "query", "description": "Repository-relative folder. Omit for the root README.", "schema": { "type": "string" } },
+          { "name": "revision", "in": "query", "description": "Read at this Lore revision.", "schema": { "type": "string" } }
+        ],
         "responses": {
           "200": { "description": "README contents.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ReadmeResponse" } } } },
           "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "404": { "description": "Repository not found or private, or README absent.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "422": { "description": "Invalid folder path or revision.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "503": { "description": "Lore integration unavailable.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
         }
       }

@@ -868,16 +868,25 @@ func (s *Server) getReadme(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	s.syncForBrowse(r.Context(), target.workspace, target.callerID)
-
+	directory := r.URL.Query().Get("path")
+	if directory != "" && (!validRepositoryPath(directory) || strings.ContainsRune(directory, 0)) {
+		fail(w, r, http.StatusUnprocessableEntity, "invalid repository path")
+		return
+	}
 	revision := r.URL.Query().Get("revision")
 	if !validWorkbenchRevision(revision) {
 		fail(w, r, http.StatusUnprocessableEntity, "invalid revision")
 		return
 	}
+	// An exact README already has a revision. The file reader tries the
+	// workspace first and fetches from Lore only if those bytes are absent.
+	if !fullMergeHash(revision, 64) {
+		s.syncForBrowse(r.Context(), target.workspace, target.callerID)
+	}
 	revision = s.resolveRevision(r.Context(), target.workspace, target.callerID, revision)
 	candidates := []string{"README.md", "readme.md", "README.rst", "README.txt", "README"}
-	for _, candidate := range candidates {
+	for _, name := range candidates {
+		candidate := path.Join(directory, name)
 		temp, fileErr := s.fetchFileTemp(r.Context(), target.workspace, target.callerID, candidate, revision)
 		if fileErr != nil {
 			continue
