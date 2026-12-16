@@ -121,3 +121,162 @@ test('keeps failed actions focused and retryable without marking them read prema
   await expect(titleLink).toBeFocused();
   expect(requests()).toBe(2);
 });
+
+const older = {
+  ...item,
+  id: 'issue_opened:00000000-0000-4000-8000-000000000106',
+  title: 'Earlier notification from the rendering team',
+  href: '/jade/renderer-tools/issues/00000000-0000-4000-8000-000000000106',
+  occurred_at: '2026-11-30T00:00:00Z',
+};
+
+const oldest = {
+  ...older,
+  id: 'issue_opened:00000000-0000-4000-8000-000000000107',
+  title: 'Oldest notification',
+  href: '/jade/renderer-tools/issues/00000000-0000-4000-8000-000000000107',
+  occurred_at: '2026-11-29T00:00:00Z',
+};
+
+async function setupPages(page: Page, action: 'refresh' | 'older', response: 'success' | 'error' | 'empty' = 'success') {
+  test.skip(test.info().project.name !== 'preview', 'Exercises the compiled inbox with controlled response timing.');
+  await page.route('**/api/v1/auth/me', (route) => route.fulfill({ json: { user } }));
+  const hold = Promise.withResolvers<void>();
+  const offsets: number[] = [];
+  await page.route(`**${endpoint}?offset=*`, async (route) => {
+    expect(route.request().method()).toBe('GET');
+    const offset = Number(new URL(route.request().url()).searchParams.get('offset'));
+    offsets.push(offset);
+    const waiting = offsets.length === 2 && offset === (action === 'refresh' ? 0 : 25);
+    if (waiting) {
+      await hold.promise;
+      if (response === 'error') {
+        await route.fulfill({ status: 503, json: { error: 'Notifications temporarily unavailable' } });
+        return;
+      }
+    }
+    if (offset === 0) {
+      const items = offsets.length === 1 ? [item, second] : [older, item, second];
+      await route.fulfill({ json: { items, next_offset: 25 } });
+      return;
+    }
+    if (offset === 25) {
+      // Repeat an overlapping row to exercise pagination's de-duplication.
+      await route.fulfill({ json: { items: response === 'empty' ? [second] : [second, older], next_offset: response === 'empty' ? null : 50 } });
+      return;
+    }
+    expect(offset).toBe(50);
+    await route.fulfill({ json: { items: [oldest], next_offset: null } });
+  });
+  await page.goto(inbox);
+  const links = page.getByRole('listitem').getByRole('link');
+  await expect(links).toHaveText([title, secondTitle]);
+  return {
+    links,
+    offsets,
+    release: hold.resolve,
+    refresh: page.getByRole('button', { name: 'Refresh', exact: true }),
+    more: page.getByRole('button', { name: 'Load older notifications' }),
+  };
+}
+
+for (const [width, colorScheme] of [[320, 'dark'], [390, 'light'], [1440, 'dark']] as const) {
+  test(`refresh keeps its keyboard focus and rejects repeat activation at ${width}px in ${colorScheme}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 830 });
+    await page.emulateMedia({ colorScheme });
+    const { links, refresh, more, offsets, release } = await setupPages(page, 'refresh');
+    try {
+      await refresh.press('Enter');
+      await expect.poll(() => offsets).toEqual([0, 0]);
+      await expect(refresh).toBeFocused();
+      await expect(refresh).toHaveAttribute('aria-disabled', 'true');
+      await page.keyboard.press('Enter');
+      await page.keyboard.press('Space');
+      // Both controls share the current read; activating the other one must
+      // not start an overlapping page request.
+      await more.press('Enter');
+      await expect(more).toHaveAttribute('aria-disabled', 'true');
+      await refresh.focus();
+      await expect(links).toHaveText([title, secondTitle]);
+    } finally {
+      release();
+    }
+    await expect(links).toHaveText([older.title, title, secondTitle]);
+    await expect(refresh).toBeEnabled();
+    await expect(refresh).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(links.first()).toBeFocused();
+    expect(offsets).toEqual([0, 0]);
+  });
+
+  test(`older pagination preserves rows and takes focus to newly loaded items at ${width}px in ${colorScheme}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 830 });
+    await page.emulateMedia({ colorScheme });
+    const { links, refresh, more, offsets, release } = await setupPages(page, 'older');
+    try {
+      await more.press('Enter');
+      await expect.poll(() => offsets).toEqual([0, 25]);
+      await expect(more).toBeFocused();
+      await expect(more).toHaveAttribute('aria-disabled', 'true');
+      await page.keyboard.press('Space');
+      await refresh.press('Enter');
+      await expect(refresh).toHaveAttribute('aria-disabled', 'true');
+      await more.focus();
+      await expect(links).toHaveText([title, secondTitle]);
+    } finally {
+      release();
+    }
+    await expect(links).toHaveText([title, secondTitle, older.title]);
+    await expect(links.nth(2)).toBeFocused();
+    await expect(more).toBeEnabled();
+    await more.press('Enter');
+    await expect(links).toHaveText([title, secondTitle, older.title, oldest.title]);
+    await expect(links.nth(3)).toBeFocused();
+    await expect(more).toHaveCount(0);
+    expect(offsets).toEqual([0, 25, 50]);
+  });
+}
+
+test('older page completion does not take focus back after the reader moved', async ({ page }) => {
+  const { links, more, offsets, release } = await setupPages(page, 'older');
+  const secondTitleLink = links.nth(1);
+  try {
+    await more.press('Enter');
+    await expect.poll(() => offsets).toEqual([0, 25]);
+    await secondTitleLink.focus();
+  } finally {
+    release();
+  }
+  await expect(links).toHaveText([title, secondTitle, older.title]);
+  await expect(secondTitleLink).toBeFocused();
+});
+
+test('failed pagination leaves rows and focus intact and allows a keyboard retry', async ({ page }) => {
+  const { links, more, offsets, release } = await setupPages(page, 'older', 'error');
+  try {
+    await more.press('Enter');
+    await expect.poll(() => offsets).toEqual([0, 25]);
+  } finally {
+    release();
+  }
+  await expect(page.getByRole('status')).toHaveText('Unable to load notifications.');
+  await expect(links).toHaveText([title, secondTitle]);
+  await expect(more).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(links).toHaveText([title, secondTitle, older.title]);
+  await expect(links.nth(2)).toBeFocused();
+  expect(offsets).toEqual([0, 25, 25]);
+});
+
+test('terminal older page with no unique rows retains the reader at the last item', async ({ page }) => {
+  const { links, more, offsets, release } = await setupPages(page, 'older', 'empty');
+  try {
+    await more.press('Enter');
+    await expect.poll(() => offsets).toEqual([0, 25]);
+  } finally {
+    release();
+  }
+  await expect(more).toHaveCount(0);
+  await expect(links).toHaveText([title, secondTitle]);
+  await expect(links.last()).toBeFocused();
+});
