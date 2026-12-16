@@ -11,6 +11,7 @@ const rowSchema = z.object({
   visibility: z.string(),
   state: z.string(),
   archived: z.boolean(),
+  issues_enabled: z.boolean().optional(),
 });
 const pageSchema = z.object({ items: z.array(rowSchema), next_after: z.string().nullable() });
 
@@ -29,5 +30,14 @@ export async function repositoryInventory(filters: InventoryFilters, after?: str
 export async function setInventoryRepositoryArchived(id: string, archived: boolean) {
   await requestJson(`/api/v1/admin/repositories/${encodeURIComponent(id)}/archived`, {
     method: 'PUT', headers: mutationHeaders(), cache: 'no-store', createError: requestErrorWithStatus, body: JSON.stringify({ archived }),
+  });
+}
+
+export async function moderateInventoryIssue(repoID: string, issueID: string, action: 'close' | 'delete') {
+  const path = `/api/v1/admin/repositories/${encodeURIComponent(repoID)}/issues/${encodeURIComponent(issueID)}`;
+  await requestJson(action === 'close' ? `${path}/close` : path, {
+    method: action === 'close' ? 'POST' : 'DELETE',
+    headers: mutationHeaders(), cache: 'no-store', createError: requestErrorWithStatus,
+    fallbackMessage: 'Could not change the issue. Check the UUID and repository, then try again.',
   });
 }
