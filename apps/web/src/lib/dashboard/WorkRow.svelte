@@ -2,8 +2,9 @@
   import type { Snippet } from 'svelte';
   import { formatDateTime, formatRelativeTime } from '$lib/format-date';
   import WorkIcon from './WorkIcon.svelte';
+  import '$lib/components/stretched-row-link.css';
 
-  let { kind, href, title, context, actor, occurredAt, state, timeline = false, action }: {
+  let { kind, href, title, context, actor, occurredAt, state, timeline = false, action, fullRowLink = false }: {
     kind: string;
     href: string;
     title: string;
@@ -13,23 +14,24 @@
     state?: string;
     timeline?: boolean;
     action?: Snippet;
+    fullRowLink?: boolean;
   } = $props();
 </script>
 
-<div class={timeline ? "work-row timeline" : "work-row"}>
+<div class={timeline ? "work-row timeline" : "work-row"} class:stretched-row={fullRowLink}>
   <span class="icon-shell" class:actor-avatar={Boolean(actor)} aria-hidden="true">
     {#if actor}{actor.slice(0, 2).toUpperCase()}{:else}<WorkIcon {kind} />{/if}
   </span>
   <div class="work-copy">
     {#if actor}<p class="actor">{actor}</p>{/if}
-    <a {href}>{title}</a>
+    <a {href} class:stretched-row__link={fullRowLink}>{title}</a>
     {#if context}
       <p>{#if typeof context === 'string'}{context}{:else}{@render context()}{/if}</p>
     {/if}
   </div>
   {#if state}<span class="state" class:open={state === 'open'}>{state}</span>{/if}
   {#if occurredAt}<time datetime={occurredAt} title={formatDateTime(occurredAt)}>{formatRelativeTime(occurredAt)}</time>{/if}
-  {#if action}<div class="action">{@render action()}</div>{/if}
+  {#if action}<div class="action" class:stretched-row__action={fullRowLink}>{@render action()}</div>{/if}
 </div>
 
 <style>

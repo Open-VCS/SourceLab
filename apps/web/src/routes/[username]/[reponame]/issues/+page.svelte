@@ -1,5 +1,6 @@
 <script lang="ts">
 import IssuePageStatus from './IssuePageStatus.svelte';
+import '$lib/components/stretched-row-link.css';
 import { page } from '$app/state';
 
 import {
@@ -493,14 +494,14 @@ const clearAssignee = (): void => {
         {:else}
           <ul class="issue-rows">
             {#each issues as issue (issue.id)}
-              <li class="issue-row">
+              <li class="issue-row stretched-row">
                 <span
                   class="state-badge state-badge--{issue.state}"
                 >
                   <span class="visually-hidden">State: </span>{issue.state}
                 </span>
                 <div class="issue-row__body">
-                  <a class="issue-row__title" href={issueHref(issue)}>
+                  <a class="issue-row__title stretched-row__link" href={issueHref(issue)}>
                     {issue.title}
                   </a>
                   <p class="issue-row__meta">
@@ -527,13 +528,9 @@ const clearAssignee = (): void => {
                     </span>
                   {/if}
                 </div>
-                <a
-                  class="issue-row__link"
-                  href={issueHref(issue)}
-                  aria-label={`Open issue ${issue.title}`}
-                >
+                <span class="issue-row__arrow" aria-hidden="true">
                   <Icon name="arrow-right" />
-                </a>
+                </span>
               </li>
             {/each}
           </ul>
@@ -560,7 +557,7 @@ const clearAssignee = (): void => {
   .button { display: inline-flex; align-items: center; gap: var(--space-2); justify-content: center; min-height: 38px; padding: var(--space-2) var(--space-4); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-2); background: var(--color-surface-1); font: 500 var(--type-body) var(--font-ui); text-decoration: none; cursor: pointer; }
   .button--small { min-height: 30px; padding: var(--space-1) var(--space-3); font-size: var(--type-caption); }
   .button:disabled { color: var(--color-ink-disabled); cursor: not-allowed; }
-  .button:focus-visible, .filter:focus-visible, .issue-row__title:focus-visible, .issue-row__link:focus-visible, .label-chip--button:focus-visible, .chip-remove:focus-visible { outline: 2px solid var(--color-signal-1); outline-offset: 2px; }
+  .button:focus-visible, .filter:focus-visible, .label-chip--button:focus-visible, .chip-remove:focus-visible { outline: 2px solid var(--color-signal-1); outline-offset: 2px; }
   .issue-list__header { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); flex-wrap: wrap; }
   .issue-filters { display: inline-flex; gap: var(--space-1); padding: var(--space-1); border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-pill); background: var(--color-surface-1); }
   .filter { min-height: 30px; padding: var(--space-1) var(--space-3); border: none; border-radius: var(--radius-pill); color: var(--color-ink-2); background: transparent; font: 500 var(--type-caption) var(--font-ui); cursor: pointer; }
@@ -599,8 +596,8 @@ const clearAssignee = (): void => {
   .issue-row__title:hover { color: var(--color-signal-1); }
   .issue-row__meta { margin: var(--space-1) 0 0; color: var(--color-ink-3); font: var(--type-caption) var(--font-ui); }
   .issue-row__labels { display: flex; gap: var(--space-1); flex-wrap: wrap; margin-top: var(--space-2); }
-  .issue-row__link { display: inline-flex; color: var(--color-ink-3); text-decoration: none; }
-  .issue-row__link:hover { color: var(--color-signal-1); }
+  .issue-row__arrow { display: inline-flex; color: var(--color-ink-3); }
+  .issue-row:hover .issue-row__arrow { color: var(--color-signal-1); }
   .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-  @media (max-width: 640px) { .issue-row { grid-template-columns: auto minmax(0, 1fr); } .issue-row__link { display: none; } .issue-toolbar, .issue-search { flex-direction: column; align-items: stretch; } }
+  @media (max-width: 640px) { .issue-row { grid-template-columns: auto minmax(0, 1fr); } .issue-row__arrow { display: none; } .issue-toolbar, .issue-search { flex-direction: column; align-items: stretch; } }
 </style>

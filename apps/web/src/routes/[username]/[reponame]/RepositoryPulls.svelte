@@ -81,7 +81,7 @@ function loadNext(): void {
     <ul>
       {#each results as pull (pull.id)}
         <li>
-          <WorkRow kind="pull" href={`${repositoryHref}/pulls/${encodeURIComponent(pull.id)}`} title={pull.title}
+          <WorkRow kind="pull" fullRowLink href={`${repositoryHref}/pulls/${encodeURIComponent(pull.id)}`} title={pull.title}
             state={pull.draft && pull.state === 'open' ? 'Draft' : pull.state}>
             {#snippet context()}<code>{pull.source_branch}</code> → <code>{pull.target_branch}</code>{/snippet}
           </WorkRow>
