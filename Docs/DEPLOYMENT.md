@@ -768,6 +768,9 @@ This is an application write lock, not a read-only filesystem or database.
 Sign-in and approvals, session state, local read caches, administrative
 configuration, and existing backup schedules still operate. The restart
 replaces the managed Lore server and closes its previous native connections.
-A separate OCI registry may still accept a previously issued push token
-until its existing two-minute expiry; new tokens are pull-only in read-only
-mode. Do not expose a demo's storage or database to the public.
+A separate OCI registry may still accept a previously issued push token.
+SourceLab sets a two-minute token lifetime, but a registry can allow clock
+skew past the token's stated expiry. New tokens are pull-only in read-only
+mode. For maintenance that requires a consistent registry snapshot, stop all
+registry writers independently; the SourceLab write lock is not a registry
+write lock. Do not expose a demo's storage or database to the public.
