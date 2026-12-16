@@ -113,6 +113,8 @@
     const id = repoId;
     const branch = selected;
     const controller = new AbortController();
+    // The previous preview panel is discarded while the next pin is verified.
+    preview = undefined;
     pin = undefined;
     pinError = '';
     pinLoading = Boolean(branch);
