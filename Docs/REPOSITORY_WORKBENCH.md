@@ -27,3 +27,23 @@ use the unmodified official Lore tooling.
 ## Browser verification
 
 Browser verification covered the branch picker, nested file search, Markdown README, and the repository layout at mobile, desktop, and ultrawide sizes in both themes.
+
+### Close or delete a pull request
+
+Instance administrators, Team owners, repository owners and the author can
+close a pull request they can already access. Other repository writers retain
+their existing close permissions. Closing preserves the discussion and lets an
+authorized user reopen the request. These permissions do not grant anyone new
+access to a private repository.
+
+To remove a request and its discussion from normal views, select **Delete
+pull request** and confirm. That action is limited to the four roles above;
+a generic writer cannot delete someone else's request. An ordinary closed or
+merged request can also be deleted. Deleting does not modify Lore branches,
+revisions or completed merges. SourceLab retains the request's audit record
+and history internally.
+
+Deletion is unavailable in an archived repository or read-only instance,
+for mirror-managed reviews retained by synchronization, or while a merge or review suggestion has an unsettled native outcome. Cancel
+a queued merge or reconcile the native outcome before trying again. Close a mirror review rather than deleting
+it if you want to reject the proposed resolution.

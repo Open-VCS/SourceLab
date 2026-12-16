@@ -29,7 +29,7 @@ var repositoryVisibility = ` WHERE r.provisioning_state = 'active' AND (r.visibi
 
 var (
 	issueScope = " FROM issues work " + repositoryJoins + repositoryVisibility + " AND r.issues_enabled = TRUE"
-	pullScope  = " FROM pull_requests work " + repositoryJoins + repositoryVisibility + " AND r.pulls_enabled = TRUE"
+	pullScope  = " FROM pull_requests work " + repositoryJoins + repositoryVisibility + " AND r.pulls_enabled = TRUE AND work.state <> 'deleted'"
 	assignee   = "EXISTS (SELECT 1 FROM issue_assignees a WHERE a.issue_id = work.id AND a.user_id = ?)"
 )
 
@@ -73,6 +73,8 @@ type pullDetail struct {
 	CanChangeState        bool                `json:"can_change_state"`
 	CanMerge              bool                `json:"can_merge"`
 	CanDeleteSourceBranch bool                `json:"can_delete_source_branch"`
+	CanDelete             bool                `json:"can_delete"`
+	DeleteBlockedReason   string              `json:"delete_blocked_reason,omitempty"`
 	MergedRevision        string              `json:"merged_revision,omitempty"`
 	Assignees             []person            `json:"assignees"`
 	Reviewers             []requestedReviewer `json:"reviewers"`
@@ -97,6 +99,7 @@ func RegisterManagedWithConfiguration(mux *http.ServeMux, db *sql.DB, userID fun
 	}
 	mux.HandleFunc("GET /api/v1/user/work/items", h.items)
 	mux.HandleFunc("GET /api/v1/user/work/pulls/{id}", h.pull)
+	mux.HandleFunc("DELETE /api/v1/user/work/pulls/{id}", h.deletePull)
 	mux.HandleFunc("GET /api/v1/user/work/pulls/{id}/comparison-versions", h.comparisonVersions)
 	mux.HandleFunc("PATCH /api/v1/user/work/pulls/{id}/state", h.changePullState)
 	mux.HandleFunc("PATCH /api/v1/user/work/pulls/{id}/draft", h.changePullDraft)
@@ -277,7 +280,7 @@ func (h handler) counts(r *http.Request, id string) (map[string]int, error) {
 		LEFT JOIN pull_request_people a ON a.pull_request_id = work.id AND a.kind = 'assignee' AND a.user_id = ?
 		LEFT JOIN pull_request_people pp ON pp.pull_request_id = work.id AND pp.kind = 'reviewer' AND pp.user_id = ?
 		AND ` + pendingReviewCheck + `
-	` + repositoryVisibility + " AND r.pulls_enabled = TRUE"
+	` + repositoryVisibility + " AND r.pulls_enabled = TRUE AND work.state <> 'deleted'"
 	var allIssues, assigned, allPulls, created, assignedPull, review, attention int
 	err := h.db.QueryRowContext(r.Context(), `
 		SELECT i.total, i.assigned, p.total, p.created, p.assigned, p.review_requested, p.attention
@@ -297,7 +300,7 @@ func (h handler) pull(w http.ResponseWriter, r *http.Request) {
 	}
 	pullID := r.PathValue("id")
 	var result pullDetail
-	var owner, slug string
+	var owner, slug, deleteBlock string
 	err := h.db.QueryRowContext(r.Context(), `
 		SELECT work.id, work.title, work.state, work.updated_at, owner.username, r.slug,
 			work.description, work.source_branch, work.target_branch, r.id,
@@ -309,11 +312,12 @@ func (h handler) pull(w http.ResponseWriter, r *http.Request) {
 			COALESCE(work.merged_revision,''), work.draft,
 			(`+draftTransitionScope+` AND (`+pullStateGrant+`)),
 			COALESCE(work.source_branch_id,''),
-			(r.archived = FALSE AND r.provisioning_state = 'active' AND `+repositoryacl.Canonical.SQL(repositoryacl.AdministerRepository, "r", "u.id")+`)
+			(r.archived = FALSE AND r.provisioning_state = 'active' AND `+repositoryacl.Canonical.SQL(repositoryacl.AdministerRepository, "r", "u.id")+`),
+			`+pullDeleteGrant("work")+`, `+pullDeleteBlock("work")+`
 	`+pullViewerScope+" AND work.id = ?", id, id, id, id, pullID).Scan(
 		&result.ID, &result.Title, &result.State, &result.OccurredAt, &owner, &slug,
 		&result.Description, &result.SourceBranch, &result.TargetBranch, &result.RepositoryID, &result.BaseRevision, &result.HeadRevision, &result.CanChangeState, &result.CanMerge, &result.MergedRevision, &result.Draft, &result.CanChangeDraft,
-		&result.SourceBranchID, &result.CanDeleteSourceBranch,
+		&result.SourceBranchID, &result.CanDeleteSourceBranch, &result.CanDelete, &deleteBlock,
 	)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
@@ -324,6 +328,10 @@ func (h handler) pull(w http.ResponseWriter, r *http.Request) {
 		result.RepositoryHref = result.setLink("pull", owner, slug)
 		result.CanMerge = result.CanMerge && h.managedMerge
 		result.CanDeleteSourceBranch = result.CanDeleteSourceBranch && h.managedMerge
+		if result.CanDelete {
+			result.DeleteBlockedReason = pullDeleteBlockMessage(deleteBlock)
+			result.CanDelete = deleteBlock == ""
+		}
 		if result.State == "open" {
 			result.CanManagePeople, err = h.canManagePeople(r.Context(), h.db, result.RepositoryID, id)
 		}

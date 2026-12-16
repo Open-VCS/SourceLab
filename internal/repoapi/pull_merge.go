@@ -115,7 +115,7 @@ func (s *Server) readMergePull(ctx context.Context, repoID, id string) (mergePul
 		COALESCE(source_branch_id,'') AS source_branch_id, COALESCE(target_branch_id,'') AS target_branch_id,
 		COALESCE(base_revision,'') AS base_revision, COALESCE(head_revision,'') AS head_revision,
 		COALESCE(merge_revision,'') AS merge_revision, COALESCE(merged_revision,'') AS merged_revision
-		FROM pull_requests WHERE id = ? AND repository_id = ?`, id, repoID).Scan(&pull)
+		FROM pull_requests WHERE id = ? AND repository_id = ? AND state <> 'deleted'`, id, repoID).Scan(&pull)
 	return pull, res.RowsAffected != 0, res.Error
 }
 
