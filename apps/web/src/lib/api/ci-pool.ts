@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { mutationHeaders } from './csrf';
-import { requestJson, requestResponse } from './request';
+import { requestErrorWithStatus, requestJson, requestResponse } from './request';
 import { repositoryEndpoint } from './repository-endpoint';
 import { runnerExecutor, runnerTagsSchema, type RunnerExecutor } from './shared-ci';
 
@@ -155,7 +155,7 @@ export type PipelineApprovalContext = z.infer<typeof approvalContextSchema>;
 
 export async function fetchPipelineJobDetails(repo: string, runId: string, signal?: AbortSignal) {
   const result = z.object({ id: z.uuid(), jobs: z.array(dagJob).min(1).max(16), approval_context: approvalContextSchema.optional() })
-    .parse(await requestJson(`${pipelines(repo)}/${encodeURIComponent(runId)}/jobs`, { cache: 'no-store', signal }));
+    .parse(await requestJson(`${pipelines(repo)}/${encodeURIComponent(runId)}/jobs`, { cache: 'no-store', signal, createError: requestErrorWithStatus }));
   if (result.id !== runId) throw new Error('Job status did not match this pipeline.');
   return result;
 }
