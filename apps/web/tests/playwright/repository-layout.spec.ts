@@ -224,3 +224,43 @@ test('deep-linked settings stay in view inside the repository sidebar without sc
   await page.setViewportSize({ width: 1440, height: 844 });
   await expect(labels).toBeInViewport({ ratio: 1 });
 });
+
+test('repository menu opening at the mobile breakpoint survives the native media change', async ({ page }) => {
+  await mockRepositoryLayout(page);
+  await page.setViewportSize({ width: 844, height: 550 });
+  await page.goto(`${repositoryPath}/issues`);
+
+  const nav = page.getByRole('navigation', { name: 'Repository navigation', includeHidden: true });
+  const menu = page.getByRole('button', { name: /^Repository menu/, includeHidden: true });
+  await expect(nav.getByRole('link', { name: 'Issues', exact: true })).toHaveAttribute('aria-current', 'page');
+
+  // Activate the real disclosure during the browser's resize event. CSS
+  // already shows it, but the media-query change listener has not run yet.
+  const events = await page.evaluateHandle(() => {
+    const sequence: string[] = [];
+    const viewport = window.matchMedia('(max-width: 840px)');
+    viewport.addEventListener('change', () => sequence.push('media change'), { once: true });
+    window.addEventListener('resize', () => {
+      document.querySelector<HTMLButtonElement>('.mobile-navigation-toggle')?.click();
+      sequence.push('activate');
+    }, { once: true });
+    return sequence;
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect.poll(() => events.jsonValue()).toEqual(['activate', 'media change']);
+  await expect(menu).toHaveAttribute('aria-expanded', 'true');
+  await expect(nav).toBeVisible();
+
+  await page.setViewportSize({ width: 844, height: 550 });
+  await expect(menu).toBeHidden();
+  await expect(menu).toHaveAttribute('aria-expanded', 'false');
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(menu).toBeVisible();
+  await expect(nav).toBeHidden();
+  await menu.press('Enter');
+  await expect(nav).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeFocused();
+  await expect(nav).toBeHidden();
+});
