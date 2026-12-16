@@ -19,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Open-VCS/SourceLab/internal/internaltls"
 	"github.com/Open-VCS/SourceLab/internal/store"
 )
 
@@ -73,6 +74,18 @@ func startMirrorInstanceWithAuthAndWeb(t *testing.T, binary, server string, http
 	if len(extra) > 0 {
 		d.webURL, extraTOML, transport = extra[0](root, localURL)
 	}
+	var systemCASetting string
+	if runtime.GOOS == "windows" && httpsAuth {
+		// The Docker system bundle path is unavailable on Windows. Supply a
+		// disposable trust anchor; SourceLab still appends its own auth CA.
+		_, caPEM, err := internaltls.Prepare(filepath.Join(root, "system-ca-fixture"), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		caPath := filepath.Join(root, "system-ca.pem")
+		mirrorWrite(t, caPath, caPEM)
+		systemCASetting = fmt.Sprintf("system_ca_file = %q\n", caPath)
+	}
 	seedOrgProject(t, d.dbPath, mirrorTeamNamespaceID, mirrorProjectID)
 	configPath := filepath.Join(root, "sourcelab.toml")
 	// Pin the file, not only the directory: TestMain supplies a per-process
@@ -96,10 +109,10 @@ health_port = %d
 [security]
 signing_key_directory = %q
 signing_key_file = %q
-[database_backups]
+%s[database_backups]
 enabled = false
 `, listener.Addr().String(), d.webURL, web, "sqlite://"+d.dbPath, d.workspaces,
-		binary, server, filepath.Join(root, "lore"), d.loreURL, port, health, root, filepath.Join(root, "lore-signing-key.pem"))
+		binary, server, filepath.Join(root, "lore"), d.loreURL, port, health, root, filepath.Join(root, "lore-signing-key.pem"), systemCASetting)
 	d.authURL = d.webURL
 	if httpsAuth {
 		authPort := freePort(t)
