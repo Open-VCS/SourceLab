@@ -228,3 +228,47 @@ func TestRegistryExchangeUsesCurrentRepositoryGrants(t *testing.T) {
 		}
 	}
 }
+
+// Verify the persisted credential life cycle at the real exchange handler.
+// This does not exercise the lifetime of an already issued bearer at Distribution.
+func TestRegistryExchangeRejectsExpiredAndRevokedCredentials(t *testing.T) {
+	key, cert := signingIdentity(t)
+	db, _ := registryIdentityFixture(t)
+	issuer, err := ociregistry.NewIssuer(db, registryOrigin, cert, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler := issuer.Exchange(ociregistry.VerifyCredentialFromStore(db))
+	scope := "repository:" + imageA + ":pull"
+	now := time.Now()
+	create := func(name string, at time.Time) ociregistry.IssuedCredential {
+		t.Helper()
+		credential, err := ociregistry.CreateCredential(t.Context(), db, repositoryA, "alice",
+			ociregistry.NewCredential{Name: name, Days: 1}, at)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return credential
+	}
+	live := create("live fixture", now)
+	expired := create("expired fixture", now.Add(-48*time.Hour))
+
+	assertDenied := func(credential ociregistry.IssuedCredential) {
+		t.Helper()
+		got := requestToken(t, handler, credential.ID, credential.Secret, scope)
+		if got.Code != http.StatusUnauthorized || got.Header().Get("Cache-Control") != "no-store" ||
+			got.Header().Get("WWW-Authenticate") == "" {
+			t.Fatalf("invalid credential was not denied by the exchange: %d", got.Code)
+		}
+		var body map[string]string
+		if json.Unmarshal(got.Body.Bytes(), &body) != nil || len(body) != 1 || body["error"] != "invalid_credentials" {
+			t.Fatal("denial contained more than the expected error")
+		}
+	}
+	assertDenied(expired)
+	exchangedWithSecret(t, handler, live.ID, live.Secret, scope)
+	if revoked, err := ociregistry.RevokeCredential(t.Context(), db, repositoryA, live.ID, time.Now()); err != nil || !revoked {
+		t.Fatalf("could not revoke the active fixture: %v", err)
+	}
+	assertDenied(live)
+}
