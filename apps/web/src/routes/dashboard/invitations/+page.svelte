@@ -19,7 +19,9 @@
 
   let owned = $state<Team[]>([]);
   let inbox = $state<TeamInvitation[]>([]);
-  let outbox = $state<TeamInvitation[]>([]);
+  let outbox = $state<TeamInvitation[]>();
+  let outgoingError = $state('');
+  let sentHeading = $state<HTMLHeadingElement>();
   let teams = $state<AccessGroup[]>([]);
   let selected = $state('');
   let teamId = $state('');
@@ -58,11 +60,20 @@
   }
 
   async function refreshOutgoing(id: string, current: () => boolean) {
+    selected = id;
+    teams = [];
+    teamId = '';
+    outbox = undefined;
+    outgoingError = '';
     if (!id) return;
-    const [invites, index] = await Promise.all([fetchInvitations(id), fetchAccessGroups(id)]);
-    if (!current()) return;
-    outbox = invites;
-    teams = index.access_groups;
+    try {
+      const [invites, index] = await Promise.all([fetchInvitations(id), fetchAccessGroups(id)]);
+      if (!current()) return;
+      outbox = invites;
+      teams = index.access_groups;
+    } catch (cause) {
+      if (current()) outgoingError = cause instanceof Error ? cause.message : 'Could not load sent invitations and access groups.';
+    }
   }
 
   async function load(preferred: string) {
@@ -71,12 +82,9 @@
       if (!current()) return;
       inbox = received;
       owned = ownedTeams;
-      selected = preferred ? ownedTeams.find((team) => team.id === preferred)?.id ?? '' : ownedTeams[0]?.id ?? '';
+      const id = preferred ? ownedTeams.find((team) => team.id === preferred)?.id ?? '' : ownedTeams[0]?.id ?? '';
       ready = true;
-      teams = [];
-      outbox = [];
-      teamId = '';
-      await refreshOutgoing(selected, current);
+      await refreshOutgoing(id, current);
     });
   }
 
@@ -90,14 +98,13 @@
     return () => { generation++; };
   });
 
-  async function selectTeam(id: string) {
-    await run(async (current) => {
-      selected = id;
-      teams = [];
-      outbox = [];
-      teamId = '';
-      await refreshOutgoing(id, current);
-    });
+  function selectTeam(id: string) {
+    return run((current) => refreshOutgoing(id, current));
+  }
+
+  function retryOutgoing() {
+    sentHeading?.focus();
+    void selectTeam(selected);
   }
 
   async function send(event: SubmitEvent) {
@@ -105,13 +112,12 @@
     const selectedTeam = selected;
     const recipient = username.trim();
     const team = teams.find(({ id }) => id === teamId);
-    if (!selectedTeam || !recipient || (teamId && !team)) return;
+    if (!selectedTeam || !outbox || !recipient || (teamId && !team)) return;
     await run(async (current) => {
       await sendTeamInvitation(selectedTeam, recipient, role, team);
       if (!current()) return;
       username = '';
       role = 'guest';
-      teamId = '';
       notice = `Sent an in-app invitation to ${recipient}.`;
       await refreshOutgoing(selectedTeam, current);
     });
@@ -131,7 +137,7 @@
     await run(async (current) => {
       await revokeTeamInvitation(invite.team_id, invite.id);
       if (!current()) return;
-      outbox = outbox.filter(({ id }) => id !== invite.id);
+      outbox = outbox?.filter(({ id }) => id !== invite.id);
       notice = `Revoked the invitation for ${invite.recipient}.`;
     });
   }
@@ -192,16 +198,23 @@
           </select>
         </label>
         <label>Access group (optional)
-          <select bind:value={teamId} disabled={busy}>
-            <option value="">No access group</option>
+          <select bind:value={teamId} disabled={busy || !outbox}>
+            <option value="">{outbox ? 'No access group' : 'Access groups unavailable'}</option>
             {#each teams as team (team.id)}<option value={team.id}>{team.name}</option>{/each}
           </select>
         </label>
         <p>The recipient must accept before the expiry shown on the invitation. Existing members keep their roles and can be invited to an access group.</p>
-        <button type="submit" class="primary" disabled={busy || !username.trim() || !selected}>Send invitation</button>
+        <button type="submit" class="primary" disabled={busy || !username.trim() || !outbox}>Send invitation</button>
       </form>
-      <h3>Sent invitations</h3>
-      {#if !outbox.length}<p>No pending invitations for this team.</p>
+      <h3 bind:this={sentHeading} tabindex="-1">Sent invitations</h3>
+      {#if !selected}<p>Select a team to view sent invitations.</p>
+      {:else if outgoingError}
+        <p role="alert">{outgoingError}</p>
+        <div class="actions">
+          <button type="button" disabled={busy} onclick={retryOutgoing}>Retry sent invitations</button>
+        </div>
+      {:else if !outbox}<p role="status">Loading sent invitations and access groups…</p>
+      {:else if !outbox.length}<p>No pending invitations for this team.</p>
       {:else}
         <ul aria-label="Sent invitations">
           {#each outbox as invite (invite.id)}
