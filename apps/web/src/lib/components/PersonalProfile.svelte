@@ -3,6 +3,7 @@
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
+  import { tick } from 'svelte';
   import { fetchPersonalProfile, savePersonalProfile, type PersonalProfile, type ProfileContent } from '$lib/api/personal-profile';
   import { authState, initialiseAuth } from '$lib/auth.svelte';
   import MarkdownView from '$lib/components/MarkdownView.svelte';
@@ -13,6 +14,9 @@
 
   initialiseAuth();
 
+  const editorId = $props.id();
+  const editorHeadingId = `${editorId}-heading`;
+
   let profile = $state<PersonalProfile | null>(null);
   let loading = $state(true);
   let error = $state(false);
@@ -22,6 +26,7 @@
   let outcome = $state('');
   let saveError = $state('');
   let editorToggle = $state<HTMLButtonElement>();
+  let editorHeading = $state<HTMLHeadingElement>();
 
   const memberSince = $derived(formatMemberSince(profile?.joined));
 
@@ -32,10 +37,12 @@
     return new Intl.DateTimeFormat(undefined, { dateStyle: 'long', timeZone: 'UTC' }).format(date);
   }
 
-  function startEditing(value: PersonalProfile) {
+  async function startEditing(value: PersonalProfile) {
     const { display_name, bio, readme, published } = value;
     edit = { display_name, bio, readme, published };
     outcome = '';
+    await tick();
+    editorHeading?.focus();
   }
 
   function closeEditor() {
@@ -135,7 +142,9 @@
             {#if profile.published}
               <a href={resolve('/users/[username]/profile', { username: profile.username })}>View public profile</a>
             {/if}
-            <button type="button" class="button" bind:this={editorToggle} aria-expanded={Boolean(edit)} onclick={() => { if (profile && !edit) startEditing(profile); else if (!saving) closeEditor(); }}>Edit profile</button>
+            <button type="button" class="button" bind:this={editorToggle} aria-expanded={Boolean(edit)}
+              aria-controls={edit ? editorId : undefined}
+              onclick={() => { if (profile && !edit) void startEditing(profile); else if (!saving) closeEditor(); }}>Edit profile</button>
             <a class="settings" href={resolve('/@me/preferences')}>Account settings</a>
             {#if outcome}<span role="status">{outcome}</span>{/if}
           </div>
@@ -148,8 +157,8 @@
 
       <div class="overview">
         {#if edit}
-          <form class="editor panel" onsubmit={save}>
-            <h2>Edit profile</h2>
+          <form id={editorId} class="editor panel" aria-labelledby={editorHeadingId} onsubmit={save}>
+            <h2 id={editorHeadingId} bind:this={editorHeading} tabindex="-1">Edit profile</h2>
             <label>Display name <input maxlength="80" bind:value={edit.display_name} /></label>
             <label>Bio <textarea rows="3" maxlength="320" bind:value={edit.bio}></textarea></label>
             <label>Profile README (Markdown) <textarea rows="8" maxlength="16384" bind:value={edit.readme}></textarea></label>
