@@ -20,10 +20,10 @@ let error = $state(false);
 
 const statuses = [
   { state: 'open', label: 'Open' },
-  { state: 'merged', label: 'Merged' },
   { state: 'closed', label: 'Closed' },
 ] as const;
-const status = $derived(statuses.find(({ state }) => state === page.url.searchParams.get('state')) ?? statuses[0]);
+const requestedState = $derived(page.url.searchParams.get('state'));
+const status = $derived(requestedState === 'closed' || requestedState === 'merged' ? statuses[1] : statuses[0]);
 let scope: AbortController | undefined;
 
 $effect(() => {

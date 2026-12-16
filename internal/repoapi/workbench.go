@@ -220,8 +220,10 @@ func (s *Server) listWorkbenchPulls(w http.ResponseWriter, r *http.Request) {
 		Where("repository_id = ?", repo.ID)
 	switch state := r.URL.Query().Get("state"); state {
 	case "":
-	case "open", "merged", "closed":
+	case "open", "merged":
 		query = query.Where("state = ?", state)
+	case "closed":
+		query = query.Where("state IN ?", []string{"closed", "merged"})
 	default:
 		fail(w, r, http.StatusBadRequest, "invalid pull request state")
 		return
