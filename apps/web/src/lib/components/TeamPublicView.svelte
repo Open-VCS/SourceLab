@@ -138,9 +138,9 @@
   .pagination p { overflow-wrap: anywhere; margin: 0; text-align: center; color: var(--color-status-error); }
   button { min-height: 40px; padding: var(--space-2) var(--space-4); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); background: var(--color-surface-3); color: var(--color-ink-1); font: 600 var(--type-body) var(--font-ui); }
   button:not([aria-disabled='true']) { cursor: pointer; }
-  button:not([aria-disabled='true']):hover { border-color: var(--color-signal-1); }
   button[aria-disabled='true'] { cursor: wait; opacity: .65; }
   a:focus-visible, button:focus-visible { outline: 2px solid var(--color-signal-1); outline-offset: 3px; }
+  button:not([aria-disabled='true']):hover { border-color: var(--color-signal-1); }
 
   @media (max-width: 420px) {
     .repository { gap: var(--space-2); }
