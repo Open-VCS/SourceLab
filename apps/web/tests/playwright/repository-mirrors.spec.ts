@@ -155,6 +155,13 @@ for (const [width, colorScheme] of [[390, 'dark'], [1440, 'light']] as const) {
     await page.getByRole('button', { name: 'Cancel', exact: true }).click();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
 
+    if (mirrored) mirrored = { ...mirrored, status: 'review_closed' };
+    await page.getByRole('button', { name: 'Refresh status' }).click();
+    await expect(page.getByText('Paused: sync review closed')).toBeVisible();
+    await expect(page.getByText('The sync review was closed without merging.', { exact: false })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Review sync pull request' })).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'Open closed sync review' })).toHaveAttribute('href', `/dashboard/pulls/${reviewId}`);
+
     if (mirrored) mirrored = { ...mirrored, status: 'reviewed_peer_moved' };
     await page.getByRole('button', { name: 'Refresh status' }).click();
     await expect(page.getByText('A branch changed after the merge.', { exact: false })).toBeVisible();

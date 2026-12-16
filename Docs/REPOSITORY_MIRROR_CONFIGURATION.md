@@ -98,7 +98,11 @@ after cutover, wait for the mirror's **Synced** status before editing the same
 Lore branch again. To pause without losing the checkpoint, edit the existing
 mapping and clear **Enabled** after the current run finishes. This does not
 revert any previously published changes. Reconcile both tips before enabling
-it again or changing direction.
+it again or changing direction. If the sync review was closed without
+merging and the snapshots still differ, the mapping stays paused. Use
+**Open closed sync review**, then **Reopen pull request** to review the
+changes again. Reopening does not move either branch or skip normal merge
+checks. If you want the mapping to stay paused, leave the review closed.
 
 The native integration test
 `TestOfficialMirrorResolveKeepsIndependentChanges` rehearses this with stock

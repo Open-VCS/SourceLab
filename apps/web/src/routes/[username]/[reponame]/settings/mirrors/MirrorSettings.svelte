@@ -325,7 +325,10 @@
             {#if mirror.status === 'awaiting_resolution'}
               <p class="help">Both branches changed since the last sync. Review the pull request before syncing again.</p>
             {/if}
-            {#if mirror.direction === 'two_way' && (mirror.status === 'reviewed_peer_moved' || mirror.status === 'resolved_branch_moved')}
+            {#if mirror.status === 'review_closed' && mirror.review_id}
+              <p class="help">The sync review was closed without merging. Reopen it to review the changes or leave it closed to keep the mapping paused.</p>
+              <a class="text-link review-link" href={resolve('/dashboard/pulls/[id]', { id: mirror.review_id })}>Open closed sync review</a>
+            {:else if mirror.direction === 'two_way' && (mirror.status === 'reviewed_peer_moved' || mirror.status === 'resolved_branch_moved')}
               <p class="help">A branch changed after the merge. Sync now checks both tips and opens a new review if both branches exist and their files differ.</p>
             {:else if mirror.direction === 'two_way' && mirror.status === 'review_disabled' && mirror.review_id}
               <p class="help">The old review is complete, but pull requests are disabled. Enable pull requests so SourceLab can review the changed branches.</p>

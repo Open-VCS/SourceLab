@@ -54,6 +54,7 @@ const mirrorStatuses: Record<string, string> = {
   lfs_dns_failed: 'SourceLab could not resolve a Git LFS host; check DNS and any additional LFS storage origins',
   lfs_transfer_failed: 'Git LFS transfer failed; check peer access and storage',
   awaiting_resolution: 'Paused: branches diverged',
+  review_closed: 'Paused: sync review closed',
   destination_changed: 'Paused: destination changed',
   branch_missing_since_last_sync: 'Paused: a tracked branch is missing',
   source_branch_missing: 'Paused: source branch is missing',

@@ -960,6 +960,35 @@ func checkScheduledGitLoreMirror(t *testing.T, f nativeMergeTrial, local localMi
 		t.Fatal(retry)
 	}
 	pullPath := "/api/v1/repos/" + local.repositoryID + "/pulls/" + pending.ReviewID
+	statePath := "/api/v1/user/work/pulls/" + pending.ReviewID + "/state"
+	assertReviewView := func(want string) {
+		t.Helper()
+		rec := request(t, mux, http.MethodGet, path, local.actor, nil)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("mirror listing: %d %s", rec.Code, rec.Body)
+		}
+		listing := decode[struct{ Mirrors []mirrorView }](t, rec)
+		if len(listing.Mirrors) != 1 || listing.Mirrors[0].ReviewID != pending.ReviewID || listing.Mirrors[0].Status != want {
+			t.Fatalf("expected exact review %s with status %s: %+v", pending.ReviewID, want, listing.Mirrors)
+		}
+	}
+	localPin := f.get(fresh, "main", false).Latest
+	gitPin := gitOutput(bare, "rev-parse", "refs/heads/main")
+	if rec := request(t, mux, http.MethodPatch, statePath, local.actor, map[string]string{"state": "closed"}); rec.Code != http.StatusNoContent {
+		t.Fatalf("close mirror review: %d %s", rec.Code, rec.Body)
+	}
+	assertReviewView("review_closed")
+	if retry := run("awaiting_resolution"); retry.ReviewID != pending.ReviewID {
+		t.Fatalf("retry replaced the deliberately closed review: %+v", retry)
+	}
+	assertReviewView("review_closed")
+	if f.get(fresh, "main", false).Latest != localPin || gitOutput(bare, "rev-parse", "refs/heads/main") != gitPin {
+		t.Fatal("closing or retrying the review changed a branch")
+	}
+	if rec := request(t, mux, http.MethodPatch, statePath, local.actor, map[string]string{"state": "open"}); rec.Code != http.StatusNoContent {
+		t.Fatalf("reopen mirror review: %d %s", rec.Code, rec.Body)
+	}
+	assertReviewView("awaiting_resolution")
 	// Both sides edited the same file: no automatic merge is allowed.
 	if rec := request(t, mux, http.MethodPost, pullPath+"/merge", local.actor, nil); rec.Code != http.StatusConflict {
 		t.Fatalf("unresolved file conflict merged: %d %s", rec.Code, rec.Body)

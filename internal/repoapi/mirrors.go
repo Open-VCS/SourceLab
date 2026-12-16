@@ -162,6 +162,17 @@ func (s *Server) mirrorView(ctx context.Context, job mirrorjob.Job) mirrorView {
 	status := job.Status
 	if _, ok := s.mirrorJobPeer(ctx, job); !ok {
 		status = "peer_unavailable"
+	} else if status == "awaiting_resolution" && job.ReviewID != "" {
+		// Closing or reopening a pull request changes the view immediately,
+		// without changing its pins or the worker's saved checkpoint.
+		var closed bool
+		err := s.orm.WithContext(ctx).Raw(`SELECT EXISTS (
+			SELECT 1 FROM pull_requests p JOIN mirror_resolution_reviews r ON r.pull_id=p.id
+			WHERE p.id=? AND p.repository_id=? AND p.target_branch_id=? AND p.state='closed'
+		)`, job.ReviewID, job.RepositoryID, job.LocalBranch).Row().Scan(&closed)
+		if err == nil && closed {
+			status = "review_closed"
+		}
 	}
 	return mirrorView{job.ID, job.LocalBranch, job.PeerRef, job.PeerBranch, job.Direction, job.Overwrite, job.Replay,
 		job.IntervalSeconds / 60, job.Enabled, status, job.LastRun, job.NextDue, job.ReviewID, job.LeaseUntil > time.Now().Unix()}
