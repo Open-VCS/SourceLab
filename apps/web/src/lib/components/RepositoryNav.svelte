@@ -59,7 +59,9 @@
     const viewport = window.matchMedia('(max-width: 840px)');
     const sync = (): void => {
       mobile = viewport.matches;
-      mobileOpen = false;
+      // Only departure dismisses the mobile menu. A delayed breakpoint
+      // notification must not undo an activation of the now-visible trigger.
+      if (!mobile) mobileOpen = false;
     };
     sync();
     viewport.addEventListener('change', sync);
@@ -127,9 +129,13 @@
     void repo;
     void active;
     void settingsPage;
-    void compact;
     closeCompact();
     mobileOpen = false;
+  });
+
+  $effect(() => {
+    void compact;
+    closeCompact();
   });
 
   function selectDestination(): void {
