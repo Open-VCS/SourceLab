@@ -138,7 +138,7 @@ $effect(() => {
   .full-revision, .parent-revision { overflow-wrap: anywhere; color: var(--color-ink-2); font: var(--type-caption) var(--font-mono); }
   .parent-revision { color: var(--color-signal-1); }
   .commit-meta, nav, nav > span { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-3); align-items: baseline; }
-  .commit-meta { margin-top: var(--space-3); color: var(--color-ink-2); }
+  .commit-meta { margin-top: var(--space-3); overflow-wrap: anywhere; color: var(--color-ink-2); }
   .changes-header { margin-top: var(--space-4); }
   nav > span { border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-panel); padding: var(--space-2); }
   nav a[aria-current] { font-weight: 650; }
