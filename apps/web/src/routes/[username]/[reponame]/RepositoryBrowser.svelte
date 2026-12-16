@@ -671,9 +671,9 @@ onMount(() => {
   .file-finder a:hover { background: var(--color-surface-selected); }
   .file-finder a :global(svg) { flex: none; }
   .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-  :global(.file-status), :global(.file-empty) { padding: var(--space-8); color: var(--color-ink-2); }
-  :global(.file-status p), :global(.file-empty p) { margin: 0 0 var(--space-3); }
-  :global(.file-status--error) { color: var(--color-status-error); }
+  .file-status, .file-empty { padding: var(--space-8); color: var(--color-ink-2); }
+  .file-status p, .file-empty p { margin: 0 0 var(--space-3); }
+  .file-status--error { color: var(--color-status-error); }
   :global(.file-content pre) { margin: 0; padding: var(--space-6); overflow-x: auto; color: var(--color-ink-1); background: var(--color-surface-2); font: var(--type-code) var(--font-mono); white-space: pre-wrap; }
   :global(.file-content__toolbar) { display: flex; justify-content: flex-end; padding: var(--space-2) var(--space-4) 0; }
   :global(.file-content__toolbar) { align-items: center; flex-wrap: wrap; gap: var(--space-3); justify-content: flex-start; color: var(--color-ink-2); font: var(--type-caption) var(--font-ui); }
