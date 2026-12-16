@@ -1,6 +1,7 @@
 <script lang="ts">
   import { resolve } from '$app/paths';
   import { tick } from 'svelte';
+  import { dismissOnBackdrop } from '$lib/components/dismiss-on-backdrop';
   import { mirrorStatusLabel } from '$lib/mirror-status';
   import { fetchBranchCatalog, type RepositoryBranch } from '$lib/api/lore';
   import {
@@ -26,7 +27,9 @@
   let reviewLocked = $derived(editedMirror?.review_pending ?? Boolean(editedMirror?.review_id));
   let deleting = $state('');
   let formOpen = $state(false);
-  let branchSelect = $state<HTMLSelectElement>();
+  let editor = $state<HTMLDialogElement>();
+  let editorError = $state('');
+  let refreshButton = $state<HTMLButtonElement>();
   let branch = $state('');
   let peer = $state('');
   let peerBranch = $state('');
@@ -73,6 +76,9 @@
       const current = await listMirrors(id, guard.signal);
       if (!guard.signal.aborted && version === revision) {
         listing = current;
+        if (current.instance_paused || current.team_paused || (editing && !current.mirrors.some(({ id }) => id === editing))) {
+          formOpen = false;
+        }
         if (!quiet) error = '';
       }
     } catch (cause) {
@@ -113,7 +119,8 @@
     };
   });
 
-  function edit(mirror?: Mirror, destination?: MirrorPeer) {
+  async function edit(mirror?: Mirror, destination?: MirrorPeer) {
+    if (busy || editor?.open) return;
     editing = mirror?.id ?? '';
     branch = mirror?.local_branch ?? '';
     peer = mirror?.peer_ref ?? destination?.id ?? '';
@@ -127,12 +134,16 @@
     deleting = '';
     error = '';
     message = '';
-    if (!mirror) void tick().then(() => branchSelect?.focus());
+    editorError = '';
+    await tick();
+    editor?.showModal();
   }
 
   async function perform(run: () => Promise<void>, success: string) {
     if (busy || !scope) return;
     const guard = scope;
+    const dialog = editor;
+    editorError = '';
     const id = repositoryId;
     busy = true;
     error = '';
@@ -140,14 +151,24 @@
     try {
       await run();
       if (guard.signal.aborted) return;
-      formOpen = false;
       deleting = '';
       message = success;
       await refresh(id, guard);
     } catch (cause) {
-      if (!guard.signal.aborted) error = reason(cause, 'Could not save the mirror change.');
+      if (guard.signal.aborted) return;
+      const failure = reason(cause, 'Could not save the mirror change.');
+      if (dialog?.open) editorError = failure;
+      else error = failure;
+      return;
     } finally {
       if (!guard.signal.aborted) busy = false;
+    }
+    if (dialog?.open) {
+      // Re-enable the opener before native focus restoration. Adding the
+      // last mapping can remove that button altogether.
+      await tick();
+      dialog.close();
+      if (document.activeElement === document.body) refreshButton?.focus();
     }
   }
 
@@ -201,7 +222,7 @@
     <p role="status" class="section-intro">Loading mirrors…</p>
   {:else}
     <div class="toolbar">
-      <button type="button" class="button" disabled={busy} onclick={() => { if (scope) { void refresh(repositoryId, scope); void readBranches(repositoryId, scope); } }}>Refresh status</button>
+      <button type="button" class="button" bind:this={refreshButton} disabled={busy} onclick={() => { if (scope) { void refresh(repositoryId, scope); void readBranches(repositoryId, scope); } }}>Refresh status</button>
       {#if !archived && listing?.available && availablePeers.length && unmappedBranches.length}
         <button type="button" class="button button--primary" disabled={busy} onclick={() => edit()}>Add branch mapping</button>
       {/if}
@@ -229,81 +250,87 @@
     {/if}
 
     {#if listing && !policyPaused && formOpen && !archived}
-      <form class="settings-form edit-panel mirror-form" onsubmit={save}>
-        <h3>{editing ? 'Edit mirror' : 'Add branch mapping'}</h3>
-        {#if !editing}
-          <div class="mirror-fields">
-            <div class="field">
-              <label for="mirror-branch">Local Lore branch</label>
-              <select id="mirror-branch" bind:this={branchSelect} bind:value={branch} required disabled={busy}>
-                <option value="">Select a branch</option>
-                {#each unmappedBranches as candidate (candidate.id)}
-                  <option value={candidate.id}>{branchName(candidate)}</option>
-                {/each}
-              </select>
+      <dialog bind:this={editor} use:dismissOnBackdrop class="settings-dialog overlay-glass"
+        aria-labelledby="mirror-editor-title" closedby={busy ? 'none' : 'closerequest'}
+        oncancel={(event) => { if (busy) event.preventDefault(); }}
+        onclose={() => { if (!editor?.open) formOpen = false; }}>
+        <form class="settings-form mirror-form" onsubmit={save}>
+          <h2 id="mirror-editor-title">{editing ? 'Edit mirror' : 'Add branch mapping'}</h2>
+          {#if !editing}
+            <div class="mirror-fields">
+              <div class="field">
+                <label for="mirror-branch">Local Lore branch</label>
+                <select id="mirror-branch" bind:value={branch} required disabled={busy}>
+                  <option value="">Select a branch</option>
+                  {#each unmappedBranches as candidate (candidate.id)}
+                    <option value={candidate.id}>{branchName(candidate)}</option>
+                  {/each}
+                </select>
+              </div>
+              <div class="field">
+                <label for="mirror-peer">Destination</label>
+                <select id="mirror-peer" bind:value={peer} onchange={(event) => { peerBranch = availablePeers.find(({ id }) => id === event.currentTarget.value)?.branch ?? ''; }} required disabled={busy}>
+                  <option value="">Select a destination</option>
+                  {#each availablePeers as candidate (candidate.id)}
+                    <option value={candidate.id}>{candidate.label} ({candidate.kind === 'git' ? 'Git' : 'Lore'}{!candidate.managed || candidate.kind === 'lore' ? ` · ${candidate.branch}` : ''})</option>
+                  {/each}
+                </select>
+              </div>
             </div>
-            <div class="field">
-              <label for="mirror-peer">Destination</label>
-              <select id="mirror-peer" bind:value={peer} onchange={(event) => { peerBranch = availablePeers.find(({ id }) => id === event.currentTarget.value)?.branch ?? ''; }} required disabled={busy}>
-                <option value="">Select a destination</option>
-                {#each availablePeers as candidate (candidate.id)}
-                  <option value={candidate.id}>{candidate.label} ({candidate.kind === 'git' ? 'Git' : 'Lore'}{!candidate.managed || candidate.kind === 'lore' ? ` · ${candidate.branch}` : ''})</option>
-                {/each}
-              </select>
-            </div>
-          </div>
-          {#if chooseGitBranch}
-            <div class="field">
-              <label for="mirror-git-branch">Remote Git branch</label>
-              <input id="mirror-git-branch" bind:value={peerBranch} required maxlength="200" placeholder="e.g. Dev or release/1.0" autocomplete="off" spellcheck="false" disabled={busy} />
-              <p class="help">Enter the branch name on the Git remote, not a full ref. Names are case-sensitive.</p>
-            </div>
-          {:else if selectedPeer}
-            <p class="help">This destination is pinned to the remote branch <code>{selectedPeer.branch}</code>.</p>
-          {/if}
-        {:else}
-          <p class="help">Local Lore: <code>{localName(branch)}</code> · Remote: <code>{peerBranch}</code></p>
-        {/if}
-        <div class="mirror-fields">
-          <div class="field">
-            <label for="mirror-direction">Direction</label>
-            <select id="mirror-direction" bind:value={direction} onchange={() => { if (direction === 'two_way') overwrite = false; replay = false; }} disabled={busy || reviewLocked}>
-              {#each Object.entries(directionLabels) as [value, label] (value)}
-                <option {value}>{label}</option>
-              {/each}
-            </select>
-          </div>
-          <label class="field">
-            <span>Sync interval (minutes)</span>
-            <input type="number" bind:value={interval} min="1" max="43200" step="1" required disabled={busy} />
-          </label>
-        </div>
-        <div class="checks">
-          <label class="check"><input type="checkbox" bind:checked={enabled} disabled={busy} /> Enable scheduled sync</label>
-          {#if canReplay || replay}
-            <label class="check"><input type="checkbox" bind:checked={replay} onchange={() => { if (replay) overwrite = false; }}
-              disabled={busy || reviewLocked || (!canReplay && !replay)} /> Replay commits <span>(Experimental)</span></label>
-            <p class="help">Replays individual {direction === "pull" ? "Git changes and titles to Lore" : "Lore changes and titles to Git"} with new commit IDs. This takes longer and uses more network, CPU and temporary disk. Up to 64 pending linear commits; no merges or destination overwrite. {direction === "pull" ? "Start with matching files in Git and Lore. Empty Git commits or changes that cannot be represented in Lore pause replay." : "Start with an empty Git branch or both tips containing the same files."}</p>
-            {#if replay && !listing?.commit_replay_allowed}<p class="help">Replay is paused until an administrator enables it in instance Labs.</p>{/if}
-          {/if}
-          {#if direction !== 'two_way'}
-            <label class="check"><input type="checkbox" bind:checked={overwrite} disabled={busy || reviewLocked || replay} /> Overwrite destination changes</label>
-            <p class="help">Off by default. When enabled, SourceLab replaces the destination files in a new commit without rewriting history or bypassing branch protection.</p>
-            {#if direction === 'pull' && !overwrite}
-              <p class="help">If the local branch would be overwritten, open a pull request instead. This mirror never writes back to the remote.</p>
+            {#if chooseGitBranch}
+              <div class="field">
+                <label for="mirror-git-branch">Remote Git branch</label>
+                <input id="mirror-git-branch" bind:value={peerBranch} required maxlength="200" placeholder="e.g. Dev or release/1.0" autocomplete="off" spellcheck="false" disabled={busy} />
+                <p class="help">Enter the branch name on the Git remote, not a full ref. Names are case-sensitive.</p>
+              </div>
+            {:else if selectedPeer}
+              <p class="help">This destination is pinned to the remote branch <code>{selectedPeer.branch}</code>.</p>
             {/if}
           {:else}
-            <p class="help">Neither side is overwritten automatically if both have changed. A contributor must resolve the conflict.</p>
+            <p class="help">Local Lore: <code>{localName(branch)}</code> · Remote: <code>{peerBranch}</code></p>
           {/if}
-        </div>
-        {#if reviewLocked}
-          <p class="help">The direction and overwrite setting cannot change until this conflict review is resolved.</p>
-        {/if}
-        <div class="row-actions">
-          <button type="button" class="button" disabled={busy} onclick={() => { formOpen = false; }}>Cancel</button>
-          <button type="submit" class="button button--primary" disabled={busy}>{editing ? 'Save mirror' : 'Create mapping'}</button>
-        </div>
-      </form>
+          <div class="mirror-fields">
+            <div class="field">
+              <label for="mirror-direction">Direction</label>
+              <select id="mirror-direction" bind:value={direction} onchange={() => { if (direction === 'two_way') overwrite = false; replay = false; }} disabled={busy || reviewLocked}>
+                {#each Object.entries(directionLabels) as [value, label] (value)}
+                  <option {value}>{label}</option>
+                {/each}
+              </select>
+            </div>
+            <label class="field">
+              <span>Sync interval (minutes)</span>
+              <input type="number" bind:value={interval} min="1" max="43200" step="1" required disabled={busy} />
+            </label>
+          </div>
+          <div class="checks">
+            <label class="check"><input type="checkbox" bind:checked={enabled} disabled={busy} /> Enable scheduled sync</label>
+            {#if canReplay || replay}
+              <label class="check"><input type="checkbox" bind:checked={replay} onchange={() => { if (replay) overwrite = false; }}
+                disabled={busy || reviewLocked || (!canReplay && !replay)} /> Replay commits <span>(Experimental)</span></label>
+              <p class="help">Replays individual {direction === "pull" ? "Git changes and titles to Lore" : "Lore changes and titles to Git"} with new commit IDs. This takes longer and uses more network, CPU and temporary disk. Up to 64 pending linear commits; no merges or destination overwrite. {direction === "pull" ? "Start with matching files in Git and Lore. Empty Git commits or changes that cannot be represented in Lore pause replay." : "Start with an empty Git branch or both tips containing the same files."}</p>
+              {#if replay && !listing?.commit_replay_allowed}<p class="help">Replay is paused until an administrator enables it in instance Labs.</p>{/if}
+            {/if}
+            {#if direction !== 'two_way'}
+              <label class="check"><input type="checkbox" bind:checked={overwrite} disabled={busy || reviewLocked || replay} /> Overwrite destination changes</label>
+              <p class="help">Off by default. When enabled, SourceLab replaces the destination files in a new commit without rewriting history or bypassing branch protection.</p>
+              {#if direction === 'pull' && !overwrite}
+                <p class="help">If the local branch would be overwritten, open a pull request instead. This mirror never writes back to the remote.</p>
+              {/if}
+            {:else}
+              <p class="help">Neither side is overwritten automatically if both have changed. A contributor must resolve the conflict.</p>
+            {/if}
+          </div>
+          {#if reviewLocked}
+            <p class="help">The direction and overwrite setting cannot change until this conflict review is resolved.</p>
+          {/if}
+          {#if editorError}<p class="message message--error" role="alert">{editorError}</p>{/if}
+          <div class="row-actions">
+            <button type="button" class="button" disabled={busy} onclick={() => editor?.close()}>Cancel</button>
+            <button type="submit" class="button button--primary" disabled={busy}>{busy ? 'Saving…' : editing ? 'Save mirror' : 'Create mapping'}</button>
+          </div>
+        </form>
+      </dialog>
     {/if}
 
     {#if listing?.mirrors.length}
@@ -374,11 +401,13 @@
   .mirror-status { color: var(--color-ink-2); background: var(--color-surface-3); border-radius: var(--radius-pill); padding: var(--space-1) var(--space-3); font: 550 var(--type-meta) var(--font-ui); }
   .mirror-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4); }
   .mirror-form { gap: var(--space-4); }
+  .mirror-form h2 { margin: 0; font: 600 var(--type-heading) var(--font-ui); }
   .field label { color: var(--color-ink-2); font: 500 var(--type-body) var(--font-ui); }
   .checks { display: grid; gap: var(--space-2); }
   .review-link { justify-self: start; }
   @media (max-width: 640px) {
     .mirror-fields { grid-template-columns: minmax(0, 1fr); }
+    .mirror-form :is(.button, .field input, .field select) { min-height: 44px; }
     .toolbar { justify-content: flex-start; }
   }
 </style>
