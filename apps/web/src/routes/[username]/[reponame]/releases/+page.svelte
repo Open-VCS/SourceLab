@@ -173,16 +173,17 @@
       if (scope !== context || !listing) return;
       const previous = new Set(listing.releases.map((entry) => entry.id));
       const appended = next.releases.filter((entry) => !previous.has(entry.id));
-      const first = appended[0];
-      const moveFocus = first && document.activeElement === trigger;
-      listing = { ...next, releases: [...listing.releases, ...appended] };
+      const releases = [...listing.releases, ...appended];
+      const focusTarget = appended[0] ?? (releases.length >= next.total ? releases.at(-1) : undefined);
+      const moveFocus = focusTarget && document.activeElement === trigger;
+      listing = { ...next, releases };
       // New releases appear before the trigger, which may disappear on the
       // last page. Do not move the reader if they left it while waiting.
       if (moveFocus) {
         await tick();
         const active = document.activeElement;
         if (scope === context && (active === trigger || (active === document.body && !trigger.isConnected))) {
-          document.getElementById(releaseLinkId(first.id))?.focus();
+          document.getElementById(releaseLinkId(focusTarget.id))?.focus();
         }
       }
     } catch (cause) {
