@@ -140,8 +140,8 @@ for (const { width, theme, cache } of [{ width: 390, theme: 'dark', cache: false
       expect(params.get('revision')).toBe(b.revision);
       planReads++;
       if (planReads === 1) return route.fulfill({ status: 422, json: { error: 'The definition has a dependency cycle.' } });
-      return route.fulfill({ json: { branch_id: b.id, revision: b.revision, version: cache && planReads >= 3 ? 3 : 2, jobs: [
-        { name: 'compile', stage: 'build', needs: [], step_count: 1, ...(cache && planReads >= 3 ? { cache_enabled: true } : {}) },
+      return route.fulfill({ json: { branch_id: b.id, revision: b.revision, version: cache && planReads >= 2 ? 3 : 2, jobs: [
+        { name: 'compile', stage: 'build', needs: [], step_count: 1, ...(cache && planReads >= 2 ? { cache_enabled: true } : {}) },
         { name: 'checks', stage: 'test', needs: ['compile'], step_count: 2 },
       ] } });
     });
@@ -229,6 +229,10 @@ for (const { width, theme, cache } of [{ width: 390, theme: 'dark', cache: false
     await preview.getByRole('button', { name: 'Retry validation' }).click();
     await expect(preview.getByRole('status')).toContainText('Nothing was queued or run.');
     await expect(preview.getByRole('list', { name: 'test jobs' })).toContainText('Needs compile');
+    if (cache) {
+      await expect(preview.getByText('Cache enabled')).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Run pipeline', exact: true })).toBeDisabled();
+    }
     expect(runState).toBe('');
     await page.getByRole('combobox', { name: 'Branch', exact: true }).selectOption(a.id);
     await expect(page.getByText(a.revision, { exact: true })).toBeVisible();
@@ -238,6 +242,7 @@ for (const { width, theme, cache } of [{ width: 390, theme: 'dark', cache: false
     const parallelChoice = page.getByRole('checkbox', { name: 'Run jobs in parallel' });
     await expect(parallelChoice).not.toBeChecked();
     const button = page.getByRole('button', { name: 'Run pipeline', exact: true });
+    await expect(button).toBeEnabled();
     await button.click();
     await expect(page.getByRole('alert')).toContainText('could not verify this revision');
     await button.click();
