@@ -637,17 +637,21 @@ func (s *sqlStore) setIssueState(ctx context.Context, issueID, userID, state str
 	if !access.canClose {
 		return issueDTO{}, fmt.Errorf("%w: issue %s", errForbidden, issueID)
 	}
+	if _, err := writeIssueState(s.orm.WithContext(ctx), access.repositoryID, issueID, state); err != nil {
+		return issueDTO{}, err
+	}
+	return s.issueWithActions(ctx, issueID, access)
+}
+
+func writeIssueState(tx *gorm.DB, repoID, issueID, state string) (int64, error) {
 	var closedAt any
 	if state == "closed" {
 		closedAt = storedTime(time.Now().UTC())
 	}
-	if err := s.orm.WithContext(ctx).
-		Model(&issueRow{}).
-		Where("id = ?", issueID).
-		Updates(map[string]any{"state": state, "closed_at": closedAt}).Error; err != nil {
-		return issueDTO{}, err
-	}
-	return s.issueWithActions(ctx, issueID, access)
+	result := tx.Model(&issueRow{}).
+		Where("repository_id = ? AND id = ?", repoID, issueID).
+		Updates(map[string]any{"state": state, "closed_at": closedAt})
+	return result.RowsAffected, result.Error
 }
 
 func (s *sqlStore) closeIssue(ctx context.Context, issueID, userID string) (issueDTO, error) {
@@ -666,37 +670,40 @@ func (s *sqlStore) deleteIssue(ctx context.Context, issueID, userID string) erro
 	if !access.canDelete {
 		return fmt.Errorf("%w: issue %s", errForbidden, issueID)
 	}
-	repo := access.repositoryID
 	return s.orm.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		// Serialize deletion with card placement. A changed board revision
-		// stops a second client reordering against a vanished neighbor.
-		if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&slstore.IssueBoard{RepositoryID: repo}).Error; err != nil {
-			return err
-		}
-		var board slstore.IssueBoard
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("repository_id=?", repo).Take(&board).Error; err != nil {
-			return err
-		}
-		res := tx.Where("id = ?", issueID).Delete(&issueRow{})
-		if res.Error != nil {
-			return res.Error
-		}
-		if res.RowsAffected == 0 {
-			return fmt.Errorf("%w: issue %s", errNotFound, issueID)
-		}
-		if err := tx.Where("repository_id=? AND issue_id=?", repo, issueID).Delete(&slstore.TeamProjectBoardCard{}).Error; err != nil {
-			return err
-		}
-
-		cards := tx.Where("repository_id=? AND issue_id = ?", repo, issueID).Delete(&slstore.IssueBoardCard{})
-		if cards.Error != nil {
-			return cards.Error
-		}
-		if cards.RowsAffected == 0 {
-			return nil
-		}
-		return tx.Model(&board).UpdateColumn("revision", gorm.Expr("revision+1")).Error
+		return deleteIssueAndBoardCards(tx, access.repositoryID, issueID)
 	})
+}
+
+func deleteIssueAndBoardCards(tx *gorm.DB, repo, issueID string) error {
+	// Serialize deletion with card placement. A changed board revision
+	// stops a second client reordering against a vanished neighbor.
+	if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&slstore.IssueBoard{RepositoryID: repo}).Error; err != nil {
+		return err
+	}
+	var board slstore.IssueBoard
+	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("repository_id=?", repo).Take(&board).Error; err != nil {
+		return err
+	}
+	res := tx.Where("repository_id = ? AND id = ?", repo, issueID).Delete(&issueRow{})
+	if res.Error != nil {
+		return res.Error
+	}
+	if res.RowsAffected == 0 {
+		return fmt.Errorf("%w: issue %s", errNotFound, issueID)
+	}
+	if err := tx.Where("repository_id=? AND issue_id=?", repo, issueID).Delete(&slstore.TeamProjectBoardCard{}).Error; err != nil {
+		return err
+	}
+
+	cards := tx.Where("repository_id=? AND issue_id = ?", repo, issueID).Delete(&slstore.IssueBoardCard{})
+	if cards.Error != nil {
+		return cards.Error
+	}
+	if cards.RowsAffected == 0 {
+		return nil
+	}
+	return tx.Model(&board).UpdateColumn("revision", gorm.Expr("revision+1")).Error
 }
 
 func (s *sqlStore) createComment(ctx context.Context, issueID, authorID, body string) (commentDTO, error) {

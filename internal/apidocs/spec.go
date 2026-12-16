@@ -2096,6 +2096,34 @@ const openAPISpecJSON = `{
         }
       }
     },
+    "/api/v1/admin/repositories/{repo_id}/issues/{issue_id}/close": {
+      "post": {
+        "tags": ["admin"],
+        "summary": "Close an issue by exact UUID without granting repository access",
+        "operationId": "closeInstanceRepositoryIssue",
+        "parameters": [{ "$ref": "#/components/parameters/RepoID" }, { "$ref": "#/components/parameters/IssueID" }, { "$ref": "#/components/parameters/CSRFToken" }],
+        "responses": {
+          "204": { "description": "No content; issue is closed. No issue details are returned." },
+          "401": { "description": "Sign-in required." },
+          "403": { "description": "Instance administrator, valid origin and CSRF required; denied on read-only instances." },
+          "404": { "description": "No matching issue in the selected active repository with issues enabled." }
+        }
+      }
+    },
+    "/api/v1/admin/repositories/{repo_id}/issues/{issue_id}": {
+      "delete": {
+        "tags": ["admin"],
+        "summary": "Permanently delete an issue by exact UUID without granting repository access",
+        "operationId": "deleteInstanceRepositoryIssue",
+        "parameters": [{ "$ref": "#/components/parameters/RepoID" }, { "$ref": "#/components/parameters/IssueID" }, { "$ref": "#/components/parameters/CSRFToken" }],
+        "responses": {
+          "204": { "description": "No content; issue is deleted. No issue details are returned." },
+          "401": { "description": "Sign-in required." },
+          "403": { "description": "Instance administrator, valid origin and CSRF required; denied on read-only instances." },
+          "404": { "description": "No matching issue in the selected active repository with issues enabled." }
+        }
+      }
+    },
     "/api/v1/admin/repository-reports": {
       "get": {
         "summary": "List abuse reports without exposing reporter identity.",
