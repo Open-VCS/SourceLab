@@ -65,6 +65,20 @@ for (const width of [1440, 390]) {
     await expect(page.getByRole('link', { name: 'Closed without merging' })).toBeVisible();
     const mergedRow = page.getByRole('listitem').filter({ hasText: 'Merged revision' });
     await expect(mergedRow.getByText('merged', { exact: true })).toBeVisible();
+    await expect(closed).toBeFocused();
+    await page.keyboard.press('Tab');
+    const mergedLink = mergedRow.getByRole('link', { name: 'Merged revision' });
+    await expect(mergedLink).toBeFocused();
+    await expect(mergedLink).toHaveAttribute('href', `${path}/pulls/merged`);
+    await expect(mergedRow.getByText('feature', { exact: true })).toBeVisible();
+    await expect(mergedRow.getByText('main', { exact: true })).toBeVisible();
+    for (const viewport of [width, 320]) {
+      await page.setViewportSize({ width: viewport, height: 850 });
+      await page.emulateMedia({ colorScheme: width === 390 ? 'dark' : 'light' });
+      expect(await mergedLink.evaluate((link) => link.getBoundingClientRect().height)).toBeGreaterThanOrEqual(viewport < 640 ? 44 : 32);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(viewport);
+    }
+    await page.setViewportSize({ width, height: 850 });
     await expect(page.getByRole('link', { name: 'Draft revision' })).toHaveCount(0);
     await expect(page.getByRole('link', { name: 'Open revision', exact: true })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Load more' })).toHaveCount(0);
