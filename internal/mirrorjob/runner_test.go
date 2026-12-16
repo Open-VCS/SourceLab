@@ -172,6 +172,7 @@ type fakeReview struct {
 	key, seenPeer, merged string
 	calls, created        int
 	disabled, nativeMerge bool
+	crashNext             bool
 	settled               int
 }
 
@@ -181,17 +182,18 @@ func (r *fakeReview) Ensure(_ context.Context, c Conflict) (Review, error) {
 		r.key, r.seenPeer = c.Key, c.Peer.Revision
 		r.created++
 	}
-	if r.calls == 1 {
+	if r.calls == 1 || r.crashNext {
+		r.crashNext = false
 		return Review{}, errors.New("simulated crash after PR creation")
 	}
-	return Review{ID: "pr-1", PeerRevision: r.seenPeer}, nil
+	return Review{ID: fmt.Sprintf("pr-%d", r.created), PeerRevision: r.seenPeer}, nil
 }
 
 func (r *fakeReview) Find(_ context.Context, key string) (Review, error) {
 	if r.key != key {
 		return Review{}, nil
 	}
-	return Review{ID: "pr-1", PeerRevision: r.seenPeer}, nil
+	return Review{ID: fmt.Sprintf("pr-%d", r.created), PeerRevision: r.seenPeer}, nil
 }
 func (r *fakeReview) CanCreate(context.Context) (bool, error) { return !r.disabled, nil }
 func (r *fakeReview) SettleNative(_ context.Context, _, _ string, match, allowNativeMerge bool) (bool, error) {
@@ -229,10 +231,46 @@ func TestReviewRetriesReuseOriginalPeerAndNeverOverwriteNewChange(t *testing.T) 
 	}
 	local.tip = snap("L3", "human resolution")
 	review.merged = "L3"
+	review.disabled = true
 	now = now.Add(time.Hour)
 	run(t, r, true)
-	if got := row(t, db, j.ID); got.Status != "reviewed_peer_moved" || peer.writes != 0 || local.writes != 0 {
-		t.Fatal(got)
+	if got := row(t, db, j.ID); got.Status != "review_disabled" || got.ReviewID != "pr-1" ||
+		got.ReviewedPeerRevision != "P2" || review.created != 1 || peer.writes != 0 || local.writes != 0 {
+		t.Fatalf("disabled review should retain the previous review anchor without publishing: %+v", got)
+	}
+	review.disabled = false
+	now = now.Add(time.Hour)
+	review.crashNext = true
+	run(t, r, true)
+	if got := row(t, db, j.ID); got.ReviewID != "" || got.IntentLocal != "L3" || got.IntentPeer != "P3" ||
+		got.CommonLocalRevision != "L1" || review.created != 2 || peer.writes != 0 || local.writes != 0 {
+		t.Fatalf("new intent must replace merged review before external work: %+v", got)
+	}
+	now = now.Add(time.Hour)
+	run(t, r, true)
+	if got := row(t, db, j.ID); got.Status != "awaiting_resolution" || got.ReviewID != "pr-2" ||
+		got.ReviewedPeerRevision != "P3" || review.created != 2 || peer.writes != 0 || local.writes != 0 {
+		t.Fatalf("recover the new pinned review once without touching either tip: %+v", got)
+	}
+}
+
+func TestIdenticalSnapshotsAfterReviewSettleDespitePeerRevisionChange(t *testing.T) {
+	db := openDB(t, filepath.Join(t.TempDir(), "jobs.db"))
+	now := time.Unix(1000, 0)
+	j := add(t, db, now, mirrorpolicy.TwoWay, false)
+	local, peer := &endpoint{tip: snap("L1", "mine")}, &endpoint{tip: snap("P1", "theirs")}
+	review := &fakeReview{calls: 1}
+	r := Runner{DB: db, clock: func() time.Time { return now }, Open: func(context.Context, Job) (Session, func(), error) {
+		return Session{Local: local, Peer: peer, Reviews: review}, nil, nil
+	}}
+	run(t, r, true)
+	local.tip, peer.tip = snap("L2", "merged"), snap("P2", "merged")
+	review.merged = "L2"
+	now = now.Add(time.Hour)
+	run(t, r, true)
+	if got := row(t, db, j.ID); got.Status != "synced" || got.ReviewID != "" ||
+		got.CommonLocalRevision != "L2" || review.created != 1 || peer.writes != 0 || local.writes != 0 {
+		t.Fatalf("equal snapshots should settle without publishing: %+v", got)
 	}
 }
 

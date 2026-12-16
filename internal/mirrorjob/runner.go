@@ -380,6 +380,13 @@ func execute(ctx context.Context, job Job, s Session, state checkpoint, mark fun
 			}
 		}
 		plan = mirrorpolicy.AfterReview(mirrorpolicy.Resolution{MergedRevision: merged, ReviewedPeerRevision: state.reviewedPeer}, local, peer)
+		if job.Direction == mirrorpolicy.TwoWay && merged != "" && localSnap != nil && peerSnap != nil &&
+			plan.Action == mirrorpolicy.Pause {
+			// A merged PR cannot review any later tree. Open a fresh PR on
+			// the current pins rather than re-planning a potentially unsafe
+			// automatic copy against the older common snapshot.
+			plan = mirrorpolicy.Decision{Action: mirrorpolicy.Review, Reason: plan.Reason}
+		}
 		if pull && plan.Action == mirrorpolicy.CopyPeer {
 			return state, errors.New("pull mirror cannot publish to its source")
 		}
@@ -409,11 +416,16 @@ func execute(ctx context.Context, job Job, s Session, state checkpoint, mark fun
 			return state, nil
 		}
 		input, _ := json.Marshal([]string{job.ID, state.commonLocal, local.Revision, peer.Revision})
-		state.intentKey = fmt.Sprintf("%x", sha256.Sum256(input))
-		state.intentLocal, state.intentPeer, state.intentPeerSnapshot = local.Revision, peer.Revision, peer.Snapshot
-		if err := mark(state); err != nil {
+		next := state
+		// Swap the old review and new intent together before external
+		// work. The old PR remains merged and cannot be resumed.
+		next.reviewID, next.reviewedPeer = "", ""
+		next.intentKey = fmt.Sprintf("%x", sha256.Sum256(input))
+		next.intentLocal, next.intentPeer, next.intentPeerSnapshot = local.Revision, peer.Revision, peer.Snapshot
+		if err := mark(next); err != nil {
 			return state, err
 		}
+		state = next
 		return createReview(ctx, s.Reviews, state, local, peer, *peerSnap, job.Direction)
 	case mirrorpolicy.CopyLocal, mirrorpolicy.CopyPeer:
 		src, target, source, wanted := s.Local, s.Peer, localSnap, local
