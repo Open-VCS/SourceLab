@@ -40,6 +40,7 @@ export const issuePageSchema = z.object({
 export const commentResponseSchema = z.object({
   id: z.uuid(),
   issue_id: z.uuid(),
+  author_username: z.string().optional(),
   body: z.string(),
   created_at: z.string(),
 });

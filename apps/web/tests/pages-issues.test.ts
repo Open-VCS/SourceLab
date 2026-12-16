@@ -201,6 +201,7 @@ const renderDetailPage = async (
   issue = openIssue,
   mode: AuthMode = 'authenticated',
   canWrite = true,
+  permissionOverrides: Record<string, boolean> = {},
 ) => {
   installMocks();
   authMode = mode;
@@ -210,9 +211,11 @@ const renderDetailPage = async (
     can_write: canWrite,
     can_admin: canWrite,
     can_create_issue: canWrite,
+    can_comment_on_issue: canWrite,
     archived: false,
     issues_enabled: true,
     pulls_enabled: true,
+    ...permissionOverrides,
   });
   getIssueMock.mockResolvedValue(issue);
   listCommentsMock.mockResolvedValue(pageComments([comment]));
@@ -434,6 +437,60 @@ describe('issues list page', () => {
 });
 
 describe('issue detail page', () => {
+  it('respects comment access independently of intake and metadata controls', async () => {
+    const view = await renderDetailPage(openIssue, 'authenticated', false, { can_comment_on_issue: true });
+    await view.findByRole('heading', { name: openIssue.title });
+    expect(view.getByRole('button', { name: 'Close issue' })).toBeTruthy();
+    expect(view.getByRole('button', { name: 'Comment' })).toBeTruthy();
+    expect(view.queryByRole('link', { name: 'New issue' })).toBeNull();
+    expect(view.queryByLabelText('Search users to assign')).toBeNull();
+  });
+
+  it('does not fall back to write access after an explicit discussion denial', async () => {
+    const view = await renderDetailPage(openIssue, 'authenticated', true, { can_comment_on_issue: false });
+    await view.findByRole('heading', { name: openIssue.title });
+    expect(view.queryByLabelText('Add a comment')).toBeNull();
+    expect(view.queryByRole('button', { name: 'Close issue' })).toBeNull();
+    expect(view.getByLabelText('Search users to assign')).toBeTruthy();
+  });
+
+  it('renders public usernames without inventing missing authors or exposing comment identifiers', async () => {
+    const issue = { ...openIssue, author_username: 'alice' };
+    const view = await renderDetailPage(issue);
+    const description = await view.findByRole('region', { name: 'Issue description' });
+    expect(within(description).getByText('alice')).toBeTruthy();
+    const replies = view.getByRole('region', { name: 'Comments' });
+    expect(replies.textContent).toContain('A comment body');
+    expect(replies.textContent).not.toContain(commentId.slice(0, 7));
+    expect(replies.textContent).not.toContain('alice');
+  });
+
+  it('merges further pages, retries a failed request, and places the close among real comments', async () => {
+    const later = { ...comment, id: 'later', body: 'After close', created_at: '2026-07-27T14:00:00Z' };
+    const latest = { ...later, id: 'latest', body: 'New reply', created_at: '2026-07-27T15:00:00Z' };
+    listCommentsMock
+      .mockResolvedValueOnce({ ...pageComments([comment]), total: 2, total_pages: 2 })
+      .mockRejectedValueOnce(new Error('Could not fetch replies'))
+      .mockResolvedValueOnce({ ...pageComments([later, latest]), page: 2, total_pages: 2, total: 3 });
+    createCommentMock.mockResolvedValueOnce(latest);
+    const issue = { ...closedIssue, closed_at: '2026-07-27T12:00:00Z' };
+    const view = await renderDetailPage(issue);
+    const replies = await view.findByRole('region', { name: 'Comments' });
+    const more = () => within(replies).getByRole('button', { name: 'Load more comments' });
+    await fireEvent.input(view.getByLabelText('Add a comment'), { target: { value: latest.body } });
+    await fireEvent.click(view.getByRole('button', { name: 'Comment' }));
+    await view.findByText(latest.body);
+    await fireEvent.click(more());
+    expect(await view.findByText('Could not fetch replies')).toBeTruthy();
+    await fireEvent.click(more());
+    await view.findByText(later.body);
+    expect(listCommentsMock).toHaveBeenLastCalledWith(issueId, { page: 2, perPage: 100 });
+    expect(view.queryByText('Could not fetch replies')).toBeNull();
+    expect(view.getAllByText(latest.body)).toHaveLength(1);
+    expect(view.getByText('3 comments')).toBeTruthy();
+    expect(replies.textContent).toMatch(/A comment body.*Issue closed.*After close.*New reply/s);
+  });
+
   it('renders a public issue for anonymous visitors without comment or state controls', async () => {
     const view = await renderDetailPage(openIssue, 'anonymous');
 
@@ -582,6 +639,8 @@ describe('issue detail page', () => {
     await view.findByRole('heading', { name: 'Test issue' });
     expect(view.queryByRole('checkbox')).toBeNull();
     expect(view.queryByLabelText('Change milestone')).toBeNull();
+    expect(view.queryByLabelText('Add a comment')).toBeNull();
+    expect(view.queryByRole('button', { name: 'Close issue' })).toBeNull();
   });
 
   it('removes a label through the replace endpoint', async () => {

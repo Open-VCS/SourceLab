@@ -91,11 +91,13 @@ describe('repository settings schemas', () => {
       can_write: false,
       can_admin: false,
       can_create_issue: false,
+      can_comment_on_issue: true,
       archived: false,
       issues_enabled: true,
       pulls_enabled: false,
     });
     expect(parsed.pulls_enabled).toBe(false);
+    expect(parsed.can_comment_on_issue).toBe(true);
   });
 });
 
@@ -119,6 +121,7 @@ describe('repository settings transport', () => {
     });
     const permissions = await fetchRepositoryPermissions(repositoryId);
     expect(permissions.can_admin).toBe(true);
+    expect(permissions.can_comment_on_issue).toBeUndefined();
   });
 
   it('sends mutate requests with the CSRF token and re-reads settings', async () => {
