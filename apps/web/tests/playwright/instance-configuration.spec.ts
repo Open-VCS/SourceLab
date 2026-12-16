@@ -232,6 +232,7 @@ type Patch = {
 async function mockSignedInInstance(page: Page, admin = true, lockVisibility = false) {
   let requests = 0;
   let conflict = false;
+  let configurationDenial = 0;
   const patches: Patch[] = [];
   let config: InstanceConfiguration = {
     revision: 'rev-1',
@@ -294,6 +295,10 @@ async function mockSignedInInstance(page: Page, admin = true, lockVisibility = f
         status: 403,
         json: { error: 'Administrator access required' },
       });
+    if (configurationDenial) return route.fulfill({
+      status: configurationDenial,
+      json: { error: configurationDenial === 401 ? 'Sign in required' : 'Administrator access required' },
+    });
     if (request.method() !== 'PATCH') return route.fulfill({ json: config });
     expect(request.headers()['x-csrf-token']).toBe('example-csrf');
     const patch = request.postDataJSON() as Patch;
@@ -326,6 +331,7 @@ async function mockSignedInInstance(page: Page, admin = true, lockVisibility = f
   return {
     patches,
     requests: () => requests,
+    deny: (status: number) => { configurationDenial = status; },
     conflict: () => {
       conflict = true;
     },
@@ -424,6 +430,32 @@ for (const colorScheme of ['dark', 'light'] as const) {
           await refresh.click();
           await expect(list).toBeVisible();
         }
+      });
+      test('server settings clear the editor when access is denied', async ({ page, context, baseURL }) => {
+        const instance = await mockSignedInInstance(page);
+        if (!baseURL) throw new Error('Preview server URL is required');
+        await context.addCookies([{ name: 'sourcelab_csrf', value: 'example-csrf', url: baseURL }]);
+        await page.goto('/admin/settings');
+        const editor = page.getByRole('textbox', { name: 'Instance name', exact: true });
+        const original = 'Northstar Forge';
+        await expect(editor).toHaveValue(original);
+        await editor.fill('Unsaved instance name');
+        instance.deny(403);
+        await page.getByRole('button', { name: 'Save changes' }).click();
+        await expect(page.getByRole('alert')).toHaveText('Administrator access required');
+        await expect(editor).toHaveCount(0);
+        await expect(page.getByRole('button', { name: 'Save changes' })).toHaveCount(0);
+        await expect(page.getByText('Configuration change history', { exact: true })).toHaveCount(0);
+
+        const retry = page.getByRole('button', { name: 'Try again' });
+        instance.deny(0);
+        await retry.click();
+        await expect(editor).toHaveValue(original);
+        instance.deny(401);
+        await page.getByRole('button', { name: 'Reload', exact: true }).click();
+        await expect(page.getByRole('alert')).toHaveText('Sign in required');
+        await expect(editor).toHaveCount(0);
+        await expect(retry).toBeVisible();
       });
       test('production surface displays SourceLab server controls without overflow', async ({
         page,
