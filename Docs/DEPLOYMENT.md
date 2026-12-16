@@ -508,16 +508,15 @@ configures Lore authentication, so the child never runs unauthenticated. The
 effective issuer, JWKS, and callback values are rendered into Lore's
 `[server.auth]` configuration. See `Docs/LORE_INTEGRATION.md`.
 
-Native clients authenticate with a SourceLab-issued Lore token:
+Native clients can authenticate with a SourceLab-issued Lore token:
 
 ```bash
 lore auth login lores://lore.example.com:41337/owner/repo --token-type lore --token <token>
 ```
 
-`LORE_TOKEN` can supply the token to the login command only. Interactive
-browser sign-in through OIDC is not part of this build. The OIDC device flow is
-being added separately; until it lands, the discovery document exists for
-issuer advertisement and token validation, not browser login.
+Only the login command accepts `LORE_TOKEN`. When device
+sign-in is enabled, Lore Desktop and `lore auth login <repository-url>` can
+also request browser approval. See [native sign-in and device policy](LORE_INTEGRATION.md).
 
 ## SourceLab operational logs
 
