@@ -1,6 +1,7 @@
 <script lang="ts">
 import IssuePageStatus from './IssuePageStatus.svelte';
 import '$lib/components/stretched-row-link.css';
+import '$lib/components/work-state-tones.css';
 import { page } from '$app/state';
 
 import {
@@ -496,7 +497,7 @@ const clearAssignee = (): void => {
             {#each issues as issue (issue.id)}
               <li class="issue-row stretched-row">
                 <span
-                  class="state-badge state-badge--{issue.state}"
+                  class="state-badge state-badge--{issue.state}" data-work-terminal-state={issue.state}
                 >
                   <span class="visually-hidden">State: </span>{issue.state}
                 </span>
@@ -591,7 +592,7 @@ const clearAssignee = (): void => {
   .issue-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--space-3); padding: var(--space-4); }
   .state-badge { padding: var(--space-1) var(--space-2); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-pill); font: 600 var(--type-caption) var(--font-ui); text-transform: capitalize; }
   .state-badge--open { border-color: var(--color-signal-1); color: var(--color-signal-1); }
-  .state-badge--closed { color: var(--color-ink-3); }
+  .state-badge--closed { border-color: var(--work-state-ink); color: var(--work-state-ink); background: var(--work-state-fill); }
   .issue-row__title { color: var(--color-ink-1); font: 600 var(--type-body) var(--font-ui); text-decoration: none; }
   .issue-row__title:hover { color: var(--color-signal-1); }
   .issue-row__meta { margin: var(--space-1) 0 0; color: var(--color-ink-3); font: var(--type-caption) var(--font-ui); }

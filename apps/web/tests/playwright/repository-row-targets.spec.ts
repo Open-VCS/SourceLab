@@ -131,3 +131,58 @@ for (const width of [390, 1440]) {
     }
   });
 }
+
+async function expectTerminalTone(badge: Locator, tone: 'green' | 'red') {
+  const colors = await badge.evaluate(element => {
+    const canvas = document.createElement('canvas');
+    const painter = canvas.getContext('2d');
+    if (!painter) throw new Error('Cannot read rendered badge colors');
+    const rgb = (color: string) => {
+      painter.clearRect(0, 0, 1, 1);
+      painter.fillStyle = color;
+      painter.fillRect(0, 0, 1, 1);
+      const [red = 0, green = 0, blue = 0] = painter.getImageData(0, 0, 1, 1).data;
+      return { red, green, blue };
+    };
+    const style = getComputedStyle(element);
+    return { foreground: rgb(style.color), background: rgb(style.backgroundColor) };
+  });
+  for (const color of Object.values(colors)) {
+    expect(color[tone]).toBeGreaterThan(color[tone === 'green' ? 'red' : 'green']);
+    expect(color[tone]).toBeGreaterThan(color.blue);
+  }
+  const luminance = ({ red, green, blue }: typeof colors.foreground) => {
+    const linear = (channel: number) => {
+      const srgb = channel / 255;
+      return srgb <= 0.04045 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4;
+    };
+    return .2126 * linear(red) + .7152 * linear(green) + .0722 * linear(blue);
+  };
+  const levels = Object.values(colors).map(luminance);
+  expect((Math.max(...levels) + .05) / (Math.min(...levels) + .05)).toBeGreaterThanOrEqual(4.5);
+}
+
+for (const colorScheme of ['light', 'dark'] as const) {
+  test(`production surface: merged and closed row badges use distinct semantic tones in ${colorScheme}`, async ({ page, context }) => {
+    await page.setViewportSize({ width: colorScheme === 'dark' ? 390 : 1440, height: 850 });
+    await page.emulateMedia({ colorScheme });
+    await mockItems(context);
+    await page.goto(`${path}?view=pulls&state=closed`);
+    const pulls = page.getByRole('navigation', { name: 'Pull request status' });
+    const closedTab = pulls.getByRole('link', { name: 'Closed', exact: true });
+    await expect(closedTab).toHaveAttribute('aria-current', 'page');
+    const closed = page.getByRole('listitem').filter({ hasText: pull.title }).getByText('closed', { exact: true });
+    const merged = page.getByRole('listitem').filter({ hasText: nextPull.title }).getByText('merged', { exact: true });
+    await expect(closed).toBeVisible();
+    await expect(merged).toBeVisible();
+    await expectTerminalTone(closed, 'red');
+    await expectTerminalTone(merged, 'green');
+    expect(await closedTab.evaluate(tab => getComputedStyle(tab).color)).not.toBe(await closed.evaluate(badge => getComputedStyle(badge).color));
+
+    await page.goto(`${path}/issues?state=closed`);
+    const state = page.getByRole('listitem').filter({ hasText: issue.title }).locator('.state-badge');
+    await expect(state).toBeVisible();
+    await expect(state).toContainText('closed');
+    await expectTerminalTone(state, 'red');
+  });
+}

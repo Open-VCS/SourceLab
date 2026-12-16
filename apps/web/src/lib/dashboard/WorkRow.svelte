@@ -3,8 +3,9 @@
   import { formatDateTime, formatRelativeTime } from '$lib/format-date';
   import WorkIcon from './WorkIcon.svelte';
   import '$lib/components/stretched-row-link.css';
+  import '$lib/components/work-state-tones.css';
 
-  let { kind, href, title, context, actor, occurredAt, state, timeline = false, action, fullRowLink = false }: {
+  let { kind, href, title, context, actor, occurredAt, state, timeline = false, action, fullRowLink = false, terminalStateColors = false }: {
     kind: string;
     href: string;
     title: string;
@@ -15,6 +16,7 @@
     timeline?: boolean;
     action?: Snippet;
     fullRowLink?: boolean;
+    terminalStateColors?: boolean;
   } = $props();
 </script>
 
@@ -29,7 +31,7 @@
       <p>{#if typeof context === 'string'}{context}{:else}{@render context()}{/if}</p>
     {/if}
   </div>
-  {#if state}<span class="state" class:open={state === 'open'}>{state}</span>{/if}
+  {#if state}<span class="state" class:open={state === 'open'} data-work-terminal-state={terminalStateColors ? state : undefined}>{state}</span>{/if}
   {#if occurredAt}<time datetime={occurredAt} title={formatDateTime(occurredAt)}>{formatRelativeTime(occurredAt)}</time>{/if}
   {#if action}<div class="action" class:stretched-row__action={fullRowLink}>{@render action()}</div>{/if}
 </div>
@@ -55,7 +57,7 @@
   a:hover { color: var(--color-signal-1); text-decoration: underline; text-underline-offset: 3px; }
   p { margin: 2px 0 0; color: var(--color-ink-2); font: var(--type-caption) var(--font-ui); }
   time { color: var(--color-ink-3); white-space: nowrap; font: var(--type-caption) var(--font-ui); }
-  .state { border-radius: var(--radius-pill); padding: 2px 6px; background: var(--color-surface-3); color: var(--color-ink-2); text-transform: capitalize; font: 600 var(--type-caption) var(--font-ui); }
+  .state { border-radius: var(--radius-pill); padding: 2px 6px; background: var(--work-state-fill, var(--color-surface-3)); color: var(--work-state-ink, var(--color-ink-2)); text-transform: capitalize; font: 600 var(--type-caption) var(--font-ui); }
   .state.open { background: var(--color-signal-subtle); color: var(--color-signal-1); }
   .action { flex: none; align-self: center; }
   @media (max-width: 480px) {
