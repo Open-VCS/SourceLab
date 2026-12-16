@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"encoding/pem"
 	"errors"
@@ -121,9 +122,19 @@ func TestOfficialLoreDedicatedWindowsRunner(t *testing.T) {
 		ID, Token string
 		Native    string `json:"native_repository_id"`
 	}
-	if code != 201 || json.Unmarshal(body, &registration) != nil || registration.ID == "" || registration.Token == "" || registration.Native != repo.Native {
+	if code != http.StatusCreated {
 		t.Fatalf("create dedicated Windows Runner: HTTP %d (response redacted)", code)
 	}
+	if json.Unmarshal(body, &registration) != nil || registration.ID == "" || registration.Token == "" {
+		t.Fatal("Runner registration did not include an identity and credential")
+	}
+	// The repository response supplies a remote name the registration
+	// supplies the native ID. Verify the ID against the stock Lore clone.
+	nativeID, err := os.ReadFile(filepath.Join(dir, ".lore", "id"))
+	if err != nil || len(nativeID) != 16 || !strings.EqualFold(registration.Native, hex.EncodeToString(nativeID)) {
+		t.Fatal("Runner registration does not match the native Lore checkout")
+	}
+	t.Log("created a native repository, pushed a branch, and verified Runner registration");
 
 	site, err := url.Parse(d.webURL)
 	if err != nil {
