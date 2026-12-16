@@ -229,6 +229,13 @@ func TestSQLStoreRepositoryGrantAuthorization(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create collaborator comment: %v", err)
 	}
+	if comment.AuthorUsername != "" {
+		t.Fatalf("unknown author must not be represented by an ID: %+v", comment)
+	}
+	addExtensionUser(t, st, "writer-1", "writer")
+	if read, err := st.getComment(ctx, comment.ID, "reader-1"); err != nil || read.AuthorUsername != "writer" {
+		t.Fatalf("collaborator comment author: %+v, %v", read, err)
+	}
 	if _, err := st.updateComment(ctx, comment.ID, "writer-1", "Edited"); err != nil {
 		t.Fatalf("collaborator edit own comment: %v", err)
 	}
@@ -240,6 +247,9 @@ func TestSQLStoreRepositoryGrantAuthorization(t *testing.T) {
 	}
 	if _, err := st.updateComment(ctx, comment.ID, "writer-1", "After removal"); !errors.Is(err, errForbidden) {
 		t.Fatalf("removed collaborator edit = %v, want forbidden", err)
+	}
+	if _, err := st.getComment(ctx, comment.ID, "writer-1"); !errors.Is(err, errForbidden) {
+		t.Fatalf("removed collaborator read = %v, want forbidden", err)
 	}
 }
 
@@ -338,12 +348,12 @@ func TestSQLStoreCommentLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatalf("createComment: %v", err)
 	}
-	if comment.Body != "hello" || comment.IssueID != issue.ID || comment.CreatedAt == "" {
+	if comment.Body != "hello" || comment.IssueID != issue.ID || comment.CreatedAt == "" || comment.AuthorUsername != "owner" {
 		t.Fatalf("comment = %+v", comment)
 	}
 
 	comments, total, err := st.listIssueComments(ctx, issue.ID, 10, 0)
-	if err != nil || total != 1 || len(comments) != 1 {
+	if err != nil || total != 1 || len(comments) != 1 || comments[0].AuthorUsername != "owner" {
 		t.Fatalf("listIssueComments total=%d items=%+v err=%v", total, comments, err)
 	}
 
@@ -351,7 +361,7 @@ func TestSQLStoreCommentLifecycle(t *testing.T) {
 		t.Fatalf("getComment outsider = %v, want forbidden", err)
 	}
 	updated, err := st.updateComment(ctx, comment.ID, "owner-1", "edited")
-	if err != nil || updated.Body != "edited" {
+	if err != nil || updated.Body != "edited" || updated.AuthorUsername != "owner" {
 		t.Fatalf("updateComment = %+v err=%v", updated, err)
 	}
 	if err := st.deleteComment(ctx, comment.ID, "owner-1"); err != nil {

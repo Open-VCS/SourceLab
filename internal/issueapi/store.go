@@ -101,12 +101,14 @@ type issueCreateOptions struct {
 	AssigneeIDs []string
 }
 
-// commentDTO matches the existing comment response body.
+// Comments expose the same public username as the issue, not the user ID
+// or any other account fields. Older comments can outlive their author.
 type commentDTO struct {
-	ID        string `json:"id"`
-	IssueID   string `json:"issue_id"`
-	Body      string `json:"body"`
-	CreatedAt string `json:"created_at"`
+	ID             string `json:"id"`
+	IssueID        string `json:"issue_id"`
+	AuthorUsername string `json:"author_username,omitempty"`
+	Body           string `json:"body"`
+	CreatedAt      string `json:"created_at"`
 }
 
 // pullRequestDTO matches the frontend pull request schema.
@@ -431,10 +433,10 @@ func (s *sqlStore) listIssueComments(ctx context.Context, issueID string, limit,
 	}
 
 	var rows []commentRow
-	if err := base().Order("created_at ASC").Limit(limit).Offset(offset).Find(&rows).Error; err != nil {
+	if err := base().Order("created_at ASC, id ASC").Limit(limit).Offset(offset).Find(&rows).Error; err != nil {
 		return nil, 0, err
 	}
-	items, err := commentDTOsFromRows(rows)
+	items, err := s.commentsFromRows(ctx, rows)
 	return items, int(total), err
 }
 
@@ -774,7 +776,11 @@ func (s *sqlStore) queryOneComment(ctx context.Context, commentID string) (comme
 	if len(rows) == 0 {
 		return commentDTO{}, fmt.Errorf("%w: comment %s", errNotFound, commentID)
 	}
-	return commentDTOFromRow(rows[0])
+	items, err := s.commentsFromRows(ctx, rows)
+	if err != nil {
+		return commentDTO{}, err
+	}
+	return items[0], nil
 }
 
 // Map issue capabilities to the shared policy without teaching the native
@@ -854,24 +860,27 @@ func issueDTOFromRow(row issueRow) (issueDTO, error) {
 	return item, nil
 }
 
-func commentDTOsFromRows(rows []commentRow) ([]commentDTO, error) {
+func (s *sqlStore) commentsFromRows(ctx context.Context, rows []commentRow) ([]commentDTO, error) {
+	authorIDs := make([]string, len(rows))
+	for i, row := range rows {
+		authorIDs[i] = row.AuthorID
+	}
+	usernames, err := s.usernamesByID(ctx, authorIDs)
+	if err != nil {
+		return nil, err
+	}
 	items := make([]commentDTO, 0, len(rows))
 	for _, row := range rows {
-		item, err := commentDTOFromRow(row)
+		created, err := formatTimestamp(row.CreatedAt)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("comment %s created_at: %w", row.ID, err)
 		}
-		items = append(items, item)
+		items = append(items, commentDTO{
+			ID: row.ID, IssueID: row.IssueID, AuthorUsername: usernames[row.AuthorID],
+			Body: row.Body, CreatedAt: created,
+		})
 	}
 	return items, nil
-}
-
-func commentDTOFromRow(row commentRow) (commentDTO, error) {
-	created, err := formatTimestamp(row.CreatedAt)
-	if err != nil {
-		return commentDTO{}, fmt.Errorf("comment %s created_at: %w", row.ID, err)
-	}
-	return commentDTO{ID: row.ID, IssueID: row.IssueID, Body: row.Body, CreatedAt: created}, nil
 }
 
 func pullRequestDTOsFromRows(rows []pullRequestRow) ([]pullRequestDTO, error) {
