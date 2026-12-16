@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Open-VCS/SourceLab/internal/issueintake"
+	"github.com/Open-VCS/SourceLab/internal/repositoryacl"
 	"github.com/Open-VCS/SourceLab/internal/teamcreation"
 	"github.com/Open-VCS/SourceLab/internal/teamprofile"
 )
@@ -68,6 +69,7 @@ type repositoryPermissionsResponse struct {
 	CanWrite                 bool   `json:"can_write"`
 	CanAdmin                 bool   `json:"can_admin"`
 	CanCreateIssue           bool   `json:"can_create_issue"`
+	CanCommentOnIssue        bool   `json:"can_comment_on_issue"`
 	IssueCreationRestriction string `json:"issue_creation_restriction,omitempty"`
 	Archived                 bool   `json:"archived"`
 	IssuesEnabled            bool   `json:"issues_enabled"`
@@ -146,8 +148,14 @@ func (s *Server) getRepositoryPermissions(w http.ResponseWriter, r *http.Request
 		if allowed, err := s.hasRepositoryPermission(r.Context(), repo, callerID, permPushRepository); err == nil {
 			permissions.CanWrite = allowed && !repo.Archived
 		}
-		if allowed, err := s.hasRepositoryPermission(r.Context(), repo, callerID, "create_issue"); err == nil {
+		if allowed, err := s.hasRepositoryPermission(r.Context(), repo, callerID, repositoryacl.CreateIssue); err == nil {
 			permissions.CanCreateIssue = allowed && !repo.Archived && permissions.IssueCreationRestriction == ""
+		}
+		if repo.IssuesEnabled && !repo.Archived {
+			// Pausing new submissions does not close existing discussions.
+			if allowed, err := s.hasRepositoryPermission(r.Context(), repo, callerID, repositoryacl.CommentOnIssue); err == nil {
+				permissions.CanCommentOnIssue = allowed
+			}
 		}
 		if allowed, err := s.canAdmin(r.Context(), repo, callerID); err == nil {
 			permissions.CanAdmin = allowed

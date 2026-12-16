@@ -165,7 +165,18 @@ func TestRepositoryPermissionsCanCreateIssueMatchesIssueAuthorization(t *testing
 			if permissions.CanCreateIssue != tc.want {
 				t.Fatalf("can_create_issue = %v, want %v (%+v)", permissions.CanCreateIssue, tc.want, permissions)
 			}
+			if permissions.CanCommentOnIssue != tc.want {
+				t.Fatalf("can_comment_on_issue = %v, want %v", permissions.CanCommentOnIssue, tc.want)
+			}
 		})
+	}
+	if _, err := db.Exec("UPDATE repositories SET pause_new_issues = TRUE WHERE id = ?", repoID); err != nil {
+		t.Fatal(err)
+	}
+	permissions := decode[repositoryPermissionsResponse](t, request(t, mux, http.MethodGet,
+		"/api/v1/repos/"+repoID+"/permissions", seed.OutsiderID, nil))
+	if permissions.CanCreateIssue || !permissions.CanCommentOnIssue {
+		t.Fatalf("pausing intake must allow existing discussions: %+v", permissions)
 	}
 }
 
