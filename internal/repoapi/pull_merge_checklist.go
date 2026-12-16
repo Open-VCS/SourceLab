@@ -58,7 +58,7 @@ func (s *Server) inspectMergeChecklist(ctx context.Context, user string, repo *r
 		mergeApprovalCount+" AS approved, "+mergeApprovalsRequired+" AS required, "+mergeRequiresResolvedDiscussions+" AS discussions_required, "+mergeUnresolvedDiscussions+" AS discussions_unresolved FROM pull_requests "+
 		"WHERE id = ? AND repository_id = ? AND state = ? AND COALESCE(base_revision,'') = ? "+
 		"AND COALESCE(head_revision,'') = ? AND COALESCE(merge_revision,'') = ?",
-		s.instanceRequiresResolvedDiscussions(), pull.ID, repo.ID, pull.State, pull.BaseRevision, pull.HeadRevision, pull.MergeRevision).Scan(&policy)
+		s.instanceRequiresRefreshedSourceApproval(), s.instanceRequiresResolvedDiscussions(), pull.ID, repo.ID, pull.State, pull.BaseRevision, pull.HeadRevision, pull.MergeRevision).Scan(&policy)
 	known := recorded.Error == nil && recorded.RowsAffected == 1
 	policy.Required = max(policy.Required, s.instanceApprovalFloor())
 

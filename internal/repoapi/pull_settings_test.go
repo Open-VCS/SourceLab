@@ -28,6 +28,10 @@ func newPullSettingsDB(t *testing.T) *sql.DB {
 
 func samePullSettings(got, want pullSettings) bool {
 	got.ApprovalPolicy = nil
+	if got.RefreshedSourceApprovalPolicy == nil || *got.RefreshedSourceApprovalPolicy != (mergeRequirementPolicy{Effective: want.InvalidateApprovalsOnSourceRefresh}) {
+		return false
+	}
+	got.RefreshedSourceApprovalPolicy = nil
 	if got.PullCommitPolicy == nil || *got.PullCommitPolicy != (pullCommitLimits{Repository: want.PullMaxCommits, Effective: want.PullMaxCommits}) {
 		return false
 	}
@@ -176,14 +180,15 @@ func TestReviewPolicyUsesOnlyLatestReviewFromUniqueEligibleParticipants(t *testi
 	}
 	exec(`INSERT INTO pull_requests (id, repository_id, author_id, title, description, state, source_branch, target_branch, created_at, updated_at)
 		VALUES (?, ?, ?, 'Test', '', 'open', 'feature', 'main', ?, ?)`, id, repoID, seed.OwnerID, nowTimestamp(), nowTimestamp())
-	check := func(want int64) {
+	checkWithInstance := func(required bool, want int64) {
 		t.Helper()
-		res := exec("UPDATE pull_requests SET updated_at = ? WHERE id = ? AND "+mergeReviewPolicy, nowTimestamp(), id, 0)
+		res := exec("UPDATE pull_requests SET updated_at = ? WHERE id = ? AND "+mergeReviewPolicy, nowTimestamp(), id, required, 0, 0)
 		got, err := res.RowsAffected()
 		if err != nil || got != want {
 			t.Fatalf("atomic authorization = %d want %d (%v)", got, want, err)
 		}
 	}
+	check := func(want int64) { t.Helper(); checkWithInstance(false, want) }
 	writeReview := func(user, verdict, at string) {
 		t.Helper()
 		exec(`INSERT INTO pull_request_discussion (id, pull_request_id, author_id, body, kind, verdict, occurred_at)
@@ -217,4 +222,17 @@ func TestReviewPolicyUsesOnlyLatestReviewFromUniqueEligibleParticipants(t *testi
 	exec(`INSERT INTO memberships (id, team_id, user_id, role, created_at) VALUES (?, ?, ?, 'guest', ?)`,
 		uuid.NewString(), seed.TeamNamespaceID, seed.OutsiderID, nowTimestamp())
 	check(1)
+
+	newHead := strings.Repeat("a", 64)
+	exec("UPDATE pull_requests SET head_revision = ?, source_refreshed = TRUE WHERE id = ?", newHead, id)
+	exec("UPDATE repositories SET invalidate_approvals_on_source_refresh = FALSE WHERE id = ?", repoID)
+	check(1) // Existing repository opt-out is preserved when neither parent requires a fresh approval.
+	checkWithInstance(true, 0)
+	exec("UPDATE teams SET require_refreshed_source_approval = TRUE WHERE id = ?", seed.TeamNamespaceID)
+	check(0)
+	exec("UPDATE teams SET require_refreshed_source_approval = FALSE WHERE id = ?", seed.TeamNamespaceID)
+	check(1)
+	exec("UPDATE teams SET require_refreshed_source_approval = TRUE WHERE id = ?", seed.TeamNamespaceID)
+	exec("UPDATE pull_request_discussion SET head_revision = ? WHERE pull_request_id = ? AND author_id = ?", newHead, id, seed.OutsiderID)
+	checkWithInstance(true, 1)
 }

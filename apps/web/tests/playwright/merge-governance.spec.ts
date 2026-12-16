@@ -42,12 +42,14 @@ for (const [name, width, colorScheme] of [
       await page.getByLabel('Team required external check contexts').fill('ci/team');
       await page.getByLabel('Require the exact reviewed source revision for this team').check();
       await page.getByLabel('Require resolved review discussions for this team').check();
+      await page.getByLabel('Require fresh approvals after source refresh for this team').check();
       await page.getByLabel('Require Code Owner approvals for this team').check();
       await expect(page.getByText('Unsaved changes')).toBeVisible();
       await page.getByRole('button', { name: 'Save policy' }).click();
       await expect(page.getByText('Effective team minimum: 2.')).toBeVisible();
       await expect(page.getByText('Saved effective limit: 50.')).toBeVisible();
       await expect(page.getByText('Saved effective Team checks: ci/team.')).toBeVisible();
+      await expect(page.getByText('Saved effective Team rule: required.')).toBeVisible();
       await expect(page.getByText('Saved effective rule: required.')).toBeVisible();
       await expect(page.getByText('Saved effective Code Owner rule: required.')).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
@@ -59,6 +61,9 @@ for (const [name, width, colorScheme] of [
       await expect(page.getByText('Saved effective limit: 50.')).toBeVisible();
       await expect(page.getByText('Saved effective rule: required.')).toBeVisible();
       await expect(page.getByText('Saved effective discussion rule: required.')).toBeVisible();
+      const freshApproval = page.getByLabel('Require fresh approvals when the source revision is refreshed');
+      await expect(freshApproval).toBeChecked();
+      await freshApproval.uncheck();
       const repoDiscussions = page.getByLabel('Require resolved review discussions for this repository');
       await expect(repoDiscussions).not.toBeChecked();
       await repoDiscussions.check();
@@ -75,8 +80,11 @@ for (const [name, width, colorScheme] of [
       await page.getByLabel('Repository approval minimum').fill('3');
       await page.getByRole('button', { name: 'Save changes', exact: true }).click();
       await expect(page.getByText('Effective minimum: 3.')).toBeVisible();
+      await expect(page.getByText('Saved effective fresh approval rule: required.')).toBeVisible();
       await expect(page.getByText('Saved effective limit: 30.')).toBeVisible();
       await page.reload();
+      await expect(freshApproval).not.toBeChecked();
+      await expect(page.getByText('Saved effective fresh approval rule: required.')).toBeVisible();
       await expect(codeOwner).toBeChecked();
       await codeOwner.uncheck();
       const effectiveChecks = page.getByRole('region', { name: 'Effective external check policy' });
