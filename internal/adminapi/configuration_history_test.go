@@ -186,3 +186,50 @@ func TestConfigurationHistoryFiltersInclusiveUTCDatesAndOutcome(t *testing.T) {
 		assertError(t, env.request(http.MethodGet, configurationHistoryEndpoint+"?"+invalid, admin, nil), http.StatusBadRequest, "")
 	}
 }
+
+func TestConfigurationHistoryFiltersExactSettingKey(t *testing.T) {
+	env, _ := configurationFixture(t, nil)
+	admin := env.register("alice", "alice@example.test", "password-alice")
+	member := env.register("bob", "bob@example.test", "password-bob")
+	const key = "repositories.default_visibility"
+	for _, row := range []struct{ keys, outcome string }{
+		{key, "saved"},
+		{key + "\ninstance.name", "saved"},
+		{"instance.name\n" + key + "\nserver.listen", "saved"},
+		{"instance.name\n" + key, "saved"},
+		{"repositories.defaultXvisibility", "saved"},
+		{"repositories.default_visibility_extra", "saved"},
+		{"legacy.repositories.default_visibility", "saved"},
+		{key, "pending"},
+	} {
+		_, err := env.db.Exec("INSERT INTO admin_configuration_audit (actor_id, source, outcome, setting_keys, occurred_at) VALUES (?, ?, ?, ?, ?)",
+			"deleted-user", "configuration_api", row.outcome, row.keys, "2026-10-02T00:00:00Z")
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	url := configurationHistoryEndpoint + "?setting_key=" + key + "&outcome=saved"
+	assertError(t, env.request(http.MethodGet, url, member, nil), http.StatusForbidden, "")
+	for _, tc := range []struct {
+		query string
+		ids   string
+	}{
+		{url, "4,3,2,1"},
+		{url + "&before=3", "2,1"},
+		{configurationHistoryEndpoint + "?setting_key=repositories.retired_setting", ""},
+	} {
+		rec := env.request(http.MethodGet, tc.query, admin, nil)
+		assertError(t, rec, http.StatusOK, "")
+		history := decodeJSONBody[testConfigurationHistory](t, rec)
+		var ids []string
+		for _, item := range history.Entries {
+			ids = append(ids, item.ID)
+		}
+		if got := strings.Join(ids, ","); got != tc.ids {
+			t.Fatalf("query %s: got %q, want %q", tc.query, got, tc.ids)
+		}
+	}
+	for _, invalid := range []string{"repositories.%25", "repositories.default%0Avisibility", "repositories", strings.Repeat("a", 129) + ".name"} {
+		assertError(t, env.request(http.MethodGet, configurationHistoryEndpoint+"?setting_key="+invalid, admin, nil), http.StatusBadRequest, "")
+	}
+}

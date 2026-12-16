@@ -23,7 +23,7 @@ export class ConfigurationHistoryAccessError extends Error {}
 
 export type ConfigurationHistory = z.infer<typeof configurationHistorySchema>;
 
-export type HistoryFilters = { outcome: string; from: string; through: string };
+export type HistoryFilters = { outcome: string; from: string; through: string; setting_key: string };
 
 export async function fetchConfigurationHistory(
   filters: HistoryFilters,

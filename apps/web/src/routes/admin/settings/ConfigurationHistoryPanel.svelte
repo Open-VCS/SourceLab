@@ -16,13 +16,13 @@
   let loading = $state(false);
   let error = $state('');
   let requestSequence = 0;
-  const emptyFilters: HistoryFilters = { outcome: '', from: '', through: '' };
+  const emptyFilters: HistoryFilters = { outcome: '', from: '', through: '', setting_key: '' };
   let draft = $state<HistoryFilters>({...emptyFilters});
   let applied = $state<HistoryFilters>({...emptyFilters});
-  const filtered = $derived(Boolean(applied.outcome || applied.from || applied.through));
+  const filtered = $derived(Boolean(applied.outcome || applied.from || applied.through || applied.setting_key));
 
   function setFilters(filters: HistoryFilters) {
-    applied = {...filters};
+    applied = {...filters, setting_key: filters.setting_key.trim()};
     entries = undefined;
     nextBefore = undefined;
     void load();
@@ -90,6 +90,10 @@
       <div class="filter-field">
         <label for="configuration-history-through">Through (UTC)</label>
         <input id="configuration-history-through" type="date" bind:value={draft.through} />
+      </div>
+      <div class="filter-field">
+        <label for="configuration-history-setting">Setting key</label>
+        <input id="configuration-history-setting" type="search" maxlength="128" placeholder="instance.name" bind:value={draft.setting_key} />
       </div>
       <button type="submit" disabled={loading}>Apply filters</button>
       {#if filtered}

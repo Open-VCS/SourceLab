@@ -344,9 +344,23 @@ for (const colorScheme of ['dark', 'light'] as const) {
       }) => {
         await mockSignedInInstance(page);
         const cursors: Array<string | null> = [];
+        const keys: Array<string | null> = [];
         await page.route(`${endpoint}/history*`, async (route) => {
-          const before = new URL(route.request().url()).searchParams.get('before');
+          const params = new URL(route.request().url()).searchParams;
+          const before = params.get('before');
+          const key = params.get('setting_key');
           cursors.push(before);
+          keys.push(key);
+          if (key) {
+            expect(key).toBe('instance.name');
+            await route.fulfill({ json: {
+              entries: [{
+                id: '1', actor_id: 'admin-fixture', source: 'compatibility_api', outcome: 'pending',
+                setting_keys: ['instance.name'], occurred_at: '2026-12-11T17:02:00Z',
+              }],
+            } });
+            return;
+          }
           await route.fulfill({
             json: {
               entries: [{
@@ -374,6 +388,18 @@ for (const colorScheme of ['dark', 'light'] as const) {
         await expect(list.getByText('Not confirmed', { exact: true })).toBeVisible();
         await expect(list.getByText('Compatibility settings API', { exact: true })).toBeVisible();
         expect(cursors).toEqual([null, '2']);
+        const filters = page.getByRole('form', { name: 'Filter configuration changes' });
+        await filters.getByLabel('Setting key').fill(' instance.name ');
+        await filters.getByRole('button', { name: 'Apply filters' }).click();
+        await expect(list.getByText('instance.name', { exact: true })).toBeVisible();
+        await expect(list.getByText('repositories.default_visibility', { exact: true })).toHaveCount(0);
+        await expect(page.getByRole('button', { name: 'Load older changes' })).toHaveCount(0);
+        expect(cursors).toEqual([null, '2', null]);
+        expect(keys).toEqual([null, null, 'instance.name']);
+        await filters.getByRole('button', { name: 'Clear filters' }).click();
+        await expect(list.getByText('repositories.default_visibility', { exact: true })).toBeVisible();
+        await expect(filters.getByLabel('Setting key')).toHaveValue('');
+        expect(keys.at(-1)).toBeNull();
         expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
       });
       test('production surface clears change history only when access is lost', async ({
