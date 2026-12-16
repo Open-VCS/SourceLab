@@ -37,6 +37,7 @@
   let edits = $state<Record<string, EditableTeamRole>>({});
   let removal = $state<TeamMembership>();
   let removalDialog = $state<HTMLDialogElement>();
+  let removalCancel = $state<HTMLButtonElement>();
   let membersButton = $state<HTMLButtonElement>();
   let removalTrigger: HTMLButtonElement | undefined;
   const dialogId = $props.id();
@@ -196,10 +197,11 @@
       if (epoch === generation) members = members.filter(({ id: memberId }) => memberId !== entry.id);
       return `Removed ${label(entry)} from the team.`;
     });
-    if (epoch === generation && !actionError) {
-      await tick();
-      removalDialog?.close();
-    }
+    if (epoch !== generation) return;
+    await tick();
+    if (epoch !== generation || !removalDialog?.open) return;
+    if (actionError) removalCancel?.focus();
+    else removalDialog.close();
   }
 
   async function startTransfer(entry: TeamMembership, trigger: HTMLButtonElement) {
@@ -371,9 +373,9 @@
       <form onsubmit={remove}>
         <h2 id={`${dialogId}-remove-title`}>Remove {label(removal)}?</h2>
         <p id={`${dialogId}-remove-description`}>This removes access granted through this team.</p>
-        {#if actionError}<p class="removal-error" role="alert">{actionError}</p>{/if}
+        {#if actionError}<p role="alert">{actionError}</p>{/if}
         <div class="settings-actions">
-          <button type="button" disabled={busy} onclick={() => removalDialog?.close()}>Cancel</button>
+          <button type="button" bind:this={removalCancel} disabled={busy} onclick={() => removalDialog?.close()}>Cancel</button>
           <button type="submit" class="settings-danger" disabled={busy}>{busy ? 'Removing…' : 'Confirm removal'}</button>
         </div>
       </form>
@@ -401,7 +403,6 @@
   .description { display: block; margin-block-start: var(--space-1); font: var(--type-meta) var(--font-ui); }
   .you, .role { color: var(--color-ink-2); font: var(--type-caption) var(--font-ui); border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-pill); padding: var(--space-1) var(--space-2); }
   .you { margin-inline-start: var(--space-2); }
-  .removal-error { color: var(--color-status-error); }
   .ownership { flex: 1 1 100%; min-width: 0; display: grid; gap: var(--space-2); background: var(--color-surface-2); border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-control); padding: var(--space-3); }
   .ownership label { display: grid; gap: var(--space-1); }
   button, select, input { max-width: 100%; min-width: 0; box-sizing: border-box; color: var(--color-ink-1); background: var(--color-surface-2); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); font: var(--type-body) var(--font-ui); padding: var(--space-2) var(--space-3); }
