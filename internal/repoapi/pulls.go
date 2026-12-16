@@ -6,6 +6,7 @@ import (
 	"github.com/Open-VCS/SourceLab/internal/pullversion"
 	"github.com/Open-VCS/SourceLab/internal/repositoryacl"
 	"github.com/Open-VCS/SourceLab/internal/repositoryhook"
+	slstore "github.com/Open-VCS/SourceLab/internal/store"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -224,6 +225,10 @@ func (s *Server) createPull(w http.ResponseWriter, r *http.Request) {
 		if preflightErr != nil {
 			return preflightErr
 		}
+		number, err := slstore.ReserveRepositoryWorkNumber(tx, repo.ID, slstore.PullRequestNumber)
+		if err != nil {
+			return err
+		}
 		if err := s.admitPullCommitCount(tx, repo.ID, commitCount); err != nil {
 			return err
 		}
@@ -231,12 +236,12 @@ func (s *Server) createPull(w http.ResponseWriter, r *http.Request) {
 		// authorize writes after archive, deletion, or collaborator revocation.
 		result := tx.Exec(`
 			INSERT INTO pull_requests
-				(id, repository_id, author_id, title, description, state, source_branch, target_branch, created_at, updated_at, base_revision, head_revision, source_branch_id, target_branch_id, draft)
-			SELECT ?, r.id, ?, ?, ?, 'open', ?, ?, ?, ?, ?, ?, ?, ?, ?
+				(id, repository_id, work_number, author_id, title, description, state, source_branch, target_branch, created_at, updated_at, base_revision, head_revision, source_branch_id, target_branch_id, draft)
+			SELECT ?, r.id, ?, ?, ?, ?, 'open', ?, ?, ?, ?, ?, ?, ?, ?, ?
 			FROM repositories r JOIN users actor ON actor.id=? AND actor.suspended=FALSE
 			WHERE r.id = ? AND r.archived = FALSE AND r.pulls_enabled = TRUE AND r.provisioning_state = 'active'
 				AND `+repositoryacl.Canonical.SQL(repositoryacl.PushRepository, "r", "actor.id")+`
-		`, pullID, id, request.Title, request.Description, source.label(), target.label(), now, now, target.Latest, source.Latest, source.ID, target.ID, request.Draft, id, repo.ID)
+		`, pullID, number, id, request.Title, request.Description, source.label(), target.label(), now, now, target.Latest, source.Latest, source.ID, target.ID, request.Draft, id, repo.ID)
 		if result.Error != nil {
 			return result.Error
 		}

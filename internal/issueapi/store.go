@@ -67,6 +67,7 @@ type store interface {
 // updated_at column, so updated_at mirrors created_at.
 type issueDTO struct {
 	ID             string               `json:"id"`
+	Number         *int64               `json:"number,omitempty"`
 	RepositoryID   string               `json:"repository_id"`
 	Title          string               `json:"title"`
 	Body           string               `json:"body"`
@@ -117,6 +118,7 @@ type commentDTO struct {
 // pullRequestDTO matches the frontend pull request schema.
 type pullRequestDTO struct {
 	ID           string `json:"id"`
+	Number       *int64 `json:"number,omitempty"`
 	RepositoryID string `json:"repository_id"`
 	Title        string `json:"title"`
 	Description  string `json:"description"`
@@ -134,6 +136,7 @@ type pullRequestDTO struct {
 
 type issueRow struct {
 	ID           string  `gorm:"column:id;primaryKey"`
+	Number       *int64  `gorm:"column:work_number"`
 	RepositoryID string  `gorm:"column:repository_id"`
 	AuthorID     string  `gorm:"column:author_id"`
 	Title        string  `gorm:"column:title"`
@@ -157,6 +160,7 @@ func (commentRow) TableName() string { return "issue_comments" }
 
 type pullRequestRow struct {
 	ID           string `gorm:"column:id;primaryKey"`
+	Number       *int64 `gorm:"column:work_number"`
 	RepositoryID string `gorm:"column:repository_id"`
 	AuthorID     string `gorm:"column:author_id"`
 	Title        string `gorm:"column:title"`
@@ -414,7 +418,7 @@ func (s *sqlStore) listUserIssues(ctx context.Context, userID string) ([]issueDT
 	var rows []issueRow
 	err := s.orm.WithContext(ctx).
 		Model(&issueRow{}).
-		Select("issues.id, issues.repository_id, issues.author_id, issues.title, issues.body, issues.state, issues.created_at, issues.closed_at").
+		Select("issues.id, issues.work_number, issues.repository_id, issues.author_id, issues.title, issues.body, issues.state, issues.created_at, issues.closed_at").
 		Joins("JOIN repositories ON repositories.id = issues.repository_id").
 		Joins("JOIN projects ON projects.id = repositories.project_id").
 		Joins("JOIN memberships ON memberships.team_id = projects.team_id").
@@ -453,7 +457,7 @@ func (s *sqlStore) listUserPullRequests(ctx context.Context, userID string) ([]p
 	var rows []pullRequestRow
 	err := s.orm.WithContext(ctx).
 		Model(&pullRequestRow{}).
-		Select("pull_requests.id, pull_requests.repository_id, pull_requests.author_id, pull_requests.title, pull_requests.description, pull_requests.state, pull_requests.source_branch, pull_requests.target_branch, pull_requests.created_at, pull_requests.updated_at").
+		Select("pull_requests.id, pull_requests.work_number, pull_requests.repository_id, pull_requests.author_id, pull_requests.title, pull_requests.description, pull_requests.state, pull_requests.source_branch, pull_requests.target_branch, pull_requests.created_at, pull_requests.updated_at").
 		Joins("JOIN repositories ON repositories.id = pull_requests.repository_id").
 		Joins("JOIN projects ON projects.id = repositories.project_id").
 		Joins("JOIN memberships ON memberships.team_id = projects.team_id").
@@ -509,6 +513,9 @@ func (s *sqlStore) createIssue(ctx context.Context, repositoryID, authorID, titl
 	}
 	err = s.orm.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := issueintake.LockAdmission(tx, repositoryID); err != nil {
+			if errors.Is(err, issueintake.ErrAdmissionTeamChanged) {
+				return fmt.Errorf("%w: %s", errConflict, err)
+			}
 			return err
 		}
 		var instanceReason string
@@ -522,6 +529,11 @@ func (s *sqlStore) createIssue(ctx context.Context, repositoryID, authorID, titl
 		if reason != "" {
 			return fmt.Errorf("%w: %s", errNewIssuesPaused, reason)
 		}
+		number, err := slstore.ReserveRepositoryWorkNumber(tx, repositoryID, slstore.IssueNumber)
+		if err != nil {
+			return err
+		}
+		row.Number = &number
 		if err := tx.Create(&row).Error; err != nil {
 			return err
 		}
@@ -541,7 +553,7 @@ func (s *sqlStore) createIssue(ctx context.Context, repositoryID, authorID, titl
 			}
 		}
 		return nil
-	})
+	}, issueintake.AdmissionOptions(s.orm)...)
 	if err != nil {
 		return issueDTO{}, err
 	}
@@ -912,6 +924,7 @@ func issueDTOFromRow(row issueRow) (issueDTO, error) {
 	}
 	item := issueDTO{
 		ID:           row.ID,
+		Number:       row.Number,
 		RepositoryID: row.RepositoryID,
 		Title:        row.Title,
 		Body:         row.Body,
@@ -966,6 +979,7 @@ func pullRequestDTOsFromRows(rows []pullRequestRow) ([]pullRequestDTO, error) {
 		}
 		items = append(items, pullRequestDTO{
 			ID:           row.ID,
+			Number:       row.Number,
 			RepositoryID: row.RepositoryID,
 			Title:        row.Title,
 			Description:  row.Description,

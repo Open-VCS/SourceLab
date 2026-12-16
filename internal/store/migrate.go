@@ -37,6 +37,9 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 	if err := gormDB.WithContext(ctx).AutoMigrate(schemaModels()...); err != nil {
 		return fmt.Errorf("store: auto-migrate %s schema: %w", dialect, err)
 	}
+	if err := backfillRepositoryWorkNumbers(gormDB.WithContext(ctx)); err != nil {
+		return fmt.Errorf("store: assign repository work numbers: %w", err)
+	}
 	if err := migrateSessionDigests(ctx, db, dialect); err != nil {
 		return err
 	}

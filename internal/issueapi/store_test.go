@@ -36,6 +36,7 @@ func newIssueTestStore(t *testing.T) (*sqlStore, issueTestSeed) {
 		`CREATE TABLE projects (id TEXT PRIMARY KEY, team_id TEXT NOT NULL, slug TEXT NOT NULL, name TEXT NOT NULL, created_at TEXT NOT NULL)`,
 		`CREATE TABLE memberships (id TEXT PRIMARY KEY, team_id TEXT NOT NULL, user_id TEXT NOT NULL, role TEXT NOT NULL, created_at TEXT NOT NULL)`,
 		`CREATE TABLE repositories (
+			last_issue_number INTEGER NOT NULL DEFAULT 0, last_pull_request_number INTEGER NOT NULL DEFAULT 0,
 			id TEXT PRIMARY KEY, project_id TEXT NOT NULL, owner_id TEXT NOT NULL,
 			slug TEXT NOT NULL, name TEXT NOT NULL, provisioning_state TEXT NOT NULL DEFAULT 'active', visibility TEXT NOT NULL DEFAULT 'private',
 			issues_enabled INTEGER NOT NULL DEFAULT 1, pause_new_issues BOOLEAN NOT NULL DEFAULT FALSE, archived INTEGER NOT NULL DEFAULT 0, access_group_grant_generation INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL)`,
@@ -44,6 +45,7 @@ func newIssueTestStore(t *testing.T) (*sqlStore, issueTestSeed) {
 			role TEXT NOT NULL, created_at TEXT NOT NULL,
 			UNIQUE(repository_id, user_id))`,
 		`CREATE TABLE issues (
+			work_number INTEGER,
 			id TEXT PRIMARY KEY, repository_id TEXT NOT NULL, author_id TEXT NOT NULL,
 			title TEXT NOT NULL, body TEXT NOT NULL, state TEXT NOT NULL,
 			created_at TEXT NOT NULL, closed_at TEXT NULL)`,
@@ -71,6 +73,7 @@ func newIssueTestStore(t *testing.T) (*sqlStore, issueTestSeed) {
 			issue_id TEXT NOT NULL, user_id TEXT NOT NULL,
 			PRIMARY KEY (issue_id, user_id))`,
 		`CREATE TABLE pull_requests (
+			work_number INTEGER,
 			id TEXT PRIMARY KEY, repository_id TEXT NOT NULL, author_id TEXT NOT NULL,
 			title TEXT NOT NULL, description TEXT NOT NULL, state TEXT NOT NULL,
 			source_branch TEXT NOT NULL, target_branch TEXT NOT NULL,

@@ -504,7 +504,7 @@ const clearAssignee = (): void => {
                     {issue.title}
                   </a>
                   <p class="issue-row__meta">
-                    #{issue.id.slice(0, 7)} opened {formatDate(issue.created_at)}
+                    {#if issue.number}{`#${issue.number} `}{/if}opened {formatDate(issue.created_at)}
                     {#if issue.assignees.length > 0}
                       · Assigned to {issue.assignees
                         .map((assignee) => assignee.username)
