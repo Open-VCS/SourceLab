@@ -42,6 +42,10 @@ export const instanceInfo = {
   get readOnly(): boolean {
     return current.read_only === true;
   },
+  // Instance mode only. The calling surface must also check its own permissions.
+  get repositoryWritesEnabled(): boolean {
+    return ready && current.read_only !== true;
+  },
   get webPolicyRequired(): boolean {
     return current.web_policy_required === true;
   },

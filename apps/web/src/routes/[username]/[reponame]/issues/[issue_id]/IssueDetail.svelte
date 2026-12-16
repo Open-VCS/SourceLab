@@ -27,6 +27,7 @@ import {
 import type { Repository } from '$lib/api/repos';
 import type { RepositoryPermissions } from '$lib/api/settings';
 import { authState } from '$lib/auth.svelte';
+import { instanceInfo } from '$lib/instance-info.svelte';
 import CommentForm from '$lib/components/CommentForm.svelte';
 import Icon from '$lib/components/Icon.svelte';
 import MarkdownView from '$lib/components/MarkdownView.svelte';
@@ -73,9 +74,10 @@ const isClosed = $derived(issue?.state === 'closed');
 const issuesHref = $derived(`/${username}/${reponame}/issues`);
 
 const isAuthenticated = $derived(authState.isAuthenticated);
-const canAct = $derived(
+const roleAllowsIssueActions = $derived(
   isAuthenticated && !repository?.archived && !permissions?.archived && permissions?.issues_enabled === true,
 );
+const canAct = $derived(roleAllowsIssueActions && instanceInfo.repositoryWritesEnabled);
 const canEdit = $derived(canAct && permissions?.can_write === true);
 const canDiscuss = $derived(
   canAct && (permissions?.can_comment_on_issue ?? (permissions?.can_create_issue || permissions?.can_write)),
@@ -83,6 +85,11 @@ const canDiscuss = $derived(
 const selectedLabelIds = $derived(
   new Set((issue?.labels ?? []).map((label) => label.id)),
 );
+const viewedIssueId = $derived(issue?.id);
+$effect(() => {
+  if (viewedIssueId && instanceInfo.repositoryWritesEnabled) recordViewedWork('issue', viewedIssueId);
+});
+
 const currentAssigneeIds = $derived(
   new Set((issue?.assignees ?? []).map((assignee) => assignee.id)),
 );
@@ -140,7 +147,6 @@ async function load(isCurrent: () => boolean): Promise<void> {
     nextCommentPage = commentData.page < commentData.total_pages ? commentData.page + 1 : null;
     repositoryLabels = labelData;
     repositoryMilestones = milestoneData;
-    recordViewedWork('issue', issueData.id);
   } catch (cause: unknown) {
     if (isCurrent()) error = cause instanceof Error ? cause.message : 'Failed to load issue';
   } finally {
@@ -391,9 +397,9 @@ const changeMilestone = async (value: string): Promise<void> => {
       </div>
       <div class="issue-actions">
         <a class="back" href={issuesHref}><Icon name="arrow-left" /> Back to issues</a>
-        {#if canAct && permissions?.can_create_issue}
-          <NewIssueDialog repositoryId={repository.id} {issuesHref} canManage={canEdit} />
-        {:else if !isAuthenticated}
+        {#if roleAllowsIssueActions && permissions?.can_create_issue}
+          <NewIssueDialog repositoryId={repository.id} {issuesHref} canManage={permissions?.can_write === true} />
+        {:else if !isAuthenticated && instanceInfo.repositoryWritesEnabled}
           <a class="button" href="/sign-in">Sign in to update this issue</a>
         {/if}
       </div>
@@ -556,7 +562,7 @@ const changeMilestone = async (value: string): Promise<void> => {
             </ul>
           </div>
         {/if}
-        {#if isAuthenticated}
+        {#if isAuthenticated && instanceInfo.repositoryWritesEnabled}
           <div class="relation">
             {#key issue.id}<TodoAction kind="issue" id={issue.id} />{/key}
           </div>
@@ -597,9 +603,17 @@ const changeMilestone = async (value: string): Promise<void> => {
               {actionBusy ? 'Updating…' : isClosed ? 'Reopen issue' : 'Close issue'}
             </button>
           </CommentForm>
-        {:else if !isAuthenticated}
+        {:else if instanceInfo.readOnly}
+          {#if commentBody}
+            <div class="comment-draft">
+              <p class="message" role="status">This instance is read-only. You can copy your unsent comment.</p>
+              <label for="issue-comment-draft">Unsent comment</label>
+              <textarea id="issue-comment-draft" value={commentBody} rows="4" readonly></textarea>
+            </div>
+          {/if}
+        {:else if !isAuthenticated && instanceInfo.repositoryWritesEnabled}
           <p class="comment-signin"><a href="/sign-in">Sign in</a> to join the conversation.</p>
-        {:else if !permissions}
+        {:else if isAuthenticated && !permissions}
           <p class="message" role="alert">Could not verify your access. Refresh to try again.</p>
         {/if}
       </section>
@@ -653,6 +667,7 @@ const changeMilestone = async (value: string): Promise<void> => {
   .issue-columns > *, .discussion > *, .timeline > *, .relation > * { min-width: 0; }
   .issue-body { grid-area: body; }
   .discussion { grid-area: comments; display: grid; gap: var(--space-5); }
+  .comment-draft { display: grid; gap: var(--space-2); }
   .post {
     --edge: var(--color-line-1);
     border: var(--border-width) solid var(--edge);
