@@ -4,6 +4,7 @@
   import RepositoryAvatar from '$lib/components/RepositoryAvatar.svelte';
   import Icon from '$lib/components/Icon.svelte';
   import RailContext from './RailContext.svelte';
+  import { keepInVerticalScrollView } from './keep-in-scroll-view';
   import WorkIcon from '$lib/dashboard/WorkIcon.svelte';
   import { repositorySections, repositorySectionLabels, repositorySettingsPages, type RepositorySection, type RepositorySettingsSlug } from '$lib/repositories/navigation';
 
@@ -74,22 +75,8 @@
   $effect(() => {
     if (mobile || compact || active !== 'settings' || !canAdmin || !settingsExpanded) return;
     void settingsPage;
-    const current = navigation.querySelector('a[aria-current="page"]');
-    if (!current) return;
-
-    // Keep the selection visible on deep links and sidebar resizes. Scroll
-    // only this rail, without moving focus or disturbing the document.
-    const reveal = (): void => {
-      const panel = navigation.getBoundingClientRect();
-      const row = current.getBoundingClientRect();
-      if (row.bottom > panel.bottom) navigation.scrollTop += row.bottom - panel.bottom + 8;
-      else if (row.top < panel.top) navigation.scrollTop -= panel.top - row.top + 8;
-    };
-    reveal();
-    if (typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(reveal);
-    observer.observe(navigation);
-    return () => observer.disconnect();
+    const current = navigation.querySelector<HTMLAnchorElement>('a[aria-current="page"]');
+    if (current) return keepInVerticalScrollView(navigation, current);
   });
 
   function closeCompact(restoreFocus = false): void {
