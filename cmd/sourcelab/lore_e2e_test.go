@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -591,6 +592,10 @@ func e2eCLIEnv(home, caFile string) []string {
 		"XDG_DATA_HOME=" + filepath.Join(home, ".local", "share"),
 		"LORE_ACCESS_TOKEN=",
 		"LORE_TOKEN=",
+	}
+	if runtime.GOOS == "windows" {
+		env = append(env, "LORE_GLOBAL_PATH="+filepath.Join(home, "lore-global"),
+			"LORE_AUTH_PATH="+filepath.Join(home, "lore-auth"), "LORE_AUTH_STORE=fallback")
 	}
 	if caFile != "" {
 		env = append(env, "SSL_CERT_FILE="+caFile)

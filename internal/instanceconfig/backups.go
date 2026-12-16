@@ -46,7 +46,7 @@ func validateBackupTime(v any) error {
 
 func validateBackupRoot(v any) error {
 	raw := v.(string)
-	if !filepath.IsAbs(raw) || raw == string(filepath.Separator) || filepath.Clean(raw) != raw || strings.ContainsAny(raw, "\x00\r\n") {
+	if !filepath.IsAbs(raw) || filepath.Dir(raw) == raw || filepath.Clean(raw) != raw || strings.ContainsAny(raw, "\x00\r\n") {
 		return errors.New("must be a canonical absolute directory other than the file system root")
 	}
 	return nil
