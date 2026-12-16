@@ -68,7 +68,11 @@ func TestOfficialLoreQueuedProtectedMergeAfterRestart(t *testing.T) {
 	pins := map[string]string{"head_revision": head, "base_revision": base}
 	type jobResponse struct {
 		Enabled bool
-		Job     *struct{ ID, State, Revision, Reason string }
+		Job     *struct {
+			ID, State, Revision, Reason string
+			SourceBranchDeleted         bool   `json:"source_branch_deleted"`
+			SourceBranchDeleteError     string `json:"source_branch_delete_error"`
+		}
 	}
 	read := func(client *sessionClient, method, url string, input any, want int) jobResponse {
 		t.Helper()
@@ -309,6 +313,9 @@ func TestOfficialLoreQueuedProtectedMergeAfterRestart(t *testing.T) {
 		case "merged":
 			if out.Job.Revision != accepted || out.Job.Revision == base || out.Job.Revision == head {
 				t.Fatal("verified merge has invalid revision")
+			}
+			if !out.Job.SourceBranchDeleted || out.Job.SourceBranchDeleteError != "" {
+				t.Fatalf("queued merge did not confirm the requested archive: %+v", out.Job)
 			}
 			var recorded string
 			if err := db.QueryRow("SELECT merged_revision FROM pull_requests WHERE id=?", pull.ID).Scan(&recorded); err != nil || recorded != accepted {
