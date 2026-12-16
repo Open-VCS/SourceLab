@@ -389,7 +389,7 @@ func TestBackgroundMirrorJobsFilterByDisplayedOutcome(t *testing.T) {
 	}
 }
 
-func TestBackgroundMergePreparationWithExpiredLeaseIsQueued(t *testing.T) {
+func TestBackgroundMergeJobsDistinguishPreparationExpiry(t *testing.T) {
 	e := newTestEnv(t)
 	admin := e.register("administrator", "admin@example.test", "password-long-enough")
 	orm, err := store.OpenGORMFromDB(e.db)
@@ -398,6 +398,8 @@ func TestBackgroundMergePreparationWithExpiredLeaseIsQueued(t *testing.T) {
 	}
 	now := time.Now().Unix()
 	rows := []mergejob.Job{
+		{ID: "queued", PullID: "pull-queued", State: "queued"},
+		{ID: "checks", PullID: "pull-checks", State: "waiting_checks", NextAt: now + 3600},
 		{ID: "expired", PullID: "pull-expired", State: "preparing", NextAt: now - 3600, Lease: "private-lease"},
 		{ID: "active", PullID: "pull-active", State: "preparing", NextAt: now + 3600, Lease: "private-lease"},
 		{ID: "verification", PullID: "pull-verification", State: "publishing", NextAt: now - 3600, Lease: "private-lease"},
@@ -406,7 +408,8 @@ func TestBackgroundMergePreparationWithExpiredLeaseIsQueued(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, want := range []struct{ state, id string }{
-		{"queued", "expired"}, {"preparing", "active"}, {"publishing", "verification"},
+		{"queued", "queued"}, {"waiting_checks", "checks"}, {"preparation_expired", "expired"},
+		{"preparing", "active"}, {"publishing", "verification"},
 	} {
 		got := e.request(http.MethodGet, "/api/v1/admin/background-jobs?queue=merges&state="+want.state, admin, nil)
 		var page backgroundQueue
@@ -418,7 +421,7 @@ func TestBackgroundMergePreparationWithExpiredLeaseIsQueued(t *testing.T) {
 	}
 	var stored mergejob.Job
 	if err := orm.Take(&stored, "id = ?", "expired").Error; err != nil ||
-		stored.State != "preparing" || stored.NextAt != rows[0].NextAt || stored.Lease != "private-lease" {
+		stored.State != "preparing" || stored.NextAt != now-3600 || stored.Lease != "private-lease" {
 		t.Fatalf("inspection changed the stored merge: %+v (%v)", stored, err)
 	}
 }

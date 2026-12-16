@@ -22,11 +22,13 @@ pipeline list. State and runner filters use that same view. This does not
 change the stored attempt or establish whether the former worker process
 has stopped.
 
-A web merge whose preparation lease expired appears as **Queued** because
-another worker can reclaim preparation. If the merge already reached
-**Publishing**, that status is preserved: SourceLab must verify whether
-Lore accepted the publication before recording an outcome. Inspection
-never changes a lease or retries the merge.
+The merge queue distinguishes **Waiting for required checks** from **Queued**
+and **Preparing**. When a preparation lease expires, the job shows
+**Preparation expired** until the worker records it as failed. Preparation
+is not retried automatically; refresh the pull request’s merge readiness
+before requesting another attempt. Once the merge reaches **Publishing**,
+that label remains until SourceLab verifies whether Lore accepted the
+publication. Inspection never changes a lease or retries the merge.
 
 
 **Pipeline schedules** shows each repository's next saved occurrence and last
