@@ -12,6 +12,7 @@ const revision =
   'fc33333333333333333333333333333333333333333333333333333333333333';
 const reviewId = '00000000-0000-4000-8000-000000000065';
 const location = `/dashboard/pulls/${pullId}`;
+const detailURL = `**/api/v1/user/work/pulls/${pullId}`;
 const sourceBranchId = 'a'.repeat(32);
 const mergeURL = `**/api/v1/repos/${repositoryId}/pulls/${pullId}/merge`;
 const mergeJobURL = `${mergeURL}-job`;
@@ -88,7 +89,7 @@ async function workspace(page: Page, authorized = true, canDelete = false) {
   await page.route('**/api/v1/user/work/recent', (route) =>
     route.fulfill({ json: { recorded: true } }),
   );
-  await page.route(`**/api/v1/user/work/pulls/${pullId}`, (route) => {
+  await page.route(detailURL, (route) => {
     detailLoads++;
     return route.fulfill({
       json: merged
@@ -225,10 +226,12 @@ test('production surface sends source branch deletion with a direct merge', asyn
   await context.addCookies([{ name: 'sourcelab_csrf', value: 'fixture-csrf', url: baseURL }]);
   const runtime = await workspace(page, true, true);
   let mergeBody: unknown;
-  await page.route(mergeURL, (route) => {
+  const releaseMerge = Promise.withResolvers<void>();
+  await page.route(mergeURL, async (route) => {
     if (route.request().method() === 'GET') return route.fulfill({ json: { state: 'ready' } });
     expect(route.request().headers()['x-csrf-token']).toBe('fixture-csrf');
     mergeBody = route.request().postDataJSON();
+    await releaseMerge.promise;
     runtime.confirm();
     return route.fulfill({ json: { state: 'merged', revision, source_branch_deleted: true } });
   });
@@ -240,7 +243,27 @@ test('production surface sends source branch deletion with a direct merge', asyn
   await expect(option).not.toBeChecked();
   await option.check();
   await confirmation.getByRole('button', { name: 'Confirm merge' }).click();
-  await expect(merge.getByText('This pull request was merged')).toBeVisible();
+  await expect(merge.getByRole('status')).toContainText('Verifying and merging');
+
+  // Keep the detail refresh in flight after Lore has confirmed the merge.
+  const releaseDetail = Promise.withResolvers<void>();
+  await page.route(detailURL, async (route) => {
+    await releaseDetail.promise;
+    await route.fallback();
+  }, { times: 1 });
+  const refresh = page.waitForRequest(detailURL);
+  const closePull = page.getByRole('button', { name: 'Close pull request' });
+  releaseMerge.resolve();
+  await refresh;
+  try {
+    await expect(merge.getByText('This pull request was merged')).toBeVisible();
+    await expect(merge.getByRole('status')).toContainText('was deleted');
+    await expect(merge).not.toContainText('Verifying and merging');
+    await expect(closePull).toBeDisabled();
+  } finally {
+    releaseDetail.resolve();
+  }
+  await expect(closePull).toHaveCount(0);
   await expect(merge.getByRole('status')).toContainText('was deleted');
   await expect(merge.getByRole('button', { name: 'Delete source branch' })).toHaveCount(0);
   expect(mergeBody).toEqual({ head_revision: source, delete_source_branch: true });
@@ -259,11 +282,13 @@ test('production surface can delete the source branch after merging', async ({ p
   });
   let archiveBody: unknown;
   let archives = 0;
-  await page.route(`**/api/v1/repos/${repositoryId}/branches/${sourceBranchId}/archive`, (route) => {
+  const releaseArchive = Promise.withResolvers<void>();
+  await page.route(`**/api/v1/repos/${repositoryId}/branches/${sourceBranchId}/archive`, async (route) => {
     expect(route.request().method()).toBe('POST');
     expect(route.request().headers()['x-csrf-token']).toBe('fixture-csrf');
     archiveBody = route.request().postDataJSON();
     archives++;
+    await releaseArchive.promise;
     return route.fulfill({ status: 204 });
   });
   await page.goto(location);
@@ -279,6 +304,8 @@ test('production surface can delete the source branch after merging', async ({ p
   const deleteDialog = page.getByRole('dialog', { name: 'Delete source branch?' });
   await expect(deleteDialog.getByRole('button', { name: 'Cancel' })).toBeFocused();
   await deleteDialog.getByRole('button', { name: 'Delete branch' }).click();
+  await expect(merge.getByRole('status')).toContainText('Deleting source branch');
+  releaseArchive.resolve();
   await expect(merge.getByRole('status')).toContainText('was deleted');
   await expect(deleteButton).toHaveCount(0);
   expect(archiveBody).toEqual({ revision: source });
