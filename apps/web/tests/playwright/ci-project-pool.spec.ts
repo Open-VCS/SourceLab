@@ -77,7 +77,7 @@ for (const { width, theme, cache } of [{ width: 390, theme: 'dark', cache: false
     let scheduled = false;
     let requiresScheduledApproval = false;
     let scheduleFailure = 0;
-    const pendingSchedule = { branch_id: b.id, interval_minutes: 30, next_at: run.created_at + 1800, last_at: 0, parallel: true };
+    const pendingSchedule = { branch_id: b.id, interval_minutes: 30, next_at: run.created_at + 1800, last_at: 0, parallel: true, ...(cache ? { cache: true } : {}) };
     await page.route(`${api}/ci-pipeline-schedule`, (route) => {
       const request = route.request();
       if (request.method() === 'GET') {
@@ -87,7 +87,7 @@ for (const { width, theme, cache } of [{ width: 390, theme: 'dark', cache: false
       expect(request.headers()['x-csrf-token']).toBe(csrf);
       if (scheduleFailure) return route.fulfill({ status: scheduleFailure, json: { error: 'Schedule request rejected' } });
       if (request.method() === 'PUT') {
-        expect(request.postDataJSON()).toEqual({ branch_id: b.id, interval_minutes: 30, parallel: true });
+        expect(request.postDataJSON()).toEqual({ branch_id: b.id, interval_minutes: 30, parallel: true, cache });
         scheduled = true;
         return route.fulfill({ json: pendingSchedule });
       }
@@ -204,7 +204,17 @@ for (const { width, theme, cache } of [{ width: 390, theme: 'dark', cache: false
     const schedule = page.getByRole('region', { name: 'Pipeline schedule' });
     await schedule.getByLabel('Scheduled branch').selectOption(b.id);
     await schedule.getByLabel('Interval in minutes').fill('30');
-    await schedule.getByRole('checkbox', { name: 'Run scheduled jobs in parallel' }).check();
+    const scheduledParallel = schedule.getByRole('checkbox', { name: 'Run scheduled jobs in parallel' });
+    const scheduledCache = schedule.getByRole('checkbox', { name: 'Use version 3 job caches' });
+    await expect(scheduledCache).toBeDisabled();
+    await scheduledParallel.check();
+    await expect(scheduledCache).not.toBeChecked();
+    await scheduledCache.check();
+    await scheduledParallel.uncheck();
+    await expect(scheduledCache).not.toBeChecked();
+    await expect(scheduledCache).toBeDisabled();
+    await scheduledParallel.check();
+    if (cache) await scheduledCache.check();
     await schedule.getByRole('button', { name: 'Save schedule' }).click();
     await expect(schedule.getByRole('status')).toHaveText('Pipeline schedule saved.');
     await expect(schedule.getByText('Next run:', { exact: false })).toBeVisible();
@@ -213,6 +223,9 @@ for (const { width, theme, cache } of [{ width: 390, theme: 'dark', cache: false
     await schedule.getByRole('button', { name: 'Refresh schedule' }).click();
     await expect(schedule.getByText('Last attempt: This revision requires deployment approval. Queue it manually as a parallel pipeline.')).toBeVisible();
     await expect(schedule.getByRole('checkbox', { name: 'Run scheduled jobs in parallel' })).toBeChecked();
+    await expect(scheduledCache).toBeChecked({ checked: cache });
+    await expect(scheduledCache).toBeEnabled();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
     await expect(schedule.getByText('Next run:', { exact: false })).toBeVisible();
     const editSchedule = schedule.getByRole('button', { name: cache ? 'Save schedule' : 'Remove schedule' });
     scheduleFailure = 503;

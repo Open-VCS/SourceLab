@@ -125,6 +125,11 @@ jobs:
 	if blocked := waitResult("approval_required"); blocked.LastRun != run.ID || blocked.NextAt <= time.Now().Unix() {
 		t.Fatalf("approval-required occurrence did not preserve the previous run or schedule cadence: %+v", blocked)
 	}
+	save["parallel"], save["cache"] = true, true
+	drillJSON(t, d.owner, http.MethodPut, schedule, save, nil, 200)
+	if blocked := driveParallelScheduleFixture(t, d, selected, "approval_required"); blocked.LastRun != run.ID {
+		t.Fatal("cache scheduling replaced an approval-required run")
+	}
 	mirrorCLI(t, lore, workspace, home, certPath, "--remote", "branch", "unprotect", branch)
 	setDue(false)
 	waitResult("branch_unavailable")

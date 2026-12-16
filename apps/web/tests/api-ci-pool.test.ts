@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fetchManualPipelineHistory, fetchProjectRunners, queueManualPipeline, registerProjectRunner } from '../src/lib/api/ci-pool';
+import { fetchPipelineSchedule, savePipelineSchedule } from '../src/lib/api/ci-schedule';
 
 const id = '00000000-0000-4000-8000-000000000051';
 const rowId = '00000000-0000-4000-8000-000000000052';
@@ -19,6 +20,25 @@ afterEach(() => {
 });
 
 describe('repository CI pool API', () => {
+  it('keeps scheduled caches explicit, validates protected parallel mode and rejects a silently downgraded save', async () => {
+    const schedule = { branch_id: run.branch_id, interval_minutes: 15, parallel: true, next_at: 1800000000, last_at: 0 };
+    const cached = { ...schedule, cache: true, last_result: 'cache_variables' };
+    const signal = new AbortController().signal;
+    mocked(schedule);
+    await expect(fetchPipelineSchedule(id, signal)).resolves.toEqual(schedule);
+    document.cookie = 'sourcelab_csrf=pool-test';
+    const send = mocked(cached);
+    await expect(savePipelineSchedule(id, run.branch_id, 15, { parallel: true, cache: true }, signal)).resolves.toEqual(cached);
+    expect(send).toHaveBeenCalledWith(`/api/v1/repos/${id}/ci-pipeline-schedule`, expect.objectContaining({
+      method: 'PUT', headers: expect.objectContaining({ 'X-CSRF-Token': 'pool-test' }),
+      body: JSON.stringify({ branch_id: run.branch_id, interval_minutes: 15, parallel: true, cache: true }),
+    }));
+    mocked({ ...cached, parallel: false });
+    await expect(fetchPipelineSchedule(id, signal)).rejects.toThrow();
+    mocked(schedule);
+    await expect(savePipelineSchedule(id, run.branch_id, 15, { parallel: true, cache: true }, signal)).rejects.toThrow('did not match');
+  });
+
   it('keeps credentials out of list results and requires the scoped token on registration', async () => {
     mocked([{ ...worker, token }]);
     await expect(fetchProjectRunners(id)).resolves.toEqual([worker]);

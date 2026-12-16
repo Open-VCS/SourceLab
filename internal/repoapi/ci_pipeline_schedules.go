@@ -9,6 +9,7 @@ import (
 
 	"github.com/Open-VCS/SourceLab/internal/cijob"
 	"github.com/Open-VCS/SourceLab/internal/revisionstatus"
+	"github.com/Open-VCS/sourcelab-runner/pipeline"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -60,6 +61,7 @@ func (s *Server) saveCIPipelineSchedule(w http.ResponseWriter, r *http.Request) 
 		Branch          string `json:"branch_id"`
 		IntervalMinutes int    `json:"interval_minutes"`
 		Parallel        *bool  `json:"parallel"`
+		Cache           *bool  `json:"cache"`
 	}
 	if !decodeStatusRequest(w, r, &in) {
 		return
@@ -86,21 +88,41 @@ func (s *Server) saveCIPipelineSchedule(w http.ResponseWriter, r *http.Request) 
 		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 			return err
 		}
+		existing := err == nil && prior.NativeID == row.NativeID
 		if in.Parallel != nil {
 			row.Parallel = *in.Parallel
-		} else if err == nil && prior.NativeID == row.NativeID {
+		} else if existing {
 			// Older clients only send the branch and interval. An edit with
 			// that schema must not switch a saved parallel schedule to serial.
 			row.Parallel = prior.Parallel
 		}
+		if in.Cache != nil {
+			row.Cache = *in.Cache
+		} else if existing && row.Parallel && prior.Branch == row.Branch {
+			// Older clients can edit the interval without changing cache
+			// authority. Neither serial mode nor a new branch inherits it.
+			row.Cache = prior.Cache
+		}
+		if row.Cache && !row.Parallel {
+			return &apiError{http.StatusUnprocessableEntity, "scheduled caches require parallel jobs"}
+		}
 		if row.Parallel && s.issueRunnerCheckoutToken == nil {
 			return &apiError{http.StatusConflict, "scheduled parallel pipelines require shared Docker runners"}
 		}
-		if err == nil && prior.NativeID == row.NativeID && prior.ActorID == actor && prior.Branch == row.Branch && prior.IntervalMinutes == row.IntervalMinutes && prior.Parallel == row.Parallel {
+		if existing && prior.ActorID == actor && prior.Branch == row.Branch && prior.IntervalMinutes == row.IntervalMinutes && prior.Parallel == row.Parallel && prior.Cache == row.Cache {
 			row = prior
 			return errAuditNoChange
 		}
-		if err == nil && prior.NativeID == row.NativeID {
+		if row.Cache {
+			present, err := dagRepositoryHasVariables(tx.orm, row.RepositoryID)
+			if err != nil {
+				return err
+			}
+			if present {
+				return &apiError{http.StatusConflict, "pipeline caches cannot be used with managed CI/CD variables"}
+			}
+		}
+		if existing {
 			row.LastAt, row.LastRun, row.LastResult = prior.LastAt, prior.LastRun, prior.LastResult
 		}
 		return tx.orm.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "repository_id"}}, UpdateAll: true}).Create(&row).Error
@@ -160,7 +182,11 @@ func (s *Server) scanCIPipelineSchedule(ctx context.Context, now int64) {
 		return
 	}
 	lease := uuid.NewString()
+	// A same-second edit can preserve next_at. Fence the exact observed
+	// settings as well, before taking ownership of this occurrence.
 	claim := db.Model(&cijob.PipelineSchedule{}).Where("repository_id=? AND next_at=? AND lease_until<=?", row.RepositoryID, row.NextAt, now).
+		Where("native_id=? AND actor_id=? AND branch=? AND interval_minutes=? AND parallel=? AND cache_enabled=?",
+			row.NativeID, row.ActorID, row.Branch, row.IntervalMinutes, row.Parallel, row.Cache).
 		Updates(map[string]any{"lease": lease, "lease_until": now + ciScheduleLeaseSeconds})
 	if claim.Error != nil || claim.RowsAffected != 1 {
 		return
@@ -184,7 +210,7 @@ func (s *Server) scanCIPipelineSchedule(ctx context.Context, now int64) {
 	}
 	run := cijob.PoolRun{ID: uuid.NewString(), RepositoryID: row.RepositoryID, NativeID: row.NativeID, ActorID: row.ActorID, Branch: row.Branch, Revision: revision,
 		State: "queued", Created: now, ProtectedVariablePin: true}
-	graph, unavailable := s.prepareScheduledPipeline(ctx, repo, row.Parallel, &run)
+	graph, unavailable := s.prepareScheduledPipeline(ctx, repo, row, &run)
 	if unavailable != "" {
 		if unavailable != "retry" {
 			s.advanceUnavailableSchedule(ctx, row, lease, now, unavailable)
@@ -217,6 +243,18 @@ func (s *Server) scanCIPipelineSchedule(ctx context.Context, now int64) {
 					Updates(map[string]any{"last_run": row.LastRun, "last_result": "already_queued"}).Error
 			}
 		}
+		if row.Cache {
+			// Variable edits share the repository lock taken by auditMutation.
+			// Do not admit a graph that no cache worker may legally claim.
+			present, err := dagRepositoryHasVariables(tx.orm, row.RepositoryID)
+			if err != nil {
+				return err
+			}
+			if present {
+				return tx.orm.Model(&cijob.PipelineSchedule{}).Where("repository_id=?", row.RepositoryID).
+					Updates(map[string]any{"last_run": row.LastRun, "last_result": "cache_variables"}).Error
+			}
+		}
 		if err := makeCIPoolQueueRoom(tx.orm, run.RepositoryID, ""); err != nil {
 			var problem *apiError
 			if errors.As(err, &problem) && problem.status == http.StatusConflict {
@@ -229,10 +267,13 @@ func (s *Server) scanCIPipelineSchedule(ctx context.Context, now int64) {
 	})
 }
 
-// A schedule never promotes a serial or version-3 pipeline to the version-2
-// named-job protocol. Approval-required graphs are still manual only.
-func (s *Server) prepareScheduledPipeline(ctx context.Context, repo *repository, parallel bool, run *cijob.PoolRun) (cijob.DAGRun, string) {
-	if parallel && s.issueRunnerCheckoutToken == nil {
+// A schedule must explicitly select the protocol for its pinned plan.
+// Approval-required graphs are still manual only.
+func (s *Server) prepareScheduledPipeline(ctx context.Context, repo *repository, schedule cijob.PipelineSchedule, run *cijob.PoolRun) (cijob.DAGRun, string) {
+	if schedule.Cache && !schedule.Parallel {
+		return cijob.DAGRun{}, "cache_required"
+	}
+	if schedule.Parallel && s.issueRunnerCheckoutToken == nil {
 		return cijob.DAGRun{}, "runner_unavailable"
 	}
 	select {
@@ -243,8 +284,12 @@ func (s *Server) prepareScheduledPipeline(ctx context.Context, repo *repository,
 	}
 	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
-	if !parallel {
-		if err := s.checkSerialPipelineApproval(ctx, repo, run.ActorID, run.Revision); err != nil {
+	plan, err := s.readPinnedPipeline(ctx, repo, run.ActorID, run.Revision)
+	if err == nil && !schedule.Cache && plan.Plan.Version == pipeline.CachePlanVersion {
+		return cijob.DAGRun{}, "cache_required"
+	}
+	if !schedule.Parallel {
+		if err := serialPipelineApproval(plan, err); err != nil {
 			if errors.Is(err, errCIPipelineApprovalRequired) {
 				return cijob.DAGRun{}, "approval_required"
 			}
@@ -253,22 +298,34 @@ func (s *Server) prepareScheduledPipeline(ctx context.Context, repo *repository,
 		run.SerialApprovalPolicy = ciSerialApprovalPolicy
 		return cijob.DAGRun{}, ""
 	}
-	plan, err := s.readPinnedPipeline(ctx, repo, run.ActorID, run.Revision)
+	build, role, incompatible := plan.newDAGRun, ciDAGRoot, "parallel_plan_incompatible"
+	if schedule.Cache {
+		build, role, incompatible = plan.newCacheDAGRun, ciCacheRoot, "cache_plan_incompatible"
+	}
 	if err != nil {
 		var problem *apiError
 		if errors.As(err, &problem) && (problem.status == http.StatusNotFound || problem.status == http.StatusUnprocessableEntity || problem.status == http.StatusRequestEntityTooLarge) {
-			return cijob.DAGRun{}, "parallel_plan_incompatible"
+			return cijob.DAGRun{}, incompatible
 		}
 		return cijob.DAGRun{}, "retry"
 	}
-	graph, err := plan.newDAGRun(run.ID, run.RepositoryID, run.NativeID, run.Branch, run.Revision)
+	graph, err := build(run.ID, run.RepositoryID, run.NativeID, run.Branch, run.Revision)
 	if errors.Is(err, errCIPipelineApprovalRequired) {
 		return cijob.DAGRun{}, "approval_required"
 	}
 	if err != nil {
-		return cijob.DAGRun{}, "parallel_plan_incompatible"
+		return cijob.DAGRun{}, incompatible
 	}
-	run.Executor, run.DAGRole = "docker", ciDAGRoot
+	if schedule.Cache {
+		// The plan read can race a branch update. A scheduled cache must
+		// never switch to the unprotected namespace or follow a moving tip.
+		protected, err := s.verifyProtectedCIBranchTip(ctx, repo, run.ActorID, run.Branch, run.Revision)
+		if err != nil || !protected {
+			return cijob.DAGRun{}, "branch_unavailable"
+		}
+		run.DAGCacheProtected = true
+	}
+	run.Executor, run.DAGRole = "docker", role
 	return graph, ""
 }
 

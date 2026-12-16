@@ -10,6 +10,7 @@
   let selected = $state('');
   let interval = $state<number | undefined>(60);
   let parallel = $state(false);
+  let cache = $state(false);
   let loading = $state(true);
   let loaded = $state(false);
   let busy = $state(false);
@@ -32,10 +33,7 @@
     loaded = false;
     void fetchPipelineSchedule(repo, lifetimeForRepo.signal).then((saved) => {
       if (!lifetimeForRepo.signal.aborted) {
-        row = saved;
-        selected = saved?.branch_id ?? '';
-        interval = saved?.interval_minutes ?? 60;
-        parallel = saved?.parallel ?? false;
+        loadSchedule(saved);
         loaded = true;
       }
     }).catch((err: unknown) => {
@@ -46,14 +44,19 @@
     return () => lifetimeForRepo.abort();
   });
 
+  function loadSchedule(saved: PipelineSchedule | null) {
+    row = saved;
+    selected = saved?.branch_id ?? '';
+    interval = saved?.interval_minutes ?? 60;
+    parallel = saved?.parallel ?? false;
+    cache = saved?.cache ?? false;
+  }
+
   function reportMutationFailure(error: unknown, fallback: string) {
     problem = error instanceof Error ? error.message : fallback;
     if (isRequestAccessDenied(error)) {
       // The last known schedule is no longer an authorized view.
-      row = null;
-      selected = '';
-      interval = 60;
-      parallel = false;
+      loadSchedule(null);
       loaded = false;
     }
   }
@@ -65,8 +68,8 @@
     busy = true;
     problem = ''; notice = '';
     try {
-      const next = await savePipelineSchedule(repositoryId, selected, interval, parallel, current.signal);
-      if (!current.signal.aborted) { row = next; parallel = next.parallel ?? false; notice = 'Pipeline schedule saved.'; }
+      const next = await savePipelineSchedule(repositoryId, selected, interval, { parallel, cache }, current.signal);
+      if (!current.signal.aborted) { loadSchedule(next); notice = 'Pipeline schedule saved.'; }
     } catch (err) {
       if (!current.signal.aborted) reportMutationFailure(err, 'Could not save the pipeline schedule.');
     } finally {
@@ -81,7 +84,7 @@
     problem = ''; notice = '';
     try {
       await removePipelineSchedule(repositoryId, current.signal);
-      if (!current.signal.aborted) { row = null; notice = 'Pipeline schedule removed. Existing runs are unchanged.'; }
+      if (!current.signal.aborted) { loadSchedule(null); notice = 'Pipeline schedule removed. Existing runs are unchanged.'; }
     } catch (err) {
       if (!current.signal.aborted) reportMutationFailure(err, 'Could not remove the pipeline schedule.');
     } finally {
@@ -104,13 +107,15 @@
       {#if row.last_result}<p>Last attempt: {pipelineScheduleStatusLabels[row.last_result]}</p>{/if}
     {/if}
     <form onsubmit={save}>
-      <label>Scheduled branch <select bind:value={selected} required disabled={busy}>
+      <label>Scheduled branch <select bind:value={selected} onchange={() => { cache = false; }} required disabled={busy}>
         <option value="">Choose a protected Lore branch</option>
         {#each branches as branch (branch.id)}<option value={branch.id}>{branchName(branch)}</option>{/each}
       </select></label>
       <label>Interval in minutes <input type="number" min="15" max="10080" step="1" required bind:value={interval} disabled={busy} /></label>
-      <label><input type="checkbox" bind:checked={parallel} disabled={busy} aria-describedby="scheduled-parallel-help" /> Run scheduled jobs in parallel</label>
-      <p id="scheduled-parallel-help">Requires a version 2 pipeline and compatible repository-scoped shared Docker runners. Deployment approvals still require a manual run.</p>
+      <label><input type="checkbox" bind:checked={parallel} onchange={(event) => { if (!event.currentTarget.checked) cache = false; }} disabled={busy} aria-describedby="scheduled-parallel-help" /> Run scheduled jobs in parallel</label>
+      <p id="scheduled-parallel-help">Use version 2 for parallel jobs or version 3 with caches. Both require a shared Docker runner registered to this repository. Deployment approvals require a manual run.</p>
+      <label><input type="checkbox" bind:checked={cache} disabled={busy || !parallel} aria-describedby="scheduled-cache-help" /> Use version 3 job caches</label>
+      <p id="scheduled-cache-help">Requires parallel jobs, a cache-enabled runner and a <code>cache_key</code> in the pipeline. Managed CI/CD variables and job output are not supported.</p>
       <div class="pool-actions">
         <button type="submit" disabled={busy || !selected}>Save schedule</button>
         {#if row}<button type="button" disabled={busy} onclick={remove}>Remove schedule</button>{/if}

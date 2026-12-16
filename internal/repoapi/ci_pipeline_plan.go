@@ -174,7 +174,10 @@ func parsePinnedPipeline(raw []byte) (pinnedPipeline, error) {
 var errCIPipelineApprovalRequired = &apiError{http.StatusUnprocessableEntity, "this pipeline requires deployment approvals"}
 
 func (s *Server) checkSerialPipelineApproval(ctx context.Context, repo *repository, actor, revision string) error {
-	plan, err := s.readPinnedPipeline(ctx, repo, actor, revision)
+	return serialPipelineApproval(s.readPinnedPipeline(ctx, repo, actor, revision))
+}
+
+func serialPipelineApproval(plan pinnedPipeline, err error) error {
 	if err != nil {
 		var problem *apiError
 		if errors.As(err, &problem) && problem.status == http.StatusNotFound {
@@ -209,6 +212,9 @@ func (p pinnedPipeline) dagGraph(id, repository, nativeID, branch, revision stri
 // newCacheDAGRun is separate from old version 2 admission. Cache graphs
 // require an explicit, independently negotiated runner role.
 func (p pinnedPipeline) newCacheDAGRun(id, repository, nativeID, branch, revision string) (cijob.DAGRun, error) {
+	if p.Plan.RequiresApproval() {
+		return cijob.DAGRun{}, errCIPipelineApprovalRequired
+	}
 	if p.Plan.Version != pipeline.CachePlanVersion {
 		return cijob.DAGRun{}, &apiError{http.StatusUnprocessableEntity, "pipeline caches require a version 3 pipeline"}
 	}
