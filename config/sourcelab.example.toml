@@ -605,6 +605,11 @@ mirror_commit_replay = false
 # Environment: SOURCELAB_CI_RUNNER_CLAIMS_ENABLED.
 runner_claims_enabled = true
 
+[webhooks]
+# Pause outbound webhook delivery without removing destinations or saved attempts.
+# Existing queue limits still apply. Override: SOURCELAB_WEBHOOK_DELIVERY_ENABLED.
+delivery_enabled = true
+
 [mirroring]
 # Allow SourceLab to schedule and run managed Git and Lore mirrors in either direction. Turning this off pauses schedules without deleting mappings, credentials or pending work. Native pushes and external mirror services are unaffected.
 # Default: true. Restart required: no (live).

@@ -128,3 +128,17 @@ Test pings, delivery history and one manual retry use the same signatures,
 public-network checks, receipt limits and retry rules as repository hooks.
 There is no historical backfill, native branch observation or pull request
 subscription at Team scope. Remove the endpoint to discard its queue.
+
+## Pausing outbound delivery
+
+Instance administrators can turn off **Allow outbound webhook delivery** in
+**Administration → Server settings → Webhooks**. The authoritative setting is
+`webhooks.delivery_enabled`, with deployment override
+`SOURCELAB_WEBHOOK_DELIVERY_ENABLED`. The change is live. The Webhooks queue in
+Background jobs displays when instance policy pauses deliveries.
+
+The pause applies to SourceLab's repository, Team and system webhooks. It does
+not remove destinations or consume attempts. Events and manual retries can
+still queue within the usual limits; watch the queue if delivery remains off.
+A request that already started may finish. Resuming sends eligible work with
+its saved retry history. Third-party systems and native Lore are unchanged.

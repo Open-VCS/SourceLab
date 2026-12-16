@@ -136,6 +136,7 @@ func (s *server) getBackgroundJobs(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, backgroundQueue{Jobs: jobs, SampledAt: now, HasMore: hasMore, NextAfter: nextAfter,
 		InstanceReadOnly: s.opts.Configuration.ReadOnlyMode(),
-		SchedulingPaused: queue == "mirrors" && instanceconfig.ManagedMirrorsPaused(s.opts.Configuration) ||
+		SchedulingPaused: queue == "webhooks" && instanceconfig.WebhookDeliveryPaused(s.opts.Configuration) ||
+			queue == "mirrors" && instanceconfig.ManagedMirrorsPaused(s.opts.Configuration) ||
 			(queue == "ci" || queue == "revision_checks" || queue == "pipeline_schedules") && instanceconfig.CIRunnerClaimsPaused(s.opts.Configuration)})
 }

@@ -32,6 +32,7 @@ const DefaultDatabaseMigrationTimeoutSeconds = 120
 const CIRunnerClaimsEnabledKey = "ci.runner_claims_enabled"
 
 const ManagedMirrorsEnabledKey = "mirroring.enabled"
+const WebhookDeliveryEnabledKey = "webhooks.delivery_enabled"
 const AllowInvitationRegistrationKey = "authentication.allow_invitation_registration"
 
 const MirrorCommitReplayKey = "labs.mirror_commit_replay"
@@ -175,6 +176,8 @@ var Schema = slices.Concat([]Setting{
 		Default:     false, Editable: true, Env: []string{"SOURCELAB_LABS_MIRROR_COMMIT_REPLAY"}},
 
 	{Key: CIRunnerClaimsEnabledKey, Label: "Allow runners to claim new CI work", Description: "Pause new assignments for SourceLab-managed pipelines and revision checks. Queued work is retained and existing leases can finish or be cancelled. External integrations and native Lore are unaffected.", Default: true, Editable: true, Env: []string{"SOURCELAB_CI_RUNNER_CLAIMS_ENABLED"}},
+
+	{Key: WebhookDeliveryEnabledKey, Label: "Allow outbound webhook delivery", Description: "Pause sending repository, Team and system webhooks without deleting destinations or saved attempts. Events can still be queued within existing limits. Requests already started may finish.", Default: true, Editable: true, Env: []string{"SOURCELAB_WEBHOOK_DELIVERY_ENABLED"}},
 
 	{Key: ManagedMirrorsEnabledKey, Label: "Allow managed repository mirroring", Description: "Allow SourceLab to schedule and run managed Git and Lore mirrors in either direction. Turning this off pauses schedules without deleting mappings, credentials or pending work. Native pushes and external mirror services are unaffected.", Default: true, Editable: true, Env: []string{"SOURCELAB_MANAGED_MIRRORS_ENABLED"}},
 	{Key: "mirroring.peer_manifest", Label: "Repository mirror peer manifest",
