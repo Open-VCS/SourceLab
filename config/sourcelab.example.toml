@@ -606,8 +606,9 @@ mirror_commit_replay = false
 runner_claims_enabled = true
 
 [webhooks]
-# Pause outbound webhook delivery without removing destinations or saved attempts.
-# Existing queue limits still apply. Override: SOURCELAB_WEBHOOK_DELIVERY_ENABLED.
+# Pause sending repository, Team and system webhooks without deleting destinations or saved attempts. Events can still be queued within existing limits. Requests already started may finish.
+# Default: true. Restart required: no (live).
+# Environment: SOURCELAB_WEBHOOK_DELIVERY_ENABLED.
 delivery_enabled = true
 
 [mirroring]
