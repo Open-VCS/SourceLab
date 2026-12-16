@@ -10,6 +10,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/http/httputil"
@@ -217,7 +218,25 @@ checkout_mib = 16
 		go func() { exitErr = cmd.Wait(); close(exited) }()
 		defer func() { cancel(); <-exited }()
 		diagnostic := func() string {
-			return strings.NewReplacer(registration.Token, "[redacted]", nativeToken, "[redacted]").Replace(output.String())
+			redact := strings.NewReplacer(registration.Token, "[redacted]", nativeToken, "[redacted]")
+			summary := output.String()
+			// The exact job log is local to the disposable fixture. Bound
+			// the read and omit files for any other job or revision.
+			entries, _ := os.ReadDir(state)
+			for _, entry := range entries {
+				name := entry.Name()
+				if !entry.Type().IsRegular() || !strings.HasSuffix(name, ".log") || !strings.Contains(name, "-"+revision+"-") {
+					continue
+				}
+				logFile, err := os.Open(filepath.Join(state, name))
+				if err == nil {
+					b, _ := io.ReadAll(io.LimitReader(logFile, 4096))
+					_ = logFile.Close()
+					summary += "\nExact Windows fixture job log:\n" + string(b)
+				}
+				break
+			}
+			return redact.Replace(summary)
 		}
 		deadline := time.Now().Add(2 * time.Minute)
 		for time.Now().Before(deadline) {
