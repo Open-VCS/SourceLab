@@ -9,10 +9,10 @@ import (
 	"github.com/Open-VCS/SourceLab/internal/repositoryacl"
 	slstore "github.com/Open-VCS/SourceLab/internal/store"
 	"github.com/Open-VCS/SourceLab/internal/timeutil"
+	"github.com/Open-VCS/SourceLab/internal/worksearch"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
-	"strings"
 	"time"
 )
 
@@ -361,7 +361,7 @@ func (s *sqlStore) listRepositoryIssues(ctx context.Context, repositoryID string
 			q = q.Where("issues.state = ?", filter.State)
 		}
 		if filter.Query != "" {
-			pattern := "%" + escapeLikePattern(strings.ToLower(filter.Query)) + "%"
+			pattern := worksearch.Pattern(filter.Query)
 			q = q.Where(`(LOWER(issues.title) LIKE ? ESCAPE '!' OR LOWER(issues.body) LIKE ? ESCAPE '!')`, pattern, pattern)
 		}
 		for _, labelID := range filter.LabelIDs {

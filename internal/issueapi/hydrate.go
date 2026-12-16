@@ -1,9 +1,6 @@
 package issueapi
 
-import (
-	"context"
-	"strings"
-)
+import "context"
 
 // issueOrderClause translates the validated sort/order filter into a portable
 // ORDER BY clause. The created_at tie-breaker keeps title ordering stable.
@@ -16,13 +13,6 @@ func issueOrderClause(filter issueFilter) string {
 		return "issues.title " + direction + ", issues.created_at DESC"
 	}
 	return "issues.created_at " + direction
-}
-
-// escapeLikePattern neutralizes the LIKE metacharacters so a search term is a
-// literal substring. '!' is used as the escape character because it needs no
-// backend-specific quoting.
-func escapeLikePattern(value string) string {
-	return strings.NewReplacer("!", "!!", "%", "!%", "_", "!_").Replace(value)
 }
 
 // hydrateIssues adds the additive relation fields to a page of issues using a

@@ -23,6 +23,7 @@ import (
 	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
 	"github.com/Open-VCS/SourceLab/internal/timeutil"
 	"github.com/Open-VCS/SourceLab/internal/uuidutil"
+	"github.com/Open-VCS/SourceLab/internal/worksearch"
 )
 
 // Register mounts the issue, comment, and pull request listing routes on mux.
@@ -553,10 +554,6 @@ func parsePagination(r *http.Request) (pageParams, error) {
 	return p, nil
 }
 
-// maxIssueSearchLength bounds the free-text filter so one request cannot push
-// an unbounded pattern into the database.
-const maxIssueSearchLength = 256
-
 // maxIssueFilterValues bounds the comma-separated label filter.
 const maxIssueFilterValues = 100
 
@@ -578,7 +575,7 @@ func parseIssueFilter(r *http.Request) (issueFilter, pageParams, error) {
 	}
 
 	if raw := query.Get("q"); raw != "" {
-		filter.Query = clampString(raw, maxIssueSearchLength)
+		filter.Query = clampString(raw, worksearch.MaxBytes)
 	}
 
 	if raw := query.Get("labels"); raw != "" {

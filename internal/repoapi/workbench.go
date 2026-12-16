@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/Open-VCS/SourceLab/internal/lore"
+	"github.com/Open-VCS/SourceLab/internal/worksearch"
 )
 
 func (s *Server) workbenchRepo(w http.ResponseWriter, r *http.Request) (string, *repository, bool) {
@@ -227,6 +228,16 @@ func (s *Server) listWorkbenchPulls(w http.ResponseWriter, r *http.Request) {
 	default:
 		fail(w, r, http.StatusBadRequest, "invalid pull request state")
 		return
+	}
+	if term := strings.TrimSpace(r.URL.Query().Get("q")); term != "" {
+		if !utf8.ValidString(term) || len(term) > worksearch.MaxBytes || strings.ContainsRune(term, 0) {
+			fail(w, r, http.StatusBadRequest, "invalid pull request search")
+			return
+		}
+		pattern := worksearch.Pattern(term)
+		query = query.Where(`(LOWER(title) LIKE ? ESCAPE '!' OR LOWER(description) LIKE ? ESCAPE '!'
+			OR LOWER(source_branch) LIKE ? ESCAPE '!' OR LOWER(target_branch) LIKE ? ESCAPE '!')`,
+			pattern, pattern, pattern, pattern)
 	}
 	items := make([]workbenchPull, 0)
 	if err := query.Order("updated_at DESC, id ASC").Limit(26).Offset(offset).Scan(&items).Error; err != nil {
