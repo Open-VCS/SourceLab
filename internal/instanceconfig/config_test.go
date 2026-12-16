@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -66,7 +67,7 @@ func TestExampleAndFirstStartCoverTheProductionSchema(t *testing.T) {
 			o := Options{Getenv: func(k string) (string, bool) { return "1", container && k == "SOURCELAB_CONTAINER_DEFAULTS" }}
 			m := open(t, path, o)
 			data := read(t, path)
-			expected, err := ExampleWithOptions(o)
+			expected, err := exampleWithPath(path, o)
 			if err != nil || !bytes.Equal(expected, data) {
 				t.Fatalf("generated and sample differ: %v", err)
 			}
@@ -90,6 +91,9 @@ func TestExampleAndFirstStartCoverTheProductionSchema(t *testing.T) {
 				want := s.Default
 				if container && s.ContainerDefault != nil {
 					want = s.ContainerDefault
+				}
+				if runtime.GOOS == "windows" && s.Key == "backups.storage_root" {
+					want = filepath.Join(filepath.Dir(path), "backups")
 				}
 				got, err := normalize(s, v)
 				if err != nil || !reflect.DeepEqual(got, want) {

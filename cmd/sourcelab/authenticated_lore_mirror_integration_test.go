@@ -19,7 +19,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
+	"github.com/Open-VCS/SourceLab/internal/internaltls"
+	"github.com/Open-VCS/SourceLab/internal/loreserver"
 	"github.com/Open-VCS/SourceLab/internal/store"
+	"github.com/pelletier/go-toml/v2"
 )
 
 const (
@@ -73,6 +77,18 @@ func startMirrorInstanceWithAuthAndWeb(t *testing.T, binary, server string, http
 	if len(extra) > 0 {
 		d.webURL, extraTOML, transport = extra[0](root, localURL)
 	}
+	var systemCASetting string
+	if runtime.GOOS == "windows" && httpsAuth {
+		// The Docker system bundle path is unavailable on Windows. Supply a
+		// disposable trust anchor; SourceLab still appends its own auth CA.
+		_, caPEM, err := internaltls.Prepare(filepath.Join(root, "system-ca-fixture"), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		caPath := filepath.Join(root, "system-ca.pem")
+		mirrorWrite(t, caPath, caPEM)
+		systemCASetting = fmt.Sprintf("system_ca_file = %q\n", caPath)
+	}
 	seedOrgProject(t, d.dbPath, mirrorTeamNamespaceID, mirrorProjectID)
 	configPath := filepath.Join(root, "sourcelab.toml")
 	// Pin the file, not only the directory: TestMain supplies a per-process
@@ -96,10 +112,10 @@ health_port = %d
 [security]
 signing_key_directory = %q
 signing_key_file = %q
-[database_backups]
+%s[database_backups]
 enabled = false
 `, listener.Addr().String(), d.webURL, web, "sqlite://"+d.dbPath, d.workspaces,
-		binary, server, filepath.Join(root, "lore"), d.loreURL, port, health, root, filepath.Join(root, "lore-signing-key.pem"))
+		binary, server, filepath.Join(root, "lore"), d.loreURL, port, health, root, filepath.Join(root, "lore-signing-key.pem"), systemCASetting)
 	d.authURL = d.webURL
 	if httpsAuth {
 		authPort := freePort(t)
@@ -110,7 +126,11 @@ enabled = false
 		d.authCA = filepath.Join(root, "lore", "internal-tls", "ca.crt")
 		fixture += fmt.Sprintf("\n[authentication]\nlore_auth_url = %q\n", d.authURL)
 	}
-	mirrorWrite(t, configPath, []byte(fixture+extraTOML))
+	configBytes := []byte(fixture + extraTOML)
+	if runtime.GOOS == "windows" {
+		configBytes = provisionedMirrorTOML(t, configBytes)
+	}
+	mirrorWrite(t, configPath, configBytes)
 	d.stop = startMirrorProcess(t, root, localURL, configPath, listener.(*net.TCPListener))
 	d.owner = newSessionClient(t, d.webURL)
 	if transport != nil {
@@ -119,6 +139,42 @@ enabled = false
 	id := d.owner.register(t, "mirrorowner", "mirrorowner@example.test", "disposable-strong-password")
 	insertMembership(t, d.dbPath, mirrorTeamNamespaceID, id, "owner")
 	return d
+}
+
+// Provision the real schema before Windows Runner acceptance. SourceLab's
+// normal config validation remains on; first boot and Windows config writes
+// (including directory synchronization) are outside the Runner proof.
+func provisionedMirrorTOML(t *testing.T, overlay []byte) []byte {
+	t.Helper()
+	example, err := instanceconfig.ExampleWithOptions(instanceconfig.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var settings, overrides map[string]any
+	if err := toml.Unmarshal(example, &settings); err != nil {
+		t.Fatal(err)
+	}
+	if err := toml.Unmarshal(overlay, &overrides); err != nil {
+		t.Fatal(err)
+	}
+	var merge func(map[string]any, map[string]any)
+	merge = func(dst, src map[string]any) {
+		for key, value := range src {
+			from, fromTable := value.(map[string]any)
+			into, intoTable := dst[key].(map[string]any)
+			if fromTable && intoTable {
+				merge(into, from)
+			} else {
+				dst[key] = value
+			}
+		}
+	}
+	merge(settings, overrides)
+	provisioned, err := toml.Marshal(settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return provisioned
 }
 
 func startMirrorProcess(t *testing.T, root, webURL, configPath string, listeners ...*net.TCPListener) func() {
@@ -155,8 +211,26 @@ func startMirrorProcess(t *testing.T, root, webURL, configPath string, listeners
 			child.Env = append(child.Env, "SOURCELAB_TEST_MIRROR_LISTENER=1")
 		}
 	}
+	// Windows subprocesses cannot receive os.Interrupt. Closing a private
+	// stdin pipe cancels the server context so it stops its stock Lore child.
+	var shutdown io.WriteCloser
+	if runtime.GOOS == "windows" {
+		var err error
+		shutdown, err = child.StdinPipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		home := filepath.Join(root, "home")
+		child.Env = append(child.Env, "USERPROFILE="+home, "APPDATA="+filepath.Join(home, "appdata"),
+			"LOCALAPPDATA="+filepath.Join(home, "localappdata"), "TEMP="+root, "TMP="+root,
+			"LORE_GLOBAL_PATH="+filepath.Join(home, "lore-global"), "LORE_AUTH_PATH="+filepath.Join(home, "lore-auth"),
+			"LORE_AUTH_STORE=fallback")
+	}
 	child.Stdout, child.Stderr = output, output
 	if err := child.Start(); err != nil {
+		if shutdown != nil {
+			_ = shutdown.Close()
+		}
 		t.Fatal(err)
 	}
 	if inherited != nil {
@@ -169,7 +243,11 @@ func startMirrorProcess(t *testing.T, root, webURL, configPath string, listeners
 	var stopOnce sync.Once
 	stop := func() {
 		stopOnce.Do(func() {
-			_ = child.Process.Signal(os.Interrupt)
+			if shutdown != nil {
+				_ = shutdown.Close()
+			} else {
+				_ = child.Process.Signal(os.Interrupt)
+			}
 			select {
 			case <-done:
 				if stopped != nil {
@@ -193,6 +271,12 @@ func TestAuthenticatedMirrorServerHelper(t *testing.T) {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	if runtime.GOOS == "windows" {
+		go func() {
+			_, _ = io.Copy(io.Discard, os.Stdin)
+			stop()
+		}()
+	}
 	if os.Getenv("SOURCELAB_TEST_MIRROR_LISTENER") == "1" {
 		file := os.NewFile(3, "mirror-test-web-listener")
 		listener, err := net.FileListener(file)
@@ -207,6 +291,35 @@ func TestAuthenticatedMirrorServerHelper(t *testing.T) {
 		}
 		if err := serve(ctx, cfg, serveOptions{stdout: io.Discard, stderr: os.Stderr, listener: listener}); err != nil {
 			t.Fatal(err)
+		}
+		return
+	}
+	if runtime.GOOS == "windows" {
+		cfg, err := loadPersistentConfig()
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = serve(ctx, cfg, serveOptions{stdout: io.Discard, stderr: os.Stderr})
+		if err != nil {
+			// The disposable Windows proof does not ship or assert a
+			// native Windows SourceLab server. Go cannot send os.Interrupt
+			// there; the supervisor kills and waits for stock Lore after
+			// its drain deadline. Accept only the sole expected timeout
+			// after a test-requested stop, with the listener demonstrably
+			// released. Unrelated errors and failures to reap still fail.
+			if errs, ok := err.(interface{ Unwrap() []error }); ok && len(errs.Unwrap()) == 1 {
+				err = errs.Unwrap()[0]
+			}
+			port, ok := cfg.configuration.Value("lore.health_port").(int64)
+			if ctx.Err() == nil || (err != loreserver.ErrShutdownTimeout && err != context.DeadlineExceeded) || !ok || port < 1 {
+				t.Fatal(err)
+			}
+			l, bindErr := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
+			if bindErr != nil {
+				t.Fatalf("stock Windows Lore fixture did not release its health listener: %v", bindErr)
+			}
+			_ = l.Close()
+			t.Log("stock Lore fixture exited through the bounded Windows teardown")
 		}
 		return
 	}

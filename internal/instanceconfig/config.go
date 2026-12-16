@@ -11,7 +11,9 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"reflect"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -144,7 +146,8 @@ func newManager(path string, opts Options) (*Manager, error) {
 		opts.Getenv = os.LookupEnv
 	}
 	schema := opts.Settings
-	if schema == nil {
+	productionSchema := schema == nil
+	if productionSchema {
 		schema = Schema
 		if opts.Migrations == nil {
 			opts.Migrations = schemaMigrations
@@ -170,6 +173,16 @@ func newManager(path string, opts Options) (*Manager, error) {
 		}
 		if !isContainer {
 			s.Env = append(append([]string(nil), s.Env...), s.NativeEnv...)
+		}
+		// /backups remains the Linux deployment default. A Windows drive
+		// path must be absolute before validation, even when an operator-
+		// supplied TOML value will replace the default later.
+		if productionSchema && runtime.GOOS == "windows" && s.Key == "backups.storage_root" {
+			root, err := filepath.Abs(filepath.Join(filepath.Dir(path), "backups"))
+			if err != nil {
+				return nil, invalid("cannot resolve the default backup directory")
+			}
+			s.Default = root
 		}
 		if _, err := normalize(s, s.Default); err != nil {
 			return nil, err
@@ -241,7 +254,11 @@ func ContainerExample() ([]byte, error) {
 // ExampleWithOptions accepts the container-default profile and optional test
 // schema. Environment values never appear in the output.
 func ExampleWithOptions(opts Options) ([]byte, error) {
-	m, err := newManager(DefaultConfigPath, opts)
+	return exampleWithPath(DefaultConfigPath, opts)
+}
+
+func exampleWithPath(path string, opts Options) ([]byte, error) {
+	m, err := newManager(path, opts)
 	if err != nil {
 		return nil, err
 	}

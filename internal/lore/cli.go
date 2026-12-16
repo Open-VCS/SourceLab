@@ -254,12 +254,16 @@ func (c CLI) runLimited(ctx context.Context, dir string, offline bool, limit int
 		limit = defaultOutputLimit
 	}
 	out := &limitedOutput{limit: limit}
+	var stderr loreFailureOutput
 	if !transfer {
-		cmd.Stdout = out
+		cmd.Stdout, cmd.Stderr = out, &stderr
 	}
 	if err := cmd.Run(); err != nil {
 		if ctx.Err() != nil {
 			return "", ctx.Err()
+		}
+		if kind := loreFailureKind(out.Bytes(), stderr.Bytes()); kind != "" {
+			return "", fmt.Errorf("Lore CLI (%s): %w", kind, err)
 		}
 		return "", fmt.Errorf("Lore CLI: %w", err)
 	}
