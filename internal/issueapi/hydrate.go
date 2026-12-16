@@ -10,9 +10,9 @@ func issueOrderClause(filter issueFilter) string {
 		direction = "ASC"
 	}
 	if filter.Sort == "title" {
-		return "issues.title " + direction + ", issues.created_at DESC"
+		return "issues.title " + direction + ", issues.created_at DESC, issues.id ASC"
 	}
-	return "issues.created_at " + direction
+	return "issues.created_at " + direction + ", issues.id ASC"
 }
 
 // hydrateIssues adds the additive relation fields to a page of issues using a

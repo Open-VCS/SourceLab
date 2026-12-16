@@ -16,21 +16,27 @@ const browser = await chromium.launch({
   ...(process.env.SOURCELAB_TEST_CHROMIUM ? { executablePath: process.env.SOURCELAB_TEST_CHROMIUM } : {}),
 });
 try {
-  for (const [width, colorScheme] of [[1440, 'light'], [390, 'dark']]) {
+  for (const [width, colorScheme] of [[1440, 'light'], [390, 'dark'], [320, 'light']]) {
     const page = await browser.newPage({ viewport: { width, height: 850 }, colorScheme });
     await page.goto(`${origin}/issue-owner/issue-shelf/issues`);
     const pager = page.getByRole('navigation', { name: 'Issue pages' });
-    const next = pager.getByRole('button', { name: 'Next' });
-    const previous = pager.getByRole('button', { name: 'Previous' });
+    const next = pager.getByRole('link', { name: 'Next' });
+    const previous = pager.getByRole('link', { name: 'Previous' });
+    const pageOne = pager.getByRole('link', { name: 'Page 1', exact: true });
+    const pageTwo = pager.getByRole('link', { name: 'Page 2', exact: true });
     const row = (number) => page.getByRole('link', { name: `Issue specimen ${number}`, exact: true });
     await expect(pager.getByRole('status')).toHaveText('Page 1 of 2');
-    await expect(previous).toBeDisabled();
+    await expect(previous).toHaveCount(0);
+    await expect(pageOne).toHaveAttribute('aria-current', 'page');
     await expect(row('27')).toBeVisible();
     await expect(row('01')).toHaveCount(0);
 
-    await next.click();
+    await pageTwo.press('Enter');
+    await expect(page).toHaveURL(/issues\?page=2$/);
     await expect(pager.getByRole('status')).toHaveText('Page 2 of 2');
-    await expect(next).toBeDisabled();
+    await expect(pageTwo).toHaveAttribute('aria-current', 'page');
+    await expect(pageTwo).toBeFocused();
+    await expect(next).toHaveCount(0);
     await expect(row('01')).toBeVisible();
     await expect(row('27')).toHaveCount(0);
     await previous.click();
@@ -71,8 +77,19 @@ try {
     const tabs = page.getByRole('navigation', { name: 'Pull request status' });
     await expect(pull('Pull specimen 27')).toBeVisible();
     await expect(pull('Older change')).toHaveCount(0);
+    const pullPager = page.getByRole('navigation', { name: 'Pull request pages' });
+    const secondPullPage = pullPager.getByRole('link', { name: 'Page 2', exact: true });
+    await expect(pullPager.getByRole('status')).toHaveText('Page 1 of 2');
+    await secondPullPage.press('Enter');
+    await expect(page).toHaveURL(/view=pulls&page=2$/);
+    await expect(pull('Older change')).toBeVisible();
+    await expect(secondPullPage).toHaveAttribute('aria-current', 'page');
+    await expect(secondPullPage).toBeFocused();
+    await expect(pull('Pull specimen 27')).toHaveCount(0);
     await searchPulls.fill('renderer %_! +&');
     await searchPulls.press('Enter');
+    await expect(page).toHaveURL((url) => url.searchParams.get('q') === 'renderer %_! +&' && !url.searchParams.has('page'));
+    await expect(pullPager).toHaveCount(0);
     await expect(pull('Older change')).toBeVisible();
     await expect(pull('Pull specimen 27')).toHaveCount(0);
     await tabs.getByRole('link', { name: 'Closed' }).click();
@@ -150,6 +167,42 @@ try {
     await page.close();
     console.log(`Real SourceLab issue pagination at ${width}px ${colorScheme}: 27 issues, forward/back, filter reset, no horizontal overflow; team board combines public and private repository cards and routes to real issues.`);
   }
+  const settingsPage = await browser.newPage({ viewport: { width: 320, height: 850 }, colorScheme: 'dark' });
+  await signIn(settingsPage.request);
+  async function savePageSize(size) {
+    await settingsPage.goto(`${origin}/admin/settings?section=repositories`);
+    await settingsPage.getByLabel('Work items per page', { exact: true }).fill(String(size));
+    const persisted = settingsPage.waitForResponse((response) =>
+      new URL(response.url()).pathname === '/api/v1/admin/configuration' && response.request().method() === 'PATCH');
+    await settingsPage.getByRole('button', { name: 'Save changes', exact: true }).click();
+    const response = await persisted;
+    assert.equal(response.status(), 200, await response.text());
+  }
+  await savePageSize(3);
+  await settingsPage.goto(`${origin}/issue-owner/issue-shelf/issues?page=5`);
+  const configuredIssuePager = settingsPage.getByRole('navigation', { name: 'Issue pages' });
+  await expect(configuredIssuePager.getByRole('status')).toHaveText('Page 5 of 9');
+  await expect(configuredIssuePager.getByRole('link', { name: 'Page 5', exact: true })).toHaveAttribute('aria-current', 'page');
+  await expect(configuredIssuePager.getByRole('link', { name: 'Page 9', exact: true })).toBeVisible();
+  await expect(configuredIssuePager.getByRole('link')).toHaveCount(7);
+  assert.equal(await settingsPage.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+
+  await settingsPage.goto(`${origin}/issue-owner/issue-shelf?view=pulls&page=5`);
+  const configuredPullPager = settingsPage.getByRole('navigation', { name: 'Pull request pages' });
+  await expect(configuredPullPager.getByRole('status')).toHaveText('Page 5 of 10');
+  await expect(configuredPullPager.getByRole('link', { name: 'Page 10', exact: true })).toBeVisible();
+  await expect(configuredPullPager.getByRole('link')).toHaveCount(7);
+  assert.equal(await settingsPage.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+
+  await savePageSize(20);
+  await settingsPage.goto(`${origin}/issue-owner/issue-shelf?view=pulls&page=5`);
+  await expect(settingsPage).toHaveURL(/view=pulls&page=2$/);
+  await expect(configuredPullPager.getByRole('status')).toHaveText('Page 2 of 2');
+  await settingsPage.goto(`${origin}/issue-owner/issue-shelf/issues?page=5`);
+  await expect(settingsPage).toHaveURL(/issues\?page=2$/);
+  await expect(configuredIssuePager.getByRole('status')).toHaveText('Page 2 of 2');
+  console.log('Real admin change: set 3 then restore 20; both lists changed without restart, long ranges stayed bounded at 320px and stale URLs corrected.');
+  await settingsPage.close();
   await verifyIssueThread(browser, origin, signIn);
 } finally {
   await browser.close();

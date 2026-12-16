@@ -3,7 +3,7 @@ import IssuePageStatus from './IssuePageStatus.svelte';
 import { page } from '$app/state';
 import { goto } from '$app/navigation';
 import WorkSearch from '$lib/repositories/WorkSearch.svelte';
-import { workListHref } from '$lib/repositories/work-list';
+import { correctedWorkListPage, workListHref, workListPage, workListPageHref } from '$lib/repositories/work-list';
 
 import {
   type Issue,
@@ -48,32 +48,24 @@ let issues = $state<Issue[]>([]);
 let total = $state(0);
 let listLoading = $state(true);
 let listError = $state<string | null>(null);
-let issuePage = $state(1);
+const issuePage = $derived(workListPage(page.url.searchParams.get('page')));
 let visiblePage = $state(1);
 let totalPages = $state(0);
 let retryList = $state(0);
 function initialState(value: string | null): StateFilter {
   return value === 'all' || value === 'closed' ? value : 'open';
 }
-let stateFilter = $state(initialState(page.url.searchParams.get('state')));
+const stateFilter = $derived(initialState(page.url.searchParams.get('state')));
 
 let labels = $state<Label[]>([]);
 let milestones = $state<Milestone[]>([]);
-let searchQuery = $state('');
+const searchQuery = $derived(page.url.searchParams.get('q')?.trim() ?? '');
 let labelFilters = $state<string[]>([]);
 function initialMilestone(value: string | null): string {
   return value && (value === 'none' || /^[a-f0-9-]{36}$/i.test(value)) ? value : '';
 }
 
-let milestoneFilter = $state(initialMilestone(page.url.searchParams.get('milestone')));
-
-$effect(() => {
-  const query = page.url.searchParams;
-  searchQuery = query.get('q')?.trim() ?? '';
-  stateFilter = initialState(query.get('state'));
-  milestoneFilter = initialMilestone(query.get('milestone'));
-  issuePage = 1;
-});
+const milestoneFilter = $derived(initialMilestone(page.url.searchParams.get('milestone')));
 
 let assigneeFilter = $state<AssigneeCandidate | null>(null);
 let sortMode = $state<SortMode>('created-desc');
@@ -191,12 +183,12 @@ $effect(() => {
 
   listLoading = true;
   listError = null;
-  void listRepositoryIssues(data.id, options, request.signal).then((result) => {
+  void listRepositoryIssues(data.id, options, request.signal).then(async (result) => {
     if (request.signal.aborted) return;
-    const lastPage = Math.max(1, result.total_pages);
-    if ((options.page ?? 1) > lastPage) {
-      issuePage = lastPage;
-      return;
+    const corrected = correctedWorkListPage(page.url, result.total_pages);
+    if (corrected) {
+      await goto(corrected, { replaceState: true, reset: false });
+      if (request.signal.aborted || (options.page ?? 1) > Math.max(1, result.total_pages)) return;
     }
     issues = result.items.map(normaliseIssue);
     total = result.total;
@@ -210,13 +202,8 @@ $effect(() => {
   return () => request.abort();
 });
 
-const applyFilters = (q: string, state: StateFilter = stateFilter): void => {
-  searchQuery = q;
-  stateFilter = state;
-  issuePage = 1;
-  const href = workListHref(page.url, {
-    q, state: state === 'open' ? null : state, milestone: milestoneFilter,
-  });
+const applyFilters = (q: string, state: StateFilter = stateFilter, milestone = milestoneFilter): void => {
+  const href = workListHref(page.url, { q, state: state === 'open' ? null : state, milestone });
   if (href !== page.url.pathname + page.url.search) {
     void goto(href, { reset: false });
   }
@@ -226,18 +213,21 @@ const selectFilter = (filter: StateFilter): void => {
   if (stateFilter !== filter) applyFilters(searchQuery, filter);
 };
 
+const resetPage = (): void => {
+  if (page.url.searchParams.has('page')) void goto(workListPageHref(page.url, 1), { replaceState: true, reset: false });
+};
+
 const toggleLabel = (labelId: string): void => {
-  issuePage = 1;
   labelFilters = labelFilters.includes(labelId)
     ? labelFilters.filter((candidate) => candidate !== labelId)
     : [...labelFilters, labelId];
+  resetPage();
 };
 
 const clearFilters = (): void => {
   labelFilters = [];
-  milestoneFilter = '';
   assigneeFilter = null;
-  applyFilters('');
+  applyFilters('', stateFilter, '');
 };
 
 const findAssignees = async (): Promise<void> => {
@@ -259,7 +249,7 @@ const findAssignees = async (): Promise<void> => {
 
 const selectAssignee = (candidate: AssigneeCandidate): void => {
   assigneeFilter = candidate;
-  issuePage = 1;
+  resetPage();
   assigneeQuery = '';
   assigneeResults = [];
   assigneeSearchAttempted = false;
@@ -267,7 +257,7 @@ const selectAssignee = (candidate: AssigneeCandidate): void => {
 
 const clearAssignee = (): void => {
   assigneeFilter = null;
-  issuePage = 1;
+  resetPage();
 };
 </script>
 
@@ -348,7 +338,7 @@ const clearAssignee = (): void => {
 
           <label class="field field--inline">
             <span>Sort</span>
-            <select bind:value={sortMode} onchange={() => { issuePage = 1; }} aria-label="Sort issues">
+            <select bind:value={sortMode} onchange={resetPage} aria-label="Sort issues">
               <option value="created-desc">Newest first</option>
               <option value="created-asc">Oldest first</option>
               <option value="title-asc">Title A–Z</option>
@@ -382,7 +372,7 @@ const clearAssignee = (): void => {
             {#if milestones.length > 0}
               <label class="field field--inline">
                 <span>Milestone</span>
-                <select bind:value={milestoneFilter} onchange={(event) => { milestoneFilter = event.currentTarget.value; applyFilters(searchQuery); }} aria-label="Filter by milestone">
+                <select value={milestoneFilter} onchange={(event) => applyFilters(searchQuery, stateFilter, event.currentTarget.value)} aria-label="Filter by milestone">
                   <option value="">Any milestone</option>
                   <option value="none">No milestone</option>
                   {#each milestones as milestone (milestone.id)}
@@ -513,7 +503,7 @@ const clearAssignee = (): void => {
           </ul>
         {/if}
         <PageNavigation label="Issue pages" page={visiblePage} {totalPages}
-          busy={listLoading || listError !== null} onPage={(value) => { issuePage = value; }} />
+          busy={listLoading || listError !== null} hrefForPage={(value) => workListPageHref(page.url, value)} />
       </section>
     {/if}
   </div>

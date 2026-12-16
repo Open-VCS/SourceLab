@@ -32,6 +32,20 @@ To exercise the composer in a browser, run
 `npx playwright test --project=preview tests/playwright/issue-composer.spec.ts`
 from `apps/web` after installing Playwright Chromium.
 
+### Repository work pages
+
+Repository **Issues** and **Pull requests** show 20 results per page by default.
+Use the numbered links to navigate while keeping the selected status and
+search. You can bookmark a page; filters apply to the whole repository list,
+not just the current page.
+
+Instance administrators can change **Work items per page** under
+**Administration → Repository policies** (1–100). It takes effect on the next
+request without a restart. The TOML setting is
+`[repositories] work_items_per_page`, and
+`SOURCELAB_REPOSITORY_WORK_ITEMS_PER_PAGE` overrides it when set. This does not
+affect comments, boards or the work dashboard.
+
 ### Team issue intake
 
 Team owners can pause new issues across the Team from **Issue board → New issue

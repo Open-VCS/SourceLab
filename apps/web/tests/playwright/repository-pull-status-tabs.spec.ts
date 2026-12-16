@@ -36,15 +36,20 @@ for (const width of [1440, 390]) {
       const query = new URL(route.request().url()).searchParams;
       expect(route.request().method()).toBe('GET');
       const state = query.get('state');
-      const offset = query.get('offset');
-      if (state === 'open') return route.fulfill({ json: offset === '0' ? {
-        items: [pull('open', 'Open revision', 'open'), pull('draft', 'Draft revision', 'open', true)], next_offset: 25,
-      } : { items: [pull('next', 'Next open revision', 'open')], next_offset: null } });
-      expect(offset).toBe('0');
+      const number = Number(query.get('page'));
+      expect(query.has('offset')).toBe(false);
+      if (state === 'open') return route.fulfill({ json: {
+        items: number === 1
+          ? [pull('open', 'Open revision', 'open'), pull('draft', 'Draft revision', 'open', true)]
+          : number === 2 ? [pull('next', 'Next open revision', 'open')] : [],
+        total: 3, page: number, per_page: 2, total_pages: 2,
+      } });
+      expect(number).toBe(1);
       expect(state).toBe('closed');
       return route.fulfill({ json: { items: [
         pull('merged', 'Merged revision', 'merged'), pull('closed', 'Closed without merging', 'closed'),
-      ], next_offset: null } });
+      ], total: 2, page: 1, per_page: 2, total_pages: 1 } });
+
     });
 
     await page.goto(`${path}?view=pulls`);
@@ -59,8 +64,21 @@ for (const width of [1440, 390]) {
     const create = page.getByRole('link', { name: 'New pull request' });
     if (width > 400) await expect(create).toHaveAttribute('href', `${path}/pulls/new`);
     else await expect(create).toHaveCount(0);
-    await page.getByRole('button', { name: 'Load more' }).click();
+    const pager = page.getByRole('navigation', { name: 'Pull request pages' });
+    const secondPage = pager.getByRole('link', { name: 'Page 2', exact: true });
+    await expect(pager.getByRole('link', { name: 'Page 1', exact: true })).toHaveAttribute('aria-current', 'page');
+    await expect(secondPage).toHaveAttribute('href', `${path}?view=pulls&page=2`);
+    await secondPage.press('Enter');
+    await expect(page).toHaveURL(/view=pulls&page=2$/);
+    await expect(secondPage).toHaveAttribute('aria-current', 'page');
+    await expect(secondPage).toBeFocused();
     await expect(page.getByRole('link', { name: 'Next open revision' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Open revision', exact: true })).toHaveCount(0);
+    await page.reload();
+    await expect(secondPage).toHaveAttribute('aria-current', 'page');
+    await expect(page.getByRole('link', { name: 'Next open revision' })).toBeVisible();
+    await page.goto(`${path}?view=pulls&page=500`);
+    await expect(page).toHaveURL(/view=pulls&page=2$/);
 
     await expect(page.getByRole('link', { name: 'Merged revision' })).toHaveCount(0);
     await closed.press('Enter');
@@ -85,14 +103,14 @@ for (const width of [1440, 390]) {
     await page.setViewportSize({ width, height: 850 });
     await expect(page.getByRole('link', { name: 'Draft revision' })).toHaveCount(0);
     await expect(page.getByRole('link', { name: 'Open revision', exact: true })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Load more' })).toHaveCount(0);
+    await expect(pager).toHaveCount(0);
 
     await page.reload();
     await expect(closed).toHaveAttribute('aria-current', 'page');
     await expect(page.getByRole('link', { name: 'Merged revision' })).toBeVisible();
     await page.goBack();
     await expect(open).toHaveAttribute('aria-current', 'page');
-    await expect(page.getByRole('link', { name: 'Open revision', exact: true })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Next open revision', exact: true })).toBeVisible();
     await page.goto(`${path}?view=pulls&state=merged`);
     await expect(closed).toHaveAttribute('aria-current', 'page');
     await expect(page.getByRole('link', { name: 'Merged revision' })).toBeVisible();
@@ -116,7 +134,7 @@ test('repository list → Changes keeps nested paths, binary labels and counts o
       action: 'keep', binary: false, additions: 120, deletions: 110, patch: '+new\n-old',
     })),
   ];
-  await page.route(`**/api/v1/repos/${repoId}/pulls?*`, route => route.fulfill({ json: { items: [item], next_offset: null } }));
+  await page.route(`**/api/v1/repos/${repoId}/pulls?*`, route => route.fulfill({ json: { items: [item], total: 1, page: 1, per_page: 20, total_pages: 1 } }));
   await page.route(work, route => route.fulfill({ json: {
     ...item, kind: 'pull', description: '', repository: 'river/renderer', repository_id: repoId, repository_href: path,
     occurred_at: repo.created_at, can_manage_people: false, assignees: [], reviewers: [], base_revision: base, head_revision: head,

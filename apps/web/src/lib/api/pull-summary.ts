@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { listPageSchema } from './list-page';
 import { repositoryEndpoint, withQuery } from './repository-endpoint';
 import { requestJson } from './request';
 
@@ -17,16 +18,17 @@ export type RepositoryPull = z.infer<typeof repositoryPull>;
 
 export type RepositoryPullState = 'open' | 'merged' | 'closed';
 
+const repositoryPullPage = listPageSchema(repositoryPull);
+
 export const fetchRepositoryPulls = async (
-  repoId: string, offset = 0, state?: RepositoryPullState, signal?: AbortSignal, search = '',
+  repoId: string,
+  options: { page: number; state?: RepositoryPullState; q?: string },
+  signal?: AbortSignal,
 ) => {
-  const query = new URLSearchParams({ offset: offset.toString() });
-  if (state) query.set('state', state);
-  if (search) query.set('q', search);
-  return z.object({ items: z.array(repositoryPull), next_offset: z.int().nonnegative().nullable() }).parse(
-    await requestJson(
-      withQuery(repositoryEndpoint(repoId, 'pulls'), query),
-      { cache: 'no-store', signal },
-    ),
-  );
+  const query = new URLSearchParams({ page: String(options.page) });
+  if (options.state) query.set('state', options.state);
+  if (options.q) query.set('q', options.q);
+  return repositoryPullPage.parse(await requestJson(
+    withQuery(repositoryEndpoint(repoId, 'pulls'), query), { cache: 'no-store', signal },
+  ));
 };

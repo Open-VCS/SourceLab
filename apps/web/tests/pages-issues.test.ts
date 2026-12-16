@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, render, within } from '@testing-library/svelte';
+import { SvelteURL } from 'svelte/reactivity';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { setIssueInstanceReadOnly } from './fixtures/issue-instance-policy';
 
@@ -88,10 +89,15 @@ const page = (items: Array<typeof openIssue>) => ({
 
 afterEach(() => {
   cleanup();
+  route.href = issuesURL;
   vi.clearAllMocks();
 });
 
-const gotoMock = vi.fn();
+const issuesURL = 'http://localhost/alice/demo-repository/issues';
+const route = new SvelteURL(issuesURL);
+const gotoMock = vi.fn(async (href: string | URL) => {
+  route.href = new URL(href, route).href;
+});
 const fetchRepositoryMock = vi.fn();
 const listIssuesMock = vi.fn();
 const getIssueMock = vi.fn();
@@ -121,7 +127,7 @@ const installMocks = (): void => {
         reponame: 'demo-repository',
         issue_id: issueId,
       },
-      url: new URL('http://localhost/alice/demo-repository/issues'),
+      url: route,
     },
   }));
   vi.doMock('$lib/auth.svelte', () => ({
@@ -332,16 +338,26 @@ describe('issues list page', () => {
     const earlier = { ...openIssue, title: 'Older issue' };
     listIssuesMock.mockResolvedValue({ ...page([earlier]), page: 2, total: 27, total_pages: 2 });
 
-    await fireEvent.click(view.getByRole('button', { name: 'Next' }));
+    const next = view.getByRole<HTMLAnchorElement>('link', { name: 'Next' });
+    expect(next.getAttribute('href')).toBe('/alice/demo-repository/issues?page=2');
+    // jsdom doesn't run the SvelteKit router. Follow the link through the reactive test URL.
+    next.addEventListener('click', (event) => {
+      event.preventDefault();
+      void gotoMock(next.href);
+    }, { once: true });
+    await fireEvent.click(next);
     expect(await view.findByRole('link', { name: 'Older issue' })).toBeTruthy();
     expect(view.getByText('Page 2 of 2')).toBeTruthy();
-    expect(view.getByRole('button', { name: 'Next' }).getAttribute('aria-disabled')).toBe('true');
+    expect(view.getByRole('link', { name: 'Page 2' }).getAttribute('aria-current')).toBe('page');
+    expect(view.queryByRole('link', { name: 'Next' })).toBeNull();
+    expect(view.getByText('Next').getAttribute('aria-disabled')).toBe('true');
     expect(listIssuesMock).toHaveBeenLastCalledWith(repositoryId, { state: 'open', page: 2 }, expect.any(AbortSignal));
 
     listIssuesMock.mockResolvedValue(page([closedIssue]));
     await fireEvent.click(view.getByRole('button', { name: 'Closed' }));
     expect(await view.findByRole('link', { name: closedIssue.title })).toBeTruthy();
     expect(view.queryByRole('navigation', { name: 'Issue pages' })).toBeNull();
+    expect(route.search).toBe('?state=closed');
     expect(listIssuesMock).toHaveBeenLastCalledWith(repositoryId, { state: 'closed' }, expect.any(AbortSignal));
     expect(listRepositoryLabelsMock).toHaveBeenCalledTimes(1);
     expect(listRepositoryMilestonesMock).toHaveBeenCalledTimes(1);
@@ -463,6 +479,7 @@ describe('issues list page', () => {
       target: { value: '  login  ' },
     });
     await fireEvent.click(view.getByRole('button', { name: 'Search' }));
+    expect(route.search).toBe('?q=login');
 
     await vi.waitFor(() =>
       expect(listIssuesMock).toHaveBeenLastCalledWith(

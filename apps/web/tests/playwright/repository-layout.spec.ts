@@ -55,7 +55,7 @@ async function mockRepositoryLayout(page: Page) {
   await page.route(`**/api/v1/repos/${repoId}/issues*`, (route) => route.fulfill({ json: {
     items: [], total: 0, page: 1, per_page: 20, total_pages: 1,
   } }));
-  await page.route(`**/api/v1/repos/${repoId}/pulls*`, (route) => route.fulfill({ json: { items: [], next_offset: null } }));
+  await page.route(`**/api/v1/repos/${repoId}/pulls*`, (route) => route.fulfill({ json: { items: [], total: 0, page: 1, per_page: 20, total_pages: 0 } }));
   await page.route(`**/api/v1/repos/${repoId}/labels*`, (route) => route.fulfill({ json: [] }));
   await page.route(`**/api/v1/repos/${repoId}/milestones*`, (route) => route.fulfill({ json: [] }));
 

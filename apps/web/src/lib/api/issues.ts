@@ -6,6 +6,7 @@ import {
   labelSummarySchema,
   milestoneSummarySchema,
 } from './labels';
+import { listPageSchema } from './list-page';
 import { requestJson } from './request';
 
 export const issueStateSchema = z.enum(['open', 'closed']);
@@ -29,13 +30,7 @@ export const issueResponseSchema = z.object({
   comments_count: z.number().int().nonnegative().default(0),
 });
 
-export const issuePageSchema = z.object({
-  items: z.array(issueResponseSchema),
-  total: z.number().int().nonnegative(),
-  page: z.number().int().nonnegative(),
-  per_page: z.number().int().nonnegative(),
-  total_pages: z.number().int().nonnegative(),
-});
+export const issuePageSchema = listPageSchema(issueResponseSchema);
 
 export const commentResponseSchema = z.object({
   id: z.uuid(),

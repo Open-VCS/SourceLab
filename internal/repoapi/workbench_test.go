@@ -2,6 +2,7 @@ package repoapi
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -10,6 +11,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
+	"github.com/Open-VCS/SourceLab/internal/listpage"
 	"github.com/Open-VCS/SourceLab/internal/lore"
 	"github.com/google/uuid"
 )
@@ -219,15 +222,21 @@ func TestWorkbenchPullsAreRepositoryScopedGatedAndPaginated(t *testing.T) {
 	}
 	insert(public, publicPull, "Public pull", "merged")
 	insert(disabled, uuid.NewString(), "Disabled pull", "open")
-	mux := newTestMux(t, db, nil, t.TempDir())
+	root := t.TempDir()
+	config, err := instanceconfig.Open(filepath.Join(root, "sourcelab.toml"), instanceconfig.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	RegisterWithOptions(mux, db, testUserID, nil, Options{Root: root, Configuration: config})
 	type response struct {
-		Items []workbenchPull
-		Next  *int `json:"next_offset"`
+		listpage.Result[workbenchPull]
+		Next *int `json:"next_offset"`
 	}
 	get := func(repo, user, query string, status int) response {
 		t.Helper()
 		rec := request(t, mux, http.MethodGet, "/api/v1/repos/"+repo+"/pulls"+query, user, nil)
-		if rec.Code != status || strings.Contains(rec.Body.String(), "secret pull description") {
+		if rec.Code != status || strings.Contains(rec.Body.String(), "secret pull description") || (status != 200 && strings.Contains(rec.Body.String(), `"total"`)) {
 			t.Fatalf("pull list: %d want %d: %s", rec.Code, status, rec.Body)
 		}
 		if status == 200 {
@@ -263,7 +272,33 @@ func TestWorkbenchPullsAreRepositoryScopedGatedAndPaginated(t *testing.T) {
 	if closedEmpty.Items == nil || len(closedEmpty.Items) != 0 || closedEmpty.Next != nil {
 		t.Fatalf("invalid empty closed page: %+v", closedEmpty)
 	}
-	first := get(private, seed.OwnerID, "?state=open", 200)
+
+	numbered := get(private, seed.OwnerID, "?state=open", 200)
+	if len(numbered.Items) != 20 || numbered.Total != 26 || numbered.Page != 1 || numbered.PerPage != 20 || numbered.TotalPages != 2 ||
+		numbered.Items[0].ID != "pull-00" || !numbered.Items[0].Draft || numbered.Items[19].ID != "pull-19" {
+		t.Fatalf("invalid numbered first pull page: %+v", numbered)
+	}
+	numbered = get(private, seed.OwnerID, "?state=open&page=2&q=private", 200)
+	if len(numbered.Items) != 6 || numbered.Total != 26 || numbered.Page != 2 || numbered.TotalPages != 2 ||
+		numbered.Items[0].ID != "pull-20" || numbered.Items[5].ID != "pull-25" {
+		t.Fatalf("invalid filtered numbered second pull page: %+v", numbered)
+	}
+	numbered = get(private, seed.OwnerID, "?state=closed&q=merged&page=10000", 200)
+	if numbered.Items == nil || len(numbered.Items) != 0 || numbered.Total != 1 || numbered.TotalPages != 1 || numbered.Page != 10000 {
+		t.Fatalf("out-of-range page omitted its authorized filtered total: %+v", numbered)
+	}
+	get(private, seed.OwnerID, "?offset=0&page=1", 400)
+	if _, err := config.Update(config.Snapshot().Revision, map[string]json.RawMessage{
+		instanceconfig.RepositoryWorkItemsPerPageKey: json.RawMessage("5"),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	numbered = get(private, seed.OwnerID, "?state=open&page=2", 200)
+	if len(numbered.Items) != 5 || numbered.Total != 26 || numbered.Page != 2 || numbered.PerPage != 5 || numbered.TotalPages != 6 ||
+		numbered.Items[0].ID != "pull-05" {
+		t.Fatalf("live page setting not reflected: %+v", numbered)
+	}
+	first := get(private, seed.OwnerID, "?state=open&offset=0", 200)
 	if len(first.Items) != 25 || first.Items[0].ID != "pull-00" || !first.Items[0].Draft || first.Items[24].ID != "pull-24" || first.Next == nil || *first.Next != 25 {
 		t.Fatalf("invalid first pull page: %+v", first)
 	}

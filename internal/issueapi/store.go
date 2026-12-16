@@ -389,6 +389,9 @@ func (s *sqlStore) listRepositoryIssues(ctx context.Context, repositoryID string
 		return nil, 0, err
 	}
 
+	if int64(offset) >= total {
+		return nil, int(total), nil
+	}
 	var rows []issueRow
 	if err := base().Order(issueOrderClause(filter)).Limit(limit).Offset(offset).Find(&rows).Error; err != nil {
 		return nil, 0, err
