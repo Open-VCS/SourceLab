@@ -13,7 +13,7 @@
   let failed = $state(false);
   let paging = $state(false);
   let pageError = $state(false);
-  let results = $state<HTMLDivElement>();
+  let results = $state<HTMLElement>();
   let searchSession: AbortController | undefined;
 
   $effect(() => {
@@ -61,14 +61,14 @@
     }
   }
 </script>
-<section>
+<section class="public-directory">
   <small>{instanceInfo.name}</small>
   <h1>Public repositories</h1>
   <input type="search" maxlength="100" aria-label="Search public repositories" placeholder="Find a repository…" bind:value={query} />
   {#if loading}<p role="status">Loading repositories…</p>
   {:else if failed}<p role="alert">Could not load repositories. <a href="/sign-in">Sign in</a></p>
   {:else}
-    <div role="region" aria-label="Repository results" tabindex="-1" bind:this={results}>
+    <section aria-label="Repository results" tabindex="-1" bind:this={results}>
       {#each rows.slice(0, pageSize) as repo (repo.id)}
         <a class="entry" href={repositoryPath(repo)}><Icon name="folder" />
           <div><strong>{repo.owner} / {repo.slug}</strong>{repo.archived ? ' · Archived' : ''}
@@ -76,7 +76,7 @@
           </div>
         </a>
       {:else}<p role="status">{query ? 'No matching repositories.' : 'No public repositories available.'}</p>{/each}
-    </div>
+    </section>
     {#if paging}<p role="status">Loading repositories…</p>{/if}
     {#if pageError}<p role="alert">Could not load this page. Try again.</p>{/if}
     {#if offset > 0}
@@ -90,7 +90,7 @@
   {/if}
 </section>
 <style>
-  section { width: min(940px,100% - 40px); margin: var(--space-12) auto; overflow-wrap: anywhere; }
+  .public-directory { width: min(940px,100% - 40px); margin: var(--space-12) auto; overflow-wrap: anywhere; }
   small, .entry:hover { color: var(--color-signal-1); }
   h1 { margin: var(--space-2) 0 var(--space-6); }
   input { width: 100%; margin-bottom: var(--space-5); }
