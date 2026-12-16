@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { tick } from 'svelte';
+  import { dismissOnBackdrop } from '$lib/components/dismiss-on-backdrop';
   import { createRepositoryLabel, deleteRepositoryLabel, listRepositoryLabels, updateRepositoryLabel, type Label } from '$lib/api/labels';
   import SettingsSection from './SettingsSection.svelte';
   import type { RepositorySettingsSession } from './settings-session.svelte';
@@ -19,6 +21,11 @@
   let editLabelName = $state('');
   let editLabelColor = $state('#1f6feb');
   let editLabelDescription = $state('');
+  let pendingDelete = $state<Label>();
+  let confirmation = $state<HTMLDialogElement>();
+  let cancelDelete = $state<HTMLButtonElement>();
+  let createName = $state<HTMLInputElement>();
+  let deleteTrigger: HTMLButtonElement | undefined;
 
   const resetLabelForm = (): void => {
     labelName = '';
@@ -89,8 +96,29 @@
     }
   };
 
-  const removeLabel = async (label: Label): Promise<void> => {
-    if (labelBusy) return;
+  const askToDelete = async (label: Label, trigger: HTMLButtonElement): Promise<void> => {
+    if (labelBusy || pendingDelete) return;
+    deleteTrigger = trigger;
+    pendingDelete = label;
+    labelError = null;
+    labelMessage = null;
+    await tick();
+    if (!confirmation?.isConnected) return;
+    confirmation.showModal();
+    cancelDelete?.focus({ preventScroll: true });
+  };
+
+  const closeDeleteDialog = (): void => {
+    const target = pendingDelete ? deleteTrigger : createName;
+    target?.focus({ preventScroll: Boolean(pendingDelete) });
+    pendingDelete = undefined;
+    deleteTrigger = undefined;
+    labelError = null;
+  };
+
+  const removeLabel = async (): Promise<void> => {
+    const label = pendingDelete;
+    if (labelBusy || !label) return;
     labelBusy = true;
     labelError = null;
     labelMessage = null;
@@ -99,11 +127,17 @@
       labels = labels.filter((item) => item.id !== label.id);
       if (editingLabelId === label.id) editingLabelId = null;
       labelMessage = `Deleted label ${label.name}.`;
+      pendingDelete = undefined;
+      confirmation?.close();
     } catch (cause: unknown) {
       labelError =
         cause instanceof Error ? cause.message : 'Failed to delete label';
     } finally {
       labelBusy = false;
+      if (labelError) {
+        await tick();
+        if (confirmation?.open) cancelDelete?.focus({ preventScroll: true });
+      }
     }
   };
 
@@ -135,7 +169,7 @@
     >
       <label class="field">
         <span>Name</span>
-        <input type="text" bind:value={labelName} maxlength="64" required placeholder="bug" />
+        <input type="text" bind:this={createName} bind:value={labelName} maxlength="64" required placeholder="bug" />
       </label>
       <label class="field field--color">
         <span>Colour</span>
@@ -150,7 +184,7 @@
       </button>
     </form>
 
-    {#if labelError}
+    {#if labelError && !pendingDelete}
       <p class="message message--error" role="alert">{labelError}</p>
     {:else if labelMessage}
       <p class="message message--ok" role="status">{labelMessage}</p>
@@ -195,7 +229,7 @@
                 <td>{label.description || '—'}</td>
                 <td class="row-actions">
                   <button type="button" class="button button--small" disabled={labelBusy} onclick={() => beginEditLabel(label)}>Edit</button>
-                  <button type="button" class="button button--small button--danger" disabled={labelBusy} onclick={() => void removeLabel(label)}>Delete</button>
+                  <button type="button" class="button button--small button--danger" disabled={labelBusy} onclick={(event) => void askToDelete(label, event.currentTarget)}>Delete</button>
                 </td>
               </tr>
             {/each}
@@ -205,3 +239,20 @@
     </div>
   {/if}
 </SettingsSection>
+
+
+<dialog bind:this={confirmation} use:dismissOnBackdrop class="settings-dialog settings-controls overlay-glass"
+  aria-labelledby="delete-label-title" aria-describedby="delete-label-copy"
+  onclose={closeDeleteDialog} oncancel={(event) => { if (labelBusy) event.preventDefault(); }}>
+  {#if pendingDelete}
+    <form onsubmit={(event) => { event.preventDefault(); void removeLabel(); }}>
+      <h2 id="delete-label-title">Delete label</h2>
+      <p id="delete-label-copy">Permanently delete <strong>{pendingDelete.name}</strong>? This removes the label from all issues in this repository.</p>
+      {#if labelError}<p role="alert">{labelError}</p>{/if}
+      <div class="settings-actions">
+        <button type="button" bind:this={cancelDelete} disabled={labelBusy} onclick={() => confirmation?.close()}>Cancel</button>
+        <button type="submit" class="settings-danger" disabled={labelBusy}>{labelBusy ? 'Deleting…' : 'Delete label'}</button>
+      </div>
+    </form>
+  {/if}
+</dialog>
