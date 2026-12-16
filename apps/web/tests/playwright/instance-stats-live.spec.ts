@@ -100,6 +100,50 @@ for (const outage of ['failed request', 'unchanged sample']) {
   });
 }
 
+test('resource polling distinguishes a missing sample, a failed read and measured zeros', async ({ page }) => {
+  const start = '2026-12-11T17:04:00Z';
+  const measured = '2026-12-11T17:04:10Z';
+  let polls = 0;
+  await page.clock.install();
+  await mockAdmin(page);
+  await page.route('**/api/v1/admin/stats', (route) => route.fulfill({ json: { ...statistics(start), resource_usage: null } }));
+  await page.route('**/api/v1/admin/stats/resources', (route) => {
+    polls++;
+    if (polls === 1 || polls === 4) return route.fulfill({ status: 503 });
+    if (polls === 2) return route.fulfill({ json: { resource_usage: {
+      ...resource(0, measured), memory_bytes: null, http_response_bytes_per_second: 0,
+    } } });
+    if (polls === 3) return route.fulfill({ json: { resource_usage: null } });
+    return route.fulfill({ json: { resource_usage: resource(20, '2026-12-11T17:04:25Z') } });
+  });
+
+  await page.goto('/admin/stats');
+  const resources = page.getByRole('region', { name: 'Server resources' });
+  const status = resources.getByRole('status');
+  const metric = (name: string) => resources.getByText(name, { exact: true }).locator('..').locator('dd');
+  await expect(status).toContainText('No current resource sample');
+  await expect(metric('CPU usage')).toHaveText('Not available');
+  await page.clock.runFor(5000);
+  await expect(status).toContainText('Could not refresh server resources');
+  await expect(status).not.toContainText('last available sample');
+  await expect(resources.locator('time')).toHaveCount(0);
+  await page.clock.runFor(5000);
+  await expect(metric('CPU usage')).toHaveText('0%');
+  await expect(metric('Memory in use')).toHaveText('Not available');
+  await expect(metric('HTTP response rate')).toHaveText('0 B/s');
+  await expect(status).toBeEmpty();
+  for (const message of ['No current resource sample', 'Could not refresh server resources']) {
+    await page.clock.runFor(5000);
+    await expect(status).toContainText(message);
+    await expect(status).toContainText('Showing the last available sample');
+    await expect(resources.locator('time')).toHaveAttribute('datetime', measured);
+    await expect(metric('CPU usage')).toHaveText('0%');
+  }
+  await page.clock.runFor(5000);
+  await expect(metric('CPU usage')).toHaveText('20%');
+  await expect(status).toBeEmpty();
+});
+
 test('recovers initial statistics through bounded foreground retries', async ({ page }) => {
   const now = '2026-12-11T17:04:00Z';
   let fullReads = 0;

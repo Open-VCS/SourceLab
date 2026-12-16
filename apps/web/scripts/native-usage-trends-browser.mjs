@@ -29,9 +29,14 @@ try {
       const page = await browser.newPage({ viewport: { width, height: 850 }, colorScheme });
       const login = await auth(page, 'login', 'trends-admin');
       assert.equal(login.status(), 200, await login.text());
+      const response = page.waitForResponse(`${origin}/api/v1/admin/usage-trends`);
       await page.goto(`${origin}/admin/usage-trends`);
       await expect(page.getByRole('heading', { name: 'Usage trends', exact: true })).toBeVisible();
       await expect(page.getByText(/Showing 3 samples from the last 365 UTC dates/)).toBeVisible();
+      const history = await (await response).json();
+      const sampledAt = history.samples.at(-1).sampled_at;
+      assert.ok(Date.parse(history.observed_at) >= Date.parse(sampledAt));
+      await expect(page.getByText(/Latest sample:/).locator('time')).toHaveAttribute('datetime', sampledAt);
       const accessGroups = page.getByRole('region', { name: 'Access groups trend' });
       await expect(accessGroups).toContainText('1 at latest sample');
       await expect(accessGroups.locator('polyline')).toHaveCount(1);

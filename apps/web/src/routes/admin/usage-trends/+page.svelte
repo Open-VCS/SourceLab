@@ -1,6 +1,7 @@
 <script lang="ts">
   import { resolve } from '$app/paths';
-  import { fetchUsageTrend, type UsageTrend, UsageTrendHTTPError } from '$lib/api/usage-trends';
+  import { isRequestAccessDenied } from '$lib/api/request';
+  import { fetchUsageTrend, type UsageTrend } from '$lib/api/usage-trends';
   import { authState, initialiseAuth } from '$lib/auth.svelte';
   import UsageTrendChart from '$lib/components/UsageTrendChart.svelte';
 
@@ -12,6 +13,9 @@
   let refreshing = $state(false);
   let generation = $state(0);
   const descending = $derived(trend ? [...trend.samples].reverse() : []);
+  const latest = $derived(descending[0]);
+  // Both timestamps are UTC. Only compare against the server's retention window.
+  const observedDay = $derived(trend?.observed_at?.slice(0, 10));
 
   $effect(() => {
     const request = generation;
@@ -27,8 +31,12 @@
       if (!abort.signal.aborted && request === generation) trend = data;
     }).catch((cause: unknown) => {
       if (abort.signal.aborted || request !== generation) return;
-      if (cause instanceof UsageTrendHTTPError && [401, 403].includes(cause.status)) trend = undefined;
-      error = cause instanceof Error ? cause.message : 'Unable to load usage trends.';
+      if (isRequestAccessDenied(cause)) {
+        trend = undefined;
+        error = 'Administrator access required. Check your session and try again.';
+      } else {
+        error = 'Trends temporarily unavailable.';
+      }
     }).finally(() => {
       if (!abort.signal.aborted && request === generation) refreshing = false;
     });
@@ -51,14 +59,20 @@
   {:else}
     {#if error}
       <div class="panel">
-        <p role="alert">{error}</p>
+        <p role="alert">{error}{trend ? ' Showing the last successful results.' : ''}</p>
         {#if !trend}<button type="button" onclick={() => { generation += 1; }}>Try again</button>{/if}
       </div>
     {/if}
     {#if trend}
       <div class="snapshot">
-        {#if trend.samples.length > 0}
-          <p>Showing {number.format(trend.samples.length)} {trend.samples.length === 1 ? 'sample' : 'samples'} from the last {trend.retention_days} UTC dates. Gaps represent dates with no sample.</p>
+        {#if latest}
+          <div>
+            <p>Latest sample: <time datetime={latest.sampled_at}>{date.format(new Date(latest.sampled_at))} UTC</time>.</p>
+            {#if observedDay && latest.sampled_at.slice(0, 10) < observedDay}
+              <p role="status">No daily sample for {observedDay} UTC at the last check.</p>
+            {/if}
+            <p>Showing {number.format(trend.samples.length)} {trend.samples.length === 1 ? 'sample' : 'samples'} from the last {trend.retention_days} UTC dates. Gaps represent dates with no sample.</p>
+          </div>
         {/if}
         <button type="button" disabled={refreshing} onclick={() => { generation += 1; }}>Refresh trends</button>
         {#if refreshing}<p role="status">Refreshing usage trends…</p>{/if}
@@ -68,8 +82,8 @@
       {#if refreshing || !error}<p role="status">Loading usage trends…</p>{/if}
     {:else if trend.samples.length === 0}
       <div class="panel" role="status">
-        <h2>No daily samples yet</h2>
-        <p>There is nothing to chart until SourceLab records its first count. Earlier activity cannot be reconstructed.</p>
+        <h2>{error ? 'No samples at the last successful check' : 'No daily samples yet'}</h2>
+        <p>Earlier activity cannot be reconstructed.</p>
       </div>
     {:else}
       <UsageTrendChart label="Users" metric="users" points={trend.samples} />
