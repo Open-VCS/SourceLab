@@ -45,23 +45,25 @@
     editorHeading?.focus();
   }
 
-  function closeEditor() {
+  function closeEditor(restoreFocus = true) {
     edit = undefined;
     saveError = '';
-    editorToggle?.focus();
+    if (restoreFocus) editorToggle?.focus();
   }
 
   async function save(event: SubmitEvent) {
     event.preventDefault();
     if (saving || !edit || !profile) return;
     const current = profile;
+    const form = event.currentTarget;
     saving = true;
     saveError = '';
     try {
       const saved = await savePersonalProfile(edit);
       if (profile === current) {
         profile = { ...current, ...saved };
-        closeEditor();
+        // The form disappears on success. Restore focus only if it was still inside.
+        closeEditor(form instanceof HTMLFormElement && form.contains(document.activeElement));
         outcome = 'Profile saved.';
       }
     } catch (cause) {
@@ -166,8 +168,8 @@
             <p class="muted">A public profile shows your username, display name, bio, README and public repositories to people who can browse this instance. Recorded contributions from public repositories are also visible. Your email and private repositories stay hidden.</p>
             {#if saveError}<p role="alert">{saveError}</p>{/if}
             <div class="form-actions">
-              <button class="button" type="button" disabled={saving} onclick={closeEditor}>Cancel</button>
-              <button class="button primary" type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save profile'}</button>
+              <button class="button" type="button" disabled={saving} onclick={() => closeEditor()}>Cancel</button>
+              <button class="button primary" type="submit" aria-disabled={saving || undefined}>{saving ? 'Saving…' : 'Save profile'}</button>
             </div>
           </form>
         {/if}
@@ -224,8 +226,8 @@
   .bio, .repository-card p { white-space: pre-line; overflow-wrap: anywhere; }
   .identity-actions { display: flex; flex-flow: column wrap; align-items: start; gap: var(--space-2); }
   .button { display: inline-flex; align-items: center; justify-content: center; min-height: 40px; padding: var(--space-2) var(--space-3); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); background: var(--color-surface-2); color: var(--color-ink-1); font: 650 var(--type-meta) var(--font-ui); cursor: pointer; }
-  .button:not(:disabled):hover { background: var(--color-surface-3); }
-  .button:disabled { cursor: not-allowed; opacity: .65; }
+  .button:not(:disabled, [aria-disabled='true']):hover { background: var(--color-surface-3); }
+  .button:is(:disabled, [aria-disabled='true']) { cursor: not-allowed; opacity: .65; }
   .primary { color: var(--color-signal-1); background: var(--color-surface-selected); border-color: var(--color-signal-1); }
   .profile :is(a, button, input, textarea):focus-visible { outline: 2px solid var(--color-signal-1); outline-offset: 2px; }
   .section-heading, .form-actions { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--space-2); margin-block-end: var(--space-3); }
