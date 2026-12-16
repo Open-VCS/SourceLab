@@ -33,6 +33,7 @@
   let filter = $state('');
 
   const iconKey = 'instance.icon';
+  const themeCatalogKey = 'instance.themes';
   let iconSelection = $state('');
   let iconError = $state('');
   let iconPending = $state(false);
@@ -156,6 +157,11 @@
     return query.split(/\s+/).every((term) => searchable.includes(term));
   }
 
+  const matchingSettings = $derived(configuration?.settings.filter(matches) ?? []);
+  const matchingInlineSettings = $derived(matchingSettings.filter((setting) => setting.key !== themeCatalogKey));
+  const showThemeSearchResult = $derived(Boolean(filter.trim()) &&
+    matchingSettings.some((setting) => setting.key === themeCatalogKey));
+
   async function loadConfiguration(): Promise<void> {
     busy = true;
     error = '';
@@ -278,8 +284,17 @@
           disabled={busy} />
       </div>
       <form class="configuration-form" onsubmit={saveConfiguration} aria-busy={busy} novalidate>
+          {#if showThemeSearchResult}
+            <section class="settings-panel" aria-labelledby="theme-search-title">
+              <div class="setting">
+                <h2 id="theme-search-title">Theme catalog</h2>
+                <p class="description">Manage themes and appearance defaults in the dedicated editor.</p>
+                <div><a class="plain-link" href={resolve('/admin/appearance/themes')}>Manage themes</a></div>
+              </div>
+            </section>
+          {/if}
           {#each visibleSections as section (section)}
-            {@const settings = configuration.settings.filter((setting) => setting.key !== "instance.themes" && setting.section === section && matches(setting))}
+            {@const settings = matchingInlineSettings.filter((setting) => setting.section === section)}
             {#if settings.length}
               {@const searching = Boolean(filter.trim())}
               {@const expanded = searching || (expandedSections[section] ?? section === (requestedSection || 'instance'))}
@@ -412,7 +427,7 @@
               </section>
             {/if}
           {/each}
-          {#if filter.trim() && !configuration.settings.some(matches)}
+          {#if filter.trim() && matchingInlineSettings.length === 0 && !showThemeSearchResult}
             <p class="status-message" role="status">No settings found. Try a category, name, key, or environment variable.</p>
           {/if}
           <div class="actions" class:actions--pinned={changed.length > 0 || Boolean(error) || Boolean(notice)}>
