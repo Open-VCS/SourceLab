@@ -177,8 +177,18 @@ for (const width of [1440, 390]) {
     await page.getByLabel('Queue', { exact: true }).selectOption('merges');
     await expect.poll(() => requests.at(-1)).toBe('queue=merges');
     await expect(status.locator('option')).toHaveText([
-      'All states', 'Queued', 'Preparing', 'Publishing', 'Merged', 'Failed', 'Cancelled', 'Outcome unknown',
+      'All states', 'Queued', 'Waiting for required checks', 'Preparing', 'Preparation expired', 'Publishing', 'Merged', 'Failed', 'Cancelled', 'Outcome unknown',
     ]);
+    const mergeQueue = page.getByRole('list', { name: 'Merge queue' });
+    for (const [state, label] of [
+      ['waiting_checks', 'Waiting for required checks'],
+      ['preparation_expired', 'Preparation expired'],
+    ] as const) {
+      await status.selectOption({ label });
+      await page.getByRole('button', { name: 'Apply filters' }).click();
+      await expect.poll(() => requests.at(-1)).toBe(`queue=merges&state=${state}`);
+      await expect(mergeQueue.getByText(label, { exact: true })).toBeVisible();
+    }
     await status.selectOption('indeterminate');
     await page.getByRole('button', { name: 'Apply filters' }).click();
     await expect.poll(() => requests.at(-1)).toBe('queue=merges&state=indeterminate');

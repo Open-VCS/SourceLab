@@ -35,7 +35,9 @@
     revision_checks: pipelineStatuses,
     merges: {
       queued: 'Queued',
+      waiting_checks: 'Waiting for required checks',
       preparing: 'Preparing',
+      preparation_expired: 'Preparation expired',
       publishing: 'Publishing',
       merged: 'Merged',
       failed: 'Failed',
@@ -270,8 +272,8 @@
   #job-state { width: 100%; min-width: 0; text-overflow: ellipsis; }
   input { max-width: 100%; }
   .job-state { display: inline-block; padding: var(--space-1) var(--space-2); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-pill); font-weight: 600; }
-  .job-state:is([data-state='failure'], [data-state='failed'], [data-state$='_failed']) { color: var(--color-status-error); }
-  .job-state:is([data-state='queued'], [data-state='running'], [data-state='preparing'], [data-state='publishing'], [data-state='indeterminate'], [data-state='awaiting_resolution']) { color: var(--color-status-attention); }
+  .job-state:is([data-state='failure'], [data-state='failed'], [data-state$='_failed'], [data-state='preparation_expired']) { color: var(--color-status-error); }
+  .job-state:is([data-state='queued'], [data-state='running'], [data-state='preparing'], [data-state='publishing'], [data-state='indeterminate'], [data-state='awaiting_resolution'], [data-state='waiting_checks']) { color: var(--color-status-attention); }
   .job-state:is([data-state='success'], [data-state='synced'], [data-state='merged'], [data-state='delivered']) { color: var(--color-signal-1); }
   ul { list-style: none; display: grid; gap: var(--space-2); padding: 0; margin: 0; }
   li { padding: var(--space-3); background: var(--color-surface-2); border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-control); }
