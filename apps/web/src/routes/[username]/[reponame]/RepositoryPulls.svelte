@@ -1,5 +1,8 @@
 <script lang="ts">
 import { page } from '$app/state';
+import { goto } from '$app/navigation';
+import WorkSearch from '$lib/repositories/WorkSearch.svelte';
+import { workListHref } from '$lib/repositories/work-list';
 import Icon from '$lib/components/Icon.svelte';
 import WorkFilters from '$lib/dashboard/WorkFilters.svelte';
 import WorkRow from '$lib/dashboard/WorkRow.svelte';
@@ -20,6 +23,7 @@ let nextOffset = $state<number | null>(0);
 let loading = $state(true);
 let error = $state(false);
 
+const searchQuery = $derived(page.url.searchParams.get('q')?.trim() ?? '');
 const requestedState = $derived(page.url.searchParams.get('state'));
 const status = $derived(requestedState === 'closed' || requestedState === 'merged' ? 'closed' : 'open');
 let scope: AbortController | undefined;
@@ -37,7 +41,7 @@ async function load(repository: string, state: RepositoryPullState, offset: numb
   loading = true;
   error = false;
   try {
-    const result = await fetchRepositoryPulls(repository, offset, state, signal);
+    const result = await fetchRepositoryPulls(repository, offset, state, signal, searchQuery);
     if (signal.aborted) return;
     results = offset === 0 ? result.items : [...results, ...result.items];
     nextOffset = result.next_offset;
@@ -68,14 +72,18 @@ function loadNext(): void {
       <a href={`${repositoryHref}/branches`}>View branches</a>
     </p>
   {/if}
+  <div class="pull-search">
+    <WorkSearch label="Search pull requests" query={searchQuery}
+      onSearch={(q) => { void goto(workListHref(page.url, { q }), { reset: false }); }} />
+  </div>
   <WorkFilters label="Pull request status" current="page" active={status} filters={[
-    { key: 'open', label: 'Open', href: `${repositoryHref}?view=pulls` },
-    { key: 'closed', label: 'Closed', href: `${repositoryHref}?view=pulls&state=closed` },
+    { key: 'open', label: 'Open', href: workListHref(page.url, { state: null }) },
+    { key: 'closed', label: 'Closed', href: workListHref(page.url, { state: 'closed' }) },
   ]} />
   {#if error}
     <p role="alert">Could not load pull requests.</p>
   {:else if !loading && results.length === 0}
-    <p>No {status} pull requests.</p>
+    <p role="status">No {status} pull requests{searchQuery ? ' match your search' : ''}.</p>
   {/if}
   {#if results.length > 0}
     <ul>
@@ -107,6 +115,7 @@ function loadNext(): void {
     color: var(--color-canvas); background: var(--color-signal-1); text-decoration: none;
   }
   .pull-action:hover { background: var(--color-signal-2); border-color: var(--color-signal-2); }
+  .pull-search { margin: var(--space-3) 0; }
   .branch-help a { white-space: nowrap; }
   ul { margin: 0; padding: 0; list-style: none; }
   li + li { border-top: var(--border-width) solid var(--color-line-1); }

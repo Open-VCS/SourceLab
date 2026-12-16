@@ -1,6 +1,9 @@
 <script lang="ts">
 import IssuePageStatus from './IssuePageStatus.svelte';
 import { page } from '$app/state';
+import { goto } from '$app/navigation';
+import WorkSearch from '$lib/repositories/WorkSearch.svelte';
+import { workListHref } from '$lib/repositories/work-list';
 
 import {
   type Issue,
@@ -56,17 +59,17 @@ let stateFilter = $state(initialState(page.url.searchParams.get('state')));
 
 let labels = $state<Label[]>([]);
 let milestones = $state<Milestone[]>([]);
-let searchDraft = $state('');
 let searchQuery = $state('');
 let labelFilters = $state<string[]>([]);
 function initialMilestone(value: string | null): string {
-  return value && /^[a-f0-9-]{36}$/i.test(value) ? value : '';
+  return value && (value === 'none' || /^[a-f0-9-]{36}$/i.test(value)) ? value : '';
 }
 
 let milestoneFilter = $state(initialMilestone(page.url.searchParams.get('milestone')));
 
 $effect(() => {
   const query = page.url.searchParams;
+  searchQuery = query.get('q')?.trim() ?? '';
   stateFilter = initialState(query.get('state'));
   milestoneFilter = initialMilestone(query.get('milestone'));
   issuePage = 1;
@@ -90,12 +93,10 @@ const canCreateIssue = $derived(
 const signInHref = $derived(
   `/sign-in?return_to=${encodeURIComponent(`/${username}/${reponame}/issues/new`)}`,
 );
-const hasActiveFilters = $derived(
-  searchQuery.length > 0 ||
-    labelFilters.length > 0 ||
-    milestoneFilter.length > 0 ||
-    assigneeFilter !== null,
+const hasOtherFilters = $derived(
+  labelFilters.length > 0 || milestoneFilter.length > 0 || assigneeFilter !== null,
 );
+const hasActiveFilters = $derived(searchQuery.length > 0 || hasOtherFilters);
 const emptyMessage = $derived(
   hasActiveFilters
     ? 'No issues match the selected filters.'
@@ -209,21 +210,20 @@ $effect(() => {
   return () => request.abort();
 });
 
+const applyFilters = (q: string, state: StateFilter = stateFilter): void => {
+  searchQuery = q;
+  stateFilter = state;
+  issuePage = 1;
+  const href = workListHref(page.url, {
+    q, state: state === 'open' ? null : state, milestone: milestoneFilter,
+  });
+  if (href !== page.url.pathname + page.url.search) {
+    void goto(href, { reset: false });
+  }
+};
+
 const selectFilter = (filter: StateFilter): void => {
-  if (stateFilter === filter) return;
-  stateFilter = filter;
-  issuePage = 1;
-};
-
-const submitSearch = (): void => {
-  searchQuery = searchDraft.trim();
-  issuePage = 1;
-};
-
-const clearSearch = (): void => {
-  searchDraft = '';
-  searchQuery = '';
-  issuePage = 1;
+  if (stateFilter !== filter) applyFilters(searchQuery, filter);
 };
 
 const toggleLabel = (labelId: string): void => {
@@ -234,12 +234,10 @@ const toggleLabel = (labelId: string): void => {
 };
 
 const clearFilters = (): void => {
-  searchDraft = '';
-  searchQuery = '';
-  issuePage = 1;
   labelFilters = [];
   milestoneFilter = '';
   assigneeFilter = null;
+  applyFilters('');
 };
 
 const findAssignees = async (): Promise<void> => {
@@ -288,7 +286,7 @@ const clearAssignee = (): void => {
         <h1><Icon name="file-text" /> Issues</h1>
         <p class="issues-subtitle">
           {#if repository.issues_enabled}
-            {total} {total === 1 ? 'issue' : 'issues'} tracked in this repository.
+            {total} {total === 1 ? 'issue' : 'issues'} {hasActiveFilters ? 'matching the selected filters.' : 'tracked in this repository.'}
             {#if permissions?.issue_creation_restriction}{permissions.issue_creation_restriction}{/if}
           {:else}
             Issues are disabled for this repository.
@@ -346,31 +344,7 @@ const clearAssignee = (): void => {
         </div>
 
         <div class="issue-toolbar">
-          <form
-            class="issue-search"
-            onsubmit={(event) => {
-              event.preventDefault();
-              submitSearch();
-            }}
-          >
-            <label class="field field--inline">
-              <span class="visually-hidden">Search issues by title or body</span>
-              <input
-                type="search"
-                bind:value={searchDraft}
-                placeholder="Search issues"
-                aria-label="Search issues"
-              />
-            </label>
-            <button type="submit" class="button button--small">Search</button>
-            {#if searchQuery.length > 0}
-              <button
-                type="button"
-                class="button button--small"
-                onclick={clearSearch}>Clear search</button
-              >
-            {/if}
-          </form>
+          <WorkSearch label="Search issues" query={searchQuery} onSearch={applyFilters} />
 
           <label class="field field--inline">
             <span>Sort</span>
@@ -408,7 +382,7 @@ const clearAssignee = (): void => {
             {#if milestones.length > 0}
               <label class="field field--inline">
                 <span>Milestone</span>
-                <select bind:value={milestoneFilter} onchange={() => { issuePage = 1; }} aria-label="Filter by milestone">
+                <select bind:value={milestoneFilter} onchange={(event) => { milestoneFilter = event.currentTarget.value; applyFilters(searchQuery); }} aria-label="Filter by milestone">
                   <option value="">Any milestone</option>
                   <option value="none">No milestone</option>
                   {#each milestones as milestone (milestone.id)}
@@ -474,7 +448,7 @@ const clearAssignee = (): void => {
           </section>
         {/if}
 
-        {#if hasActiveFilters}
+        {#if hasOtherFilters}
           <div class="active-filters">
             <button type="button" class="button button--small" onclick={clearFilters}>
               Clear all filters
@@ -566,11 +540,10 @@ const clearAssignee = (): void => {
   .filter { min-height: 30px; padding: var(--space-1) var(--space-3); border: none; border-radius: var(--radius-pill); color: var(--color-ink-2); background: transparent; font: 500 var(--type-caption) var(--font-ui); cursor: pointer; }
   .filter--active { color: var(--color-signal-1); background: var(--color-surface-selected); }
   .issue-toolbar { display: flex; align-items: flex-end; gap: var(--space-3); flex-wrap: wrap; margin: var(--space-4) 0; padding: var(--space-3); border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-control); background: var(--color-surface-2); }
-  .issue-search { display: flex; align-items: flex-end; gap: var(--space-2); flex: 1; min-width: 240px; }
   .field { display: grid; gap: var(--space-1); color: var(--color-ink-3); font: 500 var(--type-caption) var(--font-ui); }
   .field--inline { flex: 1; }
-  .field input, .field select { min-height: 34px; padding: var(--space-1) var(--space-2); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-2); font: var(--type-body) var(--font-ui); }
-  .field input:focus-visible, .field select:focus-visible { outline: 2px solid var(--color-signal-1); outline-offset: 2px; }
+  .field select { min-height: 34px; padding: var(--space-1) var(--space-2); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-2); font: var(--type-body) var(--font-ui); }
+  .field select:focus-visible { outline: 2px solid var(--color-signal-1); outline-offset: 2px; }
   .filter-panel { display: flex; align-items: flex-start; gap: var(--space-5); flex-wrap: wrap; margin-bottom: var(--space-3); padding: var(--space-3); border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-control); background: var(--color-surface-2); }
   .filter-group { display: grid; gap: var(--space-2); }
   .filter-group__label { color: var(--color-ink-3); font: 500 var(--type-caption) var(--font-ui); }
@@ -602,5 +575,5 @@ const clearAssignee = (): void => {
   .issue-row__link { display: inline-flex; color: var(--color-ink-3); text-decoration: none; }
   .issue-row__link:hover { color: var(--color-signal-1); }
   .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-  @media (max-width: 640px) { .issue-row { grid-template-columns: auto minmax(0, 1fr); } .issue-row__link { display: none; } .issue-toolbar, .issue-search { flex-direction: column; align-items: stretch; } }
+  @media (max-width: 640px) { .issue-row { grid-template-columns: auto minmax(0, 1fr); } .issue-row__link { display: none; } .issue-toolbar { flex-direction: column; align-items: stretch; } }
 </style>
