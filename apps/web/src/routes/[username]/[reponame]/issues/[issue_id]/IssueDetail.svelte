@@ -386,7 +386,7 @@ const changeMilestone = async (value: string): Promise<void> => {
   <article class="issue-detail" aria-labelledby="issue-title">
     <header class="issue-heading">
       <div>
-        <h1 id="issue-title" aria-describedby={issue.number ? 'issue-number' : undefined}>{issue.title}{#if issue.number} <span id="issue-number" aria-hidden="true">#{issue.number}</span>{/if}</h1>
+        <h1 id="issue-title" aria-describedby={issue.number ? 'issue-number' : undefined}>{issue.title}{#if issue.number}{' '}<span id="issue-number" aria-hidden="true">#{issue.number}</span>{/if}</h1>
         <div class="summary">
           <span class="state-badge" class:closed={isClosed}>
             {#if isClosed}<Icon name="check" />{:else}<span class="open-icon"></span>{/if}

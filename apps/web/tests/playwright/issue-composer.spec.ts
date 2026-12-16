@@ -102,6 +102,7 @@ for (const width of [1440, 390]) {
     await page.getByRole('link', { name: baseIssue.title, exact: true }).click();
     await expect(page.getByRole('heading', { name: baseIssue.title })).toBeVisible();
     await expect(page.locator('#issue-number')).toHaveText('#1');
+    await expect(page.locator('h1')).toContainText(`${baseIssue.title} #1`);
     await expect(page).toHaveURL(new RegExp(`/issues/${issueId}$`));
     await expect(page.getByText('First step', { exact: true })).toBeVisible();
     await expect(page.getByRole('complementary', { name: 'Issue metadata' }).getByText('Aurora 1.0 open', { exact: true })).toBeVisible();
