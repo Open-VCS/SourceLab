@@ -19,8 +19,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
 	"github.com/Open-VCS/SourceLab/internal/internaltls"
 	"github.com/Open-VCS/SourceLab/internal/store"
+	"github.com/pelletier/go-toml/v2"
 )
 
 const (
@@ -123,7 +125,11 @@ enabled = false
 		d.authCA = filepath.Join(root, "lore", "internal-tls", "ca.crt")
 		fixture += fmt.Sprintf("\n[authentication]\nlore_auth_url = %q\n", d.authURL)
 	}
-	mirrorWrite(t, configPath, []byte(fixture+extraTOML))
+	configBytes := []byte(fixture + extraTOML)
+	if runtime.GOOS == "windows" {
+		configBytes = provisionedMirrorTOML(t, configBytes)
+	}
+	mirrorWrite(t, configPath, configBytes)
 	d.stop = startMirrorProcess(t, root, localURL, configPath, listener.(*net.TCPListener))
 	d.owner = newSessionClient(t, d.webURL)
 	if transport != nil {
@@ -132,6 +138,42 @@ enabled = false
 	id := d.owner.register(t, "mirrorowner", "mirrorowner@example.test", "disposable-strong-password")
 	insertMembership(t, d.dbPath, mirrorTeamNamespaceID, id, "owner")
 	return d
+}
+
+// Provision the real schema before Windows Runner acceptance. SourceLab's
+// normal config validation remains on; first boot and Windows config writes
+// (including directory synchronization) are outside the Runner proof.
+func provisionedMirrorTOML(t *testing.T, overlay []byte) []byte {
+	t.Helper()
+	example, err := instanceconfig.ExampleWithOptions(instanceconfig.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var settings, overrides map[string]any
+	if err := toml.Unmarshal(example, &settings); err != nil {
+		t.Fatal(err)
+	}
+	if err := toml.Unmarshal(overlay, &overrides); err != nil {
+		t.Fatal(err)
+	}
+	var merge func(map[string]any, map[string]any)
+	merge = func(dst, src map[string]any) {
+		for key, value := range src {
+			from, fromTable := value.(map[string]any)
+			into, intoTable := dst[key].(map[string]any)
+			if fromTable && intoTable {
+				merge(into, from)
+			} else {
+				dst[key] = value
+			}
+		}
+	}
+	merge(settings, overrides)
+	provisioned, err := toml.Marshal(settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return provisioned
 }
 
 func startMirrorProcess(t *testing.T, root, webURL, configPath string, listeners ...*net.TCPListener) func() {

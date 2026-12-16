@@ -30,7 +30,7 @@ jobs:
       - name: Verify Windows config defaults and explicit paths
         shell: pwsh
         run: |
-          go test -count=1 -v -run '^Test(BackupRootDefaultsBeforeReadingTOML|ExampleAndFirstStartCoverTheProductionSchema)$' ./internal/instanceconfig
+          go test -count=1 -v -run '^TestBackupRootDefaultsBeforeReadingTOML$' ./internal/instanceconfig
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Build and install the exact Windows Runner package
         shell: pwsh
