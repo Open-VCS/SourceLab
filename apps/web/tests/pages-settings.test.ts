@@ -227,6 +227,7 @@ describe('repository settings page', () => {
     const view = await loadPage('labels');
     const section = await view.findByRole('region', { name: 'Repository labels' });
     await within(section).findByText('bug');
+    stubNativeConfirmation(view);
 
     await fireEvent.input(within(section).getByLabelText('Name'), {
       target: { value: 'feature' },
@@ -267,6 +268,9 @@ describe('repository settings page', () => {
         { name: 'Delete' },
       ),
     );
+    const confirmation = await view.findByRole('dialog', { name: 'Delete label' });
+    expect(deleteLabelMock).not.toHaveBeenCalled();
+    await fireEvent.submit(within(confirmation).getByRole('button', { name: 'Delete label' }).closest('form') as HTMLFormElement);
     await vi.waitFor(() =>
       expect(deleteLabelMock).toHaveBeenCalledWith(repositoryId, labelId),
     );
