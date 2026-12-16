@@ -271,6 +271,7 @@ for (const width of [390, 1440]) {
     const merge = page.getByRole('region', { name: 'Merge', exact: true });
     const conflicts = page.getByRole('region', { name: 'Lore merge conflicts' });
     const ready = merge.getByText('Ready to merge', { exact: true });
+    await expect(merge.getByRole('button', { name: 'Check merge status' })).toHaveCount(0);
     await expect(merge.getByText('Merge requirements met', { exact: true })).toBeVisible();
     await expect(ready).toHaveCount(0);
     await expect(conflicts.getByText('Conflict check is out of date')).toBeVisible();
@@ -313,21 +314,51 @@ test('production surface requires a rescan after an uncertain merge before compl
   const merge = page.getByRole('region', { name: 'Merge', exact: true });
   await merge.getByRole('button', { name: 'Merge pull request' }).click();
   await page.getByRole('button', { name: 'Confirm merge' }).click();
-  await expect(merge.getByRole('alert')).toContainText(
-    'Check merge status before retrying.',
-  );
-  await expect(
-    merge.getByRole('button', { name: 'Merge pull request' }),
-  ).toHaveCount(0);
-  await merge.getByRole('button', { name: 'Check merge status' }).click();
+  await expect(merge.getByRole('button', { name: 'Check merge status' })).toHaveCount(0);
+  await expect(merge.getByRole('button', { name: 'Merge pull request' })).toHaveCount(0);
   await expect(
     merge.getByText('Pending confirmation', { exact: true }),
   ).toBeVisible();
+  expect(posts).toBe(1); // Only the read to reconcile the failed response was automatic.
   await merge.getByRole('button', { name: 'Finish recording merge' }).click();
   await page.getByRole('button', { name: 'Confirm recording' }).click();
   await expect(merge.getByText('Merged', { exact: true })).toBeVisible();
   expect(posts).toBe(2);
   expect(checks).toBe(2);
+});
+
+test('a review decision automatically updates merge readiness on the same revision', async ({ page, context, baseURL }) => {
+  if (!baseURL) throw Error('Preview URL required');
+  await context.addCookies([{ name: 'sourcelab_csrf', value: 'fixture-csrf', url: baseURL }]);
+  await workspace(page);
+  let approved = false;
+  await page.route(`**/api/v1/user/work/pulls/${pullId}/discussion**`, (route) => {
+    if (route.request().method() === 'GET') {
+      return route.fulfill({ json: {
+        items: [], can_comment: true, can_review: true, next_offset: null,
+        summary: { approved: Number(approved), changes_requested: 0 },
+      } });
+    }
+    const review = route.request().postDataJSON();
+    expect(review.head_revision).toBe(source);
+    expect(review.verdict).toBe('approve');
+    approved = true;
+    return route.fulfill({ status: 201, json: {
+      ...review, id: reviewId, author_id: userId, author: 'fern', occurred_at: timestamp,
+    } });
+  });
+  await page.route(mergeURL, (route) => {
+    expect(route.request().method()).toBe('GET');
+    return route.fulfill({ json: approved
+      ? { state: 'ready' }
+      : { state: 'blocked', reason: 'Independent approval is required.' } });
+  });
+  await page.goto(location);
+  const merge = page.getByRole('region', { name: 'Merge', exact: true });
+  await expect(merge.getByText('Independent approval is required.')).toBeVisible();
+  await page.getByRole('button', { name: 'Approve', exact: true }).click();
+  await expect(merge.getByRole('button', { name: 'Merge pull request' })).toBeEnabled();
+  await expect(merge.getByRole('button', { name: 'Check merge status' })).toHaveCount(0);
 });
 
 test('production surface explicitly refreshes a mirror resolution branch without losing discussion drafts', async ({
@@ -644,8 +675,8 @@ test('production surface requires a fresh background status before offering anot
   await page.goto(location);
   const merge = page.getByRole('region', { name: 'Merge', exact: true });
   await expect(merge.getByRole('alert')).toContainText('Could not check background merge status');
-  await merge.getByRole('button', { name: 'Check merge status', exact: true }).click();
-  await expect(merge.getByRole('button', { name: 'Merge pull request' })).toBeDisabled();
+  await expect(merge.getByRole('button', { name: 'Check merge status', exact: true })).toHaveCount(0);
+  await expect(merge.getByRole('button', { name: 'Merge pull request' })).toHaveCount(0);
   unavailable = false;
   await merge.getByRole('button', { name: 'Recheck background status' }).click();
   await expect(merge.getByRole('status')).toContainText('Background merge failed');

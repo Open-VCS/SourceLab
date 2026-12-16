@@ -47,14 +47,17 @@ for (const [width, colorScheme] of [[390, 'dark'], [1440, 'light']] as const) {
       ],
     } }));
     let reads = 0;
+    let completeRetry!: () => void;
+    const retryCanComplete = new Promise<void>((resolve) => { completeRetry = resolve; });
     await page.route(`**/api/v1/repos/${repo}/pulls/${pull}/merge-job`, (route) =>
       route.fulfill({ json: { enabled: false, job: null } }),
     );
-    await page.route(`**/api/v1/repos/${repo}/pulls/${pull}/merge`, (route) => {
+    await page.route(`**/api/v1/repos/${repo}/pulls/${pull}/merge`, async (route) => {
       expect(route.request().method()).toBe('GET');
       expect(route.request().headers()['x-sourcelab-merge-checklist']).toBe('1');
       reads++;
       if (reads === 1) return route.fulfill({ status: 503, json: { error: 'Temporary connection error' } });
+      if (reads === 2) await retryCanComplete;
       return route.fulfill({ json: {
         state: 'blocked', reason: 'Some merge checks could not be verified.', checks: [
           { key: 'pull_state', status: 'passed', detail: 'The pull request is open.' },
@@ -75,9 +78,10 @@ for (const [width, colorScheme] of [[390, 'dark'], [1440, 'light']] as const) {
     const checklist = page.getByRole('region', { name: 'Merge readiness checklist' });
     const row = (label: string) => checklist.getByRole('listitem').filter({ hasText: label });
     await expect(page.getByRole('alert')).toContainText('Temporary connection error');
-    expect(reads).toBe(1);
+    expect(reads).toBeLessThanOrEqual(2);
     await expect(checklist).toHaveCount(0);
-    await page.getByRole('button', { name: 'Check merge status', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Check merge status', exact: true })).toHaveCount(0);
+    completeRetry();
     const details = page.getByText('Merge check details', { exact: true });
     await expect(details).toBeVisible();
     await expect(row('Target revision')).toBeHidden();
@@ -90,8 +94,10 @@ for (const [width, colorScheme] of [[390, 'dark'], [1440, 'light']] as const) {
     await expect(row('Required external checks')).toContainText('ci/build: not reported.');
     await expect(row('Required external checks')).toContainText('Pending');
     await expect(row('Previous merge attempt')).toContainText('Pending');
-    await page.getByRole('button', { name: 'Check merge status', exact: true }).click();
-    await details.click();
+    await page.getByRole('button', { name: 'Refresh revision statuses' }).click();
+    await expect.poll(() => reads).toBe(3);
+    await expect(details).toBeVisible();
+    if (!(await row('Required external checks').isVisible())) await details.click();
     await expect(row('Required external checks')).toContainText('ci/z-test: failed.');
     await expect(row('Required external checks')).toContainText('Blocked');
     await expect(page.getByRole('button', { name: 'Merge pull request', exact: true })).toHaveCount(0);

@@ -13,8 +13,8 @@
   import { formatDateTime } from '$lib/format-date';
   import WorkIcon from './WorkIcon.svelte';
 
-  let { pullId, pullState, headRevision, externalBusy = false, refreshToken = 0 }: {
-    pullId: string; pullState?: string; headRevision?: string; externalBusy?: boolean; refreshToken?: number;
+  let { pullId, pullState, headRevision, externalBusy = false, refreshToken = 0, onReviewSubmitted }: {
+    pullId: string; pullState?: string; headRevision?: string; externalBusy?: boolean; refreshToken?: number; onReviewSubmitted?: () => void;
   } = $props();
 
   let preparedApproval = $state<PreparedOwnerPin>();
@@ -117,6 +117,7 @@
       body = '';
       preview = false;
       status = verdict === 'comment' ? 'Comment posted.' : verdict === 'approve' ? 'Approval submitted.' : 'Changes requested.';
+      if (verdict !== 'comment') onReviewSubmitted?.();
       await refreshSummary(id, epoch);
     } catch (cause: unknown) {
       if (epoch === generation) {
@@ -142,6 +143,7 @@
       if (epoch === generation) {
         preparedApproval = undefined;
         status = 'Approval submitted for the prepared merge.';
+        onReviewSubmitted?.();
       }
     } catch (cause: unknown) {
       if (epoch === generation) mutationError = cause instanceof Error ? cause.message : 'Could not submit the approval.';

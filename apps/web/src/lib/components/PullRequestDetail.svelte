@@ -40,6 +40,8 @@
   let stateBusy = $state(false);
   let mergeBusy = $state(false);
   let reviewRefresh = $state(0);
+  let mergeStatusVersion = $state(0);
+  function recheckMergeStatus(): void { mergeStatusVersion++; }
 
   async function refreshDetail(): Promise<void> {
     const id = detail?.id;
@@ -226,7 +228,7 @@
     <div hidden={showChanges}>
       {#key detail.id}
         {#if !detail.draft || detail.state !== 'open'}
-          <PullMerge pull={detail} refresh={refreshDetail} busyChanged={(busy) => mergeBusy = busy} externalBusy={stateBusy} {nativeChecksReady} {conflicts} />
+          <PullMerge pull={detail} refresh={refreshDetail} busyChanged={(busy) => mergeBusy = busy} externalBusy={stateBusy} {nativeChecksReady} {conflicts} statusVersion={mergeStatusVersion} />
         {/if}
       {/key}
     </div>
@@ -234,7 +236,7 @@
       <PullSourceStatus pull={detail} showRefreshOptions={openRefreshOptions} bind:settledKey={sourceCheckKey} />
     {/key}
     {#if detail.head_revision}
-      <RevisionStatuses repoId={detail.repository_id} revision={detail.head_revision} title="Source revision statuses" />
+      <RevisionStatuses repoId={detail.repository_id} revision={detail.head_revision} title="Source revision statuses" onRefreshed={recheckMergeStatus} />
     {/if}
     {#if showChanges}
       <div class="changes">
@@ -246,7 +248,7 @@
           {#key `${detail.id}:${changes.base}:${changes.head}`}
             <PullComparisonHistory pullId={detail.id} repoId={detail.repository_id} base={changes.base} head={changes.head}>
               <p>Comparing the revisions currently pinned by this pull request.</p>
-              <PullReviewChanges pullId={detail.id} comparison={changes} {conflicts} onReviewSubmitted={() => { reviewRefresh++; }} />
+              <PullReviewChanges pullId={detail.id} comparison={changes} {conflicts} onReviewSubmitted={() => { reviewRefresh++; recheckMergeStatus(); }} />
             </PullComparisonHistory>
           {/key}
         {:else}<p>No file changes between these revisions.</p>
@@ -260,7 +262,7 @@
           {#if detail.description}<MarkdownView source={detail.description} />{:else}<p>No description provided.</p>{/if}
         </section>
         {#key detail.id}
-          <PullDiscussion pullId={detail.id} refreshToken={reviewRefresh} pullState={detail.state} headRevision={detail.head_revision} externalBusy={mergeBusy} />
+          <PullDiscussion pullId={detail.id} refreshToken={reviewRefresh} pullState={detail.state} headRevision={detail.head_revision} externalBusy={mergeBusy} onReviewSubmitted={recheckMergeStatus} />
         {/key}
       </div>
       <aside class="people" aria-label="Pull request participants">
