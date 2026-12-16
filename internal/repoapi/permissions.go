@@ -19,6 +19,15 @@ func (s *Server) hasRepositoryPermission(
 	repo *repository,
 	userID, permission string,
 ) (bool, error) {
+	return s.hasRepositoryPermissionWithPolicy(ctx, repo, userID, permission, repositoryacl.Canonical)
+}
+
+func (s *Server) hasRepositoryPermissionWithPolicy(
+	ctx context.Context,
+	repo *repository,
+	userID, permission string,
+	policy repositoryacl.Policy,
+) (bool, error) {
 	if userID == "" {
 		return false, nil
 	}
@@ -33,7 +42,7 @@ func (s *Server) hasRepositoryPermission(
 		if err != nil {
 			return false, err
 		}
-		if found && repositoryacl.DirectAllows(role, permission) {
+		if found && policy.DirectAllows(role, permission) {
 			return true, nil
 		}
 	}

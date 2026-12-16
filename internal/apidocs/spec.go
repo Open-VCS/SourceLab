@@ -597,6 +597,7 @@ const openAPISpecJSON = `{
           "can_write": { "type": "boolean" },
           "can_admin": { "type": "boolean" },
           "can_create_issue": { "type": "boolean" },
+          "can_comment_on_issue": { "type": "boolean", "description": "Can comment on and close or reopen existing issues, independently of the new issue intake policy." },
           "issue_creation_restriction": { "type": "string", "description": "Optional reason an instance or Team policy prevents new issue submissions." },
           "archived": { "type": "boolean" },
           "issues_enabled": { "type": "boolean" },
@@ -993,6 +994,7 @@ const openAPISpecJSON = `{
         "properties": {
           "id": { "type": "string", "format": "uuid" },
           "issue_id": { "type": "string", "format": "uuid" },
+          "author_username": { "type": "string", "description": "Public username of the comment author, omitted if the account is unavailable." },
           "body": { "type": "string" },
           "created_at": { "type": "string", "format": "date-time" }
         }

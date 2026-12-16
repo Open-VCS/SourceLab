@@ -9,6 +9,7 @@ export const repositoryPermissionsSchema = z.object({
   can_write: z.boolean(),
   can_admin: z.boolean(),
   can_create_issue: z.boolean(),
+  can_comment_on_issue: z.boolean().optional(),
   issue_creation_restriction: z.string().optional(),
   archived: z.boolean(),
   issues_enabled: z.boolean(),

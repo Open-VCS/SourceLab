@@ -47,6 +47,9 @@ for (const [width, colorScheme] of [[390, 'dark'], [1440, 'light']] as const) {
       route.fulfill({ json: catalog }));
     await page.route('**/api/v1/user/work/recent', (route) => route.fulfill({ status: 204 }));
 
+    const firstScheduleEdit = Promise.withResolvers<void>();
+    let scheduleEdits = 0;
+    let mappingCreations = 0;
     let destinationConfigured = false;
     let replayDirection: 'push' | 'pull' | null = null;
     let mirrored: Mirror | undefined;
@@ -81,12 +84,21 @@ for (const [width, colorScheme] of [[390, 'dark'], [1440, 'light']] as const) {
         const direction = replayDirection ?? 'two_way';
         const interval_minutes = replayDirection ? 60 : 45;
         expect(request.postDataJSON()).toEqual({ direction, overwrite: false, replay: Boolean(replayDirection), interval_minutes, enabled: true });
+        if (direction === 'two_way' && ++scheduleEdits === 1) {
+          await firstScheduleEdit.promise;
+          await route.fulfill({ status: 409, json: { error: 'Mirror is busy. Try again.' } });
+          return;
+        }
         if (mirrored) mirrored = { ...mirrored, direction, replay: Boolean(replayDirection), interval_minutes };
       } else {
         expect(request.postDataJSON()).toEqual({
           local_branch: localBranch, peer_ref: 'staging', direction: 'pull', overwrite: false, replay: false,
           interval_minutes: 60, enabled: true,
         });
+        if (++mappingCreations === 1) {
+          await route.fulfill({ status: 409, json: { error: 'Mapping could not be created. Try again.' } });
+          return;
+        }
         mirrored = {
           id: 'job-1', local_branch: localBranch, peer_ref: 'staging', peer_branch: 'release',
           direction: 'pull', overwrite: false, replay: false, interval_minutes: 60, enabled: true, running: false,
@@ -102,11 +114,22 @@ for (const [width, colorScheme] of [[390, 'dark'], [1440, 'light']] as const) {
     destinationConfigured = true;
     await page.getByRole('button', { name: 'Refresh status' }).click();
     await page.getByRole('button', { name: 'Add branch mapping' }).click();
+    const addDialog = page.getByRole('dialog', { name: 'Add branch mapping' });
+    await expect(addDialog.getByLabel('Local Lore branch')).toBeFocused();
     await page.getByLabel('Local Lore branch').selectOption(localBranch);
     await page.getByLabel('Destination', { exact: true }).selectOption('staging');
     await expect(page.getByRole('checkbox', { name: 'Overwrite destination changes' })).not.toBeChecked();
     await expect(page.getByText('This mirror never writes back to the remote.', { exact: false })).toBeVisible();
-    await page.getByRole('button', { name: 'Create mapping' }).click();
+    const create = addDialog.getByRole('button', { name: 'Create mapping' });
+    await create.press('Enter');
+    await expect(addDialog.getByRole('alert')).toHaveText('Mapping could not be created. Try again.');
+    await expect(addDialog.getByLabel('Local Lore branch')).toBeFocused();
+    await expect(addDialog.getByLabel('Local Lore branch')).toHaveValue(localBranch);
+    await expect(addDialog.getByLabel('Destination', { exact: true })).toHaveValue('staging');
+    await create.press('Enter');
+    await expect(addDialog).toBeHidden();
+    expect(mappingCreations).toBe(2);
+    await expect(page.getByRole('button', { name: 'Refresh status' })).toBeFocused();
     await expect(page.getByText('Waiting for first sync')).toBeVisible();
     for (const [status, message] of [
       ['local_publish_candidate_failed', 'Could not prepare a verified Lore commit. No branch update was attempted.'],
@@ -123,7 +146,24 @@ for (const [width, colorScheme] of [[390, 'dark'], [1440, 'light']] as const) {
     }
 
     statusOverride = undefined;
-    await page.getByRole('button', { name: 'Edit', exact: true }).click();
+    const edit = page.getByRole('button', { name: 'Edit', exact: true });
+    const editor = page.getByRole('dialog', { name: 'Edit mirror' });
+    const interval = editor.getByLabel('Sync interval (minutes)');
+    for (const dismiss of ['escape', 'backdrop', 'cancel']) {
+      await edit.click();
+      await expect(editor.getByLabel('Direction')).toBeFocused();
+      await expect(editor).toContainText('Local Lore: main · Remote: release');
+      expect(await editor.evaluate((node) => node.matches(':modal') && node.scrollWidth <= node.clientWidth)).toBe(true);
+      await expect(interval).toHaveValue('60');
+      await interval.fill('10');
+      if (dismiss === 'escape') await page.keyboard.press('Escape');
+      else if (dismiss === 'backdrop') await page.mouse.click(4, 4);
+      else await editor.getByRole('button', { name: 'Cancel' }).click();
+      await expect(editor).toBeHidden();
+      await expect(edit).toBeFocused();
+    }
+
+    await edit.click();
     await expect(page.getByRole('checkbox', { name: 'Replay commits', exact: false })).not.toBeChecked();
     await page.getByLabel('Direction').selectOption('push');
     await page.getByRole('checkbox', { name: 'Overwrite destination changes' }).check();
@@ -146,8 +186,29 @@ for (const [width, colorScheme] of [[390, 'dark'], [1440, 'light']] as const) {
     await page.getByLabel('Direction').selectOption('two_way');
     await expect(page.getByRole('checkbox', { name: 'Replay commits', exact: false })).toHaveCount(0);
     await expect(page.getByRole('checkbox', { name: 'Overwrite destination changes' })).toHaveCount(0);
-    await page.getByLabel('Sync interval (minutes)').fill('45');
-    await page.getByRole('button', { name: 'Save mirror' }).click();
+    const save = editor.getByRole('button', { name: 'Save mirror' });
+    await interval.fill('0');
+    await save.click();
+    await expect(interval).toBeFocused();
+    expect(scheduleEdits).toBe(0);
+    await interval.fill('45');
+    await save.press('Enter');
+    try {
+      await expect(editor.getByRole('button', { name: 'Saving…' })).toBeDisabled();
+      await expect(editor.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+      await page.keyboard.press('Escape');
+      await page.mouse.click(4, 4);
+      await expect(editor).toBeVisible();
+    } finally {
+      firstScheduleEdit.resolve();
+    }
+    await expect(editor.getByRole('alert')).toHaveText('Mirror is busy. Try again.');
+    await expect(editor.getByLabel('Direction')).toBeFocused();
+    await expect(interval).toHaveValue('45');
+    await save.press('Enter');
+    await expect(editor).toBeHidden();
+    await expect(edit).toBeFocused();
+    expect(scheduleEdits).toBe(2);
     await expect(page.getByText('Every 45 min', { exact: false })).toBeVisible();
     await page.getByRole('button', { name: 'Sync now' }).click();
     await expect(page.getByText('Paused: branches diverged')).toBeVisible();

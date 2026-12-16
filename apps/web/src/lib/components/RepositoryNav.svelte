@@ -69,6 +69,28 @@
   let openCompactGroup = $state<string>();
   let compactTrigger: HTMLButtonElement | undefined;
   let navRoot: HTMLDivElement;
+  let navigation: HTMLElement;
+
+  $effect(() => {
+    if (mobile || compact || active !== 'settings' || !canAdmin || !settingsExpanded) return;
+    void settingsPage;
+    const current = navigation.querySelector('a[aria-current="page"]');
+    if (!current) return;
+
+    // Keep the selection visible on deep links and sidebar resizes. Scroll
+    // only this rail, without moving focus or disturbing the document.
+    const reveal = (): void => {
+      const panel = navigation.getBoundingClientRect();
+      const row = current.getBoundingClientRect();
+      if (row.bottom > panel.bottom) navigation.scrollTop += row.bottom - panel.bottom + 8;
+      else if (row.top < panel.top) navigation.scrollTop -= panel.top - row.top + 8;
+    };
+    reveal();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(reveal);
+    observer.observe(navigation);
+    return () => observer.disconnect();
+  });
 
   function closeCompact(restoreFocus = false): void {
     openCompactGroup = undefined;
@@ -197,7 +219,7 @@
     <span class="mobile-navigation-copy"><span>{repo}</span><strong>{currentSection}</strong></span>
     <span class="mobile-navigation-chevron" aria-hidden="true"><Icon name="chevron-down" /></span>
   </button>
-  <nav class="repo-tabs" id={navId} aria-label="Repository navigation">
+  <nav class="repo-tabs" bind:this={navigation} id={navId} aria-label="Repository navigation">
     {#if planTabs.length > 0}
       {#snippet planLinks()}
         {#each planTabs as section (section)}

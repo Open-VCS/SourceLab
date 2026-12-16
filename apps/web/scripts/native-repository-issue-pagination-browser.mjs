@@ -1,7 +1,16 @@
 import assert from 'node:assert/strict';
 import { chromium, expect } from '@playwright/test';
+import { verifyIssueThread } from './native-issue-thread-browser.mjs';
 
 const [origin, teamId, privateIssue, privateRepo] = process.argv.slice(2);
+async function signIn(request) {
+  const login = await request.post(`${origin}/api/v1/auth/login`, {
+    headers: { Origin: origin },
+    data: { email: 'issues@example.test', password: 'disposable-issue-fixture-password' },
+  });
+  assert.equal(login.status(), 200);
+}
+
 const browser = await chromium.launch({
   args: ['--no-sandbox'],
   ...(process.env.SOURCELAB_TEST_CHROMIUM ? { executablePath: process.env.SOURCELAB_TEST_CHROMIUM } : {}),
@@ -39,11 +48,7 @@ try {
     await expect(page.getByRole('button', { name: 'Issue board', exact: true })).toHaveCount(0);
     assert.equal((await page.request.get(`${origin}/api/v1/teams/${teamId}/issue-board`)).status(), 401);
 
-    const login = await page.request.post(`${origin}/api/v1/auth/login`, {
-      headers: { Origin: origin },
-      data: { email: 'issues@example.test', password: 'disposable-issue-fixture-password' },
-    });
-    assert.equal(login.status(), 200);
+    await signIn(page.request);
     await page.goto(`${origin}/issue-owner/issue-shelf/issues/board`);
     await page.getByRole('searchbox', { name: 'Find an issue' }).fill('specimen 27');
     await page.getByRole('button', { name: 'Search issues' }).click();
@@ -100,6 +105,7 @@ try {
     await page.close();
     console.log(`Real SourceLab issue pagination at ${width}px ${colorScheme}: 27 issues, forward/back, filter reset, no horizontal overflow; team board combines public and private repository cards and routes to real issues.`);
   }
+  await verifyIssueThread(browser, origin, signIn);
 } finally {
   await browser.close();
 }

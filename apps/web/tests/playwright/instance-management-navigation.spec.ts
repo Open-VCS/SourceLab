@@ -179,7 +179,10 @@ for (const [width, height] of [[1440, 1200], [390, 920]] as const) {
     await expect(system).toBeInViewport();
     await expect(page.getByRole('contentinfo')).toHaveCount(0);
 
+    await page.route('**/api/v1/user/repos', (route) =>
+      route.request().method() === 'GET' ? route.fulfill({ json: [] }) : route.fallback());
     await page.goto('/explore');
+    await expect(main.getByText('You do not have any repositories yet.')).toBeVisible();
     await expect(page.getByRole('contentinfo')).toContainText('Native + self-managed by design');
   });
 }

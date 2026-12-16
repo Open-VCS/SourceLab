@@ -1,4 +1,4 @@
-import { expect, test } from './fixture';
+import { expect, type Locator, test } from './fixture';
 import { themeToken } from './theme-token';
 
 const repoId = '00000000-0000-4000-8000-000000000040';
@@ -56,6 +56,8 @@ test('production surface sets and clears the icon in repository General settings
         name: 'SourceLab',
         allow_public_registration: true,
         default_repository_visibility: 'private',
+        color_scheme: 'system',
+        themes: { default: 'sourcelab', enabled: ['sourcelab'], enforced: true, custom: [] },
       },
     }),
   );
@@ -150,6 +152,22 @@ test('production surface sets and clears the icon in repository General settings
 
   await page.goto(`${path}/settings`);
   const section = page.getByRole('region', { name: 'Repository icon' });
+  const settingsIcon = section.locator('.avatar');
+
+  async function expectIconSurfaces(...icons: Locator[]) {
+    // The initial document carries fallback CSS. Read the neutral token
+    // only after the application has applied its configured palette.
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'system');
+    for (const colorScheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme });
+      const background = await themeToken(page, 'background-color', '--color-surface-3');
+      for (const icon of icons) {
+        await expect(icon).toBeVisible();
+        await expect(icon).toHaveCSS('background-color', background);
+      }
+    }
+  }
+
   const upload = section.getByRole('button', {
     name: 'Choose repository icon',
   });
@@ -164,14 +182,23 @@ test('production surface sets and clears the icon in repository General settings
   await expect(section.getByRole('alert')).toContainText(
     'SVG and other formats are not supported',
   );
+  const filename = `${'renderer'.repeat(16)}.png`;
   const validChooser = page.waitForEvent('filechooser');
   await upload.click();
   await (await validChooser).setFiles({
-    name: 'icon.png',
+    name: filename,
     mimeType: 'image/png',
     buffer: png,
   });
-  await section.getByRole('button', { name: 'Save icon' }).click();
+  await expect(section.getByText(`Selected ${filename}.`, { exact: true })).toBeVisible();
+  const save = section.getByRole('button', { name: 'Save icon' });
+  for (const width of [320, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expectIconSurfaces(settingsIcon);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    await expect(save).toBeEnabled();
+  }
+  await save.click();
   await expect(section.getByRole('status')).toHaveText(
     'Repository icon saved.',
   );
@@ -201,13 +228,7 @@ test('production surface sets and clears the icon in repository General settings
   );
 
   const sidebarIcon = sidebar.locator('.stamp');
-  const headerIcon = page.locator('.project-avatar');
-  for (const colorScheme of ['light', 'dark'] as const) {
-    await page.emulateMedia({ colorScheme });
-    const background = await themeToken(page, 'background-color', '--color-surface-3');
-    await expect(headerIcon).toHaveCSS('background-color', background);
-    await expect(sidebarIcon).toHaveCSS('background-color', background);
-  }
+  await expectIconSurfaces(sidebarIcon, page.locator('.project-avatar'));
 
   await expect(
     page.getByRole('link', { name: 'source.example.test' }),
@@ -215,6 +236,7 @@ test('production surface sets and clears the icon in repository General settings
   await expect(page.locator('ul[aria-label=Topics]')).toContainText('graphics');
 
   await page.goto(`${path}/settings`);
+  await expectIconSurfaces(sidebarIcon, settingsIcon);
   await section
     .getByRole('button', { name: 'Use repository initials' })
     .click();
