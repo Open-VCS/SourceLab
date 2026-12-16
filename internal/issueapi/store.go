@@ -457,7 +457,7 @@ func (s *sqlStore) listUserPullRequests(ctx context.Context, userID string) ([]p
 		Joins("JOIN repositories ON repositories.id = pull_requests.repository_id").
 		Joins("JOIN projects ON projects.id = repositories.project_id").
 		Joins("JOIN memberships ON memberships.team_id = projects.team_id").
-		Where("memberships.user_id = ? AND repositories.provisioning_state = ?", userID, "active").
+		Where("memberships.user_id = ? AND repositories.provisioning_state = ? AND pull_requests.state <> 'deleted'", userID, "active").
 		Order("pull_requests.updated_at DESC").
 		Find(&rows).Error
 	if err != nil {

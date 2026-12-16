@@ -77,7 +77,7 @@ var discussionReviewGrant = `(` + discussionWriteGrant + `
 )`
 
 var pullViewerScope = " FROM pull_requests work " + repositoryJoins +
-	" JOIN users u ON u.id = ? " + repositoryVisibility + " AND r.pulls_enabled = TRUE AND u.suspended = FALSE"
+	" JOIN users u ON u.id = ? " + repositoryVisibility + " AND r.pulls_enabled = TRUE AND u.suspended = FALSE AND work.state <> 'deleted'"
 
 func discussionGrant(ctx context.Context, q queryer, userID, pullID string) (discussionAccess, error) {
 	var allowed discussionAccess
@@ -272,7 +272,7 @@ func writeDiscussionEvent(w http.ResponseWriter, ctx context.Context, tx *sql.Tx
 	result, err := tx.ExecContext(ctx, `
 		INSERT INTO pull_request_discussion (id, pull_request_id, author_id, body, kind, verdict, occurred_at, head_revision)
 		SELECT ?, p.id, ?, ?, ?, ?, ?, NULLIF(?, '')
-		FROM pull_requests p WHERE p.id=? AND (? = FALSE OR (p.state='open' AND COALESCE(p.merge_revision,'')='')) AND (? = FALSE OR
+		FROM pull_requests p WHERE p.id=? AND p.state <> 'deleted' AND (? = FALSE OR (p.state='open' AND COALESCE(p.merge_revision,'')='')) AND (? = FALSE OR
 			(? <> '' AND ? = p.head_revision) OR
 			(? = '' AND NOT p.source_refreshed AND NOT EXISTS (SELECT 1 FROM mirror_resolution_reviews mr WHERE mr.pull_id=p.id)))`, event.ID, event.AuthorID, event.Body, event.Kind, event.Verdict, event.OccurredAt,
 		submission.HeadRevision, pullID, isReview, decisive, submission.HeadRevision, submission.HeadRevision, submission.HeadRevision)

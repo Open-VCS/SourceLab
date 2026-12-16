@@ -296,6 +296,12 @@ type pullRequestModel struct {
 
 	// Legacy approvals may be unpinned until the first explicit source refresh.
 	SourceRefreshed bool `gorm:"column:source_refreshed;type:boolean;not null;default:false"`
+
+	// Tombstones preserve discussion, merge receipts and the exact actor and
+	// previous state while excluding the pull from ordinary application reads.
+	DeletedFromState *string `gorm:"column:deleted_from_state;type:varchar(20)"`
+	DeletedAt        *string `gorm:"column:deleted_at;type:varchar(64)"`
+	DeletedBy        *string `gorm:"column:deleted_by;type:varchar(36)"`
 }
 
 func (pullRequestModel) TableName() string { return "pull_requests" }

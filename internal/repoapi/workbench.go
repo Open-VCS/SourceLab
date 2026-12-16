@@ -217,7 +217,7 @@ func (s *Server) listWorkbenchPulls(w http.ResponseWriter, r *http.Request) {
 		offset = n
 	}
 	query := s.orm.WithContext(r.Context()).Table("pull_requests").Select("id,title,state,source_branch,target_branch,updated_at,draft").
-		Where("repository_id = ?", repo.ID)
+		Where("repository_id = ? AND state <> 'deleted'", repo.ID)
 	switch state := r.URL.Query().Get("state"); state {
 	case "":
 	case "open", "merged":
