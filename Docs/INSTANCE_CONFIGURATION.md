@@ -70,8 +70,10 @@ with retention enabled, they are eligible for cleanup again.
 
 Pending or unconfirmed intents stay available for investigation. This policy
 does not cover other audit events, operational logs, or backup copies.
-Use the outcome filter and inclusive UTC date range in the history panel to
-find specific entries; those filters only control what is displayed.
+Use the outcome, inclusive UTC date range or exact setting key (for example,
+`instance.name`) in the history panel to find specific entries. A setting
+key also matches a save that changed several settings at once. Filters only
+control what is displayed.
 
 ## Precedence and defaults
 
