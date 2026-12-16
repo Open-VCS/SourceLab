@@ -30,6 +30,9 @@ func TestReadOnlyWebMethodAndAuthExceptions(t *testing.T) {
 		{"PATCH", "/api/v1/admin/configuration/history", 403},
 		{"POST", "/api/v1/repos/example/commit", 403},
 		{"POST", "/api/v1/repos/example/issues", 403},
+		{"POST", "/api/v1/repos/example/issues/example/close", 403},
+		{"POST", "/api/v1/repos/example/issues/example/reopen", 403},
+		{"DELETE", "/api/v1/repos/example/issues/example", 403},
 		{"DELETE", "/api/v1/repos/example", 403},
 		{"PUT", "/api/v1/ci/runner/output", 403},
 	} {

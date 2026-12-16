@@ -1,9 +1,6 @@
 <script lang="ts">
-import { goto } from '$app/navigation';
-import IssuePageStatus from '../IssuePageStatus.svelte';
-import NewIssueDialog from '../NewIssueDialog.svelte';
 import { onMount } from 'svelte';
-
+import { goto } from '$app/navigation';
 import {
   closeRepositoryIssue,
   createIssueComment,
@@ -29,17 +26,17 @@ import {
 import type { Repository } from '$lib/api/repos';
 import type { RepositoryPermissions } from '$lib/api/settings';
 import { authState } from '$lib/auth.svelte';
-import { instanceInfo } from '$lib/instance-info.svelte';
 import CommentForm from '$lib/components/CommentForm.svelte';
 import { dismissOnBackdrop } from '$lib/components/dismiss-on-backdrop';
 import Icon from '$lib/components/Icon.svelte';
 import MarkdownView from '$lib/components/MarkdownView.svelte';
-import { formatDateTime, formatRelativeTime } from '$lib/format-date';
-
-import TodoAction from '$lib/dashboard/TodoAction.svelte';
 import { recordViewedWork } from '$lib/dashboard/record-work-visit';
-
+import TodoAction from '$lib/dashboard/TodoAction.svelte';
+import { formatDateTime, formatRelativeTime } from '$lib/format-date';
+import { instanceInfo } from '$lib/instance-info.svelte';
 import { useRepositoryWorkspace } from '$lib/repositories/workspace.svelte';
+import IssuePageStatus from '../IssuePageStatus.svelte';
+import NewIssueDialog from '../NewIssueDialog.svelte';
 
 const workspace = useRepositoryWorkspace();
 

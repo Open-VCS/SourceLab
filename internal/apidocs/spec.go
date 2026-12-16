@@ -965,7 +965,9 @@ const openAPISpecJSON = `{
           "labels": { "type": "array", "items": { "$ref": "#/components/schemas/IssueLabelSummary" } },
           "milestone": { "allOf": [{ "$ref": "#/components/schemas/IssueMilestoneSummary" }], "nullable": true },
           "assignees": { "type": "array", "items": { "$ref": "#/components/schemas/IssueAssigneeSummary" } },
-          "comments_count": { "type": "integer", "minimum": 0 }
+          "comments_count": { "type": "integer", "minimum": 0 },
+          "can_close": { "type": "boolean", "description": "Whether the current viewer has permission to close or reopen this issue. Included in issue detail responses." },
+          "can_delete": { "type": "boolean", "description": "Whether the current viewer has permission to delete this issue. Included in issue detail responses. Instance read-only mode still prevents mutations." }
         }
       },
       "IssueCreate": {
@@ -4176,6 +4178,7 @@ const openAPISpecJSON = `{
         "tags": ["issues"],
         "summary": "Delete an issue",
         "operationId": "deleteIssue",
+        "description": "The issue author, authorized repository administrators and instance administrators who can already view the repository may delete an issue. Archived repositories, disabled issues and instance read-only mode prevent deletion.",
         "parameters": [ { "$ref": "#/components/parameters/RepoID" }, { "$ref": "#/components/parameters/IssueID" }, { "$ref": "#/components/parameters/CSRFToken" } ],
         "responses": {
           "204": { "description": "Issue deleted." },

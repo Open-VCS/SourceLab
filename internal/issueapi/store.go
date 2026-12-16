@@ -48,6 +48,7 @@ type store interface {
 	listUserPullRequests(ctx context.Context, userID string) ([]pullRequestDTO, error)
 
 	// Issue point lookups and mutations.
+	issueRepository(ctx context.Context, issueID string) (string, error)
 	createIssue(ctx context.Context, repositoryID, authorID, title, body string, options issueCreateOptions) (issueDTO, error)
 	getIssue(ctx context.Context, issueID, userID string) (issueDTO, error)
 	updateIssue(ctx context.Context, issueID, userID, title, body, state string) (issueDTO, error)
