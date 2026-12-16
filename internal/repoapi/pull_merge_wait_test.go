@@ -58,7 +58,8 @@ func TestExplicitCheckWaitTransitions(t *testing.T) {
 			s := Server{orm: orm, configuration: cfg, mergeQueueWorker: true}
 			now := time.Now()
 			j := mergejob.Job{PullID: pull, ID: uuid.NewString(), RepositoryID: repo, NativeID: native, ActorID: seed.OwnerID,
-				Head: head, Base: base, SourceID: source, TargetID: target, State: mergeWaitingChecks, RequestedAt: now.Unix()}
+				Head: head, Base: base, SourceID: source, TargetID: target, State: mergeWaitingChecks, RequestedAt: now.Unix(),
+				DeleteSourceBranch: true}
 			if err = orm.WithContext(t.Context()).Transaction(func(tx *gorm.DB) error {
 				if err := s.admitCheckWait(tx, &j); err != nil {
 					return err

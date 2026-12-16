@@ -274,7 +274,7 @@ func (s *Server) admitQueuedPublish(ctx context.Context, j mergejob.Job, revisio
 }
 
 func (s *Server) reconcileQueuedMerge(ctx context.Context, j mergejob.Job) error {
-	_, dir, err := s.queuedMergeResource(ctx, j)
+	repo, dir, err := s.queuedMergeResource(ctx, j)
 	if err != nil || !fullMergeHash(j.Revision, 64) {
 		return s.markMergeIndeterminate(ctx, j)
 	}
@@ -287,6 +287,12 @@ func (s *Server) reconcileQueuedMerge(ctx context.Context, j mergejob.Job) error
 	done()
 	if !verified {
 		return s.markMergeIndeterminate(ctx, j)
+	}
+	sourceBranchDeleted, sourceBranchDeleteError := false, ""
+	if j.DeleteSourceBranch {
+		sourceBranchDeleted, sourceBranchDeleteError = s.deleteMergedSourceBranch(ctx, j.ActorID, repo, mergePullRecord{
+			SourceBranchID: j.SourceID, HeadRevision: j.Head,
+		})
 	}
 	err = s.orm.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		now := nowTimestamp()
@@ -301,7 +307,7 @@ func (s *Server) reconcileQueuedMerge(ctx context.Context, j mergejob.Job) error
 		if pin.RowsAffected != 1 {
 			return errMergeJobConflict
 		}
-		return s.finishPublishing(tx, j, "merged", "")
+		return s.finishPublishing(tx, j, "merged", "", sourceBranchDeleted, sourceBranchDeleteError)
 	})
 	if errors.Is(err, errMergeJobConflict) {
 		return s.markMergeIndeterminate(ctx, j)
@@ -313,12 +319,13 @@ func (s *Server) markMergeIndeterminate(ctx context.Context, j mergejob.Job) err
 	if ctx.Err() != nil {
 		return nil
 	} // leave durable receipt available after restart
-	return s.finishPublishing(s.orm.WithContext(ctx), j, "indeterminate", "unknown")
+	return s.finishPublishing(s.orm.WithContext(ctx), j, "indeterminate", "unknown", false, "")
 }
 
-func (s *Server) finishPublishing(db *gorm.DB, j mergejob.Job, state, reason string) error {
+func (s *Server) finishPublishing(db *gorm.DB, j mergejob.Job, state, reason string, sourceBranchDeleted bool, sourceBranchDeleteError string) error {
 	result := db.Model(&mergejob.Job{}).Where("pull_id=? AND id=? AND lease=? AND state='publishing' AND revision=?", j.PullID, j.ID, j.Lease, j.Revision).
-		Updates(map[string]any{"state": state, "reason": reason, "next_at": int64(0), "lease": ""})
+		Updates(map[string]any{"state": state, "reason": reason, "next_at": int64(0), "lease": "",
+			"source_branch_deleted": sourceBranchDeleted, "source_branch_delete_error": sourceBranchDeleteError})
 	if result.Error != nil {
 		return result.Error
 	}

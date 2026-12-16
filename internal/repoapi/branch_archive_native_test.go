@@ -137,6 +137,7 @@ func TestOfficialBranchArchiveGuardsAndNativeHistory(t *testing.T) {
 	branchProtectionWrites.Delete(locked)
 
 	archive(seed.OwnerID, feature.ID, feature.Latest, 204, "")
+	archive(seed.OwnerID, feature.ID, feature.Latest, 204, "")
 	if current := f.get(work, "main", true); current.Latest != main.Latest {
 		t.Fatal("archiving feature changed the default branch")
 	}

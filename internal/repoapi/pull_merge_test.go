@@ -69,6 +69,31 @@ func TestDecodeExpectedMergeHead(t *testing.T) {
 	}
 }
 
+func TestDecodeMergeRequestOptions(t *testing.T) {
+	hash := strings.Repeat("b", 64)
+	for _, test := range []struct {
+		input  string
+		head   string
+		remove bool
+		valid  bool
+	}{
+		{`{"delete_source_branch":true}`, "", true, true},
+		{`{"head_revision":"` + hash + `","delete_source_branch":true}`, hash, true, true},
+		{`{"head_revision":"` + hash + `","delete_source_branch":false}`, hash, false, true},
+		{`{"delete_source_branch":null}`, "", false, false},
+		{`{"delete_source_branch":"true"}`, "", false, false},
+		{`{"delete_source_branch":1}`, "", false, false},
+		{`{"head_revision":"` + hash + `","delete_source_branch":null}`, "", false, false},
+		{`{"head_revision":"` + hash + `","delete_source_branch":true,"extra":1}`, "", false, false},
+		{`{"unknown":true}`, "", false, false},
+	} {
+		options, err := decodeMergeRequest(strings.NewReader(test.input))
+		if (err == nil) != test.valid || options.HeadRevision != test.head || options.DeleteSourceBranch != test.remove {
+			t.Fatalf("decode %q got %+v / %v", test.input, options, err)
+		}
+	}
+}
+
 func TestRequireMergeHeadRevisionLiveAPI(t *testing.T) {
 	t.Setenv("SOURCELAB_REQUIRE_MERGE_HEAD_REVISION", "")
 	db := newPullSettingsDB(t)

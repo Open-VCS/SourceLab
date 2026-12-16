@@ -12,6 +12,7 @@ const revision =
   'fc33333333333333333333333333333333333333333333333333333333333333';
 const reviewId = '00000000-0000-4000-8000-000000000065';
 const location = `/dashboard/pulls/${pullId}`;
+const sourceBranchId = 'a'.repeat(32);
 const mergeURL = `**/api/v1/repos/${repositoryId}/pulls/${pullId}/merge`;
 const mergeJobURL = `${mergeURL}-job`;
 const timestamp = '2026-12-07T13:00:00Z';
@@ -37,7 +38,7 @@ const details = {
   reviewers: [],
 };
 
-async function workspace(page: Page, authorized = true) {
+async function workspace(page: Page, authorized = true, canDelete = false) {
   await page.route(mergeJobURL, (route) =>
     route.fulfill({ json: { enabled: false, job: null } }),
   );
@@ -45,6 +46,7 @@ async function workspace(page: Page, authorized = true) {
   let merged = false;
   let detailLoads = 0;
   let head = source;
+  const branchDeletion = canDelete ? { can_delete_source_branch: true, source_branch_id: sourceBranchId } : {};
   await page.route('**/api/v1/auth/me', (route) =>
     route.fulfill({
       json: {
@@ -92,12 +94,13 @@ async function workspace(page: Page, authorized = true) {
       json: merged
         ? {
             ...details,
+            ...branchDeletion,
             state: 'merged',
             can_merge: false,
             can_change_state: false,
             merged_revision: revision,
           }
-        : { ...details, draft: isDraft, head_revision: head, can_merge: authorized, can_change_draft: authorized },
+        : { ...details, ...branchDeletion, draft: isDraft, head_revision: head, can_merge: authorized, can_change_draft: authorized },
     });
   });
   await page.route(
@@ -215,6 +218,101 @@ test('production surface checks and confirms a pinned merge, refreshes detail, a
   expect(checks).toBe(1);
   expect(writes).toBe(1);
   expect(runtime.detailLoads()).toBe(initialDetailLoads + 1);
+});
+
+test('production surface sends source branch deletion with a direct merge', async ({ page, context, baseURL }) => {
+  if (!baseURL) throw new Error('Preview URL required');
+  await context.addCookies([{ name: 'sourcelab_csrf', value: 'fixture-csrf', url: baseURL }]);
+  const runtime = await workspace(page, true, true);
+  let mergeBody: unknown;
+  await page.route(mergeURL, (route) => {
+    if (route.request().method() === 'GET') return route.fulfill({ json: { state: 'ready' } });
+    expect(route.request().headers()['x-csrf-token']).toBe('fixture-csrf');
+    mergeBody = route.request().postDataJSON();
+    runtime.confirm();
+    return route.fulfill({ json: { state: 'merged', revision, source_branch_deleted: true } });
+  });
+  await page.goto(location);
+  const merge = page.getByRole('region', { name: 'Merge', exact: true });
+  await merge.getByRole('button', { name: 'Merge pull request' }).click();
+  const confirmation = page.getByRole('dialog', { name: 'Merge this pull request?' });
+  const option = confirmation.getByRole('checkbox', { name: 'Delete the source branch after merging' });
+  await expect(option).not.toBeChecked();
+  await option.check();
+  await confirmation.getByRole('button', { name: 'Confirm merge' }).click();
+  await expect(merge.getByText('This pull request was merged')).toBeVisible();
+  await expect(merge.getByRole('status')).toContainText('was deleted');
+  await expect(merge.getByRole('button', { name: 'Delete source branch' })).toHaveCount(0);
+  expect(mergeBody).toEqual({ head_revision: source, delete_source_branch: true });
+});
+
+test('production surface can delete the source branch after merging', async ({ page, context, baseURL }) => {
+  if (!baseURL) throw new Error('Preview URL required');
+  await context.addCookies([{ name: 'sourcelab_csrf', value: 'fixture-csrf', url: baseURL }]);
+  const runtime = await workspace(page, true, true);
+  let mergeBody: unknown;
+  await page.route(mergeURL, (route) => {
+    if (route.request().method() === 'GET') return route.fulfill({ json: { state: 'ready' } });
+    mergeBody = route.request().postDataJSON();
+    runtime.confirm();
+    return route.fulfill({ json: { state: 'merged', revision } });
+  });
+  let archiveBody: unknown;
+  let archives = 0;
+  await page.route(`**/api/v1/repos/${repositoryId}/branches/${sourceBranchId}/archive`, (route) => {
+    expect(route.request().method()).toBe('POST');
+    expect(route.request().headers()['x-csrf-token']).toBe('fixture-csrf');
+    archiveBody = route.request().postDataJSON();
+    archives++;
+    return route.fulfill({ status: 204 });
+  });
+  await page.goto(location);
+  const merge = page.getByRole('region', { name: 'Merge', exact: true });
+  await merge.getByRole('button', { name: 'Merge pull request' }).click();
+  const confirmation = page.getByRole('dialog', { name: 'Merge this pull request?' });
+  await confirmation.getByRole('button', { name: 'Confirm merge' }).click();
+  await expect(merge.getByText('This pull request was merged')).toBeVisible();
+  expect(mergeBody).toEqual({ head_revision: source });
+  const deleteButton = merge.getByRole('button', { name: 'Delete source branch' });
+  await expect(deleteButton).toBeVisible();
+  await deleteButton.click();
+  const deleteDialog = page.getByRole('dialog', { name: 'Delete source branch?' });
+  await expect(deleteDialog.getByRole('button', { name: 'Cancel' })).toBeFocused();
+  await deleteDialog.getByRole('button', { name: 'Delete branch' }).click();
+  await expect(merge.getByRole('status')).toContainText('was deleted');
+  await expect(deleteButton).toHaveCount(0);
+  expect(archiveBody).toEqual({ revision: source });
+  expect(archives).toBe(1);
+});
+
+test('production surface sends source branch deletion with a queued merge', async ({ page, context, baseURL }) => {
+  if (!baseURL) throw new Error('Preview URL required');
+  await context.addCookies([{ name: 'sourcelab_csrf', value: 'fixture-csrf', url: baseURL }]);
+  const runtime = await workspace(page, true, true);
+  let queueBody: unknown;
+  const job = { id: 'job-delete', state: 'merged', can_cancel: false, revision, source_branch_deleted: true };
+  await page.route(mergeURL, (route) => {
+    expect(route.request().method()).toBe('GET');
+    return route.fulfill({ json: { state: 'ready' } });
+  });
+  await page.route(mergeJobURL, (route) => {
+    if (route.request().method() === 'GET') return route.fulfill({ json: { enabled: true, job: null } });
+    expect(route.request().method()).toBe('POST');
+    expect(route.request().headers()['x-csrf-token']).toBe('fixture-csrf');
+    queueBody = route.request().postDataJSON();
+    runtime.confirm();
+    return route.fulfill({ status: 202, json: { enabled: true, job } });
+  });
+  await page.goto(location);
+  const merge = page.getByRole('region', { name: 'Merge', exact: true });
+  await merge.getByRole('button', { name: 'Queue merge' }).click();
+  const confirmation = page.getByRole('dialog', { name: 'Queue this merge?' });
+  await confirmation.getByRole('checkbox', { name: 'Delete the source branch after merging' }).check();
+  await confirmation.getByRole('button', { name: 'Confirm queue' }).click();
+  await expect(merge.getByText('This pull request was merged')).toBeVisible();
+  await expect(merge.getByRole('status')).toContainText('was deleted');
+  await expect(merge.getByRole('button', { name: 'Delete source branch' })).toHaveCount(0);
+  expect(queueBody).toEqual({ head_revision: source, base_revision: target, delete_source_branch: true });
 });
 
 test('production surface does not expose a merge for blockers or viewers without permission', async ({

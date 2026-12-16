@@ -26,6 +26,13 @@ status**. Results are point-in-time observations, not permission to bypass any
 checks. SourceLab independently revalidates the branches, policies and
 permissions during the merge.
 
+Repository administrators can tick **Delete the source branch after merging**
+in the merge confirmation. The branch is archived through Lore only after the
+merge succeeds, while keeping its revision history. The branch is retained if
+it is the default branch, is protected, or has moved past the reviewed source
+revision. A failed deletion is reported without undoing the merge, and the
+merged pull request keeps a **Delete source branch** action for retrying later.
+
 API clients can send `X-SourceLab-Merge-Checklist: 1` to the existing
 merge-status GET route. Its `checks` list distinguishes `passed`, `failed`,
 `unavailable`, `not_checked`, and `pending`. With this header, a native

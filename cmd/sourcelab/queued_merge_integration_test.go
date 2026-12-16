@@ -200,7 +200,7 @@ func TestOfficialLoreQueuedProtectedMergeAfterRestart(t *testing.T) {
 	}
 	setInstancePolicy(t, instanceconfig.RequiredWebMergeChecksKey, []string{"ci/queue-proof"})
 	read(d.owner, "POST", path, pins, http.StatusConflict)
-	waitPins := map[string]any{"head_revision": head, "base_revision": base, "wait_for_required_checks": true}
+	waitPins := map[string]any{"head_revision": head, "base_revision": base, "wait_for_required_checks": true, "delete_source_branch": true}
 	// External checks are not the sole blocker until the exact Code Owner
 	// review is present. An explicit waiting request must respect both.
 	if _, err = db.Exec("UPDATE pull_request_discussion SET head_revision=? WHERE id=?", base, review); err != nil {
@@ -313,6 +313,10 @@ func TestOfficialLoreQueuedProtectedMergeAfterRestart(t *testing.T) {
 			var recorded string
 			if err := db.QueryRow("SELECT merged_revision FROM pull_requests WHERE id=?", pull.ID).Scan(&recorded); err != nil || recorded != accepted {
 				t.Fatalf("receipt did not record verified native revision: %v", err)
+			}
+			archivedSource := mirrorCLI(t, bin, dir, home, d.ca, "--remote", "branch", "info", source)
+			if !strings.Contains(archivedSource, `"archived":true`) || !strings.Contains(archivedSource, head) {
+				t.Fatalf("queued merge did not archive the source branch while keeping its history: %s", archivedSource)
 			}
 			read(d.owner, "DELETE", path+"?job_id="+second.Job.ID, nil, 409)
 			return

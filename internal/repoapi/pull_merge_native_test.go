@@ -689,10 +689,14 @@ VALUES (?,?,?,'Unresolved discussion',?,?,'src.txt','head',1,1,?)`, thread, id, 
 		{http.MethodGet, "", http.StatusUnauthorized},
 		{http.MethodGet, seed.OwnerID, http.StatusOK}, {http.MethodPost, seed.OwnerID, http.StatusOK},
 	} {
-		rec := request(t, mux, test.method, endpoint, test.user, map[string]string{"head_revision": source.Latest})
+		rec := request(t, mux, test.method, endpoint, test.user, map[string]any{"head_revision": source.Latest, "delete_source_branch": true})
 		if rec.Code != test.code {
 			t.Fatalf("%s merge = %d %s", test.method, rec.Code, rec.Body)
 		}
+	}
+	archivedSource := f.run(workspace, "--remote", "branch", "info", source.ID)
+	if !strings.Contains(archivedSource, `"archived":true`) || !strings.Contains(archivedSource, source.Latest) {
+		t.Fatalf("merge did not archive the source branch while keeping its history: %s", archivedSource)
 	}
 	var state, revision string
 	if err := db.QueryRow("SELECT state, merged_revision FROM pull_requests WHERE id = ?", id).Scan(&state, &revision); err != nil {

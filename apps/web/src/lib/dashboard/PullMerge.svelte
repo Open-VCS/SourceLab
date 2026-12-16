@@ -1,6 +1,7 @@
 <script lang="ts">
   import { dismissOnBackdrop } from '$lib/components/dismiss-on-backdrop';
   import { onDestroy, tick, untrack } from 'svelte';
+  import { archiveRepositoryBranch } from '$lib/api/branch-actions';
   import { checkPullMerge, mergeWorkPull, pullMergeJob, refreshMirrorResolution, refreshPullSource, type WorkPullDetail, type WorkPullMergeJob, type WorkPullMergeStatus } from '$lib/api/work';
   import type { PullConflictReport } from '$lib/api/pull-conflicts';
   import WorkIcon from './WorkIcon.svelte';
@@ -17,7 +18,7 @@
   } = $props();
 
   let result = $state<WorkPullMergeStatus>();
-  type Operation = 'check' | 'merge' | 'refresh' | 'refresh-source' | 'queue' | 'cancel-job';
+  type Operation = 'check' | 'merge' | 'refresh' | 'refresh-source' | 'queue' | 'cancel-job' | 'delete-branch';
   let operation = $state<Operation>();
   let warning = $state('');
   let detailWarning = $state('');
@@ -28,6 +29,11 @@
   let confirmationFacts = $state('');
   let confirmation = $state<HTMLDialogElement>();
   let cancelFocus = $state<HTMLButtonElement>();
+  let deleteSourceBranch = $state(false);
+  let branchDeleted = $state(false);
+  let branchDeleteError = $state('');
+  let deleteConfirmation = $state<HTMLDialogElement>();
+  let cancelDeleteFocus = $state<HTMLButtonElement>();
   let attempt = 0;
   let attemptedFacts = '';
   let retryFacts = '';
@@ -79,6 +85,9 @@
   ));
   const revision = $derived(pull.merged_revision ?? jobMergeRevision ?? job?.revision ?? result?.revision);
   const recording = $derived(!merged && result?.state === 'merged');
+  const canDeleteSourceBranch = $derived(Boolean(pull.can_delete_source_branch && pull.source_branch_id && pull.head_revision));
+  const sourceBranchDeleted = $derived(Boolean(branchDeleted || job?.source_branch_deleted || result?.source_branch_deleted));
+  const sourceBranchDeleteError = $derived(branchDeleteError || job?.source_branch_delete_error || result?.source_branch_delete_error || '');
 
   $effect(() => {
     if (checkedFacts && checkedFacts !== facts && !merged) {
@@ -129,6 +138,8 @@
       jobTimer = setTimeout(() => void loadJob(session, repositoryID, pullID), 1500);
     } else if (state === 'merged') {
       jobMergeRevision = next.job?.revision;
+      if (next.job?.source_branch_deleted) branchDeleted = true;
+      if (next.job?.source_branch_delete_error) branchDeleteError = next.job.source_branch_delete_error;
       postedMerge = true;
       void syncDetail();
     } else if (state === 'indeterminate') {
@@ -152,7 +163,7 @@
     }
   }
 
-  async function changeJob(method: 'POST' | 'DELETE', waitForChecks = false): Promise<void> {
+  async function changeJob(method: 'POST' | 'DELETE', waitForChecks = false, deleteBranch = false): Promise<void> {
     const session = jobSession;
     if (!session || session.signal.aborted || jobChecking) return;
     const command = method === 'DELETE'
@@ -160,6 +171,7 @@
       : pull.head_revision && pull.base_revision && {
           method, head_revision: pull.head_revision, base_revision: pull.base_revision,
           wait_for_required_checks: waitForChecks ? true as const : undefined,
+          delete_source_branch: deleteBranch ? true as const : undefined,
         };
     if (!command) return;
     clearTimeout(jobTimer);
@@ -300,6 +312,7 @@
 
   async function openConfirmation(): Promise<void> {
     if (!canProceed) return;
+    deleteSourceBranch = false;
     confirmationFacts = facts;
     confirmation?.showModal();
     await tick();
@@ -308,9 +321,10 @@
 
   async function confirm(): Promise<void> {
     const head = pull.head_revision;
+    const removeBranch = deleteSourceBranch;
     if (!canProceed || !head || confirmationFacts !== facts) return;
     if (queueReady || queueWaiting) {
-      await changeJob('POST', queueWaiting);
+      await changeJob('POST', queueWaiting, removeBranch);
       return;
     }
     const request = ++attempt;
@@ -320,7 +334,7 @@
     confirmation?.close();
     result = undefined;
     try {
-      const next = await mergeWorkPull(pull.repository_id, pull.id, head);
+      const next = await mergeWorkPull(pull.repository_id, pull.id, head, removeBranch);
       if (request !== attempt) return;
       result = next;
       if (next.state === 'merged') {
@@ -334,6 +348,32 @@
       invalidateCheck();
     } finally {
       if (request === attempt) setOperation();
+    }
+  }
+
+  async function openDeleteConfirmation(): Promise<void> {
+    if (!canDeleteSourceBranch || sourceBranchDeleted || operation || externalBusy ||
+      !pull.source_branch_id || !pull.head_revision) return;
+    branchDeleteError = '';
+    deleteConfirmation?.showModal();
+    await tick();
+    cancelDeleteFocus?.focus();
+  }
+
+  async function deleteSourceBranchNow(): Promise<void> {
+    const branchID = pull.source_branch_id;
+    const revision = pull.head_revision;
+    if (!canDeleteSourceBranch || !branchID || !revision || sourceBranchDeleted || operation || externalBusy) return;
+    deleteConfirmation?.close();
+    branchDeleteError = '';
+    setOperation('delete-branch');
+    try {
+      await archiveRepositoryBranch(pull.repository_id, { id: branchID, revision });
+      branchDeleted = true;
+    } catch (cause) {
+      branchDeleteError = cause instanceof Error ? cause.message : 'Could not delete the source branch.';
+    } finally {
+      setOperation();
     }
   }
 </script>
@@ -357,6 +397,14 @@
   </div>
   {#if merged}
     <p>This pull request was merged into <code>{pull.target_branch}</code>.</p>
+    {#if sourceBranchDeleted}
+      <p role="status">The source branch <code>{pull.source_branch}</code> was deleted.</p>
+    {:else if sourceBranchDeleteError}
+      <p class="warning" role="alert">The source branch could not be deleted: {sourceBranchDeleteError}</p>
+    {/if}
+    {#if canDeleteSourceBranch && !sourceBranchDeleted}
+      <button type="button" disabled={Boolean(operation) || externalBusy} onclick={() => void openDeleteConfirmation()}>Delete source branch</button>
+    {/if}
   {:else if jobLocked}
     {#if job}<p role="status">{jobCopy[job.state]}</p>{/if}
   {:else if recording}
@@ -400,7 +448,7 @@
   {#if canRefreshMirror}
     <p>Push the resolved changes to the Lore branch <code>{pull.source_branch}</code> before refreshing it here. Refreshing pins the new revision and requires new approvals.</p>
   {/if}
-  {#if operation}<p role="status">{operation === 'check' ? 'Checking merge status…' : operation === 'refresh' ? 'Refreshing the resolution branch…' : operation === 'refresh-source' ? 'Refreshing the source revision…' : operation === 'queue' ? 'Queueing merge…' : operation === 'cancel-job' ? 'Cancelling merge…' : 'Verifying and merging…'}</p>{/if}
+  {#if operation}<p role="status">{operation === 'check' ? 'Checking merge status…' : operation === 'refresh' ? 'Refreshing the resolution branch…' : operation === 'refresh-source' ? 'Refreshing the source revision…' : operation === 'queue' ? 'Queueing merge…' : operation === 'cancel-job' ? 'Cancelling merge…' : operation === 'delete-branch' ? 'Deleting source branch…' : 'Verifying and merging…'}</p>{/if}
   {#if canRefreshMirror || canRefreshSource}
     <div class="actions">
       {#if canRefreshMirror}
@@ -429,11 +477,29 @@
       <dt>Source</dt><dd><strong>{pull.source_branch}</strong><code>{pull.head_revision || 'Not available'}</code></dd>
       <dt>Target</dt><dd><strong>{pull.target_branch}</strong><code>{pull.base_revision || 'Not available'}</code></dd>
     </dl>
+    {#if canDeleteSourceBranch && !recording}
+      <label class="confirm-option">
+        <input type="checkbox" bind:checked={deleteSourceBranch} />
+        Delete the source branch after merging
+      </label>
+      <p class="hint">Lore archives <code>{pull.source_branch}</code> and keeps its revision history. The branch is kept if it no longer points to the reviewed revision.</p>
+    {/if}
     <div class="actions">
       <button bind:this={cancelFocus} type="button" onclick={() => confirmation?.close()}>Cancel</button>
       <button type="button" class="primary" disabled={!canProceed || confirmationFacts !== facts} onclick={() => void confirm()}>
         {recording ? 'Confirm recording' : result?.state === 'pending' ? 'Confirm resume' : queueWaiting ? 'Confirm merge when checks pass' : queueReady ? 'Confirm queue' : 'Confirm merge'}
       </button>
+    </div>
+  </div>
+</dialog>
+
+<dialog use:dismissOnBackdrop bind:this={deleteConfirmation} aria-labelledby="delete-source-branch-title" aria-describedby="delete-source-branch-copy">
+  <div class="confirm-content">
+    <h2 id="delete-source-branch-title">Delete source branch?</h2>
+    <p id="delete-source-branch-copy">This removes <strong>{pull.source_branch}</strong> from the active branch list in Lore. Its revision history is kept.</p>
+    <div class="actions">
+      <button bind:this={cancelDeleteFocus} type="button" onclick={() => deleteConfirmation?.close()}>Cancel</button>
+      <button type="button" class="primary" disabled={Boolean(operation) || externalBusy} onclick={() => void deleteSourceBranchNow()}>Delete branch</button>
     </div>
   </div>
 </dialog>
@@ -452,6 +518,9 @@
   .check-details summary { width: fit-content; cursor: pointer; color: var(--color-ink-2); }
   .reason, .revision { color: var(--color-ink-1); }
   .actions { margin-top: var(--space-3); }
+  .confirm-option { display: flex; align-items: center; gap: var(--space-2); margin-top: var(--space-3); color: var(--color-ink-1); font: var(--type-meta) var(--font-ui); }
+  .confirm-option input { accent-color: var(--color-signal-1); }
+  .hint { color: var(--color-ink-2); }
   button { min-height: 36px; padding: var(--space-1) var(--space-3); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); background: var(--color-surface-2); color: var(--color-ink-1); cursor: pointer; font: 600 var(--type-meta) var(--font-ui); }
   button:not(:disabled):hover { background: var(--color-surface-3); }
   button:disabled { opacity: .6; cursor: not-allowed; }

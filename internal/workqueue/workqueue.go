@@ -60,20 +60,22 @@ type itemList struct {
 
 type pullDetail struct {
 	item
-	Description     string              `json:"description"`
-	SourceBranch    string              `json:"source_branch"`
-	TargetBranch    string              `json:"target_branch"`
-	RepositoryHref  string              `json:"repository_href"`
-	RepositoryID    string              `json:"repository_id"`
-	BaseRevision    string              `json:"base_revision,omitempty"`
-	HeadRevision    string              `json:"head_revision,omitempty"`
-	CanManagePeople bool                `json:"can_manage_people"`
-	CanChangeDraft  bool                `json:"can_change_draft"`
-	CanChangeState  bool                `json:"can_change_state"`
-	CanMerge        bool                `json:"can_merge"`
-	MergedRevision  string              `json:"merged_revision,omitempty"`
-	Assignees       []person            `json:"assignees"`
-	Reviewers       []requestedReviewer `json:"reviewers"`
+	Description           string              `json:"description"`
+	SourceBranch          string              `json:"source_branch"`
+	TargetBranch          string              `json:"target_branch"`
+	RepositoryHref        string              `json:"repository_href"`
+	RepositoryID          string              `json:"repository_id"`
+	BaseRevision          string              `json:"base_revision,omitempty"`
+	HeadRevision          string              `json:"head_revision,omitempty"`
+	SourceBranchID        string              `json:"source_branch_id,omitempty"`
+	CanManagePeople       bool                `json:"can_manage_people"`
+	CanChangeDraft        bool                `json:"can_change_draft"`
+	CanChangeState        bool                `json:"can_change_state"`
+	CanMerge              bool                `json:"can_merge"`
+	CanDeleteSourceBranch bool                `json:"can_delete_source_branch"`
+	MergedRevision        string              `json:"merged_revision,omitempty"`
+	Assignees             []person            `json:"assignees"`
+	Reviewers             []requestedReviewer `json:"reviewers"`
 }
 
 // Register adds signed-in routes for the work dashboard. userID should
@@ -305,10 +307,13 @@ func (h handler) pull(w http.ResponseWriter, r *http.Request) {
 			  AND COALESCE(work.base_revision,'') <> '' AND COALESCE(work.head_revision,'') <> ''
 			  AND (`+discussionWriteGrant+`)),
 			COALESCE(work.merged_revision,''), work.draft,
-			(`+draftTransitionScope+` AND (`+pullStateGrant+`))
+			(`+draftTransitionScope+` AND (`+pullStateGrant+`)),
+			COALESCE(work.source_branch_id,''),
+			(r.archived = FALSE AND r.provisioning_state = 'active' AND `+repositoryacl.Canonical.SQL(repositoryacl.AdministerRepository, "r", "u.id")+`)
 	`+pullViewerScope+" AND work.id = ?", id, id, id, id, pullID).Scan(
 		&result.ID, &result.Title, &result.State, &result.OccurredAt, &owner, &slug,
 		&result.Description, &result.SourceBranch, &result.TargetBranch, &result.RepositoryID, &result.BaseRevision, &result.HeadRevision, &result.CanChangeState, &result.CanMerge, &result.MergedRevision, &result.Draft, &result.CanChangeDraft,
+		&result.SourceBranchID, &result.CanDeleteSourceBranch,
 	)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
@@ -318,6 +323,7 @@ func (h handler) pull(w http.ResponseWriter, r *http.Request) {
 	default:
 		result.RepositoryHref = result.setLink("pull", owner, slug)
 		result.CanMerge = result.CanMerge && h.managedMerge
+		result.CanDeleteSourceBranch = result.CanDeleteSourceBranch && h.managedMerge
 		if result.State == "open" {
 			result.CanManagePeople, err = h.canManagePeople(r.Context(), h.db, result.RepositoryID, id)
 		}

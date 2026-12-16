@@ -30,7 +30,7 @@ func mergeCancellable(state string) bool {
 func (s *Server) reviewAllowsCheckWait(tx *gorm.DB, j mergejob.Job, evidence ...codeOwnerEvidence) (bool, error) {
 	var ok bool
 	ownerSQL := ""
-	args := s.queuedPolicyIdentityArgs(j)
+	args := s.queuedReviewArgs(j)
 	if len(evidence) > 0 {
 		where, ownerArgs := s.codeOwnerCondition(evidence[0])
 		ownerSQL = " AND " + where

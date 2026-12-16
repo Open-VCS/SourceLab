@@ -23,11 +23,14 @@ type mergeQueueTokens interface {
 }
 
 type mergeQueueJobView struct {
-	ID        string `json:"id"`
-	State     string `json:"state"`
-	Reason    string `json:"reason,omitempty"`
-	Revision  string `json:"revision,omitempty"`
-	CanCancel bool   `json:"can_cancel"`
+	ID                      string `json:"id"`
+	State                   string `json:"state"`
+	Reason                  string `json:"reason,omitempty"`
+	Revision                string `json:"revision,omitempty"`
+	CanCancel               bool   `json:"can_cancel"`
+	DeleteSourceBranch      bool   `json:"delete_source_branch,omitempty"`
+	SourceBranchDeleted     bool   `json:"source_branch_deleted,omitempty"`
+	SourceBranchDeleteError string `json:"source_branch_delete_error,omitempty"`
 }
 type mergeQueueView struct {
 	Enabled bool               `json:"enabled"`
@@ -72,7 +75,9 @@ func mergeJobView(j *mergejob.Job, actor string, enabled bool) mergeQueueView {
 			"unknown":       "SourceLab cannot prove whether Lore accepted this exact revision. No automatic re-push will be attempted.",
 		}
 		out.Job = &mergeQueueJobView{ID: j.ID, State: j.State, Reason: reasons[j.Reason], Revision: j.Revision,
-			CanCancel: j.ActorID == actor && mergeCancellable(j.State)}
+			CanCancel:          j.ActorID == actor && mergeCancellable(j.State),
+			DeleteSourceBranch: j.DeleteSourceBranch, SourceBranchDeleted: j.SourceBranchDeleted,
+			SourceBranchDeleteError: j.SourceBranchDeleteError}
 	}
 	return out
 }
@@ -122,13 +127,17 @@ func (s *Server) queuedPolicyIdentityArgs(j mergejob.Job) []any {
 	return append(append(args, s.instanceReviewPolicyArgs()...), s.instanceRequiresResolvedDiscussions())
 }
 
+func (s *Server) queuedReviewArgs(j mergejob.Job) []any {
+	return append(s.queuedPolicyIdentityArgs(j), j.DeleteSourceBranch, j.ActorID)
+}
+
 func (s *Server) queuedPolicyArgs(j mergejob.Job) []any {
-	return append(s.queuedPolicyIdentityArgs(j), s.instanceRevisionCheckArgs()...)
+	return append(s.queuedReviewArgs(j), s.instanceRevisionCheckArgs()...)
 }
 
 // The second component binds the same immutable managed native repository.
 var queuedReviewPolicies = mergeRepoPermission + ` AND EXISTS (SELECT 1 FROM repositories q
-	WHERE q.id=pull_requests.repository_id AND q.lore_repository_id=?) AND ` + mergeReviewPolicy + " AND " + mergeDiscussionPolicy
+	WHERE q.id=pull_requests.repository_id AND q.lore_repository_id=?) AND ` + mergeReviewPolicy + " AND " + mergeDiscussionPolicy + " AND " + mergeDeleteBranchPolicy
 
 var queuedLivePolicies = queuedReviewPolicies + " AND " + mergeRevisionPolicy
 
@@ -144,11 +153,12 @@ func (s *Server) enqueueMergeJob(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		Head          string `json:"head_revision"`
-		Base          string `json:"base_revision"`
-		WaitForChecks bool   `json:"wait_for_required_checks"`
+		Head               string `json:"head_revision"`
+		Base               string `json:"base_revision"`
+		WaitForChecks      bool   `json:"wait_for_required_checks"`
+		DeleteSourceBranch bool   `json:"delete_source_branch"`
 	}
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 256))
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 512))
 	dec.DisallowUnknownFields()
 	if dec.Decode(&body) != nil || !fullMergeHash(body.Head, 64) || !fullMergeHash(body.Base, 64) || !errors.Is(dec.Decode(new(any)), io.EOF) {
 		fail(w, r, 400, "invalid merge job request")
@@ -158,6 +168,17 @@ func (s *Server) enqueueMergeJob(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, 409, "the confirmed merge pins changed; reload and confirm again")
 		return
 	}
+	if body.DeleteSourceBranch {
+		allowed, err := s.canArchiveBranch(r.Context(), actor, repo)
+		if err != nil {
+			fail(w, r, 500, "unable to check repository permissions")
+			return
+		}
+		if !allowed {
+			fail(w, r, http.StatusForbidden, "deleting the source branch requires an active native repository and repository administration permission")
+			return
+		}
+	}
 	ownerProof, ownerStatus := s.inspectCodeOwnerPolicy(r.Context(), actor, repo.ID, pull)
 	if ownerStatus.Status != checkPassed {
 		fail(w, r, http.StatusConflict, ownerStatus.Detail)
@@ -166,7 +187,8 @@ func (s *Server) enqueueMergeJob(w http.ResponseWriter, r *http.Request) {
 	ownerSQL, ownerArgs := s.codeOwnerCondition(ownerProof)
 
 	j := mergejob.Job{PullID: pull.ID, ID: uuid.NewString(), RepositoryID: repo.ID, NativeID: *repo.LoreRepositoryID, ActorID: actor,
-		SourceID: pull.SourceBranchID, TargetID: pull.TargetBranchID, Head: pull.HeadRevision, Base: pull.BaseRevision, State: "queued", RequestedAt: time.Now().Unix()}
+		SourceID: pull.SourceBranchID, TargetID: pull.TargetBranchID, Head: pull.HeadRevision, Base: pull.BaseRevision, State: "queued", RequestedAt: time.Now().Unix(),
+		DeleteSourceBranch: body.DeleteSourceBranch}
 	if body.WaitForChecks {
 		j.State = mergeWaitingChecks
 		_, dir, err := s.queuedMergeResource(r.Context(), j)
@@ -192,7 +214,8 @@ func (s *Server) enqueueMergeJob(w http.ResponseWriter, r *http.Request) {
 		if read != nil && !errors.Is(read, gorm.ErrRecordNotFound) {
 			return read
 		}
-		if read == nil && old.ActorID == actor && exactQueuedPull(old, pull) && (mergeCancellable(old.State) || old.State == "publishing") {
+		if read == nil && old.ActorID == actor && exactQueuedPull(old, pull) &&
+			old.DeleteSourceBranch == j.DeleteSourceBranch && (mergeCancellable(old.State) || old.State == "publishing") {
 			j = old
 			return nil
 		}

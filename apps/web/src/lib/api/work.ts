@@ -28,6 +28,7 @@ const pullDetail = workItem.extend({
   can_change_state: z.boolean().optional(),
   can_change_draft: z.boolean().optional(),
   can_merge: z.boolean().optional(),
+  can_delete_source_branch: z.boolean().optional(),
   merged_revision: z.string().min(1).optional(),
   assignees: z.array(workPerson),
   reviewers: z.array(workPerson),
@@ -35,6 +36,7 @@ const pullDetail = workItem.extend({
   base_revision: z.string().optional(),
   head_revision: z.string().optional(),
   source_branch: z.string(),
+  source_branch_id: z.string().min(1).optional(),
   target_branch: z.string(),
   repository_href: internalPath,
   repository_id: z.string().min(1),
@@ -139,6 +141,8 @@ const pullMergeStatus = z.object({
   can_refresh_source: z.boolean().optional(),
   can_wait_for_required_checks: z.boolean().optional(),
   head_revision: z.string().min(1).optional(),
+  source_branch_deleted: z.boolean().optional(),
+  source_branch_delete_error: z.string().optional(),
 });
 export type WorkPullMergeStatus = z.infer<typeof pullMergeStatus>;
 
@@ -153,13 +157,16 @@ const mergeJobEnvelope = z.object({
     reason: z.string().optional(),
     revision: z.string().optional(),
     can_cancel: z.boolean(),
+    delete_source_branch: z.boolean().optional(),
+    source_branch_deleted: z.boolean().optional(),
+    source_branch_delete_error: z.string().optional(),
   }).nullable(),
 });
 export type WorkPullMergeJob = z.infer<typeof mergeJobEnvelope>;
 
 type MergeJobRequest =
   | { method: 'GET' }
-  | { method: 'POST'; head_revision: string; base_revision: string; wait_for_required_checks?: true }
+  | { method: 'POST'; head_revision: string; base_revision: string; wait_for_required_checks?: true; delete_source_branch?: true }
   | { method: 'DELETE'; job_id: string };
 
 export async function pullMergeJob(
@@ -174,7 +181,12 @@ export async function pullMergeJob(
     signal,
     headers: request.method === 'GET' ? undefined : mutationHeaders(),
     body: request.method === 'POST'
-      ? JSON.stringify({ head_revision: request.head_revision, base_revision: request.base_revision, wait_for_required_checks: request.wait_for_required_checks })
+      ? JSON.stringify({
+          head_revision: request.head_revision,
+          base_revision: request.base_revision,
+          wait_for_required_checks: request.wait_for_required_checks,
+          delete_source_branch: request.delete_source_branch,
+        })
       : undefined,
     cache: 'no-store',
     errorLabel: 'Background merge status',
@@ -204,12 +216,15 @@ export async function mergeWorkPull(
   repositoryId: string,
   pullId: string,
   headRevision: string,
+  deleteSourceBranch = false,
 ): Promise<WorkPullMergeStatus> {
   return pullMergeStatus.parse(
     await requestJson(pullMergePath(repositoryId, pullId), {
       method: 'POST',
       headers: mutationHeaders(),
-      body: JSON.stringify({ head_revision: headRevision }),
+      body: JSON.stringify(deleteSourceBranch
+        ? { head_revision: headRevision, delete_source_branch: true }
+        : { head_revision: headRevision }),
       cache: 'no-store',
       errorLabel: 'Pull merge',
     }),

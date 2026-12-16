@@ -33,16 +33,18 @@ type itemList struct {
 
 type pullDetail struct {
 	testItem
-	Description     string
-	SourceBranch    string `json:"source_branch"`
-	TargetBranch    string `json:"target_branch"`
-	RepositoryHref  string `json:"repository_href"`
-	RepositoryID    string `json:"repository_id"`
-	BaseRevision    string `json:"base_revision"`
-	HeadRevision    string `json:"head_revision"`
-	CanManagePeople bool   `json:"can_manage_people"`
-	Assignees       []struct{ ID, Username string }
-	Reviewers       []struct {
+	Description           string
+	SourceBranch          string `json:"source_branch"`
+	TargetBranch          string `json:"target_branch"`
+	RepositoryHref        string `json:"repository_href"`
+	RepositoryID          string `json:"repository_id"`
+	BaseRevision          string `json:"base_revision"`
+	HeadRevision          string `json:"head_revision"`
+	SourceBranchID        string `json:"source_branch_id"`
+	CanManagePeople       bool   `json:"can_manage_people"`
+	CanDeleteSourceBranch bool   `json:"can_delete_source_branch"`
+	Assignees             []struct{ ID, Username string }
+	Reviewers             []struct {
 		ID, Username string
 		Pending      bool
 	}
@@ -220,6 +222,28 @@ func TestWorkQueuePullDetail(t *testing.T) {
 	}
 	if pinned.Code != http.StatusOK || got.BaseRevision != "pinned-base" || got.HeadRevision != "pinned-head" {
 		t.Fatalf("pinned pull detail = %+v (%d)", got, pinned.Code)
+	}
+}
+
+func TestWorkQueuePullExposesSourceBranchDeletionCapability(t *testing.T) {
+	db, _ := newFixture(t)
+	repository(t, db, "repo", "project", "owner", "private", "active", true, true)
+	pull(t, db, "pr", "repo", "merged", "owner")
+	branchID := strings.Repeat("a", 32)
+	execute(t, db, "UPDATE pull_requests SET source_branch_id=? WHERE id='pr'", branchID)
+	execute(t, db, `INSERT INTO repository_collaborators (id, repository_id, user_id, role, created_at)
+		VALUES ('c1', 'repo', 'viewer', 'write', ?)`, createdAt)
+	mux := http.NewServeMux()
+	workqueue.RegisterManaged(mux, db, func(r *http.Request) (string, error) {
+		return r.Header.Get("X-Test-User"), nil
+	}, true)
+	for actor, want := range map[string]bool{"owner": true, "viewer": false} {
+		w := request(mux, actor, "pulls/pr")
+		var detail pullDetail
+		if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &detail) != nil ||
+			detail.SourceBranchID != branchID || detail.CanDeleteSourceBranch != want {
+			t.Fatalf("%s detail = %+v (%d %s), want deletion %v", actor, detail, w.Code, w.Body, want)
+		}
 	}
 }
 

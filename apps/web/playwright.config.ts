@@ -22,7 +22,12 @@ export default defineConfig({
   // The preview suite renders WASM and WebGL assets; cap local background
   // Chromium load to avoid tabs crashing while Go and frontend tools are warm.
   workers: includesPreview ? 2 : undefined,
-  use: { serviceWorkers: 'block' },
+  use: {
+    serviceWorkers: 'block',
+    launchOptions: {
+      args: ['--mute-audio', '--disable-audio-output'],
+    },
+  },
   timeout: 120_000,
   webServer: includesPreview ? previewProject.webServer : undefined,
   globalSetup: includesPreview ? fileURLToPath(new URL('./tests/playwright/prepare-unreal.ts', import.meta.url)) : undefined,

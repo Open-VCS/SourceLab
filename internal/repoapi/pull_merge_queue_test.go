@@ -15,6 +15,55 @@ import (
 	"gorm.io/gorm"
 )
 
+func TestQueuedMergeDeleteRequiresRepositoryAdministration(t *testing.T) {
+	db, err := store.Open(t.Context(), "sqlite:"+filepath.Join(t.TempDir(), "delete-queue.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := store.Migrate(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
+	seed := seedBase(t, db)
+	repo, _ := insertActiveRepository(t, db, seed, "private")
+	head, base, source, target := strings.Repeat("a", 64), strings.Repeat("b", 64), strings.Repeat("c", 32), strings.Repeat("d", 32)
+	id := seedChecklistPull(t, db, seed.OwnerID, repo, base, head, source, target)
+	var resolved string
+	if err = db.QueryRow("SELECT lore_repository_id FROM repositories WHERE id=?", repo).Scan(&resolved); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Exec(`INSERT INTO repository_collaborators (id,repository_id,user_id,role,created_at) VALUES (?,?,?,'write',?)`,
+		uuid.NewString(), repo, seed.OutsiderID, nowTimestamp()); err != nil {
+		t.Fatal(err)
+	}
+	orm, err := store.OpenGORMFromDB(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("SOURCELAB_REQUIRED_WEB_MERGE_CHECKS", "")
+	t.Setenv("SOURCELAB_REQUIRE_REFRESHED_SOURCE_APPROVAL", "")
+	config, err := instanceconfig.Open(filepath.Join(t.TempDir(), "sourcelab.toml"), instanceconfig.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &Server{orm: orm, configuration: config}
+	job := mergejob.Job{PullID: id, ID: uuid.NewString(), RepositoryID: repo, NativeID: resolved, ActorID: seed.OwnerID,
+		Head: head, Base: base, SourceID: source, TargetID: target, State: "queued", DeleteSourceBranch: true}
+	if !s.checkQueuedPolicies(t.Context(), job) {
+		t.Fatal("repository administrator could not queue source branch deletion")
+	}
+	job.ActorID = seed.OutsiderID
+	if s.checkQueuedPolicies(t.Context(), job) {
+		t.Fatal("write collaborator could queue source branch deletion")
+	}
+	if _, err = db.Exec("UPDATE repository_collaborators SET role='admin' WHERE repository_id=? AND user_id=?", repo, seed.OutsiderID); err != nil {
+		t.Fatal(err)
+	}
+	if !s.checkQueuedPolicies(t.Context(), job) {
+		t.Fatal("repository administrator collaborator could not queue source branch deletion")
+	}
+}
+
 func TestQueuedMergeFencesCancellationAndLatePolicyChanges(t *testing.T) {
 	for _, tc := range []struct {
 		name    string

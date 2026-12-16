@@ -147,3 +147,7 @@ The separately installed Runner polls SourceLab over outbound HTTPS. Mirrors exc
 ## Supporting SourceLab
 
 SourceLab is free and open-source software under the [GNU General Public License v3.0](LICENSE). You can use, study, modify and share it under that licence. Voluntary sponsorship helps sustain development, infrastructure and maintenance. All features are available to everyone, regardless of sponsorship.
+
+---
+
+> **AI disclosure:** SourceLab is developed with the assistance of AI tools. AI-generated and AI-assisted code, tests and documentation are included in this project.
