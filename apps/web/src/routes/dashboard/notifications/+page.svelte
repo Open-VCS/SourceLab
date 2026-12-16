@@ -1,6 +1,6 @@
 <script lang="ts">
 import { resolve } from '$app/paths';
-import { readRepositoryNotifications, markRepositoryNotificationRead, type RepositoryNotification } from '$lib/api/repository-watch';
+import { markRepositoryNotificationRead, type RepositoryNotification, readRepositoryNotifications } from '$lib/api/repository-watch';
 import WorkIcon from '$lib/dashboard/WorkIcon.svelte';
 
 const summaries: Record<RepositoryNotification['kind'], string> = {

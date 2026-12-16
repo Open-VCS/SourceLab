@@ -3,7 +3,7 @@ import { expect, test } from './fixture';
 const settings = '/api/v1/user/work/notification-preferences';
 const inbox = '/dashboard/notifications';
 
-for (const [width, colorScheme] of [[1440, 'light'], [390, 'dark']] as const) {
+for (const [width, colorScheme] of [[1440, 'light'], [390, 'dark'], [320, 'light']] as const) {
   test(`real server: in-app notification preference changes watched activity at ${width}px`, async ({ page, context, browser, baseURL }, info) => {
     test.skip(info.project.name !== 'api', 'Requires a real SourceLab server and stock Lore.');
     if (!baseURL) throw new Error('SourceLab URL required');
@@ -39,8 +39,11 @@ for (const [width, colorScheme] of [[1440, 'light'], [390, 'dark']] as const) {
       await page.setViewportSize({ width, height: 840 });
       await page.emulateMedia({ colorScheme });
       await page.goto(inbox);
-      await expect(page.getByRole('link', { name: issue })).toBeVisible();
-      await page.getByRole('button', { name: `Mark “${issue}” as read` }).click();
+      const issueLink = page.getByRole('link', { name: issue });
+      await expect(issueLink).toBeVisible();
+      await page.getByRole('button', { name: `Mark “${issue}” as read` }).press('Enter');
+      await expect(issueLink).toBeFocused();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
       await expect(page.getByText('Read', { exact: true })).toBeVisible();
       await page.getByRole('link', { name: 'notification preferences' }).click();
       const controls = page.getByRole('region', { name: 'Notifications', exact: true });
@@ -51,7 +54,8 @@ for (const [width, colorScheme] of [[1440, 'light'], [390, 'dark']] as const) {
       const denied = await context.request.put(`${settings}/issues`, { headers: { Origin: origin }, data: { enabled: false } });
       expect(denied.ok()).toBe(false);
       expect((await (await context.request.get(settings)).json()).enabled.issues).toBe(true);
-      await issues.uncheck();
+      await issues.press('Space');
+      await expect(issues).not.toBeChecked();
       await expect(controls.getByRole('status')).toHaveText('Issues preference saved.');
       await page.reload();
       await expect(issues).not.toBeChecked();
@@ -61,7 +65,8 @@ for (const [width, colorScheme] of [[1440, 'light'], [390, 'dark']] as const) {
       await expect(page.getByRole('link', { name: issue })).toHaveCount(0);
       expect((await (await context.request.get(`${repoPath}/watch`)).json()).watching).toBe(true);
       await page.getByRole('link', { name: 'notification preferences' }).click();
-      await issues.check();
+      await issues.press('Space');
+      await expect(issues).toBeChecked();
       await expect(controls.getByRole('status')).toHaveText('Issues preference saved.');
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       await controls.getByRole('link', { name: 'in-app inbox' }).click();
