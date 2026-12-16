@@ -155,8 +155,24 @@ func startMirrorProcess(t *testing.T, root, webURL, configPath string, listeners
 			child.Env = append(child.Env, "SOURCELAB_TEST_MIRROR_LISTENER=1")
 		}
 	}
+	// Windows subprocesses cannot receive os.Interrupt. Closing a private
+	// stdin pipe cancels the server context so it stops its stock Lore child.
+	var shutdown io.WriteCloser
+	if runtime.GOOS == "windows" {
+		var err error
+		shutdown, err = child.StdinPipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		home := filepath.Join(root, "home")
+		child.Env = append(child.Env, "USERPROFILE="+home, "APPDATA="+filepath.Join(home, "appdata"),
+			"LOCALAPPDATA="+filepath.Join(home, "localappdata"), "TEMP="+root, "TMP="+root)
+	}
 	child.Stdout, child.Stderr = output, output
 	if err := child.Start(); err != nil {
+		if shutdown != nil {
+			_ = shutdown.Close()
+		}
 		t.Fatal(err)
 	}
 	if inherited != nil {
@@ -169,7 +185,11 @@ func startMirrorProcess(t *testing.T, root, webURL, configPath string, listeners
 	var stopOnce sync.Once
 	stop := func() {
 		stopOnce.Do(func() {
-			_ = child.Process.Signal(os.Interrupt)
+			if shutdown != nil {
+				_ = shutdown.Close()
+			} else {
+				_ = child.Process.Signal(os.Interrupt)
+			}
 			select {
 			case <-done:
 				if stopped != nil {
@@ -193,6 +213,12 @@ func TestAuthenticatedMirrorServerHelper(t *testing.T) {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	if runtime.GOOS == "windows" {
+		go func() {
+			_, _ = io.Copy(io.Discard, os.Stdin)
+			stop()
+		}()
+	}
 	if os.Getenv("SOURCELAB_TEST_MIRROR_LISTENER") == "1" {
 		file := os.NewFile(3, "mirror-test-web-listener")
 		listener, err := net.FileListener(file)
