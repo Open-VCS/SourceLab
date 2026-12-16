@@ -113,6 +113,21 @@ post-merge state before exposing two-way configuration.
 
 Mirroring is opt-in. The worker does not contact a peer before a repository administrator enables a mirror. Repository administrators can add public Git HTTPS destinations directly, or Lore destinations on trusted instances. An optional [peer manifest](REPOSITORY_MIRROR_CONFIGURATION.md) reloads without a restart. Repository administrators select an approved peer and existing local branch, choose push/pull/two-way and an interval, and can pause, run, or remove the job. Removing a job does not remove committed data, resolution branches, or PRs.
 
+When the Git peer advances immediately after a mirror review merges, SourceLab
+uses the prior imported peer revision for the new comparison if the native
+merge and the original snapshot can both be verified. This prevents a
+Git-only edit from conflicting with an older version already integrated by
+the preceding review. Lore-only changes remain on the target, and the worker
+does not mark the branches in sync or publish either branch during review.
+
+If an older SourceLab version already opened a follow-up from the stale
+baseline, close **only that open mirror review** and select **Sync now**.
+When SourceLab can prove which previous merge belongs to the same mapping, it
+opens a replacement from the verified base. It does not delete either
+review or temporary branch, and does not carry approvals or manual edits
+from the closed review to the new one. If the proof is missing or the Lore
+target moved, the mirror remains paused for inspection.
+
 A file conflict can be resolved with stock Lore on the temporary resolution branch. Push the fix, select **Refresh resolution branch** on that same PR, then review the new pinned diff. Approvals from older revisions do not count. If both tracked snapshots already match, the worker closes the PR without writing either branch. For differing resolutions the worker verifies the merge and the reviewed peer pin. The temporary branch is retained for audit; automated cleanup does not delete native branches.
 
 Native Lore peers are read with an immutable manifest check followed by a

@@ -824,6 +824,15 @@ func checkScheduledGitLoreMirror(t *testing.T, f nativeMergeTrial, local localMi
 					}
 				}
 			}
+			if newName == "peer-after-review.txt" {
+				// Only Git changes this file. Lore already has its first
+				// version through the previous mirror review.
+				for i, file := range val.Files {
+					if file.Path == "git-second.txt" {
+						val.Files[i] = mirrorbridge.File{Path: file.Path, Executable: file.Executable, Data: []byte("later Git version")}
+					}
+				}
+			}
 			if _, err := ep.Publish(ctx, val.Revision, *val); err != nil {
 				t.Fatal(err)
 			}
@@ -844,8 +853,12 @@ func checkScheduledGitLoreMirror(t *testing.T, f nativeMergeTrial, local localMi
 			if got["common.txt"] != "local conflict" {
 				t.Fatalf("native conflict resolution not propagated: %v", got)
 			}
-			for _, name := range []string{"git-incoming.md", "local-second.txt", "git-second.txt", "peer-after-review.txt"} {
-				if got[name] != name {
+			for _, name := range []string{"git-incoming.md", "local-second.txt", "git-second.txt", "peer-after-review.txt", "peer-after-repair.txt"} {
+				want := name
+				if name == "git-second.txt" {
+					want = "later Git version"
+				}
+				if got[name] != want {
 					t.Fatalf("missing resolved change %s in Git: %v", name, got)
 				}
 			}
@@ -1060,6 +1073,61 @@ func checkScheduledGitLoreMirror(t *testing.T, f nativeMergeTrial, local localMi
 	if retry := run("awaiting_resolution"); retry.ReviewID != followup.ReviewID {
 		t.Fatalf("retry created a duplicate review: %+v", retry)
 	}
+
+	// Simulate an installation upgrading after it already generated a
+	// stale-base review. A normal retry must not close or rewrite it.
+	oldKey := mirrorjob.ReviewIntentKey(job.ID, pulled.CommonLocalRevision, mergedPin, latePeer, "")
+	legacyPeer, cleanPeer, err := mirrorjob.OpenGitEndpoint(ctx, root, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanPeer()
+	legacyIncoming, err := legacyPeer.Read(ctx)
+	if err != nil || legacyIncoming == nil {
+		t.Fatal(err)
+	}
+	legacyDigest, err := legacyIncoming.DigestContext(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mergedSnapshot, err := local.Read(ctx)
+	if err != nil || mergedSnapshot.Revision != mergedPin {
+		t.Fatalf("read merged pin: %+v %v", mergedSnapshot, err)
+	}
+	mergedDigest, err := mergedSnapshot.DigestContext(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	priorProvider := localMirrorReviews{local}
+	stale, err := priorProvider.Ensure(ctx, mirrorjob.Conflict{
+		Key: oldKey, CommonLocal: pulled.CommonLocalRevision,
+		Local:    mirrorpolicy.Tip{Revision: mergedPin, Snapshot: mergedDigest},
+		Peer:     mirrorpolicy.Tip{Revision: latePeer, Snapshot: legacyDigest},
+		Incoming: *legacyIncoming, Direction: mirrorpolicy.TwoWay,
+	})
+	if err != nil || stale.ID == followup.ReviewID {
+		t.Fatalf("create legacy follow-up: %+v %v", stale, err)
+	}
+	if err := db.Model(&mirrorjob.Job{}).Where("id=?", job.ID).Updates(map[string]any{
+		"review_id": stale.ID, "intent_key": oldKey, "intent_previous_review": "", "intent_previous_peer_snapshot": "",
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if stillOpen := run("awaiting_resolution"); stillOpen.ReviewID != stale.ID {
+		t.Fatalf("open stale review was changed without explicit closure: %+v", stillOpen)
+	}
+	if closed := request(t, mux, http.MethodPatch, "/api/v1/user/work/pulls/"+stale.ID+"/state", local.actor, map[string]string{"state": "closed"}); closed.Code != http.StatusNoContent {
+		t.Fatalf("close legacy review: %d %s", closed.Code, closed.Body)
+	}
+	gitSide("peer-after-repair.txt")
+	repairPeer := strings.TrimSpace(gitOutput(bare, "rev-parse", "refs/heads/main"))
+	repaired := run("awaiting_resolution")
+	if repaired.ReviewID == stale.ID || repaired.ReviewID == followup.ReviewID || repaired.ReviewedPeerRevision != repairPeer ||
+		repaired.IntentPreviousReview != pending.ReviewID || f.get(fresh, "main", true).Latest != mergedPin ||
+		strings.TrimSpace(gitOutput(bare, "rev-parse", "refs/heads/main")) != repairPeer {
+		t.Fatalf("legacy review was not replaced with a new exact review: %+v", repaired)
+	}
+	followup = repaired
 
 	// Resolve the fresh review independently, preserving both sides.
 	followupBranch := "mirror-sync-" + followup.IntentKey[:12]

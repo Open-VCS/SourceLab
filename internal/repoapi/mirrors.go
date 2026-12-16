@@ -593,6 +593,15 @@ func (s *Server) openMirror(ctx context.Context, job mirrorjob.Job) (mirrorjob.S
 		Local: guardedMirrorEndpoint{local, check}, Peer: guardedMirrorEndpoint{remote, check},
 		Reviews: guardedMirrorReviews{localMirrorReviews{local}, check},
 	}
+	if job.Direction == mirrorpolicy.TwoWay {
+		session.RecoverClosedReview = func(ctx context.Context, recorded mirrorjob.Job, current string) (string, string, error) {
+			if err := check(ctx); err != nil {
+				return "", "", err
+			}
+			reviews := localMirrorReviews{local}
+			return reviews.recoverClosedFollowup(ctx, recorded, current)
+		}
+	}
 	if job.Replay && job.Direction == mirrorpolicy.Pull {
 		session.Replay = local.replayPullPipeline(remote, check)
 	} else if job.Replay {

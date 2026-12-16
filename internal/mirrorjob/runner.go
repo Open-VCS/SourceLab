@@ -60,17 +60,20 @@ type Review struct {
 }
 
 type Conflict struct {
-	Key         string
-	CommonLocal string
-	Local, Peer mirrorpolicy.Tip
-	Incoming    mirrorbridge.Snapshot
-	Direction   mirrorpolicy.Direction
+	Key                  string
+	CommonLocal          string
+	PreviousReviewID     string
+	PreviousPeerSnapshot string
+	Local, Peer          mirrorpolicy.Tip
+	Incoming             mirrorbridge.Snapshot
+	Direction            mirrorpolicy.Direction
 }
 
 type Session struct {
-	Local, Peer Endpoint
-	Reviews     Reviews
-	Replay      *ReplayPipeline
+	Local, Peer         Endpoint
+	Reviews             Reviews
+	Replay              *ReplayPipeline
+	RecoverClosedReview func(context.Context, Job, string) (string, string, error)
 }
 
 // ErrInstancePaused indicates that mirroring is paused by instance policy.
@@ -99,6 +102,7 @@ type checkpoint struct {
 	status, commonSnapshot, commonLocal, reviewID, reviewedPeer string
 	intentKey, intentLocal, intentPeer, intentPeerSnapshot      string
 	acceptedPullPeer                                            string
+	previousReviewID, previousPeerSnapshot                      string
 	replayPeer, replayCandidate, replaySource, replayDigest     string
 }
 
@@ -157,6 +161,7 @@ func (r Runner) ProcessDue(ctx context.Context) (bool, error) {
 		status: "sync_failed", commonSnapshot: job.CommonSnapshot, commonLocal: job.CommonLocalRevision,
 		reviewID: job.ReviewID, reviewedPeer: job.ReviewedPeerRevision,
 		replayPeer: job.ReplayPeer, replayCandidate: job.ReplayCandidate, replaySource: job.ReplaySource, replayDigest: job.ReplayDigest,
+		previousReviewID: job.IntentPreviousReview, previousPeerSnapshot: job.IntentPreviousPeerSnapshot,
 		acceptedPullPeer: job.AcceptedPullPeerSnapshot, intentKey: job.IntentKey, intentLocal: job.IntentLocal, intentPeer: job.IntentPeer, intentPeerSnapshot: job.IntentPeerSnapshot,
 	}
 	mark := func(state checkpoint) error { return saveIntent(work, r.DB, *job, state, r.now()) }
@@ -325,6 +330,7 @@ func execute(ctx context.Context, job Job, s Session, state checkpoint, mark fun
 		return createReview(ctx, s.Reviews, state, local, peer, *peerSnap, job.Direction)
 	}
 	var plan mirrorpolicy.Decision
+	var previousReviewID, previousPeerSnapshot string
 	if state.reviewID != "" {
 		if s.Reviews == nil {
 			return state, errors.New("mirror reviewer unavailable")
@@ -380,11 +386,23 @@ func execute(ctx context.Context, job Job, s Session, state checkpoint, mark fun
 			}
 		}
 		plan = mirrorpolicy.AfterReview(mirrorpolicy.Resolution{MergedRevision: merged, ReviewedPeerRevision: state.reviewedPeer}, local, peer)
+		if !pull && merged == "" && localSnap != nil && peerSnap != nil && s.RecoverClosedReview != nil {
+			previousReviewID, previousPeerSnapshot, err = s.RecoverClosedReview(ctx, job, local.Revision)
+			if err != nil {
+				return state, err
+			}
+			if previousReviewID != "" {
+				plan = mirrorpolicy.Decision{Action: mirrorpolicy.Review}
+			}
+		}
 		if job.Direction == mirrorpolicy.TwoWay && merged != "" && localSnap != nil && peerSnap != nil &&
 			plan.Action == mirrorpolicy.Pause {
 			// A merged PR cannot review any later tree. Open a fresh PR on
 			// the current pins rather than re-planning a potentially unsafe
 			// automatic copy against the older common snapshot.
+			if merged == local.Revision && state.intentPeerSnapshot != "" {
+				previousReviewID, previousPeerSnapshot = state.reviewID, state.intentPeerSnapshot
+			}
 			plan = mirrorpolicy.Decision{Action: mirrorpolicy.Review, Reason: plan.Reason}
 		}
 		if pull && plan.Action == mirrorpolicy.CopyPeer {
@@ -415,12 +433,12 @@ func execute(ctx context.Context, job Job, s Session, state checkpoint, mark fun
 			state.status = "review_disabled"
 			return state, nil
 		}
-		input, _ := json.Marshal([]string{job.ID, state.commonLocal, local.Revision, peer.Revision})
 		next := state
 		// Swap the old review and new intent together before external
 		// work. The old PR remains merged and cannot be resumed.
 		next.reviewID, next.reviewedPeer = "", ""
-		next.intentKey = fmt.Sprintf("%x", sha256.Sum256(input))
+		next.previousReviewID, next.previousPeerSnapshot = previousReviewID, previousPeerSnapshot
+		next.intentKey = ReviewIntentKey(job.ID, state.commonLocal, local.Revision, peer.Revision, previousReviewID)
 		next.intentLocal, next.intentPeer, next.intentPeerSnapshot = local.Revision, peer.Revision, peer.Snapshot
 		if err := mark(next); err != nil {
 			return state, err
@@ -477,9 +495,23 @@ func execute(ctx context.Context, job Job, s Session, state checkpoint, mark fun
 	return checkpoint{status: "synced", commonSnapshot: local.Snapshot, commonLocal: local.Revision}, nil
 }
 
+// ReviewIntentKey keeps existing first-review keys stable. A verified
+// rollover has a distinct key even if it replaces a closed legacy review
+// for the very same local and remote revisions.
+func ReviewIntentKey(job, common, local, peer, previousReview string) string {
+	parts := []string{job, common, local, peer}
+	if previousReview != "" {
+		parts = append(parts, previousReview)
+	}
+	input, _ := json.Marshal(parts)
+	return fmt.Sprintf("%x", sha256.Sum256(input))
+}
+
 func createReview(ctx context.Context, provider Reviews, state checkpoint, local, peer mirrorpolicy.Tip, snap mirrorbridge.Snapshot, direction mirrorpolicy.Direction) (checkpoint, error) {
 	review, err := provider.Ensure(ctx, Conflict{
-		Key: state.intentKey, CommonLocal: state.commonLocal, Local: local, Peer: peer, Incoming: snap, Direction: direction,
+		Key: state.intentKey, CommonLocal: state.commonLocal,
+		PreviousReviewID: state.previousReviewID, PreviousPeerSnapshot: state.previousPeerSnapshot,
+		Local: local, Peer: peer, Incoming: snap, Direction: direction,
 	})
 	if err != nil {
 		return state, err
