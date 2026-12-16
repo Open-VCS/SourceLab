@@ -18,6 +18,7 @@ type mirrorReadEnvironmentProvider interface {
 // actor is an explicitly configured principal, not a remotely supplied ID.
 type localMirrorEndpoint struct {
 	server                                         *Server
+	beforePublish                                  func(context.Context) error
 	repositoryID, branch, actor, binary, workspace string
 }
 
@@ -212,6 +213,11 @@ func (e localMirrorEndpoint) Publish(ctx context.Context, expected string, sourc
 	}
 	var pushErr error
 	if candidate.Changed {
+		if e.beforePublish != nil {
+			if err := e.beforePublish(ctx); err != nil {
+				return "", err
+			}
+		}
 		// Stock Lore rejects an unforced stale push, including a concurrent
 		// writer after the preflight above, and enforces branch policy.
 		pushErr = e.server.runMirrorTransfer(ctx, dir, token, "push", e.branch)

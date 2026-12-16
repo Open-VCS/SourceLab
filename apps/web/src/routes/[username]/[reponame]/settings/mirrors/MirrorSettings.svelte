@@ -40,6 +40,7 @@
   let enabled = $state(true);
   let scope: AbortController | undefined;
   let revision = 0;
+  const policyPaused = $derived(Boolean(listing?.instance_paused || listing?.team_paused));
 
   const directionLabels: Record<MirrorDirection, string> = {
     pull: 'Pull to SourceLab', push: 'Push from SourceLab', two_way: 'Two-way sync',
@@ -60,6 +61,7 @@
     if (mirror.running) return mirrorStatusLabel('running');
     if (!mirror.enabled) return mirrorStatusLabel('disabled');
     if (listing?.instance_paused) return 'Paused by instance policy';
+    if (listing?.team_paused) return 'Paused by Team policy';
     return mirrorStatusLabel(mirror.status);
   };
   const reason = (cause: unknown, fallback: string) => cause instanceof Error ? cause.message : fallback;
@@ -185,8 +187,8 @@
     canAddLorePeer={listing.can_add_lore_peer}
     referenced={listing.mirrors.map(({ peer_ref }) => peer_ref)}
     changed={() => scope ? refresh(repositoryId, scope) : Promise.resolve()}
-    canAdd={!listing.instance_paused}
-    canMap={Boolean(!listing.instance_paused && !busy && unmappedBranches.length)}
+    canAdd={!policyPaused}
+    canMap={Boolean(!policyPaused && !busy && unmappedBranches.length)}
     addMapping={(destination) => edit(undefined, destination)}
   />
 {/if}
@@ -205,6 +207,8 @@
     </div>
     {#if listing?.instance_paused}
       <p class="section-intro">An instance administrator paused managed mirroring. No new transfers will start. Existing destinations, mappings and queued work are kept; you can still disable or remove them.</p>
+    {:else if listing?.team_paused}
+      <p class="section-intro">The owning Team paused managed mirroring. Existing destinations, mappings and queued work are kept; you can still disable or remove them.</p>
     {:else if archived}
       <p class="section-intro">This repository is archived. You can view or remove mirror configurations, but cannot create or run mirrors.</p>
     {:else if listing?.can_manage_peers && availablePeers.length === 0}
@@ -223,7 +227,7 @@
       <p class="section-intro">All local branches are mapped. A local branch can have one mirror.</p>
     {/if}
 
-    {#if listing && !listing.instance_paused && formOpen && !archived}
+    {#if listing && !policyPaused && formOpen && !archived}
       <form class="settings-form edit-panel mirror-form" onsubmit={save}>
         <h3>{editing ? 'Edit mirror' : 'Add branch mapping'}</h3>
         {#if !editing}
@@ -317,7 +321,7 @@
               <span class="mirror-status">{statusFor(mirror)}</span>
             </div>
             <p class="help">{remote?.label ?? mirror.peer_ref} · {directionLabels[mirror.direction]} · Every {mirror.interval_minutes} min{mirror.overwrite ? ' · Overwrite enabled' : ''}{mirror.replay ? ' · Experimental replay' : ''}</p>
-            <p class="help">Last run: {date(mirror.last_run)} · Next run: {mirror.enabled && !listing.instance_paused ? date(mirror.next_due) : '—'}</p>
+            <p class="help">Last run: {date(mirror.last_run)} · Next run: {mirror.enabled && !policyPaused ? date(mirror.next_due) : '—'}</p>
             {#if mirror.status === 'awaiting_resolution'}
               <p class="help">Both branches changed since the last sync. Review the pull request before syncing again.</p>
             {/if}
@@ -332,10 +336,10 @@
               </div>
             {:else}
               <div class="row-actions">
-                {#if !archived && !listing.instance_paused && mirror.enabled && remote}
+                {#if !archived && !policyPaused && mirror.enabled && remote}
                   <button type="button" class="button" disabled={busy || mirror.running} onclick={() => perform(() => scheduleMirror(repositoryId, mirror.id), 'Sync requested.')}>Sync now</button>
                 {/if}
-                {#if !archived && !listing.instance_paused}
+                {#if !archived && !policyPaused}
                   <button type="button" class="button" disabled={busy || mirror.running} onclick={() => edit(mirror)}>Edit</button>
                 {:else if !archived && mirror.enabled}
                   <button type="button" class="button" disabled={busy || mirror.running} onclick={() => perform(() => updateMirror(repositoryId, mirror.id, { enabled: false }), 'Mirror disabled.')}>Disable schedule</button>

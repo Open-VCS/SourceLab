@@ -50,14 +50,15 @@ for (const [width, colorScheme] of [[390, 'dark'], [1440, 'light']] as const) {
     let replayDirection: 'push' | 'pull' | null = null;
     let mirrored: Mirror | undefined;
     let statusOverride: string | undefined;
-    let paused = false;
+    let paused: false | 'team' | 'instance' = false;
     await page.route(`**/api/v1/repos/${repoId}/mirrors**`, async (route) => {
       const request = route.request();
       if (request.method() === 'GET') {
         await route.fulfill({ json: {
           available: !paused,
-          instance_paused: paused,
-          can_manage_peers: paused,
+          instance_paused: paused === 'instance',
+          team_paused: paused === 'team',
+          can_manage_peers: Boolean(paused),
           commit_replay_allowed: true,
           peers: destinationConfigured ? [{ id: 'staging', label: 'Staging', kind: 'git', branch: 'release' }] : [],
           mirrors: mirrored ? [{ ...mirrored, status: statusOverride ?? mirrored.status }] : [],
@@ -158,7 +159,13 @@ for (const [width, colorScheme] of [[390, 'dark'], [1440, 'light']] as const) {
     await page.getByRole('button', { name: 'Refresh status' }).click();
     await expect(page.getByText('Reviewed · local differences kept')).toBeVisible();
     await expect(page.getByRole('link', { name: 'Review sync pull request' })).toHaveCount(0);
-    paused = true;
+    paused = 'team';
+    await page.getByRole('button', { name: 'Refresh status' }).click();
+    await expect(page.getByText('Paused by Team policy', { exact: true })).toBeVisible();
+    await expect(page.getByText(/The owning Team paused managed mirroring/)).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Sync now' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Disable schedule' })).toBeVisible();
+    paused = 'instance';
     await page.getByRole('button', { name: 'Refresh status' }).click();
     await expect(page.getByText('Paused by instance policy', { exact: true })).toBeVisible();
     await expect(page.getByText(/paused managed mirroring\. No new transfers/)).toBeVisible();
