@@ -293,6 +293,7 @@ func parseIssueCreateOptions(request createIssueRequest) (issueCreateOptions, er
 }
 
 func (h *handler) getIssue(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "private, no-store")
 	issueID := r.PathValue("issue_id")
 	if !validUUID(issueID) {
 		writeError(w, http.StatusUnprocessableEntity, "invalid issue ID")
@@ -308,15 +309,37 @@ func (h *handler) getIssue(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, issue)
 }
 
+func (h *handler) lifecycleIssueID(w http.ResponseWriter, r *http.Request) (string, bool) {
+	issueID := r.PathValue("issue_id")
+	if !validUUID(issueID) {
+		writeError(w, http.StatusUnprocessableEntity, "invalid issue ID")
+		return "", false
+	}
+	repoID := r.PathValue("repo_id")
+	if !validUUID(repoID) {
+		writeError(w, http.StatusUnprocessableEntity, "invalid repository ID")
+		return "", false
+	}
+	actual, err := h.store.issueRepository(r.Context(), issueID)
+	if err != nil {
+		writeStoreError(w, err)
+		return "", false
+	}
+	if actual != repoID {
+		writeError(w, http.StatusNotFound, "issue not found")
+		return "", false
+	}
+	return issueID, true
+}
+
 func (h *handler) updateIssue(w http.ResponseWriter, r *http.Request) {
 	caller, ok := h.authenticate(w, r)
 	if !ok {
 		return
 	}
 
-	issueID := r.PathValue("issue_id")
-	if !validUUID(issueID) {
-		writeError(w, http.StatusUnprocessableEntity, "invalid issue ID")
+	issueID, ok := h.lifecycleIssueID(w, r)
+	if !ok {
 		return
 	}
 
@@ -351,9 +374,8 @@ func (h *handler) closeIssue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	issueID := r.PathValue("issue_id")
-	if !validUUID(issueID) {
-		writeError(w, http.StatusUnprocessableEntity, "invalid issue ID")
+	issueID, ok := h.lifecycleIssueID(w, r)
+	if !ok {
 		return
 	}
 
@@ -371,9 +393,8 @@ func (h *handler) reopenIssue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	issueID := r.PathValue("issue_id")
-	if !validUUID(issueID) {
-		writeError(w, http.StatusUnprocessableEntity, "invalid issue ID")
+	issueID, ok := h.lifecycleIssueID(w, r)
+	if !ok {
 		return
 	}
 
@@ -391,9 +412,8 @@ func (h *handler) deleteIssue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	issueID := r.PathValue("issue_id")
-	if !validUUID(issueID) {
-		writeError(w, http.StatusUnprocessableEntity, "invalid issue ID")
+	issueID, ok := h.lifecycleIssueID(w, r)
+	if !ok {
 		return
 	}
 

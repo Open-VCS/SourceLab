@@ -27,6 +27,8 @@ export const issueResponseSchema = z.object({
   milestone: milestoneSummarySchema.nullable().default(null),
   assignees: z.array(assigneeSummarySchema).default([]),
   comments_count: z.number().int().nonnegative().default(0),
+  can_close: z.boolean().optional(),
+  can_delete: z.boolean().optional(),
 });
 
 export const issuePageSchema = z.object({
