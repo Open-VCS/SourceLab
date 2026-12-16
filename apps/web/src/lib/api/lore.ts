@@ -1,7 +1,7 @@
 import { previewPluginIds } from './preview-plugins';
 import { z } from 'zod';
 import { repositoryEndpoint, withQuery } from './repository-endpoint';
-import { requestJson, requestOptionalJson } from './request';
+import { requestErrorWithStatus, requestJson, requestOptionalJson } from './request';
 
 // Tree entry schema
 export const treeEntrySchema = z.object({
@@ -124,7 +124,9 @@ export const fetchTree = async (
   const params = new URLSearchParams();
   if (path) params.set('path', path);
   if (revision) params.set('revision', revision);
-  const payload = await requestJson(withQuery(repositoryEndpoint(repoId, 'tree'), params));
+  const payload = await requestJson(withQuery(repositoryEndpoint(repoId, 'tree'), params), {
+    createError: requestErrorWithStatus,
+  });
   return treeResponseSchema.parse(payload);
 };
 
@@ -139,7 +141,9 @@ export const fetchFile = async (
 ): Promise<FileResponse> => {
   const params = new URLSearchParams({ path });
   if (revision) params.set('revision', revision);
-  const payload = await requestJson(withQuery(repositoryEndpoint(repoId, 'file'), params), { signal });
+  const payload = await requestJson(withQuery(repositoryEndpoint(repoId, 'file'), params), {
+    signal, createError: requestErrorWithStatus,
+  });
   return fileResponseSchema.parse(payload);
 };
 
@@ -150,7 +154,9 @@ export const fetchFileOrAssetMetadata = async (
   revision: string,
 ): Promise<FileResponse | AssetMetadata> => {
   const params = new URLSearchParams({ path, revision, view: 'asset-metadata' });
-  const payload = await requestJson(withQuery(repositoryEndpoint(repoId, 'file'), params));
+  const payload = await requestJson(withQuery(repositoryEndpoint(repoId, 'file'), params), {
+    createError: requestErrorWithStatus,
+  });
   const result = z.union([assetMetadataSchema, fileResponseSchema]).parse(payload);
   if ('view' in result && (result.path !== path || result.revision !== revision)) {
     throw new Error('File metadata did not match the requested revision and path.');

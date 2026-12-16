@@ -966,7 +966,9 @@ const openAPISpecJSON = `{
           "labels": { "type": "array", "items": { "$ref": "#/components/schemas/IssueLabelSummary" } },
           "milestone": { "allOf": [{ "$ref": "#/components/schemas/IssueMilestoneSummary" }], "nullable": true },
           "assignees": { "type": "array", "items": { "$ref": "#/components/schemas/IssueAssigneeSummary" } },
-          "comments_count": { "type": "integer", "minimum": 0 }
+          "comments_count": { "type": "integer", "minimum": 0 },
+          "can_close": { "type": "boolean", "description": "Whether the current viewer has permission to close or reopen this issue. Included in issue detail responses." },
+          "can_delete": { "type": "boolean", "description": "Whether the current viewer has permission to delete this issue. Included in issue detail responses. Instance read-only mode still prevents mutations." }
         }
       },
       "IssueCreate": {
@@ -2093,6 +2095,34 @@ const openAPISpecJSON = `{
           "401": { "description": "Sign-in required." },
           "403": { "description": "Instance administrator access required." },
           "404": { "description": "Active repository not found." }
+        }
+      }
+    },
+    "/api/v1/admin/repositories/{repo_id}/issues/{issue_id}/close": {
+      "post": {
+        "tags": ["admin"],
+        "summary": "Close an issue by exact UUID without granting repository access",
+        "operationId": "closeInstanceRepositoryIssue",
+        "parameters": [{ "$ref": "#/components/parameters/RepoID" }, { "$ref": "#/components/parameters/IssueID" }, { "$ref": "#/components/parameters/CSRFToken" }],
+        "responses": {
+          "204": { "description": "No content; issue is closed. No issue details are returned." },
+          "401": { "description": "Sign-in required." },
+          "403": { "description": "Instance administrator, valid origin and CSRF required; denied on read-only instances." },
+          "404": { "description": "No matching issue in the selected active repository with issues enabled." }
+        }
+      }
+    },
+    "/api/v1/admin/repositories/{repo_id}/issues/{issue_id}": {
+      "delete": {
+        "tags": ["admin"],
+        "summary": "Permanently delete an issue by exact UUID without granting repository access",
+        "operationId": "deleteInstanceRepositoryIssue",
+        "parameters": [{ "$ref": "#/components/parameters/RepoID" }, { "$ref": "#/components/parameters/IssueID" }, { "$ref": "#/components/parameters/CSRFToken" }],
+        "responses": {
+          "204": { "description": "No content; issue is deleted. No issue details are returned." },
+          "401": { "description": "Sign-in required." },
+          "403": { "description": "Instance administrator, valid origin and CSRF required; denied on read-only instances." },
+          "404": { "description": "No matching issue in the selected active repository with issues enabled." }
         }
       }
     },
@@ -4178,6 +4208,7 @@ const openAPISpecJSON = `{
         "tags": ["issues"],
         "summary": "Delete an issue",
         "operationId": "deleteIssue",
+        "description": "The issue author, authorized repository administrators and instance administrators who can already view the repository may delete an issue. Archived repositories, disabled issues and instance read-only mode prevent deletion.",
         "parameters": [ { "$ref": "#/components/parameters/RepoID" }, { "$ref": "#/components/parameters/IssueID" }, { "$ref": "#/components/parameters/CSRFToken" } ],
         "responses": {
           "204": { "description": "Issue deleted." },
@@ -4938,7 +4969,20 @@ const openAPISpecJSON = `{
       "delete": {"tags": ["work"],"summary": "Complete a personal to-do","operationId": "completeWorkTodo","responses": {"204": {"description": "No content."},"400": {"description": "Invalid request.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},"401": {"description": "Authentication required.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},"403": {"description": "Forbidden.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},"404": {"description": "Resource not found.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},"422": {"description": "Invalid options.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}},"parameters": [{"name": "kind","in": "path","required": true,"schema": {"type": "string"}},{"name": "id","in": "path","required": true,"schema": {"type": "string"}},{"$ref": "#/components/parameters/CSRFToken"}]}
     },
     "/api/v1/user/work/pulls/{id}": {
-      "get": {"tags": ["work"],"summary": "Get an accessible Lore pull request","operationId": "getWorkPull","responses": {"200": {"description": "Get an accessible Lore pull request","content": {"application/json": {"schema": {"type": "object","required": ["id","kind","title","repository","occurred_at","href","state","description","source_branch","target_branch","base_revision","head_revision","repository_id","repository_href","can_manage_people","can_change_state","assignees","reviewers"],"properties": {"id": {"type": "string"},"number": {"type": "integer","minimum": 1},"kind": {"type": "string"},"title": {"type": "string"},"repository": {"type": "string"},"occurred_at": {"type": "string"},"href": {"type": "string"},"state": {"type": "string"},"description": {"type": "string"},"source_branch": {"type": "string"},"target_branch": {"type": "string"},"base_revision": {"type": "string"},"head_revision": {"type": "string"},"repository_id": {"type": "string"},"repository_href": {"type": "string"},"can_manage_people": {"type": "boolean"},"can_change_state": {"type": "boolean"},"can_change_draft": {"type": "boolean"},"can_delete_source_branch": {"type": "boolean"},"source_branch_id": {"type": "string"},"draft": {"type": "boolean"},"assignees": {"type": "array","items": {"type": "object","required": ["id","username"],"properties": {"id": {"type": "string"},"username": {"type": "string"}}}},"reviewers": {"type": "array","items": {"type": "object","required": ["id","username"],"properties": {"id": {"type": "string"},"username": {"type": "string"}}}}}}}}},"400": {"description": "Invalid request.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},"401": {"description": "Authentication required.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},"403": {"description": "Forbidden.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},"404": {"description": "Resource not found.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},"422": {"description": "Invalid options.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}},"parameters": [{"name": "id","in": "path","required": true,"schema": {"type": "string"}}]}
+      "get": {"tags": ["work"],"summary": "Get an accessible Lore pull request","operationId": "getWorkPull","responses": {"200": {"description": "Get an accessible Lore pull request","content": {"application/json": {"schema": {"type": "object","required": ["id","kind","title","repository","occurred_at","href","state","description","source_branch","target_branch","base_revision","head_revision","repository_id","repository_href","can_manage_people","can_change_state","assignees","reviewers"],"properties": {"id": {"type": "string"},"number": {"type": "integer","minimum": 1},"kind": {"type": "string"},"title": {"type": "string"},"repository": {"type": "string"},"occurred_at": {"type": "string"},"href": {"type": "string"},"state": {"type": "string"},"description": {"type": "string"},"source_branch": {"type": "string"},"target_branch": {"type": "string"},"base_revision": {"type": "string"},"head_revision": {"type": "string"},"repository_id": {"type": "string"},"repository_href": {"type": "string"},"can_manage_people": {"type": "boolean"},"can_change_state": {"type": "boolean"},"can_change_draft": {"type": "boolean"},"can_delete_source_branch": {"type": "boolean"},"can_delete": {"type": "boolean"},"delete_blocked_reason": {"type": "string"},"source_branch_id": {"type": "string"},"draft": {"type": "boolean"},"assignees": {"type": "array","items": {"type": "object","required": ["id","username"],"properties": {"id": {"type": "string"},"username": {"type": "string"}}}},"reviewers": {"type": "array","items": {"type": "object","required": ["id","username"],"properties": {"id": {"type": "string"},"username": {"type": "string"}}}}}}}}},"400": {"description": "Invalid request.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},"401": {"description": "Authentication required.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},"403": {"description": "Forbidden.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},"404": {"description": "Resource not found.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},"422": {"description": "Invalid options.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}},"parameters": [{"name": "id","in": "path","required": true,"schema": {"type": "string"}}]},
+      "delete": {
+        "tags": ["work"],
+        "summary": "Delete a pull request without changing Lore branches or revisions",
+        "operationId": "deleteWorkPull",
+        "parameters": [{"name": "id","in": "path","required": true,"schema": {"type": "string"}},{"$ref": "#/components/parameters/CSRFToken"}],
+        "responses": {
+          "204": {"description": "Pull request removed from view; audit and revision history retained."},
+          "401": {"description": "Authentication required."},
+          "403": {"description": "Deletion permission required or instance is read-only."},
+          "404": {"description": "Pull request is missing or not visible."},
+          "409": {"description": "Repository archived, mirror-dependent review, unsettled merge or another state change."}
+        }
+      }
     },
     "/api/v1/user/work/pulls/{id}/comparison-versions": {
       "get": {

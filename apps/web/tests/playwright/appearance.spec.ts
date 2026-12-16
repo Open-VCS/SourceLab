@@ -198,3 +198,84 @@ test('theme library stages safe changes and publishes only on save', async ({
   expect(catalog).toContain('"enforced":true');
   expect(catalog).not.toContain('"forest"');
 });
+
+for (const [width, status] of [[320, 503], [1440, 200]] as const) {
+  test(`appearance save retains focus and prevents lost edits at ${width}px`, async ({ page }, info) => {
+    test.skip(info.project.name !== 'preview', 'Exercises controlled request timing in the compiled app.');
+    await page.setViewportSize({ width, height: 830 });
+    const user = {
+      id: '00000000-0000-4000-8000-000000000012',
+      username: 'river',
+      email: 'river@example.test',
+      appearance: { theme: '', scheme: '', motion: '' },
+    };
+    const selected = { theme: 'forest', scheme: 'light', motion: 'reduced' };
+    await page.route('**/api/v1/auth/me', (route) => route.fulfill({ json: { user } }));
+    const hold = Promise.withResolvers<void>();
+    const requests: unknown[] = [];
+    await page.route('**/api/v1/user/appearance', async (route) => {
+      expect(route.request().method()).toBe('PUT');
+      requests.push(route.request().postDataJSON());
+      if (requests.length === 1) {
+        await hold.promise;
+        if (status !== 200) {
+          await route.fulfill({ status, json: { error: 'Appearance settings are temporarily unavailable.' } });
+          return;
+        }
+      }
+      user.appearance = selected;
+      await route.fulfill({ json: user.appearance });
+    });
+
+    await page.goto('/@me/preferences');
+    const appearance = page.getByRole('region', { name: 'Appearance' });
+    const buttons = appearance.getByRole('button', { name: /sav(?:e|ing) appearance/i });
+    const theme = appearance.getByLabel('Theme', { exact: true });
+    const scheme = appearance.getByLabel('Color scheme');
+    const motion = appearance.getByLabel('Animations');
+    const save = appearance.getByRole('button', { name: 'Save appearance' });
+    await theme.selectOption(selected.theme);
+    await scheme.selectOption(selected.scheme);
+    await motion.selectOption(selected.motion);
+    try {
+      await save.press('Enter');
+      await expect.poll(() => requests).toEqual([selected]);
+      await expect(buttons).toBeFocused();
+      await expect(buttons).toHaveAccessibleName('Saving appearance…');
+      await expect(buttons).toHaveAttribute('aria-disabled', 'true');
+      await expect(theme).toBeDisabled();
+      await expect(scheme).toBeDisabled();
+      await expect(motion).toBeDisabled();
+      await page.keyboard.press('Space');
+      await page.keyboard.press('Enter');
+      expect(requests).toEqual([selected]);
+    } finally {
+      hold.resolve();
+    }
+
+    if (status !== 200) {
+      const alert = appearance.getByRole('alert');
+      await expect(alert).toHaveText('Appearance settings are temporarily unavailable.');
+      await expect(save).toBeFocused();
+      await expect(save).toBeEnabled();
+      await expect(theme).toHaveValue(selected.theme);
+      await expect(scheme).toHaveValue(selected.scheme);
+      await expect(motion).toHaveValue(selected.motion);
+      await page.keyboard.press('Enter');
+      await expect(alert).toHaveCount(0);
+    }
+    await expect(appearance.getByRole('status')).toHaveText('Appearance saved for your account.');
+    await expect(save).toBeFocused();
+    await expect(theme).toBeEnabled();
+    await expect(scheme).toBeEnabled();
+    await expect(motion).toBeEnabled();
+    expect(requests).toEqual(status === 200 ? [selected] : [selected, selected]);
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+    await expect(page.locator('html')).toHaveAttribute('data-motion', 'reduced');
+    await page.reload();
+    await expect(theme).toHaveValue(selected.theme);
+    await expect(scheme).toHaveValue(selected.scheme);
+    await expect(motion).toHaveValue(selected.motion);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+  });
+}

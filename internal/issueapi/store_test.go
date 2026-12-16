@@ -29,7 +29,7 @@ func newIssueTestStore(t *testing.T) (*sqlStore, issueTestSeed) {
 		`CREATE TABLE teams (id TEXT PRIMARY KEY, pause_new_issues BOOLEAN NOT NULL DEFAULT FALSE, slug TEXT NOT NULL, name TEXT NOT NULL, created_at TEXT NOT NULL)`,
 		`CREATE TABLE users (
 			id TEXT PRIMARY KEY, username TEXT NOT NULL, email TEXT NOT NULL,
-			password_hash TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, suspended BOOLEAN NOT NULL DEFAULT FALSE)`,
+			password_hash TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, is_admin BOOLEAN NOT NULL DEFAULT FALSE, suspended BOOLEAN NOT NULL DEFAULT FALSE)`,
 		`CREATE TABLE access_groups (id TEXT PRIMARY KEY, team_id TEXT)`,
 		`CREATE TABLE access_group_members (access_group_id TEXT, membership_id TEXT)`,
 		`CREATE TABLE access_group_repositories (access_group_id TEXT, repository_id TEXT, generation INTEGER)`,

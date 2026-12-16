@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Open-VCS/SourceLab/internal/store"
+	"github.com/Open-VCS/SourceLab/internal/workqueue"
 	"github.com/google/uuid"
 )
 
@@ -257,5 +259,56 @@ func TestPullBranchesRemoteCredentials(t *testing.T) {
 	bad = request(t, mux, http.MethodGet, path, seed.OwnerID, nil)
 	if bad.Code != 503 || strings.Contains(bad.Body.String(), token) || len(cli.calls) != 2 {
 		t.Fatalf("failed credentials: %d %s, %d Lore calls", bad.Code, bad.Body, len(cli.calls))
+	}
+}
+
+func TestDeletedPullDoesNotReappearOnKeyedCreateRetry(t *testing.T) {
+	db, err := store.Open(t.Context(), "sqlite:"+filepath.Join(t.TempDir(), "retry.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	if err := store.Migrate(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
+	seed := seedBase(t, db)
+	repoID, _ := insertActiveRepository(t, db, seed, "private")
+	nativeRequests := 0
+	cli := &fakeCLI{run: func(context.Context, string, bool, []string) (string, error) {
+		nativeRequests++
+		return pullFixtureEvents(), nil
+	}}
+	mux := newTestMux(t, db, cli, t.TempDir())
+	workqueue.Register(mux, db, testUserID)
+	endpoint := "/api/v1/repos/" + repoID + "/pulls"
+	payload := map[string]string{"title": "Keep the history", "source": pullFeature, "target": pullMain, "request_id": uuid.NewString()}
+	create := func() *httptest.ResponseRecorder {
+		return request(t, mux, http.MethodPost, endpoint, seed.OwnerID, payload)
+	}
+	created := create()
+	if created.Code != http.StatusCreated {
+		t.Fatal(created.Code, created.Body)
+	}
+	oldID := decode[map[string]string](t, created)["id"]
+	reads := nativeRequests
+	if retry := create(); retry.Code != http.StatusOK || decode[map[string]string](t, retry)["id"] != oldID || nativeRequests != reads {
+		t.Fatal("live receipt no longer idempotent:", retry.Code, retry.Body)
+	}
+	work := "/api/v1/user/work/pulls/" + oldID
+	if removed := request(t, mux, http.MethodDelete, work, seed.OwnerID, nil); removed.Code != http.StatusNoContent {
+		t.Fatal(removed.Code, removed.Body)
+	}
+	if retry := create(); retry.Code != http.StatusConflict || !strings.Contains(retry.Body.String(), "deleted pull request") || nativeRequests != reads {
+		t.Fatal("deleted receipt reused or reached Lore:", retry.Code, retry.Body, nativeRequests)
+	}
+	for _, suffix := range []string{"", "?state=open", "?state=closed", "?state=merged"} {
+		list := request(t, mux, http.MethodGet, endpoint+suffix, seed.OwnerID, nil)
+		if list.Code != http.StatusOK || len(decode[struct{ Items []workbenchPull }](t, list).Items) != 0 {
+			t.Fatal("deleted pull resurfaced in repository list:", suffix, list.Code, list.Body)
+		}
+	}
+	payload["request_id"] = uuid.NewString()
+	if new := create(); new.Code != http.StatusCreated || decode[map[string]string](t, new)["id"] == oldID {
+		t.Fatal("fresh submit did not create a separate pull:", new.Code, new.Body)
 	}
 }

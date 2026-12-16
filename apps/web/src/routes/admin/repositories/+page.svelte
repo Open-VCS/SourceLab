@@ -6,6 +6,8 @@
   import { repositoryInventory, setInventoryRepositoryArchived, type AdminRepository, type InventoryFilters } from '$lib/api/admin-repositories';
   import { isRequestAccessDenied } from '$lib/api/request';
   import { authState, initialiseAuth } from '$lib/auth.svelte';
+  import { instanceInfo } from '$lib/instance-info.svelte';
+  import IssueModerationDialog from './IssueModerationDialog.svelte';
 
   initialiseAuth();
   const defaults: InventoryFilters = { q: '', visibility: '', state: '' };
@@ -21,6 +23,7 @@
   let success = $state('');
   let actionError = $state('');
   let chosen = $state<AdminRepository>();
+  let issueDialog = $state<ReturnType<typeof IssueModerationDialog>>();
   let confirmation = $state<HTMLButtonElement>();
   let trigger: HTMLButtonElement | undefined;
   let saving = $state(false);
@@ -185,8 +188,14 @@
               <span>{repo.state !== 'active' ? 'Unavailable' : repo.archived ? 'Archived' : 'Active'}</span>
             </div>
             {#if repo.state === 'active'}
-              <button type="button" disabled={loading || Boolean(chosen)} onclick={(event) => void choose(repo, event.currentTarget)}
-                aria-label={`${repo.archived ? 'Unarchive' : 'Archive'} ${repo.slug}`}>{repo.archived ? 'Unarchive' : 'Archive'}</button>
+              <div class="row-actions">
+                <button type="button" disabled={loading || Boolean(chosen)} onclick={(event) => void choose(repo, event.currentTarget)}
+                  aria-label={`${repo.archived ? 'Unarchive' : 'Archive'} ${repo.slug}`}>{repo.archived ? 'Unarchive' : 'Archive'}</button>
+                {#if !repo.archived && repo.issues_enabled !== false && instanceInfo.repositoryWritesEnabled}
+                  <button type="button" disabled={loading || Boolean(chosen)} aria-label={`Manage issue in ${repo.slug}`}
+                    onclick={() => { success = ''; void issueDialog?.open(repo); }}>Manage issue</button>
+                {/if}
+              </div>
             {:else}
               <span class="hint">Unavailable repositories cannot be archived.</span>
             {/if}
@@ -204,6 +213,7 @@
         {/each}
       </ul>
     {/if}
+    <IssueModerationDialog bind:this={issueDialog} onComplete={(message) => { success = message; }} />
     {#if loadingError}<p role="alert">{loadingError}</p>{/if}
     {#if next || loadingError}
       <button type="button" disabled={loading || saving} onclick={() => void load(filters, next ?? undefined)}>
@@ -220,7 +230,7 @@
   h2 { font: 650 var(--type-body) var(--font-ui); }
   p { color: var(--color-ink-2); }
   .eyebrow { color: var(--color-signal-1); }
-  .filters, .tags { display: flex; gap: var(--space-2); flex-wrap: wrap; }
+  .filters, .tags, .row-actions { display: flex; gap: var(--space-2); flex-wrap: wrap; }
   .filters { align-items: end; padding-block: var(--space-3); border-block: var(--border-width) solid var(--color-line-1); }
   label { display: grid; gap: var(--space-1); min-width: 0; }
   .search { flex: 1 1 16rem; }

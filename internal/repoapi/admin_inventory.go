@@ -23,6 +23,7 @@ type inventoryRepository struct {
 	Visibility    string `json:"visibility"`
 	State         string `json:"state"`
 	Archived      bool   `json:"archived"`
+	IssuesEnabled bool   `json:"issues_enabled"`
 }
 
 type inventoryPage struct {
@@ -38,6 +39,7 @@ type inventoryCursor struct {
 func (s *Server) registerRepositoryInventory(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/admin/repositories", s.listRepositoryInventory)
 	mux.HandleFunc("PUT /api/v1/admin/repositories/{repo_id}/archived", s.setRepositoryInventoryArchived)
+	s.registerIssueModeration(mux)
 }
 
 func (s *Server) canAdministerRepositoryInventory(ctx context.Context, actor string) (bool, error) {
@@ -90,7 +92,7 @@ func (s *Server) listRepositoryInventory(w http.ResponseWriter, r *http.Request)
 	// Only return operational metadata, not private descriptions, clone
 	// addresses, file access, membership or credential details.
 	query := s.orm.WithContext(r.Context()).Table("repositories AS r").
-		Select("r.id, r.slug, COALESCE(u.username, '') AS owner, COALESCE(p.name, '') AS project, COALESCE(o.name, '') AS team_namespace, r.visibility, r.provisioning_state AS state, r.archived").
+		Select("r.id, r.slug, COALESCE(u.username, '') AS owner, COALESCE(p.name, '') AS project, COALESCE(o.name, '') AS team_namespace, r.visibility, r.provisioning_state AS state, r.archived, r.issues_enabled").
 		Joins("LEFT JOIN users u ON u.id=r.owner_id").
 		Joins("LEFT JOIN projects p ON p.id=r.project_id").
 		Joins("LEFT JOIN teams o ON o.id=p.team_id")

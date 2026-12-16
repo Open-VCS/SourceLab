@@ -117,6 +117,20 @@ func (s *Server) listPullBranches(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// A deleted pull remains a receipt so an old browser retry cannot resurrect
+// it; only a new request ID can create another pull for these branches.
+func pullCreateReceipt(db *gorm.DB, id, repoID, actor string) (bool, error) {
+	var states []string
+	err := db.Table("pull_requests").Where("id=? AND repository_id=? AND author_id=?", id, repoID, actor).Pluck("state", &states).Error
+	if err != nil || len(states) == 0 {
+		return false, err
+	}
+	if states[0] == "deleted" {
+		return false, &apiError{http.StatusConflict, "this request previously created a deleted pull request; start a new pull request"}
+	}
+	return true, nil
+}
+
 func (s *Server) createPull(w http.ResponseWriter, r *http.Request) {
 	var request struct {
 		Title       string `json:"title"`
@@ -153,12 +167,17 @@ func (s *Server) createPull(w http.ResponseWriter, r *http.Request) {
 	if request.RequestID != "" {
 		pullID = uuid.NewSHA1(uuid.NameSpaceOID, []byte("sourcelab-web-pull:"+repo.ID+":"+id+":"+strings.ToLower(request.RequestID))).String()
 		// A completed retry does not need to re-resolve current branch tips.
-		var count int64
-		if err := s.orm.WithContext(r.Context()).Table("pull_requests").Where("id=? AND repository_id=? AND author_id=?", pullID, repo.ID, id).Count(&count).Error; err != nil {
-			fail(w, r, http.StatusInternalServerError, "unable to check the pull request")
+		found, err := pullCreateReceipt(s.orm.WithContext(r.Context()), pullID, repo.ID, id)
+		if err != nil {
+			var api *apiError
+			if errors.As(err, &api) {
+				fail(w, r, api.status, api.message)
+			} else {
+				fail(w, r, http.StatusInternalServerError, "unable to check the pull request")
+			}
 			return
 		}
-		if count == 1 {
+		if found {
 			writeJSON(w, http.StatusOK, map[string]string{"id": pullID})
 			return
 		}
@@ -199,12 +218,8 @@ func (s *Server) createPull(w http.ResponseWriter, r *http.Request) {
 			if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", repo.ID).Take(&row).Error; err != nil {
 				return err
 			}
-			var count int64
-			if err := tx.Table("pull_requests").Where("id=? AND repository_id=? AND author_id=?", pullID, repo.ID, id).Count(&count).Error; err != nil {
+			if found, err := pullCreateReceipt(tx, pullID, repo.ID, id); err != nil || found {
 				return err
-			}
-			if count == 1 {
-				return nil
 			}
 		}
 		if preflightErr != nil {
