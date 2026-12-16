@@ -49,6 +49,7 @@ for (const [width, colorScheme] of [[390, 'dark'], [1440, 'light']] as const) {
 
     const firstScheduleEdit = Promise.withResolvers<void>();
     let scheduleEdits = 0;
+    let mappingCreations = 0;
     let destinationConfigured = false;
     let replayDirection: 'push' | 'pull' | null = null;
     let mirrored: Mirror | undefined;
@@ -94,6 +95,10 @@ for (const [width, colorScheme] of [[390, 'dark'], [1440, 'light']] as const) {
           local_branch: localBranch, peer_ref: 'staging', direction: 'pull', overwrite: false, replay: false,
           interval_minutes: 60, enabled: true,
         });
+        if (++mappingCreations === 1) {
+          await route.fulfill({ status: 409, json: { error: 'Mapping could not be created. Try again.' } });
+          return;
+        }
         mirrored = {
           id: 'job-1', local_branch: localBranch, peer_ref: 'staging', peer_branch: 'release',
           direction: 'pull', overwrite: false, replay: false, interval_minutes: 60, enabled: true, running: false,
@@ -115,8 +120,15 @@ for (const [width, colorScheme] of [[390, 'dark'], [1440, 'light']] as const) {
     await page.getByLabel('Destination', { exact: true }).selectOption('staging');
     await expect(page.getByRole('checkbox', { name: 'Overwrite destination changes' })).not.toBeChecked();
     await expect(page.getByText('This mirror never writes back to the remote.', { exact: false })).toBeVisible();
-    await page.getByRole('button', { name: 'Create mapping' }).click();
+    const create = addDialog.getByRole('button', { name: 'Create mapping' });
+    await create.press('Enter');
+    await expect(addDialog.getByRole('alert')).toHaveText('Mapping could not be created. Try again.');
+    await expect(addDialog.getByLabel('Local Lore branch')).toBeFocused();
+    await expect(addDialog.getByLabel('Local Lore branch')).toHaveValue(localBranch);
+    await expect(addDialog.getByLabel('Destination', { exact: true })).toHaveValue('staging');
+    await create.press('Enter');
     await expect(addDialog).toBeHidden();
+    expect(mappingCreations).toBe(2);
     await expect(page.getByRole('button', { name: 'Refresh status' })).toBeFocused();
     await expect(page.getByText('Waiting for first sync')).toBeVisible();
     for (const [status, message] of [
@@ -180,7 +192,7 @@ for (const [width, colorScheme] of [[390, 'dark'], [1440, 'light']] as const) {
     await expect(interval).toBeFocused();
     expect(scheduleEdits).toBe(0);
     await interval.fill('45');
-    await save.click();
+    await save.press('Enter');
     try {
       await expect(editor.getByRole('button', { name: 'Saving…' })).toBeDisabled();
       await expect(editor.getByRole('button', { name: 'Cancel' })).toBeDisabled();
@@ -191,8 +203,9 @@ for (const [width, colorScheme] of [[390, 'dark'], [1440, 'light']] as const) {
       firstScheduleEdit.resolve();
     }
     await expect(editor.getByRole('alert')).toHaveText('Mirror is busy. Try again.');
+    await expect(editor.getByLabel('Direction')).toBeFocused();
     await expect(interval).toHaveValue('45');
-    await save.click();
+    await save.press('Enter');
     await expect(editor).toBeHidden();
     await expect(edit).toBeFocused();
     expect(scheduleEdits).toBe(2);

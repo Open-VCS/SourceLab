@@ -143,6 +143,7 @@
     if (busy || !scope) return;
     const guard = scope;
     const dialog = editor;
+    let failed = false;
     editorError = '';
     const id = repositoryId;
     busy = true;
@@ -159,14 +160,22 @@
       const failure = reason(cause, 'Could not save the mirror change.');
       if (dialog?.open) editorError = failure;
       else error = failure;
-      return;
+      failed = true;
     } finally {
       if (!guard.signal.aborted) busy = false;
     }
     if (dialog?.open) {
-      // Re-enable the opener before native focus restoration. Adding the
-      // last mapping can remove that button altogether.
+      // Wait for the dialog controls and opener to be enabled again.
       await tick();
+      if (guard.signal.aborted || !dialog.isConnected || !dialog.open) return;
+      if (failed) {
+        const focused = document.activeElement;
+        if (focused === dialog || !dialog.contains(focused)) {
+          dialog.querySelector<HTMLElement>('select:enabled, input:enabled, button:enabled')?.focus();
+        }
+        return;
+      }
+      // Adding the last mapping can remove the opener altogether.
       dialog.close();
       if (document.activeElement === document.body) refreshButton?.focus();
     }
