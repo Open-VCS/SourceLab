@@ -2,6 +2,7 @@ package adminapi
 
 import (
 	"context"
+	"github.com/Open-VCS/SourceLab/internal/teamcreation"
 	"net/http"
 	"time"
 
@@ -78,7 +79,7 @@ func (s *server) getStats(w http.ResponseWriter, r *http.Request) {
 		{"users", `COUNT(*) AS users, COUNT(CASE WHEN is_admin = ? THEN 1 END) AS admins,
 			COUNT(CASE WHEN is_admin = ? AND suspended = ? THEN 1 END) AS active_admins,
 			COUNT(CASE WHEN suspended = ? THEN 1 END) AS suspended_users`, []any{true, true, false, true}, []any{&stats.Users, &stats.Admins, &stats.ActiveAdmins, &stats.SuspendedUsers}},
-		{"teams", "COUNT(CASE WHEN " + sharedTeamPredicate + " THEN 1 END)", sharedTeamArguments(), []any{&stats.Teams}},
+		{"teams", "COUNT(CASE WHEN " + teamcreation.SharedNamespacePredicate + " THEN 1 END)", teamcreation.SharedNamespaceArguments(), []any{&stats.Teams}},
 		{"access_groups", "COUNT(*)", nil, []any{&stats.AccessGroups}},
 		{"repositories", `COUNT(*) AS repositories, COUNT(CASE WHEN visibility = ? THEN 1 END) AS public_repositories,
 			COUNT(CASE WHEN visibility = ? THEN 1 END) AS private_repositories,

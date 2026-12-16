@@ -7,22 +7,8 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/Open-VCS/SourceLab/internal/accountnamespace"
+	"github.com/Open-VCS/SourceLab/internal/teamcreation"
 )
-
-// Keep the directory and overview count in agreement. A prefix alone is not
-// sufficient: a Team is personal only when its slug matches a member's ID.
-const sharedTeamPredicate = `NOT (
-	SUBSTR(teams.slug, 1, ?) = ? AND EXISTS (
-		SELECT 1 FROM memberships
-		WHERE memberships.team_id = teams.id
-		AND SUBSTR(teams.slug, ?) = REPLACE(memberships.user_id, '-', '')
-	))`
-
-func sharedTeamArguments() []any {
-	prefix := accountnamespace.DefaultNamespaceSlugPrefix
-	return []any{len(prefix), prefix, len(prefix) + 1}
-}
 
 const (
 	teamDirectoryPageSize    = 25
@@ -75,7 +61,7 @@ func (s *server) listTeamDirectory(w http.ResponseWriter, r *http.Request) {
 			 WHERE m.team_id=teams.id AND m.role='owner') AS active_owner_count,
 			(SELECT COUNT(*) FROM projects p JOIN repositories rr ON rr.project_id=p.id
 			 WHERE p.team_id=teams.id AND rr.provisioning_state='active') AS repository_count`).
-		Where(sharedTeamPredicate, sharedTeamArguments()...)
+		Scopes(teamcreation.SharedNamespace)
 	if after != "" {
 		// The canonical slug is unique in all supported databases.
 		query = query.Where("teams.slug > ?", after)
