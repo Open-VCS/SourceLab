@@ -134,10 +134,17 @@ func (s *Server) acquireRepositoryCreation(ctx context.Context, repo repository,
 			}
 		}
 		if counted {
-			err = checkRepositoryQuota(tx, repo.OwnerID, got.RepositoryID, limit)
+			if err := checkRepositoryQuota(tx, repo.OwnerID, got.RepositoryID, limit); err != nil {
+				return err
+			}
+		}
+		if !legacy {
+			if err := s.checkTeamRepositoryQuota(tx, scope.TeamID, repo.Slug, got.RepositoryID); err != nil {
+				return err
+			}
 		}
 		receipt = got
-		return err
+		return nil
 	})
 	return receipt, err
 }
@@ -443,6 +450,9 @@ func (s *Server) publishRepositoryCreation(ctx context.Context, receipt reposito
 			}
 		}
 		if !legacy {
+			if err := s.checkTeamRepositoryQuota(tx, scope.TeamID, repo.Slug, receipt.RepositoryID); err != nil {
+				return err
+			}
 			if err := tx.Create(repositoryRowFor(repo)).Error; err != nil {
 				return err
 			}

@@ -86,6 +86,7 @@ type teamNamespaceModel struct {
 	Slug                           string `gorm:"column:slug;type:varchar(255);not null;uniqueIndex:idx_teams_slug"`
 	Name                           string `gorm:"column:name;type:varchar(255);not null"`
 	CreatedAt                      string `gorm:"column:created_at;type:varchar(64);not null"`
+	RepositoryLimit                int64  `gorm:"not null;default:0"`
 	DefaultRepositoryIssuesEnabled *bool
 	DefaultRepositoryVisibility    *string `gorm:"type:varchar(16)"`
 	RequirePrivateRepositories     bool    `gorm:"not null;default:false"`

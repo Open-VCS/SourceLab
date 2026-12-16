@@ -31,6 +31,7 @@ func Register(mux *http.ServeMux, db *sql.DB, userID func(*http.Request) (string
 	teamAPI{server: s, db: store.orm, configuration: manager}.register(mux)
 	invitationAPI{server: s, store: store}.register(mux)
 	teamProfileAPI{server: s, db: store.orm}.register(mux)
+	teamRepositoryQuotaAPI{server: s, db: store.orm}.register(mux)
 	mergeGovernanceAPI{server: s, db: store.orm, config: manager}.register(mux)
 	teamIssueDefaultsAPI{server: s, db: store.orm}.register(mux)
 	teamVisibilityDefaultsAPI{server: s, db: store.orm}.register(mux)
