@@ -30,7 +30,7 @@
     const owner = page.url.searchParams.get('owner')?.trim() ?? '';
     if (owner === appliedOwner) return;
     appliedOwner = owner;
-    if (owner.length > 0) query = owner;
+    query = owner;
   });
 
   const filteredRepositories = $derived(
