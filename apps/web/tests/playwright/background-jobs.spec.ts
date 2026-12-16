@@ -178,15 +178,24 @@ for (const width of [1440, 390]) {
     responseStatus = 503;
     await refreshJobs.click();
     await expect(page.getByRole('alert')).toHaveText('Could not load the selected queue page.');
-    await expect(page.getByText('older-ci-job')).toHaveCount(0);
-    await expect(stale).toHaveCount(0);
+    await expect(page.getByText('Page 2', { exact: true })).toBeVisible();
+    await expect(page.getByText('older-ci-job')).toBeVisible();
+    await expect(stale).toBeVisible();
+    expect(requests.at(-1)).toBe('queue=ci&after=second-ci-page');
     responseStatus = 200;
     await page.getByRole('button', { name: 'Try again' }).click();
-    await expect(page.getByText('first-page-job')).toBeVisible();
-    await page.getByRole('button', { name: 'Next page' }).click();
+    await expect(stale).toHaveCount(0);
     await expect(page.getByText('older-ci-job')).toBeVisible();
+    expect(requests.at(-1)).toBe('queue=ci&after=second-ci-page');
 
+    responseStatus = 503;
     await page.getByRole('button', { name: 'Previous page' }).click();
+    await expect(page.getByRole('alert')).toHaveText('Could not load the selected queue page.');
+    await expect(page.getByText('older-ci-job')).toHaveCount(0);
+    await expect(stale).toHaveCount(0);
+    expect(requests.at(-1)).toBe('queue=ci');
+    responseStatus = 200;
+    await page.getByRole('button', { name: 'Try again' }).click();
     await expect(page.getByText('first-page-job')).toBeVisible();
     responseStatus = width === 390 ? 401 : 403;
     await refreshJobs.click();

@@ -113,7 +113,8 @@
     event.preventDefault();
     search = searchText.trim();
     statusFilter = exactStatus ? exactStateText.trim() : stateText;
-    refreshFirstPage();
+    cursors = [''];
+    refreshCurrentPage();
   }
 
   function clearFilters() {
@@ -125,8 +126,7 @@
     cursors = [''];
   }
 
-  function refreshFirstPage() {
-    cursors = [''];
+  function refreshCurrentPage() {
     refresh += 1;
   }
 
@@ -168,7 +168,7 @@
           <option {value}>{label}</option>
         {/each}
       </select>
-      <button type="button" disabled={loading} onclick={refreshFirstPage}>
+      <button type="button" disabled={loading} onclick={refreshCurrentPage}>
         Refresh jobs
       </button>
     </div>
@@ -205,7 +205,7 @@
     {/if}
     {#if failed}
       <p role="alert">Could not load the selected queue page.</p>
-      <button class="retry" type="button" onclick={() => { refresh += 1; }}>Try again</button>
+      <button class="retry" type="button" onclick={refreshCurrentPage}>Try again</button>
     {/if}
     {#if !loading && snapshot}
       {#if snapshot.instance_read_only && !failed}
