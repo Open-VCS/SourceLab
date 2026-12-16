@@ -302,7 +302,7 @@ func (h handler) pull(w http.ResponseWriter, r *http.Request) {
 		SELECT work.id, work.title, work.state, work.updated_at, owner.username, r.slug,
 			work.description, work.source_branch, work.target_branch, r.id,
 			COALESCE(work.base_revision, ''), COALESCE(work.head_revision, ''),
-			(work.state IN ('open', 'closed') AND COALESCE(work.merge_revision,'') = '' AND (`+pullStateGrant+`)),
+			(r.archived = FALSE AND work.state IN ('open', 'closed') AND COALESCE(work.merge_revision,'') = '' AND (`+pullStateGrant+` OR (work.state = 'open' AND u.is_admin = TRUE))),
 			(work.state = 'open' AND r.archived = FALSE AND r.provisioning_state = 'active'
 			  AND COALESCE(work.base_revision,'') <> '' AND COALESCE(work.head_revision,'') <> ''
 			  AND (`+discussionWriteGrant+`)),
