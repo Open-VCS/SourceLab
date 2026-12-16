@@ -236,7 +236,7 @@ func RegisterWithOptions(
 
 	if (opts.Mirrors != nil || opts.MirrorWorkspace != "") && opts.SetMirrorRunner != nil {
 		server.mirrorWake = make(chan struct{}, 1)
-		opts.SetMirrorRunner(mirrorjob.Runner{DB: server.orm, Open: server.openMirror, Wake: server.mirrorWake, Paused: server.mirrorPolicyPaused})
+		opts.SetMirrorRunner(mirrorjob.Runner{DB: server.orm, Open: server.openMirror, Wake: server.mirrorWake, Paused: server.mirrorPolicyPaused, RespectTeamPause: true})
 	}
 	server.registerCodeSearch(mux)
 	server.registerMirrors(mux)
@@ -262,6 +262,7 @@ func RegisterWithOptions(
 	mux.HandleFunc("POST /api/v1/repos/{repo_id}/releases", server.publishRelease)
 	mux.HandleFunc("PATCH /api/v1/repos/{repo_id}/releases/{release_id}", server.editRelease)
 	server.hooks = repositoryhook.New(server.orm, opts.MirrorSecretKey)
+	server.hooks.PauseDeliveryWhen(func() bool { return instanceconfig.WebhookDeliveryPaused(server.configuration) })
 	server.configureBranchHooks()
 	if opts.SetWebhookWorker != nil {
 		opts.SetWebhookWorker(server.hooks)

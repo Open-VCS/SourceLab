@@ -20,3 +20,16 @@ pause stops an active lease, the worker preserves its scheduling and recovery
 state for when it is allowed to resume. Ordinary native Lore operations,
 external mirroring systems, and manual work on existing pull requests remain
 independent.
+
+## Pausing one Team
+
+Open the Team and choose **Mirroring policy**. Active Team owners can pause
+managed mirroring for every repository owned by that Team. **Inherit instance
+default** removes only the Team restriction; it does not reopen mirroring when
+the instance is paused. Repositories outside that Team keep their own policy.
+Repository Settings → Mirroring shows which scope paused transfers, while
+retaining inspection, disable and removal controls.
+
+The worker checks the repository's current Team before claiming work and
+again before starting protected mirror operations. A pause is not a rollback
+or cancellation of a transfer that has already started.

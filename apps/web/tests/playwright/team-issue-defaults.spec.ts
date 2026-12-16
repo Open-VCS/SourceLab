@@ -60,7 +60,7 @@ for (const [view, width, colorScheme] of [['desktop', 1440, 'light'], ['mobile',
       const omitted = await context.request.post(`/api/v1/projects/${project.id}/repos`, {
         headers, data: { slug: 'inherit-public' },
       });
-      expect(omitted.status()).toBe(201);
+      expect(omitted.status(), await omitted.text()).toBe(201);
       const originalPublic: { id: string; visibility: string } = await omitted.json();
       expect(originalPublic.visibility).toBe('public');
 
@@ -110,6 +110,24 @@ for (const [view, width, colorScheme] of [['desktop', 1440, 'light'], ['mobile',
       await expect(page.getByRole('status').filter({ hasText: 'Team visibility default saved.' })).toBeVisible();
       const reset = await context.request.get(policyPath);
       expect(await reset.json()).toEqual({ default: 'inherit', instance_visibility: 'private', effective_visibility: 'private' });
+      const mirrorPolicy = `/api/v1/teams/${team.id}/mirroring-policy`;
+      expect((await outsider.request.get(mirrorPolicy)).status()).toBe(403);
+      await page.getByRole('button', { name: 'Mirroring policy', exact: true }).click();
+      const mirrorChoice = page.getByLabel('Managed mirroring policy');
+      const saveMirrorPolicy = page.getByRole('button', { name: 'Save managed mirroring policy' });
+      await expect(mirrorChoice).toHaveValue('inherit');
+      await mirrorChoice.selectOption('paused');
+      await saveMirrorPolicy.click();
+      await expect(page.getByText('Effective team policy: paused.')).toBeVisible();
+      const mirrorPath = `/api/v1/repos/${repo.id}/mirrors`;
+      const mirrorListing = await context.request.get(mirrorPath);
+      expect(mirrorListing.status()).toBe(200);
+      expect(await mirrorListing.json()).toEqual(expect.objectContaining({ team_paused: true, available: false }));
+      expect((await context.request.post(mirrorPath, { headers, data: {} })).status()).toBe(403);
+      await mirrorChoice.selectOption('inherit');
+      await saveMirrorPolicy.click();
+      await expect(page.getByText('Effective team policy: open.')).toBeVisible();
+      expect(await (await context.request.get(mirrorPath)).json()).toEqual(expect.objectContaining({ team_paused: false }));
       await page.getByRole('button', { name: 'Issue board', exact: true }).click();
       const intake = page.getByLabel('New issue intake policy');
       await expect(intake).toHaveValue('inherit');

@@ -103,6 +103,37 @@ func TestBackgroundJobsReadOnlyRedactedAndAdminOnly(t *testing.T) {
 	}
 }
 
+func TestBackgroundScheduleReportsDecisionSeparatelyFromNextTime(t *testing.T) {
+	e := newTestEnv(t)
+	admin := e.register("administrator", "admin@example.test", "password-long-enough")
+	orm, err := store.OpenGORMFromDB(e.db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	schedules := []cijob.PipelineSchedule{
+		{RepositoryID: "evaluated", IntervalMinutes: 30, LastAt: 100, NextAt: 1900, LastResult: "branch_unavailable", LastRun: "private-run"},
+		{RepositoryID: "new", IntervalMinutes: 30, NextAt: 2000},
+	}
+	if err := orm.Create(&schedules).Error; err != nil {
+		t.Fatal(err)
+	}
+	got := e.request(http.MethodGet, "/api/v1/admin/background-jobs?queue=pipeline_schedules", admin, nil)
+	var result struct {
+		Jobs []struct {
+			ID           string `json:"id"`
+			Time         int64  `json:"time_unix"`
+			LastDecision *int64 `json:"last_decision_unix"`
+		} `json:"jobs"`
+	}
+	if got.Code != http.StatusOK || strings.Contains(got.Body.String(), "private-run") || json.Unmarshal(got.Body.Bytes(), &result) != nil {
+		t.Fatalf("unexpected snapshot: %d %s", got.Code, got.Body)
+	}
+	if len(result.Jobs) != 2 || result.Jobs[0].ID != "evaluated" || result.Jobs[0].Time != 1900 || result.Jobs[0].LastDecision == nil || *result.Jobs[0].LastDecision != 100 ||
+		result.Jobs[1].ID != "new" || result.Jobs[1].Time != 2000 || result.Jobs[1].LastDecision != nil {
+		t.Fatalf("did not distinguish the last decision from the next due time: %s", got.Body)
+	}
+}
+
 func TestBackgroundJobsPageByTimeAndID(t *testing.T) {
 	e := newTestEnv(t)
 	admin := e.register("administrator", "admin@example.test", "password-long-enough")

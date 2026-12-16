@@ -62,7 +62,7 @@
   </div>
   {#if error}
     <p role="status">SourceLab couldn’t check backup status. Refresh to try again.</p>
-  {:else if !status}
+  {:else if loading || !status}
     <p role="status">Checking backup status…</p>
   {:else}
     <dl>

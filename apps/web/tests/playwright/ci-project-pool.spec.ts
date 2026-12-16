@@ -76,6 +76,7 @@ for (const { width, theme, cache } of [{ width: 390, theme: 'dark', cache: false
     }] : [] } }));
     let scheduled = false;
     let requiresScheduledApproval = false;
+    let scheduleFailure = 0;
     const pendingSchedule = { branch_id: b.id, interval_minutes: 30, next_at: run.created_at + 1800, last_at: 0, parallel: true };
     await page.route(`${api}/ci-pipeline-schedule`, (route) => {
       const request = route.request();
@@ -84,6 +85,7 @@ for (const { width, theme, cache } of [{ width: 390, theme: 'dark', cache: false
         return route.fulfill({ contentType: 'application/json', body: JSON.stringify(scheduled ? { ...pendingSchedule, ...approvalResult } : null) });
       }
       expect(request.headers()['x-csrf-token']).toBe(csrf);
+      if (scheduleFailure) return route.fulfill({ status: scheduleFailure, json: { error: 'Schedule request rejected' } });
       if (request.method() === 'PUT') {
         expect(request.postDataJSON()).toEqual({ branch_id: b.id, interval_minutes: 30, parallel: true });
         scheduled = true;
@@ -140,8 +142,8 @@ for (const { width, theme, cache } of [{ width: 390, theme: 'dark', cache: false
       expect(params.get('revision')).toBe(b.revision);
       planReads++;
       if (planReads === 1) return route.fulfill({ status: 422, json: { error: 'The definition has a dependency cycle.' } });
-      return route.fulfill({ json: { branch_id: b.id, revision: b.revision, version: cache && planReads >= 3 ? 3 : 2, jobs: [
-        { name: 'compile', stage: 'build', needs: [], step_count: 1, ...(cache && planReads >= 3 ? { cache_enabled: true } : {}) },
+      return route.fulfill({ json: { branch_id: b.id, revision: b.revision, version: cache && planReads >= 2 ? 3 : 2, jobs: [
+        { name: 'compile', stage: 'build', needs: [], step_count: 1, ...(cache && planReads >= 2 ? { cache_enabled: true } : {}) },
         { name: 'checks', stage: 'test', needs: ['compile'], step_count: 2 },
       ] } });
     });
@@ -210,6 +212,26 @@ for (const { width, theme, cache } of [{ width: 390, theme: 'dark', cache: false
     await expect(schedule.getByText('Last attempt: This revision requires deployment approval. Queue it manually as a parallel pipeline.')).toBeVisible();
     await expect(schedule.getByRole('checkbox', { name: 'Run scheduled jobs in parallel' })).toBeChecked();
     await expect(schedule.getByText('Next run:', { exact: false })).toBeVisible();
+    const editSchedule = schedule.getByRole('button', { name: cache ? 'Save schedule' : 'Remove schedule' });
+    scheduleFailure = 503;
+    await editSchedule.click();
+    await expect(schedule.getByRole('alert')).toHaveText('Schedule request rejected');
+    await expect(schedule.getByText('Next run:', { exact: false })).toBeVisible();
+    await expect(editSchedule).toBeEnabled();
+
+    scheduleFailure = width === 390 ? 401 : 403;
+    await editSchedule.click();
+    await expect(schedule.getByRole('alert')).toHaveText('Schedule request rejected');
+    await expect(schedule.getByText('Next run:', { exact: false })).toHaveCount(0);
+    await expect(schedule.getByText('Last attempt:', { exact: false })).toHaveCount(0);
+    await expect(schedule.getByRole('button', { name: 'Save schedule' })).toHaveCount(0);
+    await expect(schedule.getByRole('button', { name: 'Remove schedule' })).toHaveCount(0);
+    expect(scheduled).toBe(true);
+    scheduleFailure = 0;
+    await schedule.getByRole('button', { name: 'Retry loading schedule' }).click();
+    await expect(schedule.getByRole('alert')).toHaveCount(0);
+    await expect(schedule.getByText('Next run:', { exact: false })).toBeVisible();
+
     await schedule.getByRole('button', { name: 'Remove schedule' }).click();
     await expect(schedule.getByRole('status')).toHaveText('Pipeline schedule removed. Existing runs are unchanged.');
     expect(scheduled).toBe(false);
@@ -229,6 +251,10 @@ for (const { width, theme, cache } of [{ width: 390, theme: 'dark', cache: false
     await preview.getByRole('button', { name: 'Retry validation' }).click();
     await expect(preview.getByRole('status')).toContainText('Nothing was queued or run.');
     await expect(preview.getByRole('list', { name: 'test jobs' })).toContainText('Needs compile');
+    if (cache) {
+      await expect(preview.getByText('Cache enabled')).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Run pipeline', exact: true })).toBeDisabled();
+    }
     expect(runState).toBe('');
     await page.getByRole('combobox', { name: 'Branch', exact: true }).selectOption(a.id);
     await expect(page.getByText(a.revision, { exact: true })).toBeVisible();
@@ -238,6 +264,7 @@ for (const { width, theme, cache } of [{ width: 390, theme: 'dark', cache: false
     const parallelChoice = page.getByRole('checkbox', { name: 'Run jobs in parallel' });
     await expect(parallelChoice).not.toBeChecked();
     const button = page.getByRole('button', { name: 'Run pipeline', exact: true });
+    await expect(button).toBeEnabled();
     await button.click();
     await expect(page.getByRole('alert')).toContainText('could not verify this revision');
     await button.click();

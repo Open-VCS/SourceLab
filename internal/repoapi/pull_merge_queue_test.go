@@ -25,6 +25,8 @@ func TestQueuedMergeFencesCancellationAndLatePolicyChanges(t *testing.T) {
 		{"late teamNamespace approval floor", "UPDATE teams SET minimum_web_merge_approvals=1 WHERE id=?", false},
 		{"late Team required CI", "INSERT INTO team_required_revision_checks (team_id,status_context) VALUES (?,'ci/exact')", false},
 		{"late instance required CI", "", false},
+		{"late Team fresh approval rule", "UPDATE teams SET require_refreshed_source_approval=TRUE WHERE id=?", false},
+		{"late instance fresh approval rule", "", false},
 		{"late unresolved discussion", "", false},
 		{"late Code Owner policy without evidence", "UPDATE repositories SET require_code_owner_approval=TRUE WHERE id=?", false},
 		{"late Team Code Owner policy without evidence", "UPDATE teams SET require_code_owner_approval=TRUE WHERE id=?", false},
@@ -57,6 +59,7 @@ func TestQueuedMergeFencesCancellationAndLatePolicyChanges(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Setenv("SOURCELAB_REQUIRED_WEB_MERGE_CHECKS", "")
+			t.Setenv("SOURCELAB_REQUIRE_REFRESHED_SOURCE_APPROVAL", "")
 			config, err := instanceconfig.Open(filepath.Join(t.TempDir(), "sourcelab.toml"), instanceconfig.Options{})
 			if err != nil {
 				t.Fatal(err)
@@ -67,8 +70,29 @@ func TestQueuedMergeFencesCancellationAndLatePolicyChanges(t *testing.T) {
 			if err = orm.Create(&job).Error; err != nil {
 				t.Fatal(err)
 			}
+			if strings.HasSuffix(tc.name, "fresh approval rule") {
+				setup := []struct {
+					query string
+					args  []any
+				}{
+					{"UPDATE repositories SET minimum_pull_approvals=1, invalidate_approvals_on_source_refresh=FALSE WHERE id=?", []any{repo}},
+					{"UPDATE pull_requests SET source_refreshed=TRUE WHERE id=?", []any{id}},
+					{"INSERT INTO repository_collaborators (id,repository_id,user_id,role,created_at) VALUES (?,?,?,'read',?)", []any{uuid.NewString(), repo, seed.OutsiderID, nowTimestamp()}},
+					{"INSERT INTO pull_request_discussion (id,pull_request_id,author_id,body,kind,verdict,occurred_at,head_revision) VALUES (?,?,?,'Previous source','review','approve',?,?)", []any{uuid.NewString(), id, seed.OutsiderID, nowTimestamp(), strings.Repeat("f", 64)}},
+				}
+				for _, stmt := range setup {
+					if _, err := db.Exec(stmt.query, stmt.args...); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
 			if !s.checkQueuedPolicies(t.Context(), job) {
 				t.Fatal("positive initial policy failed")
+			}
+			if tc.name == "late instance fresh approval rule" {
+				if _, err := config.Update(config.Snapshot().Revision, map[string]json.RawMessage{instanceconfig.RequireRefreshedSourceApprovalKey: json.RawMessage("true")}); err != nil {
+					t.Fatal(err)
+				}
 			}
 			if tc.name == "late instance required CI" {
 				if _, err := config.Update(config.Snapshot().Revision, map[string]json.RawMessage{instanceconfig.RequiredWebMergeChecksKey: json.RawMessage(`["ci/exact"]`)}); err != nil {
@@ -91,7 +115,7 @@ VALUES (?,?,?,'Unresolved discussion',?,?,'README.md','head',1,1,?)`, uuid.NewSt
 			}
 			if tc.change != "" {
 				key := repo
-				if tc.name == "late teamNamespace approval floor" || tc.name == "late Team required CI" || tc.name == "late Team Code Owner policy without evidence" {
+				if tc.name == "late teamNamespace approval floor" || tc.name == "late Team required CI" || tc.name == "late Team Code Owner policy without evidence" || tc.name == "late Team fresh approval rule" {
 					key = seed.TeamNamespaceID
 				}
 				if tc.name == "actor suspended" {

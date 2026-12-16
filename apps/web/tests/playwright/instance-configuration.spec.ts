@@ -32,6 +32,15 @@ const base = {
 const exampleSettings: ConfigurationSetting[] = [
   {
     ...base,
+    key: 'instance.themes',
+    section: 'instance',
+    label: 'Theme catalog',
+    type: 'string',
+    description: 'Theme choices and visual tokens. Manage these in Appearance → Themes.',
+    value: JSON.stringify({ default: 'sourcelab', enabled: ['sourcelab'], enforced: false, custom: [] }),
+  },
+  {
+    ...base,
     key: 'ci.runner_claims_enabled',
     section: 'ci',
     label: 'Allow runners to claim new CI work',
@@ -866,5 +875,30 @@ for (const readOnly of [true, false]) {
       : 'Only instance administrators can create repositories on this instance.' })).toBeVisible();
     await expect(page.getByLabel('Project *')).toHaveCount(0);
     expect(destinationRequests).toBe(0);
+  });
+}
+
+for (const width of [360, 1280]) {
+  test(`settings search finds the dedicated theme editor at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await mockSignedInInstance(page);
+    await page.goto('/admin/settings');
+    const search = page.getByRole('searchbox', { name: 'Find a setting' });
+    const result = page.getByRole('region', { name: 'Theme catalog' });
+    await expect(result).toHaveCount(0);
+
+    await search.fill('instance.themes');
+    await expect(result.getByRole('link', { name: 'Manage themes' })).toHaveAttribute('href', '/admin/appearance/themes');
+    await expect(page.getByRole('textbox', { name: 'Theme catalog' })).toHaveCount(0);
+    await expect(page.getByText('No settings found.', { exact: false })).toHaveCount(0);
+
+    await search.fill('nothing matches this setting');
+    await expect(result).toHaveCount(0);
+    await expect(page.getByText('No settings found.', { exact: false })).toBeVisible();
+
+    await search.fill('theme catalog');
+    await result.getByRole('link', { name: 'Manage themes' }).click();
+    await expect(page).toHaveURL(/\/admin\/appearance\/themes$/);
+    await expect(page.getByRole('heading', { name: 'Theme library' })).toBeVisible();
   });
 }

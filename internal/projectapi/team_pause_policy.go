@@ -1,0 +1,110 @@
+package projectapi
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+	"log"
+	"net/http"
+
+	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
+	"github.com/Open-VCS/SourceLab/internal/teamcreation"
+	"gorm.io/gorm"
+)
+
+type teamPauseAPI struct {
+	server *server
+	db     *gorm.DB
+}
+
+type teamPauseSetting struct {
+	path, column, viewSuffix, label, auditAction string
+	instancePaused                               func() bool
+}
+
+func (a teamPauseAPI) register(mux *http.ServeMux) {
+	settings := []teamPauseSetting{
+		{"issue-intake", "pause_new_issues", "intake", "issue intake", "change_issue_intake",
+			func() bool { return a.server.configuration.NewIssueRestriction() != "" }},
+		{"mirroring-policy", "pause_managed_mirrors", "mirroring", "mirroring", "change_mirroring_policy",
+			func() bool { return instanceconfig.ManagedMirrorsPaused(a.server.configuration) }},
+	}
+	for _, setting := range settings {
+		path := "/api/v1/teams/{team_id}/" + setting.path
+		handle := func(w http.ResponseWriter, r *http.Request) { a.handle(w, r, setting) }
+		mux.HandleFunc("GET "+path, handle)
+		mux.HandleFunc("PUT "+path, handle)
+	}
+}
+
+func (a teamPauseAPI) handle(w http.ResponseWriter, r *http.Request, setting teamPauseSetting) {
+	actor, ok := a.server.caller(w, r)
+	if !ok {
+		return
+	}
+	team := r.PathValue("team_id")
+	if !validUUID(team) {
+		writeError(w, errNotFound("team"))
+		return
+	}
+	var input struct {
+		Default string `json:"policy"`
+	}
+	if r.Method == http.MethodPut {
+		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 256))
+		dec.DisallowUnknownFields()
+		if dec.Decode(&input) != nil || !errors.Is(dec.Decode(new(any)), io.EOF) || (input.Default != "inherit" && input.Default != "paused") {
+			writeError(w, errInvalidOperation("choose inherit or paused"))
+			return
+		}
+	}
+	configured, instance, effective := "inherit", "open", "open"
+	if setting.instancePaused() {
+		instance, effective = "paused", "paused"
+	}
+	changed := false
+	err := a.db.WithContext(r.Context()).Transaction(func(tx *gorm.DB) error {
+		if r.Method == http.MethodPut {
+			if err := teamcreation.LockTeamNamespace(tx, team); err != nil {
+				return err
+			}
+		}
+		var stored struct{ Paused bool }
+		q := tx.Table("teams t").Select("t."+setting.column+" AS paused").
+			Joins("JOIN memberships m ON m.team_id=t.id AND m.user_id=? AND m.role='owner'", actor).
+			Joins("JOIN users u ON u.id=m.user_id AND u.suspended=FALSE").Where("t.id=?", team)
+		if err := q.Take(&stored).Error; err != nil {
+			return err
+		}
+		current := stored.Paused
+		if input.Default != "" {
+			wanted := input.Default == "paused"
+			changed = current != wanted
+			if changed {
+				if err := tx.Table("teams").Where("id=?", team).UpdateColumn(setting.column, wanted).Error; err != nil {
+					return err
+				}
+			}
+			current = wanted
+		}
+		if current {
+			configured, effective = "paused", "paused"
+		}
+		return nil
+	})
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			writeError(w, errPermissionDenied("only active team owners can manage "+setting.label+" policy"))
+		} else {
+			writeInternal(w, err)
+		}
+		return
+	}
+	if changed {
+		log.Printf("sourcelab: team_audit action=%s teamNamespace=%s actor=%s", setting.auditAction, team, actor)
+	}
+	w.Header().Set("Cache-Control", "private, no-store")
+	writeJSON(w, http.StatusOK, map[string]string{
+		"policy": configured, "instance_" + setting.viewSuffix: instance, "effective_" + setting.viewSuffix: effective,
+	})
+}

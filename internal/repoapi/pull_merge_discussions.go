@@ -18,5 +18,5 @@ func (s *Server) instanceRequiresResolvedDiscussions() bool {
 }
 
 func (s *Server) instanceMergePolicyArgs() []any {
-	return append([]any{s.instanceApprovalFloor(), s.instanceRequiresResolvedDiscussions()}, s.instanceRevisionCheckArgs()...)
+	return append(append(s.instanceReviewPolicyArgs(), s.instanceRequiresResolvedDiscussions()), s.instanceRevisionCheckArgs()...)
 }

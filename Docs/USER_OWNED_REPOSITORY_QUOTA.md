@@ -36,3 +36,27 @@ repositories** policy. Native create authorization does not have a SourceLab
 project or governance context, and does not itself publish a SourceLab
 repository row. A subsequent SourceLab-managed publication must still pass
 its own admission checks.
+
+## Shared Team repository quota
+
+Instance administrators can set **Managed repositories per Team** in
+**Administration → Repository policies**. The TOML key is
+`repositories.team_limit`; deployments can override it with
+`SOURCELAB_TEAM_REPOSITORY_LIMIT`. An active Team owner can set or reset a
+local cap under **Repository creation → Managed repository quota**. The lower
+nonzero limit wins. A local value of zero inherits the instance limit. Both
+limits default to zero so existing installations are unaffected.
+
+SourceLab counts managed repositories across that Team's projects, including
+archived repositories and live creation reservations. Retained reservations
+for governed native creation also count until recovered or resolved. Personal
+namespaces, reserved Team profile repositories and Wiki companions do not
+count. A repository can count against both this limit and the owner's limit.
+Changing the owner does not move it to another Team or release a Team slot.
+
+A lower limit never removes repositories. New creation and final publication
+recheck the limit under the Team's lock, so a change can stop a pending creation
+from publishing. An already-started native operation is not reversed; its
+creation receipt allows recovery without silently creating a replacement. This
+limit governs SourceLab-managed creation, not bytes stored or repositories
+created directly through native Lore.

@@ -479,6 +479,12 @@ default_issues_enabled = true
 # Environment: SOURCELAB_ALLOW_NEW_ISSUES.
 allow_new_issues = true
 
+# Limit new managed repositories across each shared Team. Team owners can set a stricter limit. Archived repositories and active reservations count; personal repositories, Team profiles and Wiki companions do not. Existing repositories are not removed.
+# Default: 0. Restart required: no (live).
+# Supported: 0–100000 repositories per Team; 0 sets no instance limit.
+# Environment: SOURCELAB_TEAM_REPOSITORY_LIMIT.
+team_limit = 0
+
 # Limit how many SourceLab-managed repositories each account can own. Repositories in ordinary Team projects count; team-governed repositories and reserved Team profile repositories do not. Archived repositories and in-progress reservations count. This does not limit storage or repositories created directly on Lore.
 # Default: 0. Restart required: no (live).
 # Supported: 0–100000 repositories per user; 0 is unlimited.
@@ -513,6 +519,11 @@ required_web_merge_checks = []
 # Default: false. Restart required: no (live).
 # Environment: SOURCELAB_REQUIRE_MERGE_HEAD_REVISION.
 require_merge_head_revision = false
+
+# After a pull request source revision is refreshed, require approvals to match the reviewed revision. Teams and repositories cannot waive this requirement. Does not require approvals when the configured minimum is zero, or affect direct native Lore pushes.
+# Default: false. Restart required: no (live).
+# Environment: SOURCELAB_REQUIRE_REFRESHED_SOURCE_APPROVAL.
+require_refreshed_source_approval = false
 
 # Block SourceLab merges until every published inline review discussion is resolved. Teams and repositories cannot opt out. Native Lore operations are unchanged.
 # Default: false. Restart required: no (live).
@@ -604,6 +615,12 @@ mirror_commit_replay = false
 # Default: true. Restart required: no (live).
 # Environment: SOURCELAB_CI_RUNNER_CLAIMS_ENABLED.
 runner_claims_enabled = true
+
+[webhooks]
+# Pause sending repository, Team and system webhooks without deleting destinations or saved attempts. Events can still be queued within existing limits. Requests already started may finish.
+# Default: true. Restart required: no (live).
+# Environment: SOURCELAB_WEBHOOK_DELIVERY_ENABLED.
+delivery_enabled = true
 
 [mirroring]
 # Allow SourceLab to schedule and run managed Git and Lore mirrors in either direction. Turning this off pauses schedules without deleting mappings, credentials or pending work. Native pushes and external mirror services are unaffected.

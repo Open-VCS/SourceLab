@@ -1,7 +1,7 @@
 // Presentation only: the server schema remains the source of truth for settings.
 // New sections are still accessible in General until explicitly categorised here.
 export const instanceSettingGroups = [
-  { id: 'general', label: 'Server settings', sections: ['instance', 'teams', 'features', 'markdown_embeds'] },
+  { id: 'general', label: 'Server settings', sections: ['instance', 'teams', 'features', 'markdown_embeds', 'webhooks'] },
   { id: 'access', label: 'Account and access', sections: ['authentication', 'security'] },
   { id: 'repositories', label: 'Repository policies', sections: ['repositories', 'mirroring'] },
   { id: 'ci', label: 'CI/CD policies', sections: ['ci'] },
@@ -36,6 +36,7 @@ const descriptions: Readonly<Record<string, string>> = {
   registry: 'Review SourceLab’s connection to a separately hosted container registry. Its storage is configured in the registry, not here.',
   lore: 'Configure the official Lore server and client connection.',
   server: 'Configure the web listener, public URL, and frontend.',
+  webhooks: 'Pause or resume SourceLab-managed outbound webhook delivery.',
   smtp: 'Configure and test the outgoing mail relay.',
   metrics: 'Configure operational metrics.',
   logging: 'Configure instance logging.',

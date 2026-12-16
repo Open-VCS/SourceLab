@@ -76,11 +76,16 @@ type Session struct {
 // ErrInstancePaused indicates that mirroring is paused by instance policy.
 var ErrInstancePaused = errors.New("managed repository mirroring is paused by an instance administrator")
 
+// ErrTeamPaused is independent of the instance policy and does not mutate jobs.
+var ErrTeamPaused = errors.New("managed repository mirroring is paused by the owning Team")
+
 type Runner struct {
 	DB   *gorm.DB
 	Wake <-chan struct{}
 	// Paused prevents due jobs being claimed without rewriting their schedules.
 	Paused func() bool
+	// RespectTeamPause enables scheduling against the application Team schema.
+	RespectTeamPause bool
 	// Open must resolve a configured peer and recheck current repo/branch
 	// permissions. The returned cleanup removes job-private workspaces.
 	Open func(context.Context, Job) (session Session, cleanup func(), err error)
@@ -115,7 +120,11 @@ func (r Runner) ProcessDue(ctx context.Context) (bool, error) {
 		return false, nil
 	}
 	started := r.now()
-	job, err := claim(ctx, r.DB, started)
+	var scopes []func(*gorm.DB) *gorm.DB
+	if r.RespectTeamPause {
+		scopes = append(scopes, withoutTeamPausedMirrors)
+	}
+	job, err := claim(ctx, r.DB, started, scopes...)
 	if err != nil || job == nil {
 		return false, err
 	}
@@ -256,7 +265,7 @@ func (r Runner) ProcessDue(ctx context.Context) (bool, error) {
 	// reachable. If the process crashed, lease expiry makes the job recoverable.
 	save, cancelSave := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancelSave()
-	if errors.Is(runErr, ErrInstancePaused) {
+	if errors.Is(runErr, ErrInstancePaused) || errors.Is(runErr, ErrTeamPaused) {
 		return true, releasePausedLease(save, r.DB, *job)
 	}
 	err = finish(save, r.DB, *job, state, r.now(), runErr != nil)

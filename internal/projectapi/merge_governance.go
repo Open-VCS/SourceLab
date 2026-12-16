@@ -24,24 +24,27 @@ type mergeGovernanceAPI struct {
 }
 
 type mergeGovernanceView struct {
-	RequireCodeOwnerApproval              bool     `json:"require_code_owner_approval"`
-	InstanceRequiresCodeOwnerApproval     bool     `json:"instance_requires_code_owner_approval"`
-	EffectiveRequiresCodeOwnerApproval    bool     `json:"effective_requires_code_owner_approval"`
-	PullMaxCommits                        int64    `json:"pull_max_commits"`
-	InstancePullMaxCommits                int64    `json:"instance_pull_max_commits" gorm:"-"`
-	EffectivePullMaxCommits               int64    `json:"effective_pull_max_commits" gorm:"-"`
-	RequireResolvedMergeThreads           bool     `json:"require_resolved_merge_threads"`
-	InstanceRequiresResolvedMergeThreads  bool     `json:"instance_requires_resolved_merge_threads"`
-	EffectiveRequiresResolvedMergeThreads bool     `json:"effective_requires_resolved_merge_threads"`
-	RequiredCheckContexts                 []string `json:"required_check_contexts" gorm:"-"`
-	InstanceRequiredCheckContexts         []string `json:"instance_required_check_contexts" gorm:"-"`
-	EffectiveRequiredCheckContexts        []string `json:"effective_required_check_contexts" gorm:"-"`
-	RequireMergeHeadRevision              bool     `json:"require_merge_head_revision"`
-	InstanceRequiresMergeHeadRevision     bool     `json:"instance_requires_merge_head_revision"`
-	EffectiveRequiresMergeHeadRevision    bool     `json:"effective_requires_merge_head_revision"`
-	Minimum                               int      `json:"minimum_approvals"`
-	Instance                              int      `json:"instance_minimum_approvals"`
-	Effective                             int      `json:"effective_minimum_approvals"`
+	RequireRefreshedSourceApproval           bool     `json:"require_refreshed_source_approval"`
+	InstanceRequiresRefreshedSourceApproval  bool     `json:"instance_requires_refreshed_source_approval" gorm:"-"`
+	EffectiveRequiresRefreshedSourceApproval bool     `json:"effective_requires_refreshed_source_approval" gorm:"-"`
+	RequireCodeOwnerApproval                 bool     `json:"require_code_owner_approval"`
+	InstanceRequiresCodeOwnerApproval        bool     `json:"instance_requires_code_owner_approval"`
+	EffectiveRequiresCodeOwnerApproval       bool     `json:"effective_requires_code_owner_approval"`
+	PullMaxCommits                           int64    `json:"pull_max_commits"`
+	InstancePullMaxCommits                   int64    `json:"instance_pull_max_commits" gorm:"-"`
+	EffectivePullMaxCommits                  int64    `json:"effective_pull_max_commits" gorm:"-"`
+	RequireResolvedMergeThreads              bool     `json:"require_resolved_merge_threads"`
+	InstanceRequiresResolvedMergeThreads     bool     `json:"instance_requires_resolved_merge_threads"`
+	EffectiveRequiresResolvedMergeThreads    bool     `json:"effective_requires_resolved_merge_threads"`
+	RequiredCheckContexts                    []string `json:"required_check_contexts" gorm:"-"`
+	InstanceRequiredCheckContexts            []string `json:"instance_required_check_contexts" gorm:"-"`
+	EffectiveRequiredCheckContexts           []string `json:"effective_required_check_contexts" gorm:"-"`
+	RequireMergeHeadRevision                 bool     `json:"require_merge_head_revision"`
+	InstanceRequiresMergeHeadRevision        bool     `json:"instance_requires_merge_head_revision"`
+	EffectiveRequiresMergeHeadRevision       bool     `json:"effective_requires_merge_head_revision"`
+	Minimum                                  int      `json:"minimum_approvals"`
+	Instance                                 int      `json:"instance_minimum_approvals"`
+	Effective                                int      `json:"effective_minimum_approvals"`
 }
 
 func (a mergeGovernanceAPI) register(mux *http.ServeMux) {
@@ -62,16 +65,17 @@ func (a mergeGovernanceAPI) handle(w http.ResponseWriter, r *http.Request) {
 	db := a.db.WithContext(r.Context())
 	if r.Method == http.MethodPut {
 		var body struct {
-			PullMaxCommits              *int64    `json:"pull_max_commits"`
-			RequireResolvedMergeThreads *bool     `json:"require_resolved_merge_threads"`
-			RequireCodeOwnerApproval    *bool     `json:"require_code_owner_approval"`
-			RequiredCheckContexts       *[]string `json:"required_check_contexts"`
-			RequireMergeHeadRevision    *bool     `json:"require_merge_head_revision"`
-			Minimum                     *int      `json:"minimum_approvals"`
+			RequireRefreshedSourceApproval *bool     `json:"require_refreshed_source_approval"`
+			PullMaxCommits                 *int64    `json:"pull_max_commits"`
+			RequireResolvedMergeThreads    *bool     `json:"require_resolved_merge_threads"`
+			RequireCodeOwnerApproval       *bool     `json:"require_code_owner_approval"`
+			RequiredCheckContexts          *[]string `json:"required_check_contexts"`
+			RequireMergeHeadRevision       *bool     `json:"require_merge_head_revision"`
+			Minimum                        *int      `json:"minimum_approvals"`
 		}
 		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
 		dec.DisallowUnknownFields()
-		if dec.Decode(&body) != nil || !errors.Is(dec.Decode(new(any)), io.EOF) || (body.Minimum == nil && body.RequireMergeHeadRevision == nil && body.RequiredCheckContexts == nil && body.RequireResolvedMergeThreads == nil && body.RequireCodeOwnerApproval == nil && body.PullMaxCommits == nil) ||
+		if dec.Decode(&body) != nil || !errors.Is(dec.Decode(new(any)), io.EOF) || (body.Minimum == nil && body.RequireMergeHeadRevision == nil && body.RequiredCheckContexts == nil && body.RequireResolvedMergeThreads == nil && body.RequireCodeOwnerApproval == nil && body.RequireRefreshedSourceApproval == nil && body.PullMaxCommits == nil) ||
 			(body.Minimum != nil && (*body.Minimum < 0 || *body.Minimum > instanceconfig.MaxWebMergeApprovals)) {
 			writeError(w, errInvalidOperation("supply a merge policy change; minimum approvals must be an integer between 0 and 20"))
 			return
@@ -97,6 +101,9 @@ func (a mergeGovernanceAPI) handle(w http.ResponseWriter, r *http.Request) {
 				return err
 			}
 			updates := map[string]any{}
+			if body.RequireRefreshedSourceApproval != nil && current.RequireRefreshedSourceApproval != *body.RequireRefreshedSourceApproval {
+				updates["require_refreshed_source_approval"] = *body.RequireRefreshedSourceApproval
+			}
 			if body.PullMaxCommits != nil && current.PullMaxCommits != *body.PullMaxCommits {
 				updates["pull_max_commits"] = *body.PullMaxCommits
 			}
@@ -142,6 +149,8 @@ func (a mergeGovernanceAPI) handle(w http.ResponseWriter, r *http.Request) {
 	}
 	view.InstanceRequiredCheckContexts = revisionstatus.UnionRequiredContexts(instanceconfig.RequiredWebMergeChecks(a.config))
 	view.EffectiveRequiredCheckContexts = revisionstatus.UnionRequiredContexts(view.InstanceRequiredCheckContexts, view.RequiredCheckContexts)
+	view.InstanceRequiresRefreshedSourceApproval = instanceconfig.RequireRefreshedSourceApproval(a.config)
+	view.EffectiveRequiresRefreshedSourceApproval = view.InstanceRequiresRefreshedSourceApproval || view.RequireRefreshedSourceApproval
 	view.InstanceRequiresCodeOwnerApproval = instanceconfig.RequireCodeOwnerApproval(a.config)
 	view.EffectiveRequiresCodeOwnerApproval = view.InstanceRequiresCodeOwnerApproval || view.RequireCodeOwnerApproval
 	view.InstancePullMaxCommits = a.config.PullMaxCommits()
@@ -158,7 +167,7 @@ func (a mergeGovernanceAPI) handle(w http.ResponseWriter, r *http.Request) {
 
 func readTeamMergeGovernance(db *gorm.DB, org, actor string) (mergeGovernanceView, error) {
 	var fields mergeGovernanceView
-	found := db.Table("teams o").Select("o.minimum_web_merge_approvals AS minimum, o.require_merge_head_revision, o.require_resolved_merge_threads, o.require_code_owner_approval, o.pull_max_commits").
+	found := db.Table("teams o").Select("o.minimum_web_merge_approvals AS minimum, o.require_merge_head_revision, o.require_resolved_merge_threads, o.require_code_owner_approval, o.require_refreshed_source_approval, o.pull_max_commits").
 		Joins("JOIN memberships m ON m.team_id=o.id AND m.user_id=? AND m.role='owner'", actor).
 		Joins("JOIN users u ON u.id=m.user_id AND u.suspended=FALSE").
 		Where("o.id=?", org).Take(&fields)

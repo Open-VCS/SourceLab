@@ -21,6 +21,8 @@ test('production surface saves backup scope, mode, time, retention and destinati
     sensitive: false, restart_required: false, restart_pending: false, ...item,
   }));
   let saved = false;
+  let completeStatusCheck = () => {};
+  const statusCheck = new Promise<void>((resolve) => { completeStatusCheck = resolve; });
   await page.route('**/api/v1/auth/me', (route) => route.fulfill({ json: { user } }));
   await page.route('**/api/v1/instance', (route) => route.fulfill({
     json: { name: 'SourceLab', allow_public_registration: false, default_repository_visibility: 'private' },
@@ -41,10 +43,13 @@ test('production surface saves backup scope, mode, time, retention and destinati
     }
     return route.fulfill({ json: { revision: 'initial', settings: entries } });
   });
-  await page.route('**/api/v1/admin/backups', (route) => route.fulfill({ json: {
-    enabled: saved, scope: saved ? 'full' : 'database', mode: saved ? 'incremental' : 'full',
-    runner: saved ? 'offline_host' : 'online', result: 'never', next_run_at: saved ? '2027-01-04T04:30:00Z' : null,
-  } }));
+  await page.route('**/api/v1/admin/backups', async (route) => {
+    if (saved) await statusCheck;
+    return route.fulfill({ json: {
+      enabled: saved, scope: saved ? 'full' : 'database', mode: saved ? 'incremental' : 'full',
+      runner: saved ? 'offline_host' : 'online', result: 'never', next_run_at: saved ? '2027-01-04T04:30:00Z' : null,
+    } });
+  });
   await page.goto('/admin/settings?section=backups');
   const status = page.getByRole('region', { name: 'Backup status' });
   await expect(status.getByText('Disabled', { exact: true })).toBeVisible();
@@ -65,6 +70,14 @@ test('production surface saves backup scope, mode, time, retention and destinati
   await page.getByLabel('Backup destination').fill('daily');
   await page.getByRole('button', { name: 'Save changes' }).click();
   await expect(page.getByLabel('Full archives to keep')).toHaveValue('7');
+  try {
+    await expect(status).toHaveAttribute('aria-busy', 'true');
+    await expect(status.getByText('Checking backup status…')).toBeVisible();
+    await expect(status.getByText('Disabled', { exact: true })).toHaveCount(0);
+    await expect(status.getByText('Full archive (compressed tar)', { exact: true })).toHaveCount(0);
+  } finally {
+    completeStatusCheck();
+  }
   await expect(status.getByText('Host scheduler (SourceLab stopped)')).toBeVisible();
   await expect(status.getByText('Incremental (restic)', { exact: true })).toBeVisible();
   await expect(status.getByText('A host scheduler must be configured.', { exact: false })).toBeVisible();

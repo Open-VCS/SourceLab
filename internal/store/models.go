@@ -73,7 +73,9 @@ type sessionModel struct {
 func (sessionModel) TableName() string { return "sessions" }
 
 type teamNamespaceModel struct {
+	RequireRefreshedSourceApproval bool   `gorm:"not null;default:false"`
 	PullMaxCommits                 int64  `gorm:"not null;default:0"`
+	PauseManagedMirrors            bool   `gorm:"not null;default:false"`
 	PauseNewIssues                 bool   `gorm:"not null;default:false"`
 	RequireMergeHeadRevision       bool   `gorm:"not null;default:false"`
 	RequireResolvedMergeThreads    bool   `gorm:"not null;default:false"`
@@ -84,6 +86,7 @@ type teamNamespaceModel struct {
 	Slug                           string `gorm:"column:slug;type:varchar(255);not null;uniqueIndex:idx_teams_slug"`
 	Name                           string `gorm:"column:name;type:varchar(255);not null"`
 	CreatedAt                      string `gorm:"column:created_at;type:varchar(64);not null"`
+	RepositoryLimit                int64  `gorm:"not null;default:0"`
 	DefaultRepositoryIssuesEnabled *bool
 	DefaultRepositoryVisibility    *string `gorm:"type:varchar(16)"`
 	RequirePrivateRepositories     bool    `gorm:"not null;default:false"`

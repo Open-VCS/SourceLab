@@ -14,6 +14,11 @@ import (
 )
 
 func TestInstancePauseBlocksMirrorMutationAndDispatchButKeepsRecovery(t *testing.T) {
+	t.Run("instance", func(t *testing.T) { testMirrorPolicyPause(t, false) })
+	t.Run("owning Team", func(t *testing.T) { testMirrorPolicyPause(t, true) })
+}
+
+func testMirrorPolicyPause(t *testing.T, team bool) {
 	db := newPullSettingsDB(t)
 	seed := seedBase(t, db)
 	repo, _ := insertActiveRepository(t, db, seed, "private")
@@ -21,8 +26,18 @@ func TestInstancePauseBlocksMirrorMutationAndDispatchButKeepsRecovery(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
+	pausedField, reason := "instance_paused", "paused by an instance administrator"
+	if team {
+		pausedField, reason = "team_paused", "paused by the owning Team"
+	}
 	enabled := func(value string) {
 		t.Helper()
+		if team {
+			if _, err := db.Exec("UPDATE teams SET pause_managed_mirrors = ? WHERE id = ?", value == "false", seed.TeamNamespaceID); err != nil {
+				t.Fatal(err)
+			}
+			return
+		}
 		if _, err := cfg.Update(cfg.Snapshot().Revision, map[string]json.RawMessage{instanceconfig.ManagedMirrorsEnabledKey: json.RawMessage(value)}); err != nil {
 			t.Fatal(err)
 		}
@@ -65,14 +80,17 @@ func TestInstancePauseBlocksMirrorMutationAndDispatchButKeepsRecovery(t *testing
 	}
 	mapping := base + "/" + job.ID
 	enabled("false")
-	payload := expect("GET", base, nil, 200, `"instance_paused":true`)
+	payload := expect("GET", base, nil, 200, `"`+pausedField+`":true`)
 	if !strings.Contains(payload, job.ID) || !strings.Contains(payload, peer.ID) {
 		t.Fatal("paused listing hid stored recovery controls")
 	}
 	for _, route := range []string{base, base + "/peers", mapping + "/run"} {
-		expect("POST", route, map[string]any{}, 403, "paused by an instance administrator")
+		expect("POST", route, map[string]any{}, 403, reason)
 	}
-	expect("PATCH", mapping, map[string]any{"enabled": true}, 403, "paused by an instance administrator")
+	expect("PATCH", mapping, map[string]any{"enabled": true}, 403, reason)
+	if _, _, err := worker.Open(t.Context(), job); err == nil || !strings.Contains(err.Error(), reason) {
+		t.Fatalf("worker opened a paused repository: %v", err)
+	}
 	if processed, err := worker.ProcessDue(t.Context()); processed || err != nil {
 		t.Fatalf("paused worker dispatched: %v %v", processed, err)
 	}
@@ -84,6 +102,6 @@ func TestInstancePauseBlocksMirrorMutationAndDispatchButKeepsRecovery(t *testing
 	expect("DELETE", mapping, nil, 204, "")
 	expect("DELETE", base+"/peers/"+peer.ID, nil, 204, "")
 	enabled("true")
-	expect("GET", base, nil, 200, `"instance_paused":false`)
+	expect("GET", base, nil, 200, `"`+pausedField+`":false`)
 	expect("POST", base+"/peers", peerData, 201, "")
 }

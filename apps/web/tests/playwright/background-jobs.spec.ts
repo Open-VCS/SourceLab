@@ -12,6 +12,7 @@ for (const width of [1440, 390]) {
     let schedulingPaused = false;
     let dispatchPaused = true;
     let readOnly = false;
+    let webhookPaused = false;
     let responseStatus = 200;
     await page.route('**/api/v1/admin/background-jobs?*', (route) => {
       const params = new URL(route.request().url()).searchParams;
@@ -24,10 +25,11 @@ for (const width of [1440, 390]) {
       const isSchedule = params.get('queue') === 'pipeline_schedules';
       const id = pageTwo ? 'older-ci-job' : 'first-page-job';
       return route.fulfill({ json: {
-        jobs: [{ id, repository_id: isSchedule ? id : '', repository: isSchedule ? 'schedule-fixture' : '', runner_id: '', state: params.get('state') ?? (isSchedule ? 'not_run' : 'queued'), time_unix: 1700000000 }],
+        jobs: [{ id, repository_id: isSchedule ? id : '', repository: isSchedule ? 'schedule-fixture' : '', runner_id: '', state: params.get('state') ?? (isSchedule ? 'not_run' : 'queued'), time_unix: 1700000000, ...(isSchedule && params.has('state') ? { last_decision_unix: 1699998200 } : {}) }],
         ...(readOnly ? { instance_read_only: true } : {}),
         sampled_at: '2026-12-12T03:00:00Z', has_more: hasNext, next_after: hasNext ? 'second-ci-page' : null,
         ...((params.get('queue') === 'mirrors' && schedulingPaused ||
+           params.get('queue') === 'webhooks' && webhookPaused ||
            (params.get('queue') === 'ci' || params.get('queue') === 'revision_checks' || isSchedule) && dispatchPaused) ? { scheduling_paused: true } : {}),
       } });
     });
@@ -110,6 +112,15 @@ for (const width of [1440, 390]) {
     await expect(page.getByRole('list', { name: 'Webhook deliveries' })).toBeVisible();
     await expect(dispatchNotice).toHaveCount(0);
     readOnly = false;
+    webhookPaused = true;
+    await refreshJobs.click();
+    const webhookNotice = page.getByText('Outbound webhook delivery is paused by instance policy.', { exact: false });
+    await expect(webhookNotice).toBeVisible();
+    await expect(page.getByRole('list', { name: 'Webhook deliveries' })).toBeVisible();
+    await expect(dispatchNotice).toHaveCount(0);
+    webhookPaused = false;
+    await refreshJobs.click();
+    await expect(webhookNotice).toHaveCount(0);
     await page.getByLabel('Queue', { exact: true }).selectOption('mirrors');
     await expect(readOnlyNotice).toHaveCount(0);
 
@@ -126,6 +137,8 @@ for (const width of [1440, 390]) {
     await expect(schedules.getByText('schedule-fixture')).toBeVisible();
     await expect(schedules.getByText('No attempt yet')).toBeVisible();
     await expect(schedules.getByText('Next scheduled time')).toBeVisible();
+    const lastDecision = schedules.locator('div').filter({ has: page.getByText('Last scheduling decision', { exact: true }) });
+    await expect(lastDecision.locator('dd')).toHaveText('Not recorded');
     await expect(schedules.locator('dd').last()).toHaveText(/UTC$/);
     const scheduleStatus = page.getByRole('combobox', { name: 'Last scheduling result' });
     for (const [state, label] of [
@@ -138,6 +151,7 @@ for (const width of [1440, 390]) {
       await page.getByRole('button', { name: 'Apply filters' }).click();
       await expect.poll(() => requests.at(-1)).toBe(`queue=pipeline_schedules&state=${state}`);
       await expect(schedules.getByText(label, { exact: true })).toBeVisible();
+      await expect(lastDecision.locator('time')).toHaveAttribute('datetime', '2023-11-14T21:43:20.000Z');
     }
     await scheduleStatus.selectOption({ label: 'Enter an exact status code' });
     await page.getByRole('textbox', { name: 'Exact status code' }).fill('older_schedule_result');
@@ -149,6 +163,7 @@ for (const width of [1440, 390]) {
     await refreshJobs.click();
     await expect(page.getByText('New scheduled pipelines are paused by instance policy.')).toBeVisible();
     await expect(schedules.locator('dd').last()).toHaveText('Paused');
+    await expect(lastDecision.locator('time')).toHaveAttribute('datetime', '2023-11-14T21:43:20.000Z');
     dispatchPaused = false;
     await refreshJobs.click();
     await expect(schedules.locator('dd').last()).toHaveText(/UTC$/);
@@ -178,15 +193,24 @@ for (const width of [1440, 390]) {
     responseStatus = 503;
     await refreshJobs.click();
     await expect(page.getByRole('alert')).toHaveText('Could not load the selected queue page.');
-    await expect(page.getByText('older-ci-job')).toHaveCount(0);
-    await expect(stale).toHaveCount(0);
+    await expect(page.getByText('Page 2', { exact: true })).toBeVisible();
+    await expect(page.getByText('older-ci-job')).toBeVisible();
+    await expect(stale).toBeVisible();
+    expect(requests.at(-1)).toBe('queue=ci&after=second-ci-page');
     responseStatus = 200;
     await page.getByRole('button', { name: 'Try again' }).click();
-    await expect(page.getByText('first-page-job')).toBeVisible();
-    await page.getByRole('button', { name: 'Next page' }).click();
+    await expect(stale).toHaveCount(0);
     await expect(page.getByText('older-ci-job')).toBeVisible();
+    expect(requests.at(-1)).toBe('queue=ci&after=second-ci-page');
 
+    responseStatus = 503;
     await page.getByRole('button', { name: 'Previous page' }).click();
+    await expect(page.getByRole('alert')).toHaveText('Could not load the selected queue page.');
+    await expect(page.getByText('older-ci-job')).toHaveCount(0);
+    await expect(stale).toHaveCount(0);
+    expect(requests.at(-1)).toBe('queue=ci');
+    responseStatus = 200;
+    await page.getByRole('button', { name: 'Try again' }).click();
     await expect(page.getByText('first-page-job')).toBeVisible();
     responseStatus = width === 390 ? 401 : 403;
     await refreshJobs.click();

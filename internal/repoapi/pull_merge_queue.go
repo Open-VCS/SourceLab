@@ -118,7 +118,8 @@ const eligibleQueuedPull = `id=? AND repository_id=? AND state='open' AND draft=
 	AND NOT EXISTS (SELECT 1 FROM mirror_resolution_reviews WHERE pull_id=pull_requests.id)`
 
 func (s *Server) queuedPolicyIdentityArgs(j mergejob.Job) []any {
-	return []any{j.PullID, j.RepositoryID, j.Head, j.Base, j.SourceID, j.TargetID, j.ActorID, j.NativeID, s.instanceApprovalFloor(), s.instanceRequiresResolvedDiscussions()}
+	args := []any{j.PullID, j.RepositoryID, j.Head, j.Base, j.SourceID, j.TargetID, j.ActorID, j.NativeID}
+	return append(append(args, s.instanceReviewPolicyArgs()...), s.instanceRequiresResolvedDiscussions())
 }
 
 func (s *Server) queuedPolicyArgs(j mergejob.Job) []any {

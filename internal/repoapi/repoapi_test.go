@@ -53,7 +53,7 @@ func newTestDB(t *testing.T) *sql.DB {
 	for _, statement := range []string{
 		`CREATE TABLE username_aliases (name_key TEXT PRIMARY KEY, user_id TEXT NOT NULL)`,
 		`CREATE TABLE users (id TEXT PRIMARY KEY, username TEXT NOT NULL UNIQUE, email TEXT NOT NULL, password_hash TEXT NOT NULL, created_at TEXT NOT NULL, suspended BOOLEAN NOT NULL DEFAULT FALSE)`,
-		`CREATE TABLE teams (id TEXT PRIMARY KEY, pull_max_commits INTEGER NOT NULL DEFAULT 0, pause_new_issues BOOLEAN NOT NULL DEFAULT FALSE, default_repository_issues_enabled BOOLEAN NULL, minimum_web_merge_approvals INTEGER NOT NULL DEFAULT 0, default_repository_visibility TEXT, require_private_repositories BOOLEAN NOT NULL DEFAULT FALSE, slug TEXT NOT NULL UNIQUE, name TEXT NOT NULL, created_at TEXT NOT NULL)`,
+		`CREATE TABLE teams (id TEXT PRIMARY KEY, pull_max_commits INTEGER NOT NULL DEFAULT 0, pause_new_issues BOOLEAN NOT NULL DEFAULT FALSE, pause_managed_mirrors BOOLEAN NOT NULL DEFAULT FALSE, default_repository_issues_enabled BOOLEAN NULL, minimum_web_merge_approvals INTEGER NOT NULL DEFAULT 0, default_repository_visibility TEXT, require_private_repositories BOOLEAN NOT NULL DEFAULT FALSE, slug TEXT NOT NULL UNIQUE, name TEXT NOT NULL, created_at TEXT NOT NULL)`,
 		`CREATE TABLE memberships (id TEXT PRIMARY KEY, team_id TEXT NOT NULL, user_id TEXT NOT NULL, role TEXT NOT NULL, created_at TEXT NOT NULL)`,
 		`CREATE TABLE access_groups (id TEXT PRIMARY KEY, team_id TEXT)`,
 		`CREATE TABLE access_group_members (access_group_id TEXT, membership_id TEXT)`,
@@ -72,6 +72,7 @@ func newTestDB(t *testing.T) *sql.DB {
 			lore_repository_id TEXT NULL, lore_remote_name TEXT NOT NULL UNIQUE,
 			provisioning_state TEXT NOT NULL, icon_version TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL,
 			UNIQUE(project_id, slug))`,
+		`ALTER TABLE teams ADD COLUMN repository_limit INTEGER NOT NULL DEFAULT 0`,
 		`CREATE TABLE revision_status_reports (repository_id TEXT NOT NULL, revision TEXT, status_context TEXT, state TEXT)`,
 		`CREATE TABLE required_revision_checks (repository_id TEXT NOT NULL, status_context TEXT NOT NULL)`,
 		`CREATE TABLE revision_status_credentials (repository_id TEXT NOT NULL)`,

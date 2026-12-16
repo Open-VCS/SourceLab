@@ -115,7 +115,9 @@ Set **Enable issues in new repositories** under **Administration → Repository 
 Search or filter within a queue, then use **Next page** and **Previous page**.
 Use the named Status options to find a mirror outcome, or choose **Enter an exact
 status code** to filter for a code from an older installation or log.
-Refresh returns to the first page. The listing reflects the live queue, so
+Refresh returns to the first page. Pipeline schedules show the time of the last recorded scheduling decision
+separately from the next due time. A retry without a recorded outcome does
+not update the decision time. The listing reflects the live queue, so
 new or rescheduled jobs can move between pages. Unfinished pipeline and
 revision-check attempts and webhook sends with expired leases appear as queued. For revision
 checks, the assigned runner stays visible because the assignment persists
@@ -135,6 +137,19 @@ admins retain their existing control of the issue feature. If provisioning
 starts and has to be retried, the reserved repository keeps its original issue
 setting even if the Team default has changed. Older reservations that did not
 store the setting capture the effective default when first retried.
+
+### Fresh approvals after a source revision refresh
+
+The instance setting `repositories.require_refreshed_source_approval` (environment
+override `SOURCELAB_REQUIRE_REFRESHED_SOURCE_APPROVAL`) and the Team policy can
+require approvals to match the refreshed source revision. Clearing the local
+repository preference does not waive a parent requirement. A policy does not
+add to the existing approval minimum, which is configured separately.
+
+The setting is off at the instance and Team scopes by default. Existing
+repository preferences are retained. Mirror resolution reviews still require
+the exact source revision regardless of these settings. Native Lore pushes
+are not governed by this web merge policy.
 
 ### Resolved review discussions
 

@@ -170,6 +170,9 @@
             Require fresh approvals when the source revision is refreshed
           </label>
           <p id="approval-refresh-help">For ordinary pull requests, a refresh updates the pinned source revision without changing the target. While this rule is on, only approvals for the refreshed revision count. Mirror resolution pull requests always require approvals for their current revision.</p>
+          {#if original?.refreshed_source_approval_policy}
+            <p>Instance: {original.refreshed_source_approval_policy.instance ? 'required' : 'optional'}; team: {original.refreshed_source_approval_policy.team ? 'required' : 'optional'}. <strong>Saved effective fresh approval rule: {original.refreshed_source_approval_policy.effective ? 'required' : 'optional'}.</strong> Clearing the local setting cannot waive a parent requirement.</p>
+          {/if}
           {#if original?.merge_head_revision_policy}
             <label class="toggle">
               <input type="checkbox" bind:checked={requireHeadRevision} aria-describedby="merge-head-revision-help" onchange={() => { saved = false; }} />

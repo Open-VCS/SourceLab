@@ -113,7 +113,8 @@
     event.preventDefault();
     search = searchText.trim();
     statusFilter = exactStatus ? exactStateText.trim() : stateText;
-    refreshFirstPage();
+    cursors = [''];
+    refreshCurrentPage();
   }
 
   function clearFilters() {
@@ -125,8 +126,7 @@
     cursors = [''];
   }
 
-  function refreshFirstPage() {
-    cursors = [''];
+  function refreshCurrentPage() {
     refresh += 1;
   }
 
@@ -168,7 +168,7 @@
           <option {value}>{label}</option>
         {/each}
       </select>
-      <button type="button" disabled={loading} onclick={refreshFirstPage}>
+      <button type="button" disabled={loading} onclick={refreshCurrentPage}>
         Refresh jobs
       </button>
     </div>
@@ -205,7 +205,7 @@
     {/if}
     {#if failed}
       <p role="alert">Could not load the selected queue page.</p>
-      <button class="retry" type="button" onclick={() => { refresh += 1; }}>Try again</button>
+      <button class="retry" type="button" onclick={refreshCurrentPage}>Try again</button>
     {/if}
     {#if !loading && snapshot}
       {#if snapshot.instance_read_only && !failed}
@@ -213,6 +213,8 @@
       {:else if snapshot.scheduling_paused && !failed}
         {#if queue === 'mirrors'}
           <p>New mirror runs are paused by instance policy. Existing runs may still be finishing.</p>
+        {:else if queue === 'webhooks'}
+          <p>Outbound webhook delivery is paused by instance policy. Events can still queue within existing limits, and requests that already started may finish.</p>
         {:else if queue === 'pipeline_schedules'}
           <p>New scheduled pipelines are paused by instance policy.</p>
         {:else}
@@ -229,7 +231,9 @@
             <li>
               <dl>
                 <div><dt>{queue === 'pipeline_schedules' ? 'Last scheduling result' : 'Status'}</dt><dd><span class="job-state" data-state={job.state} title={job.state}>{statusLabel(job.state)}</span></dd></div>
-                {#if queue !== 'pipeline_schedules'}
+                {#if queue === 'pipeline_schedules'}
+                  <div><dt>Last scheduling decision</dt><dd>{#if job.last_decision_unix}<time datetime={new Date(job.last_decision_unix * 1000).toISOString()}>{timeLabel(job.last_decision_unix)}</time>{:else}Not recorded{/if}</dd></div>
+                {:else}
                   <div><dt>{queue === 'ci' ? 'Pipeline run' : 'Job'}</dt><dd><code>{job.id}</code></dd></div>
                 {/if}
                 <div><dt>Repository</dt><dd>{#if job.repository}<span title={job.repository_id}>{job.repository}</span>{:else if job.repository_id}<code>{job.repository_id}</code>{:else}Not recorded{/if}</dd></div>

@@ -20,6 +20,7 @@ const (
 )
 
 type pullSettings struct {
+	RefreshedSourceApprovalPolicy      *mergeRequirementPolicy `json:"refreshed_source_approval_policy,omitempty" gorm:"-"`
 	CodeOwnerApprovalPolicy            *mergeRequirementPolicy `json:"code_owner_approval_policy,omitempty" gorm:"-"`
 	PullMaxCommits                     int64                   `json:"pull_max_commits"`
 	PullCommitPolicy                   *pullCommitLimits       `json:"pull_commit_policy,omitempty" gorm:"-"`
@@ -55,13 +56,14 @@ const mergeHeadRevisionColumns = `r.require_merge_head_revision, COALESCE(o.requ
 
 func (s *Server) readPullSettings(ctx context.Context, repoID string) (pullSettings, error) {
 	var row struct {
-		Settings                 pullSettings `gorm:"embedded"`
-		TeamNamespace            int
-		TeamHeadRevision         bool
-		TeamCodeOwnerApproval    bool
-		TeamResolvedMergeThreads bool
+		Settings                    pullSettings `gorm:"embedded"`
+		TeamNamespace               int
+		TeamHeadRevision            bool
+		TeamCodeOwnerApproval       bool
+		TeamResolvedMergeThreads    bool
+		TeamRefreshedSourceApproval bool
 	}
-	res := s.orm.WithContext(ctx).Raw(`SELECT r.pulls_enabled, r.invalidate_approvals_on_source_refresh, r.minimum_pull_approvals, r.require_code_owner_approval, COALESCE(o.require_code_owner_approval,FALSE) AS team_code_owner_approval,
+	res := s.orm.WithContext(ctx).Raw(`SELECT r.pulls_enabled, r.invalidate_approvals_on_source_refresh, COALESCE(o.require_refreshed_source_approval,FALSE) AS team_refreshed_source_approval, r.minimum_pull_approvals, r.require_code_owner_approval, COALESCE(o.require_code_owner_approval,FALSE) AS team_code_owner_approval,
 		COALESCE(r.merge_message_template, '') AS merge_message_template, COALESCE(o.minimum_web_merge_approvals, 0) AS team_namespace, `+mergeHeadRevisionColumns+` `+mergeHeadRevisionScopes, repoID).Scan(&row)
 	settings := row.Settings
 	instance := s.instanceApprovalFloor()
@@ -70,6 +72,9 @@ func (s *Server) readPullSettings(ctx context.Context, repoID string) (pullSetti
 	if res.Error != nil {
 		return settings, res.Error
 	}
+	instanceFresh := s.instanceRequiresRefreshedSourceApproval()
+	settings.RefreshedSourceApprovalPolicy = &mergeRequirementPolicy{Instance: instanceFresh, TeamNamespace: row.TeamRefreshedSourceApproval,
+		Effective: instanceFresh || row.TeamRefreshedSourceApproval || settings.InvalidateApprovalsOnSourceRefresh}
 	instanceCodeOwners := instanceconfig.RequireCodeOwnerApproval(s.configuration)
 	settings.CodeOwnerApprovalPolicy = &mergeRequirementPolicy{Instance: instanceCodeOwners, TeamNamespace: row.TeamCodeOwnerApproval,
 		Effective: instanceCodeOwners || row.TeamCodeOwnerApproval || settings.RequireCodeOwnerApproval}

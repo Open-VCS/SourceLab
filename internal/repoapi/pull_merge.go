@@ -62,7 +62,10 @@ var mergeApprovalCount = `(SELECT COUNT(DISTINCT d.author_id) ` +
 	mergeRelevantReviews + ` AND d.verdict = 'approve'
 	  AND (COALESCE(d.head_revision,'') = COALESCE(pull_requests.head_revision,'')
 	    OR (NOT EXISTS (SELECT 1 FROM mirror_resolution_reviews mr WHERE mr.pull_id = pull_requests.id)
-	      AND (NOT pull_requests.source_refreshed OR NOT rr.invalidate_approvals_on_source_refresh))))`
+	      AND (NOT pull_requests.source_refreshed OR (
+	        NOT rr.invalidate_approvals_on_source_refresh AND NOT ?
+	        AND NOT EXISTS (SELECT 1 FROM projects p JOIN teams t ON t.id=p.team_id
+	          WHERE p.id=rr.project_id AND t.require_refreshed_source_approval=TRUE))))))`
 
 const mergeApprovalsRequired = `(SELECT CASE
 	WHEN r.minimum_pull_approvals >= COALESCE(o.minimum_web_merge_approvals, 0) THEN r.minimum_pull_approvals
@@ -74,7 +77,19 @@ func (s *Server) instanceApprovalFloor() int {
 	return instanceconfig.MinimumWebMergeApprovals(s.configuration)
 }
 
-var mergeReviewPolicy = `NOT ` + mergeBlockingReviews + ` AND ` + mergeApprovalCount + ` >= ` + mergeApprovalsRequired + ` AND ` + mergeApprovalCount + ` >= ?`
+// Compare one approval count with the greatest of the two floors. A missing
+// repository floor remains NULL and does not satisfy the predicate.
+var mergeReviewPolicy = `NOT ` + mergeBlockingReviews + ` AND ` + mergeApprovalCount + ` >= CASE
+	WHEN ` + mergeApprovalsRequired + ` < ? THEN ? ELSE ` + mergeApprovalsRequired + ` END`
+
+func (s *Server) instanceReviewPolicyArgs() []any {
+	floor := s.instanceApprovalFloor()
+	return []any{s.instanceRequiresRefreshedSourceApproval(), floor, floor}
+}
+
+func (s *Server) instanceRequiresRefreshedSourceApproval() bool {
+	return instanceconfig.RequireRefreshedSourceApproval(s.configuration)
+}
 
 var mergeRepoPermission = `
 	EXISTS (SELECT 1 FROM repositories r JOIN users u ON u.id = ? AND u.suspended = FALSE
@@ -223,7 +238,7 @@ func (s *Server) inspectPullMerge(ctx context.Context, user string, repo *reposi
 	var changes, discussionsPassed bool
 	var approved, required int
 	if err := s.orm.WithContext(ctx).Raw("SELECT "+mergeBlockingReviews+", "+mergeApprovalCount+", "+mergeApprovalsRequired+", "+mergeDiscussionPolicy+
-		" FROM pull_requests WHERE id = ?", s.instanceRequiresResolvedDiscussions(), pull.ID).Row().Scan(&changes, &approved, &required, &discussionsPassed); err != nil {
+		" FROM pull_requests WHERE id = ?", s.instanceRequiresRefreshedSourceApproval(), s.instanceRequiresResolvedDiscussions(), pull.ID).Row().Scan(&changes, &approved, &required, &discussionsPassed); err != nil {
 		return check, err
 	}
 	if changes {
