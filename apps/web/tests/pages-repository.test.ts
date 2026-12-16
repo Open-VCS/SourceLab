@@ -473,7 +473,7 @@ describe('repository page', () => {
     expect(
       await view.findByText('No open pull requests.'),
     ).toBeTruthy();
-    expect(fetchPulls).toHaveBeenCalledWith(repository('active').id, 0, 'open', expect.any(AbortSignal), '');
+    expect(fetchPulls).toHaveBeenCalledWith(repository('active').id, { page: 1, state: 'open', q: '' }, expect.any(AbortSignal));
     expect(history).not.toHaveBeenCalled();
     expect(
       view
