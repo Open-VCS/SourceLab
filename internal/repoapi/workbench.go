@@ -216,9 +216,18 @@ func (s *Server) listWorkbenchPulls(w http.ResponseWriter, r *http.Request) {
 		}
 		offset = n
 	}
+	query := s.orm.WithContext(r.Context()).Table("pull_requests").Select("id,title,state,source_branch,target_branch,updated_at,draft").
+		Where("repository_id = ?", repo.ID)
+	switch state := r.URL.Query().Get("state"); state {
+	case "":
+	case "open", "merged", "closed":
+		query = query.Where("state = ?", state)
+	default:
+		fail(w, r, http.StatusBadRequest, "invalid pull request state")
+		return
+	}
 	items := make([]workbenchPull, 0)
-	if err := s.orm.WithContext(r.Context()).Table("pull_requests").Select("id,title,state,source_branch,target_branch,updated_at,draft").
-		Where("repository_id = ?", repo.ID).Order("updated_at DESC, id ASC").Limit(26).Offset(offset).Scan(&items).Error; err != nil {
+	if err := query.Order("updated_at DESC, id ASC").Limit(26).Offset(offset).Scan(&items).Error; err != nil {
 		fail(w, r, http.StatusInternalServerError, "unable to load repository pull requests")
 		return
 	}

@@ -471,9 +471,9 @@ describe('repository page', () => {
       '?view=pulls',
     );
     expect(
-      await view.findByText('No pull requests in this repository.'),
+      await view.findByText('No open pull requests.'),
     ).toBeTruthy();
-    expect(fetchPulls).toHaveBeenCalledWith(repository('active').id, 0);
+    expect(fetchPulls).toHaveBeenCalledWith(repository('active').id, 0, 'open', expect.any(AbortSignal));
     expect(history).not.toHaveBeenCalled();
     expect(
       view
