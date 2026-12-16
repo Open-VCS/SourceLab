@@ -1,6 +1,7 @@
 <script lang="ts">
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
+  import { tick } from 'svelte';
   import { branchZipHref } from '$lib/api/branch-actions';
   import { fetchBranchCatalog, type RepositoryBranch } from '$lib/api/lore';
   import {
@@ -20,6 +21,7 @@
   const componentId = $props.id();
   const branchField = `${componentId}-branch`;
   const pagingAlert = `${componentId}-pagination-error`;
+  const releaseLinkId = (id: string) => `${componentId}-release-${id}`;
   const repoRoot = $derived(`/${encodeURIComponent(page.params.username ?? '')}/${encodeURIComponent(page.params.reponame ?? '')}`);
   const releasesUrl = $derived(`${repoRoot}/releases`);
   const selectedId = $derived(page.url.searchParams.get('id') ?? '');
@@ -160,8 +162,9 @@
     }
   }
 
-  async function more() {
-    if (!listing || paging) return;
+  async function more(event: MouseEvent) {
+    const trigger = event.currentTarget;
+    if (!(trigger instanceof HTMLButtonElement) || !listing || paging) return;
     const scope = context;
     paging = true;
     pagingError = '';
@@ -169,7 +172,19 @@
       const next = await fetchRepositoryReleases(repoId, { offset: listing.releases.length });
       if (scope !== context || !listing) return;
       const previous = new Set(listing.releases.map((entry) => entry.id));
-      listing = { ...next, releases: [...listing.releases, ...next.releases.filter((entry) => !previous.has(entry.id))] };
+      const appended = next.releases.filter((entry) => !previous.has(entry.id));
+      const first = appended[0];
+      const moveFocus = first && document.activeElement === trigger;
+      listing = { ...next, releases: [...listing.releases, ...appended] };
+      // New releases appear before the trigger, which may disappear on the
+      // last page. Do not move the reader if they left it while waiting.
+      if (moveFocus) {
+        await tick();
+        const active = document.activeElement;
+        if (scope === context && (active === trigger || (active === document.body && !trigger.isConnected))) {
+          document.getElementById(releaseLinkId(first.id))?.focus();
+        }
+      }
     } catch (cause) {
       if (scope === context) pagingError = message(cause, 'Could not load more releases.');
     } finally {
@@ -245,7 +260,7 @@
         <header class="heading">
           <div>
             <div class="release-meta"><span class="version">{release.version}</span><time datetime={release.created_at}>{date(release.created_at)}</time></div>
-            <h2><a href={detailUrl(release.id)}>{release.title}</a></h2>
+            <h2><a id={releaseLinkId(release.id)} href={detailUrl(release.id)}>{release.title}</a></h2>
           </div>
           {#if listing.can_edit && !opened}
             <button type="button" class="button" onclick={() => startEdit(release)}>Edit release</button>
