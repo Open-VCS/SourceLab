@@ -223,3 +223,58 @@ for (const width of [1440, 390]) {
     await expect(page.getByRole('heading', { name: 'Build Team', level: 2 })).toBeVisible();
   });
 }
+
+test('mobile Administration navigation dismisses without losing keyboard focus', async ({ page }) => {
+  await fixture(page, true);
+  await page.setViewportSize({ width: 320, height: 760 });
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.goto('/admin/settings?section=labs');
+
+  const nav = page.getByRole('navigation', { name: 'Instance management' });
+  const menu = nav.getByRole('button', { name: /Admin navigation/ });
+  const overview = nav.getByRole('button', { name: 'Instance overview', exact: true });
+  const experiments = nav.getByRole('link', { name: 'Experiments', includeHidden: true });
+  await expect(menu).toContainText('Experiments');
+  await expect(experiments).toHaveAttribute('aria-current', 'page');
+  await expect(menu).toHaveAttribute('aria-expanded', 'false');
+
+  await menu.press('Enter');
+  await page.keyboard.press('Tab');
+  await expect(overview).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(menu).toHaveAttribute('aria-expanded', 'false');
+  await expect(menu).toBeFocused();
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+
+  await menu.press('Enter');
+  await page.getByRole('heading', { level: 1, name: 'Server settings' }).click();
+  await expect(menu).toHaveAttribute('aria-expanded', 'false');
+
+  await menu.press('Enter');
+  await nav.getByRole('link', { name: 'System hooks', exact: true }).focus();
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('link', { name: 'Announcements', exact: true })).toBeFocused();
+  await expect(menu).toHaveAttribute('aria-expanded', 'false');
+
+  await menu.press('Enter');
+  const general = nav.getByRole('link', { name: 'Server settings', exact: true, includeHidden: true });
+  await general.press('Enter');
+  await expect(page).toHaveURL(/\/admin\/settings$/);
+  await expect(menu).toContainText('Server settings');
+  await expect(menu).toHaveAttribute('aria-expanded', 'false');
+  await expect(menu).toBeFocused();
+  await expect(general).toHaveAttribute('aria-current', 'page');
+  await page.goBack();
+  await expect(page).toHaveURL(/section=labs$/);
+  await expect(menu).toContainText('Experiments');
+  await expect(experiments).toHaveAttribute('aria-current', 'page');
+
+  await menu.press('Enter');
+  await page.setViewportSize({ width: 844, height: 550 });
+  await expect(menu).toBeHidden();
+  await expect(experiments).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(menu).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.getByRole('contentinfo')).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+});

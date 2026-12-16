@@ -2,6 +2,7 @@
   import { afterNavigate, pushState } from '$app/navigation';
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
+  import { onMount } from 'svelte';
   import { currentInstanceSection, instanceSettingGroup, instanceSettingGroups } from '$lib/instance-setting-sections';
 
   import RailContext from './RailContext.svelte';
@@ -53,7 +54,33 @@
   ] as const;
   let openGroups = $state<Record<string, boolean>>({});
   let mobileOpen = $state(false);
-  afterNavigate(() => { mobileOpen = false; });
+  let navRoot: HTMLElement;
+  let mobileTrigger: HTMLButtonElement;
+
+  function closeMobile(restoreFocus = false): void {
+    if (!mobileOpen) return;
+    mobileOpen = false;
+    if (restoreFocus) mobileTrigger.focus({ preventScroll: true });
+  }
+
+  function closeOnOutsideInteraction(event: PointerEvent | FocusEvent): void {
+    if (mobileOpen && event.target instanceof Node && !navRoot.contains(event.target)) closeMobile();
+  }
+
+  function onWindowKeydown(event: KeyboardEvent): void {
+    if (!mobileOpen || event.key !== 'Escape' || event.defaultPrevented || !navRoot.contains(document.activeElement)) return;
+    event.preventDefault();
+    closeMobile(true);
+  }
+
+  afterNavigate(() => closeMobile());
+  onMount(() => {
+    if (typeof window.matchMedia !== 'function') return;
+    const viewport = window.matchMedia('(max-width: 760px)');
+    const onChange = () => closeMobile();
+    viewport.addEventListener('change', onChange);
+    return () => viewport.removeEventListener('change', onChange);
+  });
 
   const currentSection = $derived(currentInstanceSection(page.state, page.url));
   const activeLink = $derived.by(() => {
@@ -68,7 +95,8 @@
     if (page.route.id !== '/admin/settings' || event.button !== 0 ||
       event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
-    mobileOpen = false;
+    // Shallow navigation hides the focused link without a page focus reset.
+    closeMobile(true);
     if (section === currentSection) return;
     const url = new URL(window.location.href);
     if (section) url.searchParams.set('section', section);
@@ -80,13 +108,15 @@
 
 </script>
 
-<nav aria-label="Instance management" class:collapsed>
+<svelte:window onpointerdown={closeOnOutsideInteraction} onfocusin={closeOnOutsideInteraction} onkeydown={onWindowKeydown} />
+
+<nav bind:this={navRoot} aria-label="Instance management" class:collapsed>
   <div class="context">
     <RailContext caption="Admin area" title={instanceInfo.name} compact={collapsed}>
       {#snippet icon()}<WorkIcon kind="admin"/>{/snippet}
     </RailContext>
   </div>
-  <button class="mobile-toggle rail-link" type="button" aria-expanded={mobileOpen} aria-controls="admin-sections" onclick={() => { mobileOpen = !mobileOpen; }}>
+  <button class="mobile-toggle rail-link" type="button" aria-expanded={mobileOpen} aria-controls="admin-sections" bind:this={mobileTrigger} onclick={() => { mobileOpen = !mobileOpen; }}>
     <span>Admin navigation</span>
     <span class="active-page">{activeLink?.label}</span>
     <span class="chevron" aria-hidden="true"></span>
@@ -106,7 +136,7 @@
           <li><a class="rail-link" {href} aria-current={activeLink === link ? 'page' : undefined}
             onclick={(event) => {
               if ('section' in link) navigateSettings(event, link.section);
-              else if (activeLink === link) mobileOpen = false;
+              else if (activeLink === link) closeMobile(true);
             }}>{link.label}</a></li>
         {/each}
       </ul>
