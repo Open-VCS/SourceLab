@@ -296,6 +296,7 @@ checkout_mib = 16
 		t.Fatalf("timed out waiting for exact dedicated Windows Runner job\n%s", diagnostic())
 	}
 	check("target branch", base, target, "", "")
+	t.Log("verified the installed Runner completed the branch job")
 
 	info := push("exact reviewed source")
 	source, pin := mirrorField(t, info, "branchInfo", "id"), mirrorField(t, info, "branchInfo", "latestRemote")
@@ -309,6 +310,7 @@ checkout_mib = 16
 		t.Fatal("fixture source branch did not move")
 	}
 	check("exact reviewed source", pin, source, pull.ID, newTip)
+	t.Log("verified the installed Runner completed the pinned PR job without running the later revision")
 }
 
 func setWindowsProofACL(t *testing.T, path, descriptor string) {

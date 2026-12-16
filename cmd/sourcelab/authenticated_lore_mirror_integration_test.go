@@ -21,6 +21,7 @@ import (
 
 	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
 	"github.com/Open-VCS/SourceLab/internal/internaltls"
+	"github.com/Open-VCS/SourceLab/internal/loreserver"
 	"github.com/Open-VCS/SourceLab/internal/store"
 	"github.com/pelletier/go-toml/v2"
 )
@@ -290,6 +291,35 @@ func TestAuthenticatedMirrorServerHelper(t *testing.T) {
 		}
 		if err := serve(ctx, cfg, serveOptions{stdout: io.Discard, stderr: os.Stderr, listener: listener}); err != nil {
 			t.Fatal(err)
+		}
+		return
+	}
+	if runtime.GOOS == "windows" {
+		cfg, err := loadPersistentConfig()
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = serve(ctx, cfg, serveOptions{stdout: io.Discard, stderr: os.Stderr})
+		if err != nil {
+			// The disposable Windows proof does not ship or assert a
+			// native Windows SourceLab server. Go cannot send os.Interrupt
+			// there; the supervisor kills and waits for stock Lore after
+			// its drain deadline. Accept only the sole expected timeout
+			// after a test-requested stop, with the listener demonstrably
+			// released. Unrelated errors and failures to reap still fail.
+			if errs, ok := err.(interface{ Unwrap() []error }); ok && len(errs.Unwrap()) == 1 {
+				err = errs.Unwrap()[0]
+			}
+			port, ok := cfg.configuration.Value("lore.health_port").(int64)
+			if ctx.Err() == nil || (err != loreserver.ErrShutdownTimeout && err != context.DeadlineExceeded) || !ok || port < 1 {
+				t.Fatal(err)
+			}
+			l, bindErr := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
+			if bindErr != nil {
+				t.Fatalf("stock Windows Lore fixture did not release its health listener: %v", bindErr)
+			}
+			_ = l.Close()
+			t.Log("stock Lore fixture exited through the bounded Windows teardown")
 		}
 		return
 	}
