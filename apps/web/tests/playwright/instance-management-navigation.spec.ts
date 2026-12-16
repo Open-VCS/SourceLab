@@ -140,6 +140,42 @@ test('settings category links use real sections and only one current link', asyn
   await expect(nav.getByRole('button', { name: /Admin navigation/ })).toHaveAttribute('aria-expanded', 'false');
 });
 
+test('desktop Administration keeps a deep-linked settings selection visible', async ({ page }) => {
+  await fixture(page, true);
+  await page.setViewportSize({ width: 844, height: 550 });
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.goto('/admin/settings?section=labs');
+
+  const nav = page.getByRole('navigation', { name: 'Instance management' });
+  const experiments = nav.getByRole('link', { name: 'Experiments' });
+  const settings = nav.getByRole('button', { name: 'Settings', exact: true });
+  const overview = nav.getByRole('button', { name: 'Instance overview', exact: true });
+  await expect(experiments).toHaveAttribute('aria-current', 'page');
+  await expect(experiments).toBeInViewport({ ratio: 1 });
+  await expect(experiments).not.toBeFocused();
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+
+  await page.setViewportSize({ width: 1440, height: 844 });
+  await page.emulateMedia({ colorScheme: 'light' });
+  await expect(experiments).toBeInViewport({ ratio: 1 });
+  await settings.click();
+  await expect(settings).toHaveAttribute('aria-expanded', 'false');
+  await expect(experiments).toBeHidden();
+  await overview.click();
+  await nav.getByRole('link', { name: 'Dashboard', exact: true }).click();
+  await expect(page).toHaveURL(/\/admin$/);
+  await page.getByRole('heading', { level: 1, name: 'Instance overview' }).waitFor();
+  await page.goBack();
+  await expect(page).toHaveURL(/section=labs$/);
+  await expect(experiments).toHaveAttribute('aria-current', 'page');
+  await expect(experiments).toBeInViewport({ ratio: 1 });
+
+  await page.setViewportSize({ width: 844, height: 550 });
+  await expect(experiments).toBeInViewport({ ratio: 1 });
+  await expect(experiments).not.toBeFocused();
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+});
+
 test('team settings expose the canonical Teams section', async ({ page }) => {
   await fixture(page, true);
   await page.route('**/api/v1/admin/configuration', (route) => route.fulfill({ json: {
