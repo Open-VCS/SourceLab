@@ -760,9 +760,11 @@ test('production surface scopes cancellation and refuses retry after an indeterm
   await workspace(page);
   let state = 'queued';
   let deletes = 0;
+  let readinessChecks = 0;
   await page.route(mergeURL, (route) => {
     expect(route.request().method()).toBe('GET');
     expect(state).toBe('cancelled');
+    readinessChecks++;
     return route.fulfill({ json: { state: 'ready' } });
   });
   await page.route(`${mergeJobURL}**`, (route) => {
@@ -778,11 +780,17 @@ test('production surface scopes cancellation and refuses retry after an indeterm
   const merge = page.getByRole('region', { name: 'Merge', exact: true });
   await merge.getByRole('button', { name: 'Cancel queued merge' }).click();
   await expect(merge.getByRole('status').filter({ hasText: 'Background merge cancelled.' })).toBeVisible();
+  // Cancellation is shown before its automatic readiness check completes.
+  // Keep the cancelled fixture in place until that check enables merging.
+  await expect(merge.getByRole('button', { name: 'Merge pull request', exact: true })).toBeEnabled();
+  expect(readinessChecks).toBe(1);
   expect(deletes).toBe(1);
   state = 'indeterminate';
   await page.reload();
   await expect(merge.getByRole('status')).toContainText('Do not retry');
   await expect(merge.getByRole('button')).toHaveCount(0);
+  expect(readinessChecks).toBe(1);
+  expect(deletes).toBe(1);
 });
 
 test('production surface requires a fresh background status before offering another merge', async ({ page }) => {
