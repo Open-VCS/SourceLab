@@ -34,6 +34,7 @@ type mirrorView struct {
 	LastRun         int64                  `json:"last_run"`
 	NextDue         int64                  `json:"next_due"`
 	ReviewID        string                 `json:"review_id"`
+	ReviewPending   bool                   `json:"review_pending"`
 	Running         bool                   `json:"running"`
 }
 
@@ -159,23 +160,19 @@ func (s *Server) mirrorJobPeer(ctx context.Context, job mirrorjob.Job) (mirrorco
 }
 
 func (s *Server) mirrorView(ctx context.Context, job mirrorjob.Job) mirrorView {
-	status := job.Status
+	status, reviewID := job.Status, job.ReviewID
 	if _, ok := s.mirrorJobPeer(ctx, job); !ok {
-		status = "peer_unavailable"
-	} else if status == "awaiting_resolution" && job.ReviewID != "" {
-		// Closing or reopening a pull request changes the view immediately,
-		// without changing its pins or the worker's saved checkpoint.
-		var closed bool
-		err := s.orm.WithContext(ctx).Raw(`SELECT EXISTS (
-			SELECT 1 FROM pull_requests p JOIN mirror_resolution_reviews r ON r.pull_id=p.id
-			WHERE p.id=? AND p.repository_id=? AND p.target_branch_id=? AND p.state='closed'
-		)`, job.ReviewID, job.RepositoryID, job.LocalBranch).Row().Scan(&closed)
-		if err == nil && closed {
-			status = "review_closed"
+		status, reviewID = "peer_unavailable", ""
+	} else if job.Direction == mirrorpolicy.TwoWay && reviewID != "" {
+		if closed, err := closedMirrorReview(ctx, s.orm, job); closed || err != nil {
+			reviewID = "" // Never advertise a closed or unverified review as actionable.
+			if closed && status == "awaiting_resolution" {
+				status = "review_closed"
+			}
 		}
 	}
 	return mirrorView{job.ID, job.LocalBranch, job.PeerRef, job.PeerBranch, job.Direction, job.Overwrite, job.Replay,
-		job.IntervalSeconds / 60, job.Enabled, status, job.LastRun, job.NextDue, job.ReviewID, job.LeaseUntil > time.Now().Unix()}
+		job.IntervalSeconds / 60, job.Enabled, status, job.LastRun, job.NextDue, reviewID, job.IntentKey != "", job.LeaseUntil > time.Now().Unix()}
 }
 
 func (s *Server) listMirrors(w http.ResponseWriter, r *http.Request) {
@@ -605,12 +602,12 @@ func (s *Server) openMirror(ctx context.Context, job mirrorjob.Job) (mirrorjob.S
 		Reviews: guardedMirrorReviews{localMirrorReviews{local}, check},
 	}
 	if job.Direction == mirrorpolicy.TwoWay {
-		session.RecoverClosedReview = func(ctx context.Context, recorded mirrorjob.Job, current string) (string, string, error) {
+		session.ReplaceClosedReview = func(ctx context.Context, recorded mirrorjob.Job, current string) (bool, string, string, error) {
 			if err := check(ctx); err != nil {
-				return "", "", err
+				return false, "", "", err
 			}
 			reviews := localMirrorReviews{local}
-			return reviews.recoverClosedFollowup(ctx, recorded, current)
+			return reviews.replacementBaseline(ctx, recorded, current)
 		}
 	}
 	if job.Replay && job.Direction == mirrorpolicy.Pull {

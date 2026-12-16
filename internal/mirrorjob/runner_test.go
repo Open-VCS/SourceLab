@@ -254,6 +254,66 @@ func TestReviewRetriesReuseOriginalPeerAndNeverOverwriteNewChange(t *testing.T) 
 	}
 }
 
+func TestClosedTwoWayReviewReplacementIsDurable(t *testing.T) {
+	for _, match := range []bool{false, true} {
+		name := "diverged"
+		if match {
+			name = "converged"
+		}
+		t.Run(name, func(t *testing.T) {
+			db := openDB(t, filepath.Join(t.TempDir(), "jobs.db"))
+			now := time.Unix(1000, 0)
+			j := add(t, db, now, mirrorpolicy.TwoWay, false)
+			local, peer := &endpoint{tip: snap("L1", "mine")}, &endpoint{tip: snap("P1", "theirs")}
+			review := &fakeReview{calls: 1}
+			closed := ""
+			r := Runner{DB: db, clock: func() time.Time { return now }, Open: func(context.Context, Job) (Session, func(), error) {
+				return Session{Local: local, Peer: peer, Reviews: review, ReplaceClosedReview: func(_ context.Context, job Job, _ string) (bool, string, string, error) {
+					return job.ReviewID == closed, "", "", nil
+				}}, nil, nil
+			}}
+			step := func() Job {
+				t.Helper()
+				run(t, r, true)
+				now = now.Add(time.Hour)
+				return row(t, db, j.ID)
+			}
+			original := step()
+			if original.Status != "awaiting_resolution" || original.ReviewID == "" {
+				t.Fatal(original)
+			}
+			closed = original.ReviewID
+			if match {
+				peer.tip = snap("P2", "mine")
+				if got := step(); got.Status != "synced" || got.ReviewID != "" || review.created != 1 || review.settled != 1 {
+					t.Fatalf("matching tips must settle without a replacement: %+v", got)
+				}
+			} else {
+				review.disabled = true
+				if got := step(); got.Status != "review_disabled" || got.ReviewID != closed || review.created != 1 {
+					t.Fatalf("disabled PRs must preserve the checkpoint: %+v", got)
+				}
+				review.disabled = false
+				review.crashNext = true
+				if got := step(); got.ReviewID != "" || got.IntentKey == original.IntentKey || review.created != 2 {
+					t.Fatalf("creation must save a distinct intent before interruption: %+v", got)
+				}
+				got := step()
+				if got.Status != "awaiting_resolution" || got.ReviewID == "" || got.ReviewID == closed ||
+					got.IntentLocal != original.IntentLocal || got.ReviewedPeerRevision != original.ReviewedPeerRevision || review.created != 2 {
+					t.Fatalf("retry must recover exactly one fresh review at the same pins: %+v", got)
+				}
+				if retry := step(); retry.ReviewID != got.ReviewID || review.created != 2 {
+					t.Fatalf("retry replaced an open request: %+v", retry)
+				}
+			}
+			if local.writes != 0 || peer.writes != 0 {
+				t.Fatal("replacement or settlement wrote to a mapped branch")
+			}
+		})
+	}
+}
+
 func TestIdenticalSnapshotsAfterReviewSettleDespitePeerRevisionChange(t *testing.T) {
 	db := openDB(t, filepath.Join(t.TempDir(), "jobs.db"))
 	now := time.Unix(1000, 0)

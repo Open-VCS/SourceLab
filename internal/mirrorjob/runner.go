@@ -70,10 +70,12 @@ type Conflict struct {
 }
 
 type Session struct {
-	Local, Peer         Endpoint
-	Reviews             Reviews
-	Replay              *ReplayPipeline
-	RecoverClosedReview func(context.Context, Job, string) (string, string, error)
+	Local, Peer Endpoint
+	Reviews     Reviews
+	Replay      *ReplayPipeline
+	// ReplaceClosedReview confirms closure and returns an optional verified
+	// imported baseline to carry forward. The closed review is never mutated.
+	ReplaceClosedReview func(context.Context, Job, string) (closed bool, ancestorReview, ancestorSnapshot string, err error)
 }
 
 // ErrInstancePaused indicates that mirroring is paused by instance policy.
@@ -330,7 +332,7 @@ func execute(ctx context.Context, job Job, s Session, state checkpoint, mark fun
 		return createReview(ctx, s.Reviews, state, local, peer, *peerSnap, job.Direction)
 	}
 	var plan mirrorpolicy.Decision
-	var previousReviewID, previousPeerSnapshot string
+	var previousReviewID, previousPeerSnapshot, replacementKey string
 	if state.reviewID != "" {
 		if s.Reviews == nil {
 			return state, errors.New("mirror reviewer unavailable")
@@ -386,12 +388,14 @@ func execute(ctx context.Context, job Job, s Session, state checkpoint, mark fun
 			}
 		}
 		plan = mirrorpolicy.AfterReview(mirrorpolicy.Resolution{MergedRevision: merged, ReviewedPeerRevision: state.reviewedPeer}, local, peer)
-		if !pull && merged == "" && localSnap != nil && peerSnap != nil && s.RecoverClosedReview != nil {
-			previousReviewID, previousPeerSnapshot, err = s.RecoverClosedReview(ctx, job, local.Revision)
+		if job.Direction == mirrorpolicy.TwoWay && merged == "" && !match && localSnap != nil && peerSnap != nil && s.ReplaceClosedReview != nil {
+			var closed bool
+			closed, previousReviewID, previousPeerSnapshot, err = s.ReplaceClosedReview(ctx, job, local.Revision)
 			if err != nil {
 				return state, err
 			}
-			if previousReviewID != "" {
+			if closed {
+				replacementKey = state.reviewID
 				plan = mirrorpolicy.Decision{Action: mirrorpolicy.Review}
 			}
 		}
@@ -435,10 +439,13 @@ func execute(ctx context.Context, job Job, s Session, state checkpoint, mark fun
 		}
 		next := state
 		// Swap the old review and new intent together before external
-		// work. The old PR remains merged and cannot be resumed.
+		// work. The old PR remains closed or merged.
 		next.reviewID, next.reviewedPeer = "", ""
 		next.previousReviewID, next.previousPeerSnapshot = previousReviewID, previousPeerSnapshot
-		next.intentKey = ReviewIntentKey(job.ID, state.commonLocal, local.Revision, peer.Revision, previousReviewID)
+		if replacementKey == "" {
+			replacementKey = previousReviewID
+		}
+		next.intentKey = ReviewIntentKey(job.ID, state.commonLocal, local.Revision, peer.Revision, replacementKey)
 		next.intentLocal, next.intentPeer, next.intentPeerSnapshot = local.Revision, peer.Revision, peer.Snapshot
 		if err := mark(next); err != nil {
 			return state, err
@@ -498,10 +505,10 @@ func execute(ctx context.Context, job Job, s Session, state checkpoint, mark fun
 // ReviewIntentKey keeps existing first-review keys stable. A verified
 // rollover has a distinct key even if it replaces a closed legacy review
 // for the very same local and remote revisions.
-func ReviewIntentKey(job, common, local, peer, previousReview string) string {
+func ReviewIntentKey(job, common, local, peer, distinctFromReview string) string {
 	parts := []string{job, common, local, peer}
-	if previousReview != "" {
-		parts = append(parts, previousReview)
+	if distinctFromReview != "" {
+		parts = append(parts, distinctFromReview)
 	}
 	input, _ := json.Marshal(parts)
 	return fmt.Sprintf("%x", sha256.Sum256(input))

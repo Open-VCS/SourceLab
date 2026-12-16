@@ -4,6 +4,7 @@ import type { Mirror } from '../../src/lib/api/repository-mirrors';
 const repoId = '00000000-0000-4000-8000-000000000051';
 const userId = '00000000-0000-4000-8000-000000000052';
 const reviewId = '00000000-0000-4000-8000-000000000053';
+const replacementId = '00000000-0000-4000-8000-000000000055';
 const localBranch = 'a'.repeat(32);
 const repo = {
   id: repoId, project_id: '00000000-0000-4000-8000-000000000054', owner: 'river',
@@ -69,7 +70,10 @@ for (const [width, colorScheme] of [[390, 'dark'], [1440, 'light']] as const) {
       if (request.method() === 'DELETE') {
         mirrored = undefined;
       } else if (request.url().endsWith('/run')) {
-        if (mirrored) mirrored = { ...mirrored, status: 'awaiting_resolution', review_id: reviewId };
+        if (mirrored) mirrored = {
+          ...mirrored, status: 'awaiting_resolution',
+          review_id: mirrored.status === 'review_closed' ? replacementId : reviewId,
+        };
       } else if (request.method() === 'PATCH' && paused) {
         expect(request.postDataJSON()).toEqual({ enabled: false });
         if (mirrored) mirrored = { ...mirrored, enabled: false };
@@ -155,12 +159,16 @@ for (const [width, colorScheme] of [[390, 'dark'], [1440, 'light']] as const) {
     await page.getByRole('button', { name: 'Cancel', exact: true }).click();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
 
-    if (mirrored) mirrored = { ...mirrored, status: 'review_closed' };
+    if (mirrored) mirrored = { ...mirrored, status: 'review_closed', review_id: null, review_pending: true };
     await page.getByRole('button', { name: 'Refresh status' }).click();
     await expect(page.getByText('Paused: sync review closed')).toBeVisible();
     await expect(page.getByText('The sync review was closed without merging.', { exact: false })).toBeVisible();
     await expect(page.getByRole('link', { name: 'Review sync pull request' })).toHaveCount(0);
-    await expect(page.getByRole('link', { name: 'Open closed sync review' })).toHaveAttribute('href', `/dashboard/pulls/${reviewId}`);
+    await page.getByRole('button', { name: 'Edit', exact: true }).click();
+    await expect(page.getByLabel('Direction')).toBeDisabled();
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await page.getByRole('button', { name: 'Sync now' }).click();
+    await expect(page.getByRole('link', { name: 'Review sync pull request' })).toHaveAttribute('href', `/dashboard/pulls/${replacementId}`);
 
     if (mirrored) mirrored = { ...mirrored, status: 'reviewed_peer_moved' };
     await page.getByRole('button', { name: 'Refresh status' }).click();
@@ -169,7 +177,7 @@ for (const [width, colorScheme] of [[390, 'dark'], [1440, 'light']] as const) {
 
     if (mirrored) mirrored = { ...mirrored, status: 'review_disabled' };
     await page.getByRole('button', { name: 'Refresh status' }).click();
-    await expect(page.getByText('The old review is complete, but pull requests are disabled.', { exact: false })).toBeVisible();
+    await expect(page.getByText('Enable pull requests so SourceLab can review the changed branches.', { exact: false })).toBeVisible();
     await expect(page.getByRole('link', { name: 'Review sync pull request' })).toHaveCount(0);
 
     if (mirrored) mirrored = { ...mirrored, direction: 'pull', review_id: null, status: 'reviewed' };
