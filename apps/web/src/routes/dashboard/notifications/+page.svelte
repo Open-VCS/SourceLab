@@ -46,12 +46,17 @@ async function load(offset: number, signal: AbortSignal): Promise<void> {
   }
 }
 
-async function mark(item: RepositoryNotification): Promise<void> {
+async function mark(item: RepositoryNotification, button: HTMLButtonElement): Promise<void> {
   if (active) return;
   active = item.id;
   markError = '';
   try {
     await markRepositoryNotificationRead(item);
+    // The successful update replaces the button with a label. Keep keyboard
+    // users on this notification without taking focus back if they moved on.
+    if (document.activeElement === button) {
+      button.closest('li')?.querySelector('a')?.focus({ preventScroll: true });
+    }
     rows = rows.map((row) => row.id === item.id ? { ...row, read: true } : row);
   } catch {
     markError = 'Could not mark this notification as read. Try refreshing the inbox.';
@@ -85,7 +90,7 @@ async function mark(item: RepositoryNotification): Promise<void> {
           <time datetime={row.occurred_at}>{date.format(new Date(row.occurred_at))}</time>
         </div>
         {#if !row.read}
-          <button type="button" disabled={active !== null} onclick={() => mark(row)} aria-label={`Mark “${row.title}” as read`}>Mark read</button>
+          <button type="button" aria-disabled={active !== null || undefined} onclick={(event) => mark(row, event.currentTarget)} aria-label={`Mark “${row.title}” as read`}>Mark read</button>
         {:else}
           <span class="read-label">Read</span>
         {/if}
@@ -119,8 +124,8 @@ async function mark(item: RepositoryNotification): Promise<void> {
     min-height: 32px; padding: var(--space-1) var(--space-2); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control);
     color: var(--color-ink-1); background: var(--color-surface-2); font: 650 var(--type-caption) var(--font-ui); cursor: pointer;
   }
-  button:disabled { cursor: wait; opacity: .75; }
-  button:hover:not(:disabled) { color: var(--color-signal-1); }
+  button:disabled, button[aria-disabled='true'] { cursor: wait; opacity: .75; }
+  button:hover:not(:disabled, [aria-disabled='true']) { color: var(--color-signal-1); }
   @media (max-width: 470px) {
     li { grid-template-columns: auto minmax(0, 1fr); gap: var(--space-2); }
     li button, .read-label { grid-column: 2; justify-self: start; }
