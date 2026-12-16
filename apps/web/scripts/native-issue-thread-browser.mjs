@@ -117,6 +117,22 @@ export async function verifyIssueThread(browser, origin, signIn) {
     if (width === 320) await editMetadata(page, milestone);
     const close = page.getByRole('button', { name: 'Close issue' });
     await addComment(page).fill('Unsent draft');
+    if (width === 320) {
+      const trigger = page.getByRole('link', { name: 'New issue' });
+      await expect(trigger).toHaveAttribute('href', '/issue-owner/issue-shelf/issues/new');
+      await trigger.click();
+      const dialog = page.getByRole('dialog', { name: 'New issue' });
+      const title = dialog.getByRole('textbox', { name: 'Title' });
+      await title.fill('Second issue draft');
+      await page.keyboard.press('Escape');
+      await expect(trigger).toBeFocused();
+      await expect(addComment(page)).toHaveValue('Unsent draft');
+      await trigger.click();
+      await expect(title).toHaveValue('Second issue draft');
+      await dialog.getByRole('button', { name: 'Close new issue' }).click();
+      await expect(dialog).toBeHidden();
+      await expect(page).toHaveURL(origin + path);
+    }
     await close.click();
     await expect(page.getByText(/^Issue closed /)).toBeVisible();
     await expect(addComment(page)).toHaveValue('Unsent draft');
@@ -130,4 +146,3 @@ export async function verifyIssueThread(browser, origin, signIn) {
   }
   await owner.close();
 }
-

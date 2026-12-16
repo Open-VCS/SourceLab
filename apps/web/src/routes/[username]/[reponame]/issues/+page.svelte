@@ -1,7 +1,5 @@
 <script lang="ts">
 import IssuePageStatus from './IssuePageStatus.svelte';
-import { dismissOnBackdrop } from '$lib/components/dismiss-on-backdrop';
-import { tick } from 'svelte';
 import { page } from '$app/state';
 
 import {
@@ -25,7 +23,7 @@ import type { RepositoryPermissions } from '$lib/api/settings';
 import { authState, initialiseAuth } from '$lib/auth.svelte';
 import Icon from '$lib/components/Icon.svelte';
 import PageNavigation from '$lib/components/PageNavigation.svelte';
-import IssueComposer from '$lib/components/IssueComposer.svelte';
+import NewIssueDialog from './NewIssueDialog.svelte';
 
 import { useRepositoryWorkspace } from '$lib/repositories/workspace.svelte';
 
@@ -39,23 +37,6 @@ type StateFilter = IssueState | 'all';
 type SortMode = 'created-desc' | 'created-asc' | 'title-asc' | 'title-desc';
 
 let loading = $state(true);
-let composerDialog = $state<HTMLDialogElement>();
-let composerMounted = $state(false);
-let composerSubmitting = $state(false);
-
-async function openComposer(event: MouseEvent): Promise<void> {
-  if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || !composerDialog) return;
-  event.preventDefault();
-  if (composerDialog.open) return;
-  composerMounted = true;
-  await tick();
-  if (!composerDialog?.open) composerDialog?.showModal();
-  composerDialog?.querySelector<HTMLElement>('[data-issue-title]')?.focus();
-}
-
-function closeComposer(): void {
-  composerDialog?.close();
-}
 let error = $state<string | null>(null);
 let repository = $state<Repository | null>(null);
 let permissions = $state<RepositoryPermissions | null>(null);
@@ -105,7 +86,6 @@ const isAuthenticated = $derived(authState.isAuthenticated);
 const canCreateIssue = $derived(
   isAuthenticated && permissions?.can_create_issue === true,
 );
-const newIssueHref = $derived(`/${username}/${reponame}/issues/new`);
 const signInHref = $derived(
   `/sign-in?return_to=${encodeURIComponent(`/${username}/${reponame}/issues/new`)}`,
 );
@@ -318,34 +298,13 @@ const clearAssignee = (): void => {
         <div class="issues-header__actions">
           <a class="button" href={`/${username}/${reponame}/issues/board`}>Issue board</a>
           {#if canCreateIssue}
-            <a class="button button--primary" href={newIssueHref} aria-haspopup="dialog" onclick={(event) => { void openComposer(event); }}>
-              <Icon name="plus" /> New issue
-            </a>
+            <NewIssueDialog repositoryId={repository.id} issuesHref={`/${username}/${reponame}/issues`} canManage={permissions?.can_write === true} />
           {:else if !isAuthenticated}
             <a class="button" href={signInHref}>Sign in to create an issue</a>
           {/if}
         </div>
       {/if}
     </header>
-
-    {#if canCreateIssue && repository.issues_enabled}
-      <dialog use:dismissOnBackdrop bind:this={composerDialog} aria-labelledby="new-issue-title"
-        oncancel={(event) => { if (composerSubmitting) event.preventDefault(); }}>
-        <div class="composer-header">
-          <h2 id="new-issue-title">New issue</h2>
-          <button type="button" class="button composer-close" aria-label="Close new issue" disabled={composerSubmitting} onclick={closeComposer}>
-            <Icon name="close" />
-          </button>
-        </div>
-        {#if composerMounted}
-          {#key repository.id}
-            <IssueComposer repositoryId={repository.id} issuesHref={`/${username}/${reponame}/issues`}
-              canManage={permissions?.can_write === true} bind:submitting={composerSubmitting}
-              onCancel={closeComposer} onSaved={closeComposer} />
-          {/key}
-        {/if}
-      </dialog>
-    {/if}
 
     {#if !repository.issues_enabled}
       <section class="issues-notice" role="status">
@@ -586,12 +545,6 @@ const clearAssignee = (): void => {
 {/if}
 
 <style>
-  dialog { position: fixed; inset: 0; box-sizing: border-box; width: min(60rem, calc(100% - var(--space-6) * 2)); max-height: calc(100dvh - var(--space-6) * 2); overflow: auto; overscroll-behavior: contain; color: var(--color-ink-1); background: var(--color-surface-2); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-panel); padding: var(--space-5); }
-  dialog::backdrop { background: rgb(0 0 0 / 55%); }
-  .composer-header { display: flex; gap: var(--space-3); align-items: center; justify-content: space-between; padding-bottom: var(--space-3); margin-bottom: var(--space-4); border-bottom: var(--border-width) solid var(--color-line-1); }
-  .composer-header h2 { margin: 0; font: 650 var(--type-subheading) var(--font-ui); }
-  .composer-close { min-width: 36px; padding: var(--space-1); }
-  @media (max-width: 640px) { dialog { width: calc(100% - var(--space-2) * 2); max-height: calc(100dvh - var(--space-2) * 2); padding: var(--space-3); } }
 
   .issues-header { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-4); flex-wrap: wrap; margin-top: var(--space-4); padding-bottom: var(--space-4); border-bottom: var(--border-width) solid var(--color-line-1); }
   .issues-header__titles { display: grid; gap: var(--space-1); }
@@ -604,7 +557,6 @@ const clearAssignee = (): void => {
   .issue-list { margin-top: var(--space-6); }
   .issue-list h2 { margin: 0 0 var(--space-3); color: var(--color-ink-1); font: 600 var(--type-subheading) var(--font-ui); }
   .button { display: inline-flex; align-items: center; gap: var(--space-2); justify-content: center; min-height: 38px; padding: var(--space-2) var(--space-4); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-2); background: var(--color-surface-1); font: 500 var(--type-body) var(--font-ui); text-decoration: none; cursor: pointer; }
-  .button--primary { border-color: var(--color-signal-1); color: var(--color-surface-1); background: var(--color-signal-1); }
   .button--small { min-height: 30px; padding: var(--space-1) var(--space-3); font-size: var(--type-caption); }
   .button:disabled { color: var(--color-ink-disabled); cursor: not-allowed; }
   .button:focus-visible, .filter:focus-visible, .issue-row__title:focus-visible, .issue-row__link:focus-visible, .label-chip--button:focus-visible, .chip-remove:focus-visible { outline: 2px solid var(--color-signal-1); outline-offset: 2px; }

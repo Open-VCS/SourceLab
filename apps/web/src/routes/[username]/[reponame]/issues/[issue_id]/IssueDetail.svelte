@@ -1,5 +1,6 @@
 <script lang="ts">
 import IssuePageStatus from '../IssuePageStatus.svelte';
+import NewIssueDialog from '../NewIssueDialog.svelte';
 import { onMount } from 'svelte';
 
 import {
@@ -391,7 +392,7 @@ const changeMilestone = async (value: string): Promise<void> => {
       <div class="issue-actions">
         <a class="back" href={issuesHref}><Icon name="arrow-left" /> Back to issues</a>
         {#if canAct && permissions?.can_create_issue}
-          <a class="button button--primary" href={`${issuesHref}/new`}><Icon name="plus" /> New issue</a>
+          <NewIssueDialog repositoryId={repository.id} {issuesHref} canManage={canEdit} />
         {:else if !isAuthenticated}
           <a class="button" href="/sign-in">Sign in to update this issue</a>
         {/if}
@@ -741,8 +742,6 @@ const changeMilestone = async (value: string): Promise<void> => {
   .discussion > .button { justify-self: start; }
   .button:disabled { color: var(--color-ink-disabled); cursor: not-allowed; }
   .button:not(:disabled):hover { background: var(--color-surface-3); }
-  .button--primary { border-color: var(--color-signal-1); color: var(--color-surface-1); background: var(--color-signal-1); }
-  .button--primary:not(:disabled):hover { background: var(--color-signal-2); }
   .button--small { min-height: 34px; padding: var(--space-1) var(--space-3); font-size: 13px; }
   .message { color: var(--color-status-error); font: var(--type-meta) var(--font-ui); }
   .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
