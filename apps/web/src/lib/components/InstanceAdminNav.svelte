@@ -83,7 +83,7 @@
     // Group toggles can move the selected row without resizing the rail.
     void openGroups;
     const current = sectionsRoot.querySelector<HTMLAnchorElement>('a[aria-current="page"]');
-    if (current) return keepInVerticalScrollView(sectionsRoot, current);
+    return current ? keepInVerticalScrollView(sectionsRoot, current) : undefined;
   });
 
   function navigateSettings(event: MouseEvent, section: string | null): void {

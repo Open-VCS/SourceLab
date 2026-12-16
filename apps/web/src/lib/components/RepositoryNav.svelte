@@ -76,7 +76,7 @@
     if (mobile || compact || active !== 'settings' || !canAdmin || !settingsExpanded) return;
     void settingsPage;
     const current = navigation.querySelector<HTMLAnchorElement>('a[aria-current="page"]');
-    if (current) return keepInVerticalScrollView(navigation, current);
+    return current ? keepInVerticalScrollView(navigation, current) : undefined;
   });
 
   function closeCompact(restoreFocus = false): void {
