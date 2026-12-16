@@ -1,4 +1,4 @@
-import { expect, test } from './fixture';
+import { expect, type Page, test } from './fixture';
 
 const repoId = '00000000-0000-4000-8000-000000000040';
 const repositoryPath = '/river/renderer';
@@ -10,22 +10,21 @@ const repo = {
   created_at: '2026-12-01T00:00:00Z',
 };
 
-test('production surface keeps one repository layout through Issues, Branches and pull requests', async ({ page }) => {
-  let repoRequests = 0;
-  let permissionRequests = 0;
-  await page.route('**/api/v1/auth/me', (route) => route.fulfill({ json: { user: {
-    id: '00000000-0000-4000-8000-000000000042', username: 'river', email: 'river@example.test',
-  } } }));
+const user = { id: '00000000-0000-4000-8000-000000000042', username: repo.owner, email: 'river@example.test' };
+
+async function mockRepositoryLayout(page: Page) {
+  const requests = { repo: 0, permissions: 0 };
+  await page.route('**/api/v1/auth/me', (route) => route.fulfill({ json: { user } }));
   await page.route('**/api/v1/instance', (route) => route.fulfill({ json: {
     name: 'SourceLab', allow_public_registration: true, default_repository_visibility: 'private',
   } }));
   await page.route('**/api/v1/user/work/recent', (route) => route.fulfill({ status: 204 }));
   await page.route(`**/api/v1/repos/by-path${repositoryPath}`, (route) => {
-    repoRequests++;
+    requests.repo++;
     return route.fulfill({ json: repo });
   });
   await page.route(`**/api/v1/repos/${repoId}/permissions`, (route) => {
-    permissionRequests++;
+    requests.permissions++;
     return route.fulfill({ json: {
       can_view: true, can_write: true, can_admin: true, can_create_issue: true,
       archived: false, issues_enabled: true, pulls_enabled: true,
@@ -60,6 +59,11 @@ test('production surface keeps one repository layout through Issues, Branches an
   await page.route(`**/api/v1/repos/${repoId}/labels*`, (route) => route.fulfill({ json: [] }));
   await page.route(`**/api/v1/repos/${repoId}/milestones*`, (route) => route.fulfill({ json: [] }));
 
+  return requests;
+}
+
+test('production surface keeps one repository layout through Issues, Branches and pull requests', async ({ page }) => {
+  const requests = await mockRepositoryLayout(page);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(repositoryPath);
   const nav = page.getByRole('navigation', { name: 'Repository navigation' });
@@ -88,8 +92,8 @@ test('production surface keeps one repository layout through Issues, Branches an
     await expect(page.getByRole('navigation', { name: 'Breadcrumb' })).toHaveCount(1);
     expect((await workspace.boundingBox())?.x).toBe(desktopBounds?.x);
   }
-  expect(repoRequests).toBe(1);
-  expect(permissionRequests).toBe(1);
+  expect(requests.repo).toBe(1);
+  expect(requests.permissions).toBe(1);
 
   const collapse = page.getByRole('button', { name: 'Collapse repository sidebar' });
   const expand = page.getByRole('button', { name: 'Expand repository sidebar' });
@@ -176,4 +180,47 @@ test('production surface keeps one repository layout through Issues, Branches an
   await expect(sidebar).toHaveCSS('width', '44px');
   await expand.click();
   await expect(collapse).toBeVisible();
+});
+
+test('deep-linked settings stay in view inside the repository sidebar without scrolling the page', async ({ page }) => {
+  await mockRepositoryLayout(page);
+  await page.route(`**/api/v1/repos/${repoId}/settings*`, (route) => route.fulfill({ json: {
+    repository: repo, owner: user,
+    collaborators: [], default_branch_supported: false,
+    storage: { storage_bytes: 0, revision_count: 0, latest_revision: '', stats_available: false },
+  } }));
+
+  await page.setViewportSize({ width: 1440, height: 844 });
+  await page.goto(`${repositoryPath}/settings/labels`);
+  await expect(page.getByRole('heading', { name: 'Label settings' })).toBeVisible();
+  const nav = page.getByRole('navigation', { name: 'Repository navigation' });
+  const labels = nav.getByRole('link', { name: 'Labels', exact: true });
+  await expect(labels).toHaveAttribute('aria-current', 'page');
+  await expect(labels).toBeInViewport({ ratio: 1 });
+  await expect(labels).not.toBeFocused();
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+
+  await page.setViewportSize({ width: 844, height: 550 });
+  await expect(labels).toBeInViewport({ ratio: 1 });
+  await nav.getByRole('link', { name: 'General', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'General settings' })).toBeVisible();
+  await page.goBack();
+  await expect(labels).toHaveAttribute('aria-current', 'page');
+  await expect(labels).toBeInViewport({ ratio: 1 });
+
+  await page.getByRole('button', { name: 'Collapse repository sidebar' }).click();
+  await page.getByRole('button', { name: 'Expand repository sidebar' }).click();
+  await expect(labels).toBeInViewport({ ratio: 1 });
+  await expect(page.getByRole('button', { name: 'Collapse repository sidebar' })).toBeFocused();
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  const menu = page.getByRole('button', { name: 'Repository menu, current section: Settings / Labels' });
+  await expect(nav).toBeHidden();
+  await menu.press('Enter');
+  await expect(labels).toHaveAttribute('aria-current', 'page');
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeFocused();
+  await expect(nav).toBeHidden();
+  await page.setViewportSize({ width: 1440, height: 844 });
+  await expect(labels).toBeInViewport({ ratio: 1 });
 });
