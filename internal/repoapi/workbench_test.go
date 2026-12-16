@@ -247,11 +247,21 @@ func TestWorkbenchPullsAreRepositoryScopedGatedAndPaginated(t *testing.T) {
 		t.Fatalf("public repo scope/shape: %+v", pub)
 	}
 	get(public, seed.OwnerID, "?state=unknown", 400)
-	for _, state := range []string{"merged", "closed"} {
-		filtered := get(private, seed.OwnerID, "?state="+state, 200)
-		if len(filtered.Items) != 1 || filtered.Items[0].ID != "z-"+state || filtered.Items[0].State != state || filtered.Next != nil {
-			t.Fatalf("invalid %s page: %+v", state, filtered)
-		}
+	merged := get(private, seed.OwnerID, "?state=merged", 200)
+	if len(merged.Items) != 1 || merged.Items[0].ID != "z-merged" || merged.Items[0].State != "merged" || merged.Next != nil {
+		t.Fatalf("invalid merged page: %+v", merged)
+	}
+	closed := get(private, seed.OwnerID, "?state=closed", 200)
+	if len(closed.Items) != 2 || closed.Items[0].State != "closed" || closed.Items[1].State != "merged" || closed.Next != nil {
+		t.Fatalf("invalid closed page: %+v", closed)
+	}
+	closedOffset := get(private, seed.OwnerID, "?state=closed&offset=1", 200)
+	if len(closedOffset.Items) != 1 || closedOffset.Items[0].ID != "z-merged" || closedOffset.Next != nil {
+		t.Fatalf("closed offset was not scoped to the filtered results: %+v", closedOffset)
+	}
+	closedEmpty := get(private, seed.OwnerID, "?state=closed&offset=2", 200)
+	if closedEmpty.Items == nil || len(closedEmpty.Items) != 0 || closedEmpty.Next != nil {
+		t.Fatalf("invalid empty closed page: %+v", closedEmpty)
 	}
 	first := get(private, seed.OwnerID, "?state=open", 200)
 	if len(first.Items) != 25 || first.Items[0].ID != "pull-00" || !first.Items[0].Draft || first.Items[24].ID != "pull-24" || first.Next == nil || *first.Next != 25 {

@@ -37,14 +37,17 @@ for (const width of [1440, 390]) {
         items: [pull('open', 'Open revision', 'open'), pull('draft', 'Draft revision', 'open', true)], next_offset: 25,
       } : { items: [pull('next', 'Next open revision', 'open')], next_offset: null } });
       expect(offset).toBe('0');
-      expect(['merged', 'closed']).toContain(state);
-      return route.fulfill({ json: { items: state === 'merged' ? [pull('merged', 'Merged revision', 'merged')] : [], next_offset: null } });
+      expect(state).toBe('closed');
+      return route.fulfill({ json: { items: [
+        pull('merged', 'Merged revision', 'merged'), pull('closed', 'Closed without merging', 'closed'),
+      ], next_offset: null } });
     });
 
     await page.goto(`${path}?view=pulls`);
     const tabs = page.getByRole('navigation', { name: 'Pull request status' });
     const open = tabs.getByRole('link', { name: 'Open', exact: true });
-    const merged = tabs.getByRole('link', { name: 'Merged', exact: true });
+    await expect(tabs.getByRole('link')).toHaveCount(2);
+    await expect(tabs.getByRole('link', { name: 'Merged', exact: true })).toHaveCount(0);
     const closed = tabs.getByRole('link', { name: 'Closed', exact: true });
     await expect(open).toHaveAttribute('aria-current', 'page');
     await expect(page.getByRole('link', { name: 'Open revision', exact: true })).toBeVisible();
@@ -55,21 +58,25 @@ for (const width of [1440, 390]) {
     await page.getByRole('button', { name: 'Load more' }).click();
     await expect(page.getByRole('link', { name: 'Next open revision' })).toBeVisible();
 
-    await merged.press('Enter');
-    await expect(page).toHaveURL(/view=pulls&state=merged$/);
-    await expect(merged).toHaveAttribute('aria-current', 'page');
-    await expect(page.getByRole('link', { name: 'Merged revision' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Merged revision' })).toHaveCount(0);
+    await closed.press('Enter');
+    await expect(page).toHaveURL(/view=pulls&state=closed$/);
+    await expect(closed).toHaveAttribute('aria-current', 'page');
+    await expect(page.getByRole('link', { name: 'Closed without merging' })).toBeVisible();
+    const mergedRow = page.getByRole('listitem').filter({ hasText: 'Merged revision' });
+    await expect(mergedRow.getByText('merged', { exact: true })).toBeVisible();
     await expect(page.getByRole('link', { name: 'Draft revision' })).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'Open revision', exact: true })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Load more' })).toHaveCount(0);
 
-    await closed.click();
-    await expect(closed).toHaveAttribute('aria-current', 'page');
-    await expect(page.getByText('No closed pull requests.')).toBeVisible();
     await page.reload();
     await expect(closed).toHaveAttribute('aria-current', 'page');
-    await expect(page.getByText('No closed pull requests.')).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Merged revision' })).toBeVisible();
     await page.goBack();
-    await expect(merged).toHaveAttribute('aria-current', 'page');
+    await expect(open).toHaveAttribute('aria-current', 'page');
+    await expect(page.getByRole('link', { name: 'Open revision', exact: true })).toBeVisible();
+    await page.goto(`${path}?view=pulls&state=merged`);
+    await expect(closed).toHaveAttribute('aria-current', 'page');
     await expect(page.getByRole('link', { name: 'Merged revision' })).toBeVisible();
     if (width < 400) expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
   });
