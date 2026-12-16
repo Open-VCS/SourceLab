@@ -70,7 +70,7 @@ export class HeaderMenu {
     const items = Array.from(this.panel.querySelectorAll<HTMLElement>('[role="menuitem"]'));
     if (!items.length) return;
     const current = items.findIndex((item) => item === document.activeElement);
-    const indexes = { Home: 0, End: -1, ArrowDown: current + 1, ArrowUp: current - 1 };
+    const indexes = { Home: 0, End: -1, ArrowDown: current + 1, ArrowUp: current < 0 ? -1 : current - 1 };
     const item = items.at(indexes[key] % items.length);
     if (!item) return;
     item.focus({ preventScroll: true });

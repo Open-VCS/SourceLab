@@ -78,6 +78,14 @@ for (const width of [390, 1440]) {
     const last = header.getByRole('menuitem', { name: 'New pull request' });
     await create.press('Enter');
     await expect(first).toBeFocused();
+    // Clicking panel padding focuses the menu rather than a specific action.
+    const panel = header.getByRole('menu', { name: 'Create' });
+    await panel.click({ position: { x: 8, y: 8 } });
+    await expect(panel).toBeFocused();
+    await page.keyboard.press('ArrowUp');
+    await expect(last).toBeFocused();
+    await page.keyboard.press('Home');
+    await expect(first).toBeFocused();
     await page.keyboard.press('ArrowDown');
     await expect(last).toBeFocused();
     await page.keyboard.press('ArrowDown');
