@@ -293,6 +293,7 @@ func parseIssueCreateOptions(request createIssueRequest) (issueCreateOptions, er
 }
 
 func (h *handler) getIssue(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "private, no-store")
 	issueID := r.PathValue("issue_id")
 	if !validUUID(issueID) {
 		writeError(w, http.StatusUnprocessableEntity, "invalid issue ID")

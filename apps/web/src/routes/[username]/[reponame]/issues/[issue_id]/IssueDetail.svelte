@@ -1,4 +1,5 @@
 <script lang="ts">
+import { goto } from '$app/navigation';
 import IssuePageStatus from '../IssuePageStatus.svelte';
 import NewIssueDialog from '../NewIssueDialog.svelte';
 import { onMount } from 'svelte';
@@ -6,6 +7,7 @@ import { onMount } from 'svelte';
 import {
   closeRepositoryIssue,
   createIssueComment,
+  deleteRepositoryIssue,
   getRepositoryIssue,
   type Issue,
   type IssueComment,
@@ -29,6 +31,7 @@ import type { RepositoryPermissions } from '$lib/api/settings';
 import { authState } from '$lib/auth.svelte';
 import { instanceInfo } from '$lib/instance-info.svelte';
 import CommentForm from '$lib/components/CommentForm.svelte';
+import { dismissOnBackdrop } from '$lib/components/dismiss-on-backdrop';
 import Icon from '$lib/components/Icon.svelte';
 import MarkdownView from '$lib/components/MarkdownView.svelte';
 import { formatDateTime, formatRelativeTime } from '$lib/format-date';
@@ -62,6 +65,9 @@ let commentError = $state<string | null>(null);
 
 let actionBusy = $state(false);
 let actionError = $state<string | null>(null);
+let deleteDialog = $state<HTMLDialogElement>();
+let deleteBusy = $state(false);
+let deleteError = $state<string | null>(null);
 let relationBusy = $state(false);
 let relationError = $state<string | null>(null);
 
@@ -82,6 +88,10 @@ const canEdit = $derived(canAct && permissions?.can_write === true);
 const canDiscuss = $derived(
   canAct && (permissions?.can_comment_on_issue ?? (permissions?.can_create_issue || permissions?.can_write)),
 );
+const canManageLifecycle = $derived(isAuthenticated && repository?.issues_enabled === true && !repository.archived &&
+  !permissions?.archived && instanceInfo.repositoryWritesEnabled);
+const canClose = $derived(canManageLifecycle && (issue?.can_close ?? canDiscuss));
+const canDelete = $derived(canManageLifecycle && issue?.can_delete === true);
 const selectedLabelIds = $derived(
   new Set((issue?.labels ?? []).map((label) => label.id)),
 );
@@ -200,7 +210,7 @@ const submitComment = async (): Promise<void> => {
 };
 
 const toggleState = async (): Promise<void> => {
-  if (!canDiscuss || !repository || !issue || actionBusy || relationBusy) return;
+  if (!canClose || !repository || !issue || actionBusy || relationBusy || deleteBusy) return;
   const previous = issue;
   actionBusy = true;
   actionError = null;
@@ -223,6 +233,37 @@ const toggleState = async (): Promise<void> => {
     actionBusy = false;
   }
 };
+
+function openDelete(): void {
+  if (!canDelete || deleteBusy || actionBusy || relationBusy || commentSubmitting) return;
+  deleteError = null;
+  deleteDialog?.showModal();
+}
+
+async function removeIssue(): Promise<void> {
+  const dialog = deleteDialog;
+  if (!canDelete || !repository || !issue || !dialog?.open || deleteBusy || actionBusy || relationBusy || commentSubmitting) return;
+  deleteBusy = true;
+  deleteError = null;
+  try {
+    await deleteRepositoryIssue(repository.id, issue.id);
+  } catch (cause: unknown) {
+    deleteError = cause instanceof Error ? cause.message : 'Could not delete the issue. Try again.';
+    deleteBusy = false;
+    return;
+  }
+  if (!dialog.isConnected) return;
+  dialog.close();
+  workspace.invalidateOpenCounts();
+  try {
+    await goto(issuesHref, { replaceState: true });
+  } catch {
+    issue = null;
+    error = 'Issue deleted. Return to the issue list.';
+  } finally {
+    deleteBusy = false;
+  }
+}
 
 const toggleLabel = async (labelId: string): Promise<void> => {
   if (!canEdit || !repository || !issue || actionBusy || relationBusy) return;
@@ -384,6 +425,11 @@ const changeMilestone = async (value: string): Promise<void> => {
   <IssuePageStatus {error} heading="Issue unavailable" backHref={issuesHref} backLabel="Back to issues" />
 {:else if issue && repository}
   <article class="issue-detail" aria-labelledby="issue-title">
+    {#snippet closeAction()}
+      <button type="button" class="button" disabled={actionBusy || relationBusy || deleteBusy} onclick={() => void toggleState()}>
+        {actionBusy ? 'Updating…' : isClosed ? 'Reopen issue' : 'Close issue'}
+      </button>
+    {/snippet}
     <header class="issue-heading">
       <div>
         <h1 id="issue-title" aria-describedby="issue-number">{issue.title} <span id="issue-number" aria-hidden="true">#{issue.id.slice(0, 7)}</span></h1>
@@ -401,6 +447,10 @@ const changeMilestone = async (value: string): Promise<void> => {
           <NewIssueDialog repositoryId={repository.id} {issuesHref} canManage={permissions?.can_write === true} />
         {:else if !isAuthenticated && instanceInfo.repositoryWritesEnabled}
           <a class="button" href="/sign-in">Sign in to update this issue</a>
+        {/if}
+        {#if canDelete}
+          <button type="button" class="button delete-issue" onclick={openDelete}
+            disabled={deleteBusy || actionBusy || relationBusy || commentSubmitting}>Delete issue</button>
         {/if}
       </div>
     </header>
@@ -591,18 +641,13 @@ const changeMilestone = async (value: string): Promise<void> => {
           {#if commentsError}<p class="message" role="alert">{commentsError}</p>{/if}
         {/if}
 
+        {#if actionError}<p class="message" role="alert">{actionError}</p>{/if}
         {#if canDiscuss}
-          {#if actionError}<p class="message" role="alert">{actionError}</p>{/if}
           <CommentForm bind:value={commentBody} submitting={commentSubmitting} error={commentError} onsubmit={submitComment}>
-            <button
-              type="button"
-              class="button"
-              disabled={actionBusy || relationBusy}
-              onclick={() => void toggleState()}
-            >
-              {actionBusy ? 'Updating…' : isClosed ? 'Reopen issue' : 'Close issue'}
-            </button>
+            {#if canClose}{@render closeAction()}{/if}
           </CommentForm>
+        {:else if canClose}
+          {@render closeAction()}
         {:else if instanceInfo.readOnly}
           {#if commentBody}
             <div class="comment-draft">
@@ -618,6 +663,19 @@ const changeMilestone = async (value: string): Promise<void> => {
         {/if}
       </section>
     </div>
+    <dialog use:dismissOnBackdrop bind:this={deleteDialog} class="settings-dialog settings-controls overlay-glass"
+      aria-labelledby="delete-issue-title" aria-describedby="delete-issue-copy"
+      oncancel={(event) => { if (deleteBusy) event.preventDefault(); }}>
+      <form onsubmit={(event) => { event.preventDefault(); void removeIssue(); }}>
+        <h2 id="delete-issue-title">Delete issue?</h2>
+        <p id="delete-issue-copy">Permanently delete <strong>{issue.title}</strong> and its discussion? This cannot be undone.</p>
+        {#if deleteError}<p role="alert">{deleteError}</p>{/if}
+        <div class="settings-actions">
+          <button type="button" disabled={deleteBusy} onclick={() => deleteDialog?.close()}>Cancel</button>
+          <button type="submit" class="settings-danger" aria-disabled={deleteBusy || !canDelete || undefined}>{deleteBusy ? 'Deleting…' : 'Delete issue'}</button>
+        </div>
+      </form>
+    </dialog>
   </article>
 {/if}
 
@@ -636,6 +694,8 @@ const changeMilestone = async (value: string): Promise<void> => {
     gap: var(--space-2);
   }
   .issue-heading { align-items: start; gap: var(--space-4); margin-bottom: var(--space-6); }
+  .delete-issue { color: var(--color-status-error); }
+  .settings-danger[aria-disabled='true'] { opacity: .65; cursor: wait; }
   .issue-heading > :first-child { flex: 1 1 26rem; min-width: 0; }
   h1 { margin: 0; font: 650 var(--type-title) var(--font-ui); letter-spacing: -0.025em; }
   #issue-number { font-weight: 400; color: var(--color-ink-3); }
