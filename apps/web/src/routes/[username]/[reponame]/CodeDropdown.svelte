@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onDestroy } from 'svelte';
   import Icon from '$lib/components/Icon.svelte';
   import { loreSchemeFromRemote } from '$lib/lore';
 
@@ -18,9 +19,12 @@
   let dropdown = $state<HTMLDivElement>();
   let trigger = $state<HTMLButtonElement>();
   let menu = $state<HTMLElement>();
+  let valueInput = $state<HTMLInputElement>();
   let isOpen = $state(false);
   let activeTab: CloneTab = $state('lore-url');
-  let copied = $state(false);
+  let copyResult = $state<{ value: string; state: 'copied' | 'manual' }>();
+  let copyAttempt = 0;
+  let copyTimer: ReturnType<typeof setTimeout> | undefined;
 
   const scheme = $derived(loreSchemeFromRemote(loreRemoteUrl ?? ''));
 
@@ -33,9 +37,20 @@
     activeTab === 'lore-url' ? 'Lore URL' : 'Lore CLI command',
   );
 
+  const copyFeedback = $derived(copyResult?.value === currentUrl ? copyResult.state : undefined);
+  const copied = $derived(copyFeedback === 'copied');
+
+  function resetCopyFeedback(): void {
+    copyAttempt++;
+    clearTimeout(copyTimer);
+    copyResult = undefined;
+  }
+
+  onDestroy(resetCopyFeedback);
+
   const close = (restoreFocus = false): void => {
     isOpen = false;
-    copied = false;
+    resetCopyFeedback();
     if (restoreFocus) trigger?.focus();
   };
 
@@ -46,7 +61,7 @@
 
   function chooseTab(tab: CloneTab): void {
     activeTab = tab;
-    copied = false;
+    resetCopyFeedback();
   }
 
   function handleTabKey(event: KeyboardEvent): void {
@@ -124,14 +139,26 @@
   });
 
   const copyToClipboard = async (): Promise<void> => {
+    resetCopyFeedback();
+    const attempt = copyAttempt;
+    const value = currentUrl;
+    const previousFocus = document.activeElement;
+    const stillCurrent = () => isOpen && attempt === copyAttempt && value === currentUrl;
+
     try {
-      await navigator.clipboard.writeText(currentUrl);
-      copied = true;
-      setTimeout(() => {
-        copied = false;
+      await navigator.clipboard.writeText(value);
+      if (!stillCurrent()) return;
+      copyResult = { value, state: 'copied' };
+      copyTimer = setTimeout(() => {
+        if (attempt === copyAttempt) copyResult = undefined;
       }, 2000);
     } catch {
-      // clipboard write failed — silently ignore
+      if (!stillCurrent()) return;
+      copyResult = { value, state: 'manual' };
+      if (document.activeElement === previousFocus) {
+        valueInput?.focus();
+        valueInput?.select();
+      }
     }
   };
 
@@ -198,6 +225,7 @@
           <input
             id={valueId}
             class="clone-url-input"
+            bind:this={valueInput}
             type="text"
             readonly
             value={currentUrl}
@@ -218,6 +246,10 @@
           </button>
         </div>
 
+        <p class="sr-only" role="status">{copied ? 'Copied to clipboard.' : ''}</p>
+        {#if copyFeedback === 'manual'}
+          <p class="code-menu__hint" role="alert">Could not copy automatically. Copy the text manually.</p>
+        {/if}
         <p class="code-menu__hint">
           Clone access uses your Lore personal access token. Create one in
           <a href="/@me/preferences">Preferences</a>
