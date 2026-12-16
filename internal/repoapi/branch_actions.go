@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -244,17 +245,17 @@ func (s *Server) canArchiveBranch(ctx context.Context, user string, repo *reposi
 		repo.LoreRepositoryID != nil && validLoreRemoteName(repo.LoreRemoteName), nil
 }
 
-func archivedBranchInfo(events []loreEvent, id string) bool {
+func archivedBranchInfo(events []loreEvent, id, revision, name string) bool {
 	for _, event := range events {
 		if event.TagName != "branchInfo" {
 			continue
 		}
 		var row struct {
-			ID, Name string
-			Archived bool
+			ID, Name, LatestRemote string
+			Archived               bool
 		}
 		if json.Unmarshal(event.Data, &row) == nil && strings.EqualFold(row.ID, id) &&
-			row.Name != "" && row.Archived {
+			row.Name != "" && (name == "" || row.Name == name) && row.Archived && strings.EqualFold(row.LatestRemote, revision) {
 			return true
 		}
 	}
@@ -263,7 +264,7 @@ func archivedBranchInfo(events []loreEvent, id string) bool {
 
 // archiveNativeBranch archives one active native branch at its confirmed
 // revision. Callers must already have verified branch administration access.
-// An already archived branch is treated as the desired end state.
+// An already archived branch at the same pin is the desired end state.
 func (s *Server) archiveNativeBranch(ctx context.Context, user string, repo *repository, id, revision string) *apiError {
 	// Serialize this with web protection changes as well as other web archives
 	// of the same immutable branch. Stock Lore independently enforces default
@@ -285,7 +286,7 @@ func (s *Server) archiveNativeBranch(ctx context.Context, user string, repo *rep
 	}
 	events, err := s.mergeLore(ctx, dir, token, false, "--remote", "branch", "info", id)
 	branch, active := branchFromInfo(events, id)
-	if err == nil && !active && archivedBranchInfo(events, id) {
+	if err == nil && !active && archivedBranchInfo(events, id, revision, "") {
 		return nil
 	}
 	if err != nil || !active {
@@ -309,21 +310,40 @@ func (s *Server) archiveNativeBranch(ctx context.Context, user string, repo *rep
 	if !strings.EqualFold(branch.Revision, revision) {
 		return &apiError{status: http.StatusConflict, message: "the branch tip changed or is unavailable; refresh and try again"}
 	}
+	// Lore refuses to archive the current branch even with --remote. The
+	// shared browse checkout may be on that branch; never switch it or
+	// touch its files. Anchor a private bare checkout on the verified default.
+	staging, err := os.MkdirTemp(s.root, ".sourcelab-archive-")
+	if err != nil {
+		return &apiError{status: http.StatusServiceUnavailable, message: "unable to prepare private branch archive storage"}
+	}
+	defer os.RemoveAll(staging)
+	defaultTip, err := s.mirrorBranchTip(ctx, dir, token, defaultID)
+	if err != nil {
+		return &apiError{status: http.StatusServiceUnavailable, message: "unable to verify the default branch revision"}
+	}
+	dir, ok := s.verifiedBareCheckout(ctx, staging, token, repo, defaultID, defaultTip)
+	if !ok {
+		return &apiError{status: http.StatusServiceUnavailable, message: "unable to verify the private branch archive checkout"}
+	}
+	// Permissions, the repository binding or the source can change while
+	// preparing the checkout. Recheck them before issuing the native write.
+	fresh, err := s.findRepository(ctx, repo.ID)
+	if err != nil || fresh == nil || fresh.LoreRepositoryID == nil || *fresh.LoreRepositoryID != *repo.LoreRepositoryID {
+		return &apiError{status: http.StatusConflict, message: "unable to verify the current native repository"}
+	}
+	if allowed, err := s.canArchiveBranch(ctx, user, fresh); err != nil || !allowed {
+		return &apiError{status: http.StatusForbidden, message: "branch archive requires an active native repository and repository administration permission"}
+	}
+	if tip, err := s.mirrorBranchTip(ctx, dir, token, id); err != nil || !strings.EqualFold(tip, revision) {
+		return &apiError{status: http.StatusConflict, message: "the branch tip changed or is unavailable; refresh and try again"}
+	}
 	// Never supply --force: Lore independently rejects protected branches.
 	// The stock archive command acts by branch ID, not an atomic revision CAS.
-	_, archiveErr := s.mergeLore(ctx, dir, token, false, "--remote", "branch", "archive", id)
-	events, err = s.mergeLore(ctx, dir, token, false, "--remote", "branch", "info", id)
-	if err == nil {
-		for _, event := range events {
-			var row struct {
-				ID, Name string
-				Archived bool
-			}
-			if event.TagName == "branchInfo" && json.Unmarshal(event.Data, &row) == nil &&
-				strings.EqualFold(row.ID, id) && row.Name == branch.Name && row.Archived {
-				return nil
-			}
-		}
+	_, archiveErr := s.runMirrorLore(ctx, dir, token, false, "--remote", "branch", "archive", id)
+	events, err = s.runMirrorLore(ctx, dir, token, false, "--remote", "branch", "info", id)
+	if err == nil && archivedBranchInfo(events, id, revision, branch.Name) {
+		return nil
 	}
 	status := http.StatusServiceUnavailable
 	if archiveErr != nil && err == nil {

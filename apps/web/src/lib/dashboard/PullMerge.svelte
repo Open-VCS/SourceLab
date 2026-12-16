@@ -18,7 +18,16 @@
   } = $props();
 
   let result = $state<WorkPullMergeStatus>();
-  type Operation = 'check' | 'merge' | 'refresh' | 'refresh-source' | 'queue' | 'cancel-job' | 'delete-branch';
+  const operationCopy = {
+    check: 'Checking merge status…',
+    merge: 'Verifying and merging…',
+    refresh: 'Refreshing the resolution branch…',
+    'refresh-source': 'Refreshing the source revision…',
+    queue: 'Queueing merge…',
+    'cancel-job': 'Cancelling merge…',
+    'delete-branch': 'Deleting source branch…',
+  } as const;
+  type Operation = keyof typeof operationCopy;
   let operation = $state<Operation>();
   let warning = $state('');
   let detailWarning = $state('');
@@ -444,11 +453,14 @@
     <p class="warning" role="alert">{detailWarning}</p>
     <button type="button" onclick={() => void syncDetail()}>Refresh pull request</button>
   {/if}
-  {#if refreshSuccess}<p role="status">{refreshSuccess}</p>{/if}
+  {#if !merged && refreshSuccess}<p role="status">{refreshSuccess}</p>{/if}
   {#if canRefreshMirror}
     <p>Push the resolved changes to the Lore branch <code>{pull.source_branch}</code> before refreshing it here. Refreshing pins the new revision and requires new approvals.</p>
   {/if}
-  {#if operation}<p role="status">{operation === 'check' ? 'Checking merge status…' : operation === 'refresh' ? 'Refreshing the resolution branch…' : operation === 'refresh-source' ? 'Refreshing the source revision…' : operation === 'queue' ? 'Queueing merge…' : operation === 'cancel-job' ? 'Cancelling merge…' : operation === 'delete-branch' ? 'Deleting source branch…' : 'Verifying and merging…'}</p>{/if}
+  <!-- A confirmed merge stays locked while details refresh, but is no longer in progress. -->
+  {#if operation && (!merged || operation === 'delete-branch')}
+    <p role="status">{operationCopy[operation]}</p>
+  {/if}
   {#if canRefreshMirror || canRefreshSource}
     <div class="actions">
       {#if canRefreshMirror}

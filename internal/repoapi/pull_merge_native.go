@@ -280,6 +280,19 @@ func verifyMergeCandidate(events []loreEvent, repo *repository, pull mergePullRe
 	return strings.ToLower(candidate.Revision), nil
 }
 
+// verifiedBareCheckout prepares a private metadata-only checkout in the
+// caller's temporary directory. Verify both the repository and current pin
+// without materializing working files or caching the full repository.
+func (s *Server) verifiedBareCheckout(ctx context.Context, staging, token string, repo *repository, branch, revision string) (string, bool) {
+	dir := filepath.Join(staging, "bare")
+	if err := s.runMirrorTransfer(ctx, staging, token, "clone", "--bare", "--max-size", "67108864",
+		"--revision", branch+"@"+revision, s.remoteURL(repo), dir); err != nil || !mergeCloneMatches(dir, repo) {
+		return "", false
+	}
+	anchor, err := s.mergeLore(ctx, dir, "", true, "branch", "list")
+	return dir, err == nil && hasMergeBranch(anchor, branch, revision)
+}
+
 func mergeCloneMatches(dir string, repo *repository) bool {
 	if repo.LoreRepositoryID == nil {
 		return false

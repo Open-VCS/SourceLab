@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"os"
-	"path/filepath"
 	"strings"
 	"time"
 )
@@ -98,16 +97,8 @@ func (s *Server) checkPullConflicts(parent context.Context, user string, repo *r
 		return result
 	}
 	defer os.RemoveAll(staging)
-	dir := filepath.Join(staging, "bare")
-	// No working files, local commit, remote push, or persistent merge state.
-	// Do not cache whole repository contents. The store uses a small
-	// compaction target for metadata, alongside the hard operation deadline.
-	if err := s.runMirrorTransfer(ctx, staging, token, "clone", "--bare", "--max-size", "67108864",
-		"--revision", pull.TargetBranchID+"@"+pull.BaseRevision, s.remoteURL(repo), dir); err != nil || !mergeCloneMatches(dir, repo) {
-		return result
-	}
-	anchor, err := s.mergeLore(ctx, dir, "", true, "branch", "list")
-	if err != nil || !hasMergeBranch(anchor, pull.TargetBranchID, pull.BaseRevision) {
+	dir, ok := s.verifiedBareCheckout(ctx, staging, token, repo, pull.TargetBranchID, pull.BaseRevision)
+	if !ok {
 		return result
 	}
 	checkHeads := func() string {

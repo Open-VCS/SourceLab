@@ -682,6 +682,18 @@ VALUES (?,?,?,'Unresolved discussion',?,?,'src.txt','head',1,1,?)`, thread, id, 
 	if got := f.get(workspace, "main", true).Latest; got != target.Latest {
 		t.Fatal("rejected requests changed the native target")
 	}
+	// The source refresh left the managed workspace on feature. Even a
+	// remote archive cannot be issued from Lore's current branch.
+	assertWorkspace := func() {
+		t.Helper()
+		if !hasMergeBranch(parseLoreEvents(f.run(workspace, "--offline", "branch", "list")), source.ID, source.Latest) {
+			t.Fatal("the managed workspace must stay on the reviewed source")
+		}
+		if data, err := os.ReadFile(filepath.Join(workspace, "source-followup.txt")); err != nil || string(data) != "new source content" {
+			t.Fatalf("managed workspace contents changed: %q (%v)", data, err)
+		}
+	}
+	assertWorkspace()
 	for _, test := range []struct {
 		method, user string
 		code         int
@@ -693,7 +705,14 @@ VALUES (?,?,?,'Unresolved discussion',?,?,'src.txt','head',1,1,?)`, thread, id, 
 		if rec.Code != test.code {
 			t.Fatalf("%s merge = %d %s", test.method, rec.Code, rec.Body)
 		}
+		if test.method == http.MethodPost {
+			result := decode[pullMergeResponse](t, rec)
+			if result.State != "merged" || !result.SourceBranchDeleted || result.SourceBranchDeleteError != "" {
+				t.Fatalf("merge did not confirm the requested archive: %s", rec.Body)
+			}
+		}
 	}
+	assertWorkspace()
 	archivedSource := f.run(workspace, "--remote", "branch", "info", source.ID)
 	if !strings.Contains(archivedSource, `"archived":true`) || !strings.Contains(archivedSource, source.Latest) {
 		t.Fatalf("merge did not archive the source branch while keeping its history: %s", archivedSource)
