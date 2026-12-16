@@ -14,8 +14,12 @@ the latest values. The page is not a replacement for continuous monitoring.
   The browser refreshes resource readings every five seconds while the tab is
   visible. A sample 15 seconds old or older is labelled delayed, even if it
   is newer than the last one displayed. The browser computes its initial age
-  from the server clock and keeps the last values and sample timestamp. Repository and account
-  totals only refresh when requested. If the first snapshot fails because the
+  from the server clock and keeps the last values and sample timestamp. A
+  failed poll is reported immediately, even before the first sample. A
+  successful read with no current sample is distinguished from a failed
+  request. Neither substitutes zero for missing measurements. Access denial
+  clears the snapshot and stops polling. Repository and account totals only
+  refresh when requested. If the first snapshot fails because the
   server is temporarily unavailable, the page retries while visible, with a
   retry backoff capped at one minute. It does not retry an access denial.
 - **Lore data volume:** Capacity, used space and available space come from the

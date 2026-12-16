@@ -13,6 +13,7 @@
   let failure = $state<'unavailable' | 'denied'>();
   let usage = $state<InstanceStats['resource_usage']>(null);
   let resourceDelayed = $state(false);
+  let resourceIssue = $state<'unavailable' | 'failed'>();
   let requestFullRefresh = () => {};
   const resourceRefreshMs = 5000;
   const resourceDelayMs = 3 * resourceRefreshMs;
@@ -30,6 +31,7 @@
       stats = undefined;
       usage = null;
       resourceDelayed = false;
+      resourceIssue = undefined;
       return;
     }
     const lifecycle = new AbortController();
@@ -45,6 +47,7 @@
     }
 
     function updateResources(sample: InstanceStats['resource_usage'], snapshotTime?: string) {
+      resourceIssue = sample ? undefined : 'unavailable';
       if (sample) {
         const sampledAt = Date.parse(sample.sampled_at);
         if (sampledAt > lastSampleTime) {
@@ -84,13 +87,17 @@
           stats = undefined;
           usage = null;
           resourceDelayed = false;
+          resourceIssue = undefined;
           lastSampleTime = -Infinity;
           sampleObservedAt = 0;
           initialRetryAfter = Infinity;
           fullQueued = false;
           loading = false;
           failure = 'denied';
-        } else if (kind === 'full') {
+        } else if (kind === 'resources') {
+          resourceIssue = 'failed';
+          checkResourceFreshness();
+        } else {
           failure = 'unavailable';
           if (!stats && canRetryInstanceStats(error)) {
             initialRetryAfter = performance.now() + initialRetryDelayMs;
@@ -232,8 +239,13 @@
           {/if}
         </div>
         <div role="status">
-          {#if resourceDelayed}
-            <p><strong>Resource readings are delayed.</strong> Showing the last available sample.</p>
+          {#if resourceIssue || resourceDelayed}
+            <p>
+              {#if resourceIssue === 'failed'}Could not refresh server resources.
+              {:else if resourceIssue === 'unavailable'}No current resource sample is available.{/if}
+              {#if resourceDelayed}<strong>Resource readings are delayed.</strong>{/if}
+              {#if usage}Showing the last available sample.{/if}
+            </p>
           {/if}
         </div>
         <dl class="resource-details">
