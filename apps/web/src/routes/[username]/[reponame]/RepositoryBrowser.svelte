@@ -1,7 +1,7 @@
 <script lang="ts">
 import { dismissOnBackdrop } from '$lib/components/dismiss-on-backdrop';
 import { onMount, type Snippet, tick, untrack } from 'svelte';
-import type { AssetMetadata, FileResponse, TreeEntry } from '$lib/api/lore';
+import type { AssetMetadata, FileResponse, TreeEntry, TreeResponse } from '$lib/api/lore';
 import { fetchLastChanges, type LastChange } from '$lib/api/last-changes';
 import { isRequestAccessDenied, RequestStatusError } from '$lib/api/request';
 import { formatDateTime, formatRelativeTime } from '$lib/format-date';
@@ -33,6 +33,7 @@ type Props = {
   readonly revision?: string;
   readonly liveRevision?: string;
   readonly directoryRefresh?: number;
+  readonly loadRootTree?: (repoId: string, ref: string | undefined) => Promise<TreeResponse>;
   readonly branch?: string | null;
   readonly locationHref?: string;
   readonly reference?: Snippet;
@@ -44,7 +45,7 @@ type Props = {
   readonly onDirectorySelection?: (path: string | null, revision?: string) => void;
 };
 
-let { repoId, repoSlug = 'Repository', repositoryHref, commitCount, commitsHref, latestCommit, onFileSelection, onDirectorySelection, onVerifiedRevision, revision, liveRevision, directoryRefresh, branch, locationHref, reference, actions }: Props = $props();
+let { repoId, repoSlug = 'Repository', repositoryHref, commitCount, commitsHref, latestCommit, onFileSelection, onDirectorySelection, onVerifiedRevision, revision, liveRevision, directoryRefresh, loadRootTree, branch, locationHref, reference, actions }: Props = $props();
 let currentPath = $state('');
 let lastChangeSource = $state<{ path: string; revision: string } | null>(null);
 let lastChanges = $state.raw<ReadonlyMap<string, LastChange>>(new Map());
@@ -189,8 +190,9 @@ const loadTree = async (path: string, background = false): Promise<void> => {
   }
   try {
     const ref = revision ?? new URLSearchParams(window.location.search).get('revision') ?? liveRevision;
-    const response = ref
-      ? await fetchTree(repoId, path || undefined, ref)
+    const response = !path && loadRootTree
+      ? await loadRootTree(repoId, ref)
+      : ref ? await fetchTree(repoId, path || undefined, ref)
       : await fetchTree(repoId, path || undefined);
     if (request !== requestNumber) return;
     clearLastChanges();
