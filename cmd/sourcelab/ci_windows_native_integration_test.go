@@ -179,6 +179,22 @@ func TestOfficialLoreDedicatedWindowsRunner(t *testing.T) {
 	mirrorWrite(t, ca, roots)
 	mirrorWrite(t, runnerToken, []byte(registration.Token))
 	mirrorWrite(t, loreToken, []byte(nativeToken))
+	// Exercise the same official API-key exchange independently before
+	// dispatch. A passing repository-owner login does not test this scoped
+	// worker credential or this login mode.
+	probeHome := t.TempDir()
+	probe := e2eLoreCommand(lore, probeHome, probeHome, ca, "auth", "login", remote,
+		"--token-type", "api-key", "--auth-url", d.authURL, "--no-browser")
+	probe.Env = append(probe.Env, "LORE_TOKEN="+nativeToken)
+	if raw, err := probe.CombinedOutput(); err != nil {
+		redact := strings.NewReplacer(nativeToken, "[redacted]", registration.Token, "[redacted]")
+		diagnostic := redact.Replace(string(raw))
+		if len(diagnostic) > 4096 {
+			diagnostic = diagnostic[:4096]
+		}
+		t.Fatalf("official Lore API-key login for the scoped fixture failed: %v (%s)", err, diagnostic)
+	}
+	t.Log("verified direct API-key login with the same scoped Runner credential")
 	jobPath := api + "/ci-runners/" + registration.ID + "/jobs"
 	check := func(expected, revision, branch, pullID, forbidden string) {
 		t.Helper()
