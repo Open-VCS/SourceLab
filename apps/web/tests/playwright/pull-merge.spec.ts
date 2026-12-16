@@ -679,7 +679,7 @@ test('production surface requires a fresh background status before offering anot
   await expect(merge.getByRole('button', { name: 'Merge pull request' })).toHaveCount(0);
   unavailable = false;
   await merge.getByRole('button', { name: 'Recheck background status' }).click();
-  await expect(merge.getByRole('status')).toContainText('Background merge failed');
+  await expect(merge.getByRole('status').filter({ hasText: 'Background merge failed.' })).toBeVisible();
   await expect(merge.getByRole('button', { name: 'Queue merge' })).toBeEnabled();
 });
 
