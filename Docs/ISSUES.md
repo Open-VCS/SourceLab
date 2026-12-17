@@ -122,3 +122,26 @@ Both issues must belong to the same repository. A repository writer can edit
 these links; archived repositories and read-only instances show links without
 editing. Duplicate, self-blocking, and circular dependencies are rejected.
 Each issue supports up to 100 dependencies in each direction.
+
+### Custom issue fields
+
+Repository administrators can open **Settings → Issue fields** to define
+optional short text, a bounded whole number (−1,000,000,000 to 1,000,000,000),
+Yes/No, ISO calendar date or single-select metadata. The field type does not
+change after creation. Edit or archive a definition without losing earlier
+issue values. Choices keep the same IDs when renamed or archived; readers
+can still see an archived choice where it was selected before. An archived
+field is visible on issues where it has a saved value, and cannot be edited
+there until restored.
+
+Use **Issue metadata → Issue fields** on the existing issue to set or clear a
+value. Clear is separate from No or zero. Repository writers can edit;
+other authorized readers can inspect the data. Archive and instance read-only
+mode still allow inspection, but block saves. The API requires the exact
+definition and value revisions; if either changed, reload before trying again.
+Definitions and individual values do not widen access to an issue.
+
+Each repository can have at most 24 definitions including archived ones, and
+each single-select field at most 30 choices including archived ones. The audit
+log records the type of change and actor, not the field value. This feature
+does not change issue creation, status, listing, search or board behavior.

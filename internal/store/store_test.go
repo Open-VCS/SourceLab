@@ -362,6 +362,12 @@ func TestMigratePreservesExistingData(t *testing.T) {
 		"lore-1", "alice/widgets", "active", "2026-01-01T00:00:00Z",
 	)
 
+	mustExec(t, db, `INSERT INTO issues (id, repository_id, author_id, title, body, state, created_at)
+		VALUES ('old-issue','r1','u1','Legacy issue','Preserved body','open','2026-01-01T00:00:00Z')`)
+	for _, table := range []string{"issue_field_values", "issue_field_choices", "issue_field_definitions"} {
+		mustExec(t, db, "DROP TABLE "+table)
+	}
+
 	// Simulate an existing install predating repository-scoped issue intake.
 	mustExec(t, db, `ALTER TABLE repositories DROP COLUMN pause_new_issues`)
 	mustExec(t, db, `ALTER TABLE repositories DROP COLUMN pause_managed_mirrors`)
@@ -396,6 +402,16 @@ func TestMigratePreservesExistingData(t *testing.T) {
 			username, ownerID, remoteName, provisioned,
 		)
 	}
+	var title, body string
+	if err := db.QueryRowContext(ctx, "SELECT title, body FROM issues WHERE id='old-issue' AND repository_id='r1'").Scan(&title, &body); err != nil ||
+		title != "Legacy issue" || body != "Preserved body" {
+		t.Fatalf("adding issue fields modified a legacy issue: %q %q (%v)", title, body, err)
+	}
+	var fields int
+	if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM issue_field_values").Scan(&fields); err != nil || fields != 0 {
+		t.Fatalf("old issues must not get implicit field values: %d (%v)", fields, err)
+	}
+
 }
 
 func mustExec(t *testing.T, db *sql.DB, query string, args ...any) {

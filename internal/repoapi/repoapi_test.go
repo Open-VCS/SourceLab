@@ -162,7 +162,7 @@ func newTestDB(t *testing.T) *sql.DB {
 	if err != nil {
 		t.Fatal(err)
 	}
-	models := []any{&store.DefaultLabel{}, &civariable.Record{}, &cijob.PipelineCacheEntry{}, &mirrorjob.Job{}, &mirrorjob.ResolutionRecord{}, &mirrorconfig.ManagedPeer{}, &repometadata.Credential{}, &repositorywiki.Binding{}, &workfeed.LoreRevision{}}
+	models := []any{&store.IssueFieldDefinition{}, &store.IssueFieldChoice{}, &store.IssueFieldValue{}, &store.DefaultLabel{}, &civariable.Record{}, &cijob.PipelineCacheEntry{}, &mirrorjob.Job{}, &mirrorjob.ResolutionRecord{}, &mirrorconfig.ManagedPeer{}, &repometadata.Credential{}, &repositorywiki.Binding{}, &workfeed.LoreRevision{}}
 	if err := orm.AutoMigrate(append(models, ociregistry.SchemaModels()...)...); err != nil {
 		t.Fatal(err)
 	}

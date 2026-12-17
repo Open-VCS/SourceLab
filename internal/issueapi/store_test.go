@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	slstore "github.com/Open-VCS/SourceLab/internal/store"
 	_ "github.com/glebarez/go-sqlite"
 )
 
@@ -112,7 +113,11 @@ func newIssueTestStore(t *testing.T) (*sqlStore, issueTestSeed) {
 			t.Fatalf("seed: %v", err)
 		}
 	}
-	return newSQLStore(db), seed
+	store := newSQLStore(db)
+	if err := store.orm.AutoMigrate(&slstore.IssueFieldDefinition{}, &slstore.IssueFieldChoice{}, &slstore.IssueFieldValue{}, &slstore.RepositoryAuditEvent{}); err != nil {
+		t.Fatal(err)
+	}
+	return store, seed
 }
 
 func TestSQLStoreAuthorization(t *testing.T) {
