@@ -75,14 +75,23 @@ func TestOfficialRemoteCodeOwnerSuggestionsUsePinnedTarget(t *testing.T) {
 		uuid.NewString(), repoID, seed.OutsiderID, nowTimestamp()); err != nil {
 		t.Fatal(err)
 	}
+	docsReviewer := uuid.NewString()
+	if _, err := db.Exec("INSERT INTO users (id, username, email, password_hash, created_at) VALUES (?, 'docs-reviewer', 'docs-reviewer@example.test', '', ?)", docsReviewer, nowTimestamp()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO repository_collaborators (id,repository_id,user_id,role,created_at) VALUES (?,?,?,'read',?)`,
+		uuid.NewString(), repoID, docsReviewer, nowTimestamp()); err != nil {
+		t.Fatal(err)
+	}
 	f.commit(workspace, "src.txt", "target content")
 	withoutRules := f.get(workspace, "main", false)
-	f.commit(workspace, "CODEOWNERS", "/src.txt @outsider\n")
+	f.commit(workspace, "CODEOWNERS", "/src.txt @outsider\n/docs.txt @docs-reviewer\n")
 	target := f.get(workspace, "main", false)
 	f.run(workspace, "branch", "create", "feature", "--scope", "default")
 	f.run(workspace, "branch", "switch", "feature")
-	f.commit(workspace, "CODEOWNERS", "/src.txt @owner\n")
+	f.commit(workspace, "CODEOWNERS", "/src.txt @owner\n/docs.txt @owner\n")
 	f.commit(workspace, "src.txt", "source content")
+	f.commit(workspace, "docs.txt", "documentation changes")
 	source := f.get(workspace, "feature", false)
 	id := seedChecklistPull(t, db, seed.OwnerID, repoID, target.Latest, source.Latest, source.ID, target.ID)
 	endpoint := "/api/v1/user/work/pulls/" + id + "/people/code-owner-suggestions"
@@ -98,7 +107,8 @@ func TestOfficialRemoteCodeOwnerSuggestionsUsePinnedTarget(t *testing.T) {
 		t.Fatalf("native response: %d %s", res.Code, res.Body)
 	}
 	got := decode[suggestionResponse](t, res)
-	if !got.Configured || len(got.Users) != 1 || got.Users[0].ID != seed.OutsiderID || got.Users[0].Username != "outsider" {
+	if !got.Configured || len(got.Users) != 2 || got.Users[0].ID != docsReviewer ||
+		got.Users[0].Username != "docs-reviewer" || got.Users[1].ID != seed.OutsiderID || got.Users[1].Username != "outsider" {
 		t.Fatalf("did not use the base policy and eligible reviewer: %+v", got)
 	}
 	var assignments int
@@ -111,7 +121,13 @@ func TestOfficialRemoteCodeOwnerSuggestionsUsePinnedTarget(t *testing.T) {
 	if res := request(t, mux, http.MethodGet, q(withoutRules.Latest), seed.OwnerID, nil); res.Code != 409 {
 		t.Fatalf("stale revision was accepted: %d %s", res.Code, res.Body)
 	}
-	checkCodeOwnersBrowser(t, mux, seed.OwnerID, id)
+	if checkCodeOwnersBrowser(t, mux, seed.OwnerID, id) {
+		var audits int
+		if err := db.QueryRow(`SELECT COUNT(*) FROM repository_audit_events WHERE repository_id=? AND actor_id=? AND action='request_code_owner_review'`,
+			repoID, seed.OwnerID).Scan(&audits); err != nil || audits != 4 {
+			t.Fatalf("2 audit entries per viewport, with no duplicate requests: %d %v", audits, err)
+		}
+	}
 	if _, err := db.Exec("UPDATE pull_requests SET base_revision=? WHERE id=?", withoutRules.Latest, id); err != nil {
 		t.Fatal(err)
 	}
@@ -164,9 +180,9 @@ func TestCodeOwnersSuggestionsRejectStaleOrUnavailableResults(t *testing.T) {
 	}
 }
 
-func checkCodeOwnersBrowser(t *testing.T, mux *http.ServeMux, actor, pull string) {
+func checkCodeOwnersBrowser(t *testing.T, mux *http.ServeMux, actor, pull string) bool {
 	t.Helper()
-	runOwnerBrowser(t, mux, actor, "owner", pull, os.Getenv("SOURCELAB_TEST_CODEOWNERS_BROWSER"))
+	return runOwnerBrowser(t, mux, actor, "owner", pull, os.Getenv("SOURCELAB_TEST_CODEOWNERS_BROWSER"))
 }
 
 func runOwnerBrowser(t *testing.T, mux *http.ServeMux, actor, username, pull, script string) bool {
