@@ -464,6 +464,10 @@ func (s *Server) getRepository(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	s.readRepositoryOverview(w, r, callerID)
+}
+
+func (s *Server) readRepositoryOverview(w http.ResponseWriter, r *http.Request, callerID string) {
 	repoID := r.PathValue("repo_id")
 	if !isUUID(repoID) {
 		fail(w, r, http.StatusUnprocessableEntity, "invalid repository ID")

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/Open-VCS/SourceLab/internal/personalapi"
 	"net/http"
 	"strings"
 	"time"
@@ -192,6 +193,9 @@ func (s *server) patchUser(
 			// managed Lore and registry credentials are revoked at the same time.
 			instant := s.now()
 			now := formatTimestamp(instant)
+			if err := personalapi.RevokeAccountCredentials(ctx, tx, id, instant); err != nil {
+				return err
+			}
 			if err := ociregistry.RevokeAccountCredentials(ctx, tx, id, instant); err != nil {
 				return err
 			}
@@ -264,6 +268,7 @@ func (s *server) removeUserLocked(tx *gorm.DB, id, confirmation string) error {
 		"DELETE FROM lore_tokens WHERE user_id = ?",
 		"DELETE FROM repository_lore_tokens WHERE user_id = ?",
 		"DELETE FROM repository_registry_credentials WHERE user_id = ?",
+		"DELETE FROM personal_api_tokens WHERE user_id = ?",
 		"DELETE FROM repository_collaborators WHERE user_id = ?",
 		"DELETE FROM access_group_members WHERE membership_id IN (SELECT id FROM memberships WHERE user_id = ?)",
 		"DELETE FROM memberships WHERE user_id = ?",

@@ -5,6 +5,7 @@
   import AuthenticatorSettings from './AuthenticatorSettings.svelte';
   import PasskeySettings from './PasskeySettings.svelte';
   import AccountCredentialsSettings from './AccountCredentialsSettings.svelte';
+  import PersonalAPITokenSettings from './PersonalAPITokenSettings.svelte';
   import ExternalIdentitySettings from './ExternalIdentitySettings.svelte';
   import { goto } from '$app/navigation';
   import {
@@ -159,6 +160,7 @@ let loaded = $state(false);
     <AuthenticatorSettings />
     <PasskeySettings />
     <ExternalIdentitySettings />
+    <PersonalAPITokenSettings />
 
     <SettingsPanel heading="token-title" title="Authentication token" eyebrow="Lore access" badge="Session protected"
       description="Use this token with Lore CLI and other Lore tools to authenticate as your SourceLab account. Keep it private and regenerate it if you think it has been exposed.">

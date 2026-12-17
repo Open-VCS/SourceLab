@@ -6,6 +6,7 @@ import (
 	"github.com/Open-VCS/SourceLab/internal/mirrorconfig"
 	"github.com/Open-VCS/SourceLab/internal/mirrorjob"
 	"github.com/Open-VCS/SourceLab/internal/ociregistry"
+	"github.com/Open-VCS/SourceLab/internal/personalapi"
 	"github.com/Open-VCS/SourceLab/internal/plugincatalog"
 	"github.com/Open-VCS/SourceLab/internal/pullversion"
 	"github.com/Open-VCS/SourceLab/internal/repositoryhook"
@@ -470,6 +471,7 @@ func schemaModels() []any {
 		&RepositoryAuditEvent{},
 		revisionStatusCredentialModel(),
 		repositoryMetadataCredentialModel(),
+		&personalapi.Credential{},
 		revisionStatusReportModel(),
 		ciRunnerModel(),
 		ciJobModel(),

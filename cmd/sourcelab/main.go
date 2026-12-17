@@ -1159,13 +1159,14 @@ func applicationWithRepoOptions(
 		workfeed.Register(mux, orm, userID, repoapi.NativeActivityReader(orm, cli, repoOptions))
 	}
 	issues := http.NewServeMux()
-	issueapi.RegisterWithConfiguration(issues, db, userID, manager)
+	issueReads := issueapi.RegisterWithConfiguration(issues, db, userID, manager)
 	markdownembed.Register(mux, manager)
 	repositories := repoapi.RegisterWithOptions(mux, db, userID, cli, repoOptions)
 	workqueue.RegisterReviewThreads(mux, db, userID, repositories.VerifyReviewAnchor, authapi.WriteError)
 	workqueue.RegisterReviewedFiles(mux, db, userID, repositories.VerifyReviewFile, authapi.WriteError)
 	workqueue.RegisterCodeOwnerSuggestionsWithConfiguration(mux, db, userID, repositories.CodeOwnerUsernames, authapi.WriteError, instanceCodeOwners, repositories.PreparedCodeOwnerUsernames)
 	apidocs.Register(mux)
+	personalReads := registerPersonalAPITokens(mux, db, manager, userID, repositories, issueReads)
 	// The literal by-path route takes precedence over repository ID routes.
 	app := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !strings.HasPrefix(r.URL.Path, "/api/v1/repos/by-path/") {
@@ -1176,7 +1177,7 @@ func applicationWithRepoOptions(
 		}
 		mux.ServeHTTP(w, r)
 	})
-	handler := authenticationGate(db, manager)(app)
+	handler := personalReads(authenticationGate(db, manager)(app))
 	if manager.ReadOnlyMode() {
 		handler = readOnlyWebPolicy(handler)
 	}

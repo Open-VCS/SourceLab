@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/Open-VCS/SourceLab/internal/personalapi"
 	"io"
 	"log"
 	"net/http"
@@ -299,6 +300,9 @@ func (s *server) changeAdminCredentials(w http.ResponseWriter, r *http.Request) 
 		}
 		instant := time.Now().UTC()
 		now := instant.Format(time.RFC3339Nano)
+		if err := personalapi.RevokeAccountCredentials(ctx, tx.orm, target.id, instant); err != nil {
+			return err
+		}
 		if err := ociregistry.RevokeAccountCredentials(ctx, tx.orm, target.id, instant); err != nil {
 			return err
 		}
