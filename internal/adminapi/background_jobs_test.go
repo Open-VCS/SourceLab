@@ -72,7 +72,19 @@ func TestBackgroundJobsReadOnlyRedactedAndAdminOnly(t *testing.T) {
 			if err := json.Unmarshal(got.Body.Bytes(), &q); err != nil {
 				t.Fatal(err)
 			}
-			if len(q.Jobs) != 1 || q.Jobs[0] != (backgroundJob{ID: test.id, RepositoryID: test.repo, RunnerID: runnerID, State: test.state, ObservedUnix: now}) || q.HasMore || q.SampledAt.IsZero() {
+			if len(q.Jobs) != 1 || q.HasMore || q.SampledAt.IsZero() {
+				t.Fatalf("unexpected snapshot: %+v", q)
+			}
+			row := q.Jobs[0]
+			if test.queue == "pipeline_schedules" {
+				if row.SchedulePaused == nil || *row.SchedulePaused {
+					t.Fatalf("active schedule must explicitly report false: %s", got.Body)
+				}
+			} else if row.SchedulePaused != nil || strings.Contains(got.Body.String(), `"schedule_paused"`) {
+				t.Fatalf("non-schedule queue gained a schedule-only field: %s", got.Body)
+			}
+			row.SchedulePaused = nil
+			if row != (backgroundJob{ID: test.id, RepositoryID: test.repo, RunnerID: runnerID, State: test.state, ObservedUnix: now}) {
 				t.Fatalf("unexpected snapshot: %+v", q)
 			}
 		})
@@ -103,7 +115,7 @@ func TestBackgroundJobsReadOnlyRedactedAndAdminOnly(t *testing.T) {
 	}
 }
 
-func TestBackgroundScheduleReportsDecisionSeparatelyFromNextTime(t *testing.T) {
+func TestBackgroundScheduleReportsDecisionAndPauseSeparatelyFromNextTime(t *testing.T) {
 	e := newTestEnv(t)
 	admin := e.register("administrator", "admin@example.test", "password-long-enough")
 	orm, err := store.OpenGORMFromDB(e.db)
@@ -111,7 +123,7 @@ func TestBackgroundScheduleReportsDecisionSeparatelyFromNextTime(t *testing.T) {
 		t.Fatal(err)
 	}
 	schedules := []cijob.PipelineSchedule{
-		{RepositoryID: "evaluated", IntervalMinutes: 30, LastAt: 100, NextAt: 1900, LastResult: "branch_unavailable", LastRun: "private-run"},
+		{RepositoryID: "evaluated", IntervalMinutes: 30, LastAt: 100, NextAt: 1900, Paused: true, LastResult: "branch_unavailable", LastRun: "private-run"},
 		{RepositoryID: "new", IntervalMinutes: 30, NextAt: 2000},
 	}
 	if err := orm.Create(&schedules).Error; err != nil {
@@ -120,17 +132,21 @@ func TestBackgroundScheduleReportsDecisionSeparatelyFromNextTime(t *testing.T) {
 	got := e.request(http.MethodGet, "/api/v1/admin/background-jobs?queue=pipeline_schedules", admin, nil)
 	var result struct {
 		Jobs []struct {
-			ID           string `json:"id"`
-			Time         int64  `json:"time_unix"`
-			LastDecision *int64 `json:"last_decision_unix"`
+			ID             string `json:"id"`
+			Time           int64  `json:"time_unix"`
+			LastDecision   *int64 `json:"last_decision_unix"`
+			SchedulePaused *bool  `json:"schedule_paused"`
+			State          string `json:"state"`
 		} `json:"jobs"`
 	}
 	if got.Code != http.StatusOK || strings.Contains(got.Body.String(), "private-run") || json.Unmarshal(got.Body.Bytes(), &result) != nil {
 		t.Fatalf("unexpected snapshot: %d %s", got.Code, got.Body)
 	}
 	if len(result.Jobs) != 2 || result.Jobs[0].ID != "evaluated" || result.Jobs[0].Time != 1900 || result.Jobs[0].LastDecision == nil || *result.Jobs[0].LastDecision != 100 ||
+		result.Jobs[0].SchedulePaused == nil || !*result.Jobs[0].SchedulePaused || result.Jobs[0].State != "branch_unavailable" ||
+		result.Jobs[1].SchedulePaused == nil || *result.Jobs[1].SchedulePaused || result.Jobs[1].State != "not_run" ||
 		result.Jobs[1].ID != "new" || result.Jobs[1].Time != 2000 || result.Jobs[1].LastDecision != nil {
-		t.Fatalf("did not distinguish the last decision from the next due time: %s", got.Body)
+		t.Fatalf("did not distinguish the last decision, pause and saved cursor: %s", got.Body)
 	}
 }
 
@@ -151,7 +167,7 @@ func TestBackgroundJobsPageByTimeAndID(t *testing.T) {
 		timestamp := int64(i / 30)
 		runs = append(runs, cijob.PoolRun{ID: id, RepositoryID: repo, State: "queued", Created: timestamp})
 		mirrors = append(mirrors, mirrorjob.Job{ID: id, RepositoryID: repo, Status: "synced", Enabled: true, NextDue: timestamp})
-		schedules = append(schedules, cijob.PipelineSchedule{RepositoryID: id, IntervalMinutes: 30, NextAt: timestamp, LastResult: "approval_required"})
+		schedules = append(schedules, cijob.PipelineSchedule{RepositoryID: id, IntervalMinutes: 30, NextAt: timestamp, Paused: i%2 == 0, LastResult: "approval_required"})
 	}
 	for _, rows := range []any{&runs, &mirrors, &schedules} {
 		if err := orm.Create(rows).Error; err != nil {
@@ -170,6 +186,9 @@ func TestBackgroundJobsPageByTimeAndID(t *testing.T) {
 					t.Fatalf("response %d: %s", got.Code, got.Body)
 				}
 				for _, item := range page.Jobs {
+					if queue == "pipeline_schedules" && (item.SchedulePaused == nil || *item.SchedulePaused != (len(ids)%2 == 0)) {
+						t.Fatalf("repository pause did not stay with its row across the cursor: %+v", item)
+					}
 					ids = append(ids, item.ID)
 				}
 				if page.NextAfter == nil {

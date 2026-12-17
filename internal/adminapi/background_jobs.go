@@ -29,6 +29,7 @@ type backgroundJob struct {
 	ObservedUnix    int64  `json:"time_unix"`
 	LastDecision    *int64 `json:"last_decision_unix,omitempty"`
 	NextAttemptUnix *int64 `json:"next_attempt_unix,omitempty"`
+	SchedulePaused  *bool  `json:"schedule_paused,omitempty"`
 }
 
 type backgroundQueue struct {
@@ -75,9 +76,10 @@ func (s *server) getBackgroundJobs(w http.ResponseWriter, r *http.Request) {
 			Select("id, repository_id, runner_id, state, created AS observed_unix")
 	case "pipeline_schedules":
 		// Schedule records use the repository ID as their stable identifier.
-		// Show the latest scheduling decision, not raw worker or lease state.
+		// Preserve the last outcome and saved cursor even when this repository
+		// has paused future occurrences.
 		query = query.Model(&cijob.PipelineSchedule{}).
-			Select("repository_id AS id, repository_id, '' AS runner_id, COALESCE(NULLIF(last_result, ''), 'not_run') AS state, next_at AS observed_unix, NULLIF(last_at, 0) AS last_decision")
+			Select("repository_id AS id, repository_id, '' AS runner_id, COALESCE(NULLIF(last_result, ''), 'not_run') AS state, next_at AS observed_unix, NULLIF(last_at, 0) AS last_decision, paused AS schedule_paused")
 	case "revision_checks":
 		query = s.orm.WithContext(ctx).Table("(?) AS jobs", cijob.RevisionCheckListing(query, now.Unix())).
 			Select("jobs.id, COALESCE(runners.repository_id, '') AS repository_id, jobs.runner_id, jobs.state, jobs.created AS observed_unix").

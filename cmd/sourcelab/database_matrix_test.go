@@ -211,6 +211,47 @@ func TestDatabaseMatrix(t *testing.T) {
 		queue.Jobs[0].ID != expiredAttempt.ID || queue.Jobs[0].RunnerID != "" || queue.Jobs[0].State != "queued" {
 		t.Fatalf("queued pipeline filter on %s: %s: %v", engine, pipelines.Body, err)
 	}
+	t.Run("paused pipeline schedule diagnostics", func(t *testing.T) {
+		row := cijob.PipelineSchedule{
+			RepositoryID: repositoryID, NativeID: strings.Repeat("a", 32), ActorID: ownerID, Branch: strings.Repeat("b", 32),
+			IntervalMinutes: 30, LastAt: sampled.Unix(), LastResult: "branch_unavailable", NextAt: sampled.Unix() + 1800, Paused: true,
+		}
+		if err := orm.Create(&row).Error; err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := orm.Delete(&row).Error; err != nil {
+				t.Error(err)
+			}
+		})
+		const path = "/api/v1/admin/background-jobs?queue=pipeline_schedules&state=branch_unavailable"
+		databaseMatrixRequest(t, handler, http.MethodGet, path, "", member, http.StatusForbidden)
+		for _, paused := range []bool{true, false} {
+			if !paused {
+				if err := orm.Model(&row).Update("paused", false).Error; err != nil {
+					t.Fatal(err)
+				}
+			}
+			response := databaseMatrixRequest(t, handler, http.MethodGet, path, "", admin, http.StatusOK)
+			var payload struct {
+				Jobs []struct {
+					ID             string `json:"id"`
+					State          string `json:"state"`
+					TimeUnix       int64  `json:"time_unix"`
+					LastDecision   *int64 `json:"last_decision_unix"`
+					SchedulePaused *bool  `json:"schedule_paused"`
+				} `json:"jobs"`
+			}
+			if err := json.Unmarshal(response.Body.Bytes(), &payload); err != nil || len(payload.Jobs) != 1 {
+				t.Fatalf("schedule projection on %s: %s: %v", engine, response.Body, err)
+			}
+			listed := payload.Jobs[0]
+			if listed.ID != repositoryID || listed.State != row.LastResult || listed.TimeUnix != row.NextAt ||
+				listed.LastDecision == nil || *listed.LastDecision != row.LastAt || listed.SchedulePaused == nil || *listed.SchedulePaused != paused {
+				t.Fatalf("schedule pause=%v on %s: %s", paused, engine, response.Body)
+			}
+		}
+	})
 	runner := cijob.Runner{ID: "matrix-runner", RepositoryID: repositoryID}
 	check := cijob.Job{
 		ID: "matrix-revision-check", RunnerID: runner.ID, State: "running",
