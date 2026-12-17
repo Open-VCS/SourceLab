@@ -35,13 +35,19 @@ func TestCIPoolDAGApprovalRevocationFencesExactDispatch(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = conn.Close() })
-	if err := db.AutoMigrate(&cijob.PoolRun{}, &cijob.DAGRun{}); err != nil {
+	if err := db.AutoMigrate(&cijob.PoolRun{}, &cijob.DAGRun{}, &cijob.DeploymentTarget{}); err != nil {
 		t.Fatal(err)
 	}
 	ctx := t.Context()
 	pin := cijob.DAGApprovalPin{NativeID: strings.Repeat("a", 32), Branch: strings.Repeat("b", 32), Revision: strings.Repeat("c", 64), PlanSHA256: strings.Repeat("d", 64)}
 	parent := cijob.PoolRun{ID: uuid.NewString(), RepositoryID: uuid.NewString(), ActorID: uuid.NewString(),
 		NativeID: pin.NativeID, Branch: pin.Branch, Revision: pin.Revision, DAGRole: ciDAGApprovalRoot, State: "running"}
+	if err := db.Exec("CREATE TABLE repositories (id TEXT PRIMARY KEY, lore_repository_id TEXT)").Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Exec("INSERT INTO repositories (id,lore_repository_id) VALUES (?,?)", parent.RepositoryID, parent.NativeID).Error; err != nil {
+		t.Fatal(err)
+	}
 	graph, err := cijob.NewDAGRun(parent.ID, parent.RepositoryID, pin.NativeID, pin.Branch, pin.Revision, pin.PlanSHA256,
 		[]cijob.DAGJobSpec{{Name: "deploy", RequiresApproval: true}, {Name: "tests"}})
 	if err != nil {
@@ -225,7 +231,11 @@ func TestOfficialCIPoolDAGApprovalRequiresIndependentAdminAndProtectedPin(t *tes
 		t.Fatal(err)
 	}
 	minted := 0
+	var checkoutConflict bool
 	f.s.issueRunnerCheckoutToken = func(ctx context.Context, lease string) (string, error) {
+		if checkoutConflict {
+			return "", cijob.ErrDeploymentTargetBusy
+		}
 		checkout, found, err := f.s.FindRunnerCheckout(ctx, lease)
 		if err != nil {
 			return "", err
@@ -253,6 +263,10 @@ func TestOfficialCIPoolDAGApprovalRequiresIndependentAdminAndProtectedPin(t *tes
 		if reply.Code != want || reply.Header().Get("Cache-Control") != "private, no-store" {
 			t.Fatalf("%s: %d, want %d: %s", body["action"], reply.Code, want, reply.Body)
 		}
+		if want == http.StatusServiceUnavailable && (!strings.Contains(reply.Body.String(), "retry with current state") ||
+			strings.Contains(reply.Body.String(), "lore_token")) {
+			t.Fatalf("conflicting checkout did not return a retry without authority: %s", reply.Body)
+		}
 		if reply.Code != 200 {
 			return nil
 		}
@@ -279,6 +293,12 @@ func TestOfficialCIPoolDAGApprovalRequiresIndependentAdminAndProtectedPin(t *tes
 	checkout["variables_version"] = ciVariableProtocol
 	call(true, checkout, http.StatusConflict)
 	delete(checkout, "variables_version")
+	checkoutConflict = true
+	call(true, checkout, http.StatusServiceUnavailable)
+	if minted != 0 {
+		t.Fatal("snapshot conflict minted checkout authority")
+	}
+	checkoutConflict = false
 	if got := call(true, checkout, http.StatusOK); got["lore_token"] != "disposable-lease-token" || got["pipeline_approval"] != decision.ID || got["repository_path"] != "owner/native-merge" || minted != 1 {
 		t.Fatalf("checkout contract: %v / %d", got, minted)
 	}
@@ -404,7 +424,7 @@ func TestCIPoolDAGApprovalClaimsBindSeparateAuthority(t *testing.T) {
 	}
 	authorize := func(child cijob.PoolRun, wantApprover string, at int64) {
 		t.Helper()
-		repo, who, proof, err := f.s.approvedCIPoolAttemptAuthority(ctx, f.orm, worker, child, at)
+		repo, who, proof, err := f.s.approvedCIPoolAttemptAuthority(ctx, f.orm, worker, child, at, false)
 		if err != nil || repo.ID != f.repoID || who != author || proof.Approver != wantApprover {
 			t.Fatalf("incorrect approval-aware authority: %s / %+v / %v", who, proof, err)
 		}
@@ -442,7 +462,7 @@ func TestCIPoolDAGApprovalClaimsBindSeparateAuthority(t *testing.T) {
 	}
 	assertDenied := func(child cijob.PoolRun, at int64) {
 		t.Helper()
-		if _, _, _, err := f.s.approvedCIPoolAttemptAuthority(ctx, f.orm, worker, child, at); !errors.Is(err, errStatusScope) {
+		if _, _, _, err := f.s.approvedCIPoolAttemptAuthority(ctx, f.orm, worker, child, at, false); !errors.Is(err, errStatusScope) {
 			t.Fatalf("invalid approval authority was not denied: %v", err)
 		}
 	}

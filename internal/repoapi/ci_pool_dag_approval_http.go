@@ -149,7 +149,12 @@ func (s *Server) commitCIPoolDAGApproval(w http.ResponseWriter, r *http.Request,
 }
 
 func writeCIPoolDecisionError(w http.ResponseWriter, r *http.Request, err error) {
+	if writeDeploymentTargetBusy(w, r, err) {
+		return
+	}
 	switch {
+	case errors.Is(err, cijob.ErrDeploymentTargetFrozen):
+		fail(w, r, http.StatusConflict, "deployment target is frozen")
 	case errors.Is(err, gorm.ErrRecordNotFound):
 		fail(w, r, http.StatusNotFound, "pipeline job not found")
 	case errors.Is(err, cijob.ErrDAGApproval), errors.Is(err, cijob.ErrDAGChanged):

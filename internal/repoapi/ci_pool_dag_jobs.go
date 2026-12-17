@@ -55,6 +55,7 @@ func (s *Server) listCIPoolDAGJobs(w http.ResponseWriter, r *http.Request) {
 	}
 	var scope *approvalContext
 	var receipts map[string]cijob.DAGApprovalReceipt
+	targets := make(map[string]cijob.DeploymentTarget)
 	if row.RootRole == ciDAGApprovalRoot {
 		scope = &approvalContext{Branch: run.Branch, Revision: run.Revision, Plan: run.PlanSHA256, QueuedByYou: row.RootActor == actor,
 			CanApprove: row.RootFinished == 0 && row.RootActor != "" && row.RootActor != actor && !s.ciRunnerClaimsPaused()}
@@ -62,10 +63,28 @@ func (s *Server) listCIPoolDAGJobs(w http.ResponseWriter, r *http.Request) {
 			fail(w, r, http.StatusServiceUnavailable, "could not read job approval status")
 			return
 		}
+		if row.RootFinished == 0 {
+			var rows []cijob.DeploymentTarget
+			err := db.Where("repository_id=? AND native_id=? AND branch=?", repo.ID, run.NativeID, run.Branch).
+				Limit(cijob.MaxDeploymentTargets).Find(&rows).Error
+			if err != nil {
+				fail(w, r, http.StatusServiceUnavailable, "could not read deployment targets")
+				return
+			}
+			for _, row := range rows {
+				targets[row.Job] = row
+			}
+		}
+	}
+	type targetStatus struct {
+		Name                 string `json:"name"`
+		Frozen               bool   `json:"frozen"`
+		PriorApprovalInvalid bool   `json:"prior_approval_invalid,omitempty"`
 	}
 	type jobView struct {
 		cijob.DAGJobState
 		Approval *cijob.DAGApprovalReceipt `json:"approval,omitempty"`
+		Target   *targetStatus             `json:"deployment_target,omitempty"`
 		Log      bool                      `json:"log_available,omitempty"`
 		Artifact bool                      `json:"artifact_available,omitempty"`
 		LiveLog  bool                      `json:"live_log_available,omitempty"`
@@ -92,8 +111,23 @@ func (s *Server) listCIPoolDAGJobs(w http.ResponseWriter, r *http.Request) {
 	view := make([]jobView, 0, len(jobs))
 	for _, job := range jobs {
 		entry := jobView{DAGJobState: job, Log: flags[job.Name]["log"], Artifact: flags[job.Name]["artifact"], LiveLog: job.State == "running" && flags[job.Name][ciDAGLiveLogKind]}
+		var target *cijob.DeploymentTarget
+		if row, ok := targets[job.Name]; ok && job.RequiresApproval && (job.State == "queued" || job.State == "awaiting_approval" || job.State == "running") {
+			target = &row
+			entry.Target = &targetStatus{Name: row.Name, Frozen: row.Frozen}
+		}
 		if receipt, ok := receipts[job.Name]; ok {
-			entry.Approval = &receipt
+			switch {
+			case target.PermitsApproval(receipt.Target):
+				entry.Approval = &receipt
+			default:
+				if entry.Target != nil {
+					entry.Target.PriorApprovalInvalid = true
+				}
+				if entry.State == "queued" {
+					entry.State = "awaiting_approval"
+				}
+			}
 		}
 		view = append(view, entry)
 	}

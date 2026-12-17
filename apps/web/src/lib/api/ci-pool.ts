@@ -141,6 +141,7 @@ const dagJob = z.object({
   state: z.enum(['queued', 'awaiting_approval', 'running', 'passed', 'failed', 'skipped', 'cancelled']),
   attempts: z.number().int().min(0).max(3),
   requires_approval: z.boolean().optional(),
+  deployment_target: z.object({ name: z.string().min(1), frozen: z.boolean(), prior_approval_invalid: z.boolean().optional() }).optional(),
   approval: z.object({ id: z.uuid(), expires_at: epochSeconds }).optional(),
   cache_enabled: z.boolean().optional(),
   log_available: z.boolean().optional(),
