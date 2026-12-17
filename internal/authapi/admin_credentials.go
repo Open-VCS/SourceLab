@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/Open-VCS/SourceLab/internal/personalapi"
 	"io"
 	"log"
 	"net/http"
@@ -14,6 +13,7 @@ import (
 	"github.com/Open-VCS/SourceLab/internal/accountnamespace"
 	"github.com/Open-VCS/SourceLab/internal/clientip"
 	"github.com/Open-VCS/SourceLab/internal/ociregistry"
+	"github.com/Open-VCS/SourceLab/internal/personalapi"
 	"github.com/Open-VCS/SourceLab/internal/store"
 	"github.com/google/uuid"
 )
@@ -285,6 +285,9 @@ func (s *server) changeAdminCredentials(w http.ResponseWriter, r *http.Request) 
 				return err
 			}
 			if err := tx.orm.Model(&userRow{}).Where("id=?", target.id).Update("email", email).Error; err != nil {
+				return err
+			}
+			if err := store.InvalidateAccountEmailVerification(tx.orm, target.id); err != nil {
 				return err
 			}
 		default:

@@ -43,6 +43,7 @@ func RegisterWithConfiguration(mux *http.ServeMux, db *sql.DB, userID func(*http
 	registerIssueBoard(mux, st, userID)
 	registerTeamIssueBoard(mux, st, userID)
 	registerTeamProjectBoard(mux, st, userID)
+	registerTeamMilestones(mux, st, userID)
 	return &RepositoryReads{handler: h, store: st}
 }
 

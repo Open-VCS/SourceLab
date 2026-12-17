@@ -179,6 +179,39 @@ func TestDatabaseMatrix(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Run("repository activity counts", func(t *testing.T) {
+		activityPath := "/api/v1/repos/" + repositoryID + "/activity"
+		request(http.MethodGet, activityPath, "", member, http.StatusNotFound)
+		today := time.Now().UTC().Format(time.DateOnly)
+		const issueID = "574fcb58-4f81-42ca-ae58-f9e15b23d982"
+		if _, err := db.Exec(
+			`INSERT INTO issues (id,repository_id,author_id,title,body,state,created_at) VALUES (?,?,?,'Activity fixture','','open',?)`,
+			issueID, repositoryID, ownerID, today+"T00:00:00Z",
+		); err != nil {
+			t.Fatal(err)
+		}
+		defer func() {
+			if _, err := db.Exec("DELETE FROM issues WHERE id=?", issueID); err != nil {
+				t.Error(err)
+			}
+		}()
+		response := request(http.MethodGet, activityPath, "", admin, http.StatusOK)
+		var report struct {
+			Days []struct {
+				Date         string `json:"date"`
+				IssuesOpened *int64 `json:"issues_opened"`
+			} `json:"days"`
+		}
+		if err := json.Unmarshal(response.Body.Bytes(), &report); err != nil || len(report.Days) != 30 {
+			t.Fatalf("repository activity on %s: %s: %v", engine, response.Body, err)
+		}
+		for _, day := range report.Days {
+			if day.Date == today && day.IssuesOpened != nil && *day.IssuesOpened == 1 {
+				return
+			}
+		}
+		t.Fatalf("exact date and count absent on %s: %s", engine, response.Body)
+	})
 	expiredAttempt := cijob.PoolRun{
 		ID: "matrix-pipeline", RepositoryID: repositoryID, State: "running",
 		RunnerID: "former-runner", Created: sampled.Unix(), LeaseUntil: sampled.Unix(),
@@ -263,6 +296,33 @@ func TestDatabaseMatrix(t *testing.T) {
 		teamCreatorMembership, teamTeamNamespaceID, ownerID, aclTime); err != nil {
 		t.Fatal(err)
 	}
+	t.Run("Team milestone membership and visible progress", func(t *testing.T) {
+		path := orgPath + "/milestones"
+		created := request(http.MethodPost, path, `{"title":"Database milestone"}`, admin, http.StatusCreated)
+		var result struct{ ID string }
+		if err := json.Unmarshal(created.Body.Bytes(), &result); err != nil || result.ID == "" {
+			t.Fatalf("bad milestone: %s", created.Body.String())
+		}
+		linked := path + "/" + result.ID + "/issues/" + boardIssueID
+		request(http.MethodPut, linked, "{}", admin, http.StatusOK)
+		request(http.MethodPut, linked, "{}", admin, http.StatusOK)
+		overview := request(http.MethodGet, path, "", admin, http.StatusOK)
+		var view struct {
+			Items []struct {
+				ID            string
+				Total, Closed int
+			}
+		}
+		if err := json.Unmarshal(overview.Body.Bytes(), &view); err != nil || len(view.Items) != 1 || view.Items[0].Total != 1 || view.Items[0].Closed != 0 {
+			t.Fatalf("wrong progress: %s", overview.Body.String())
+		}
+		request(http.MethodGet, path, "", member, http.StatusNotFound)
+		request(http.MethodDelete, linked, "{}", admin, http.StatusOK)
+		listed := request(http.MethodGet, path+"/"+result.ID+"/issues", "", admin, http.StatusOK)
+		if !strings.Contains(listed.Body.String(), `"items":[]`) {
+			t.Fatalf("unexpected placement after removal: %s", listed.Body.String())
+		}
+	})
 	var membership struct {
 		ID string `json:"id"`
 	}

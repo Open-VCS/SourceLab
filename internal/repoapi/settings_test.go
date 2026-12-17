@@ -461,6 +461,13 @@ func TestOwnershipTransfer(t *testing.T) {
 		t.Fatal(err)
 	}
 	repoID, _ := insertRepositoryWithSlug(t, db, seed, "transfer-repo", "private")
+	// Team placements are not transferable. Historical assignments cannot
+	// reappear if the repository is later transferred back to its old owner.
+	for _, id := range []string{uuid.NewString(), uuid.NewString()} {
+		if _, err := db.Exec("INSERT INTO team_milestone_issues(milestone_id,issue_id,repository_id) VALUES(?,?,?)", uuid.NewString(), id, repoID); err != nil {
+			t.Fatal(err)
+		}
+	}
 	mux := newTestMux(t, db, &fakeCLI{}, t.TempDir())
 
 	// Transfer requires admin.
@@ -481,6 +488,10 @@ func TestOwnershipTransfer(t *testing.T) {
 	transferred := decode[repositoryResponse](t, rec)
 	if transferred.Owner != "target" {
 		t.Fatalf("transferred owner = %q", transferred.Owner)
+	}
+	var remaining int
+	if err := db.QueryRow("SELECT COUNT(*) FROM team_milestone_issues WHERE repository_id=?", repoID).Scan(&remaining); err != nil || remaining != 0 {
+		t.Fatalf("old Team placements: %d, %v", remaining, err)
 	}
 	// The new owner can administer the repository.
 	settings := decode[repositorySettingsResponse](t, request(t, mux, http.MethodGet,

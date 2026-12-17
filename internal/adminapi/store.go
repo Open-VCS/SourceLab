@@ -4,13 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/Open-VCS/SourceLab/internal/personalapi"
 	"net/http"
 	"strings"
 	"time"
 
 	"github.com/Open-VCS/SourceLab/internal/authapi"
 	"github.com/Open-VCS/SourceLab/internal/ociregistry"
+	"github.com/Open-VCS/SourceLab/internal/personalapi"
 	"github.com/Open-VCS/SourceLab/internal/store"
 	"github.com/Open-VCS/SourceLab/internal/timeutil"
 	"github.com/google/uuid"
@@ -263,6 +263,7 @@ func (s *server) removeUserLocked(tx *gorm.DB, id, confirmation string) error {
 		"DELETE FROM web_totp WHERE user_id = ?",
 		"DELETE FROM web_policy_acceptances WHERE user_id = ?",
 		"DELETE FROM web_passkeys WHERE user_id = ?",
+		"DELETE FROM account_email_verifications WHERE user_id = ?",
 		"DELETE FROM web_oidc_identities WHERE user_id = ?",
 		"DELETE FROM web_oidc_flows WHERE user_id = ?",
 		"DELETE FROM lore_tokens WHERE user_id = ?",

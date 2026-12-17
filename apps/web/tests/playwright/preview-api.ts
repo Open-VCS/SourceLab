@@ -17,6 +17,7 @@ const shell = {
   '/api/v1/auth/totp': { enabled: false, enrollment_available: false },
   '/api/v1/auth/lore-tokens': [],
   '/api/v1/auth/credentials': { has_local_password: true, requires_factor: false },
+  '/api/v1/auth/email-verification': { available: false, verified: false, pending: false, reason: 'This instance has not enabled email verification.' },
   '/api/v1/teams': [],
   '/api/v1/user/work/notification-preferences': { enabled: { issues: true, pull_requests: true, reviews: true } },
   '/api/v1/user/work/todos': { ...emptyPage, total: 0 },
