@@ -103,6 +103,7 @@ const listIssuesMock = vi.fn();
 const getIssueMock = vi.fn();
 const getIssueHierarchyMock = vi.fn();
 const getIssueDependenciesMock = vi.fn();
+const getIssueDuplicatesMock = vi.fn();
 const listCommentsMock = vi.fn();
 const createCommentMock = vi.fn();
 const closeIssueMock = vi.fn();
@@ -164,6 +165,14 @@ const installMocks = (): void => {
   vi.doMock('$lib/api/issue-dependencies', () => ({
     getIssueDependencies: getIssueDependenciesMock,
     changeIssueDependency: vi.fn(),
+  }));
+  vi.doMock('$lib/api/issue-fields', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('$lib/api/issue-fields')>()),
+    getIssueFields: vi.fn(async () => ({ fields: [], can_edit: false, restriction: '' })),
+  }));
+  vi.doMock('$lib/api/issue-duplicates', () => ({
+    getIssueDuplicates: getIssueDuplicatesMock,
+    changeIssueDuplicate: vi.fn(),
   }));
   vi.doMock('$lib/api/issue-hierarchy', () => ({
     getIssueHierarchy: getIssueHierarchyMock,
@@ -239,6 +248,7 @@ const renderDetailPage = async (
     ...permissionOverrides,
   });
   getIssueMock.mockResolvedValue(issue);
+  getIssueDuplicatesMock.mockResolvedValue({ canonical: null, duplicates: { items: [], total: 0, page: 1, per_page: 20, total_pages: 0 }, can_edit: authMode === 'authenticated' });
   getIssueDependenciesMock.mockResolvedValue({
     blocked_by: [],
     blocks: [],

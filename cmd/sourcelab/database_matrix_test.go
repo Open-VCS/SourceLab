@@ -74,24 +74,7 @@ func TestDatabaseMatrix(t *testing.T) {
 	})
 
 	request := func(method, path, body string, cookies []*http.Cookie, status int) *httptest.ResponseRecorder {
-		t.Helper()
-		r := httptest.NewRequest(method, path, strings.NewReader(body))
-		if body != "" {
-			r.Header.Set("Content-Type", "application/json")
-			r.Header.Set("Origin", "http://localhost:8080")
-		}
-		for _, cookie := range cookies {
-			r.AddCookie(cookie)
-			if cookie.Name == "sourcelab_csrf" && body != "" {
-				r.Header.Set("X-CSRF-Token", cookie.Value)
-			}
-		}
-		w := httptest.NewRecorder()
-		handler.ServeHTTP(w, r)
-		if w.Code != status {
-			t.Fatalf("%s %s: got %d, want %d: %s", method, path, w.Code, status, w.Body.String())
-		}
-		return w
+		return databaseMatrixRequest(t, handler, method, path, body, cookies, status)
 	}
 
 	const password = "database-matrix-test-password"
@@ -289,6 +272,10 @@ func TestDatabaseMatrix(t *testing.T) {
 		verifyRepositoryWorkPages(t, db, handler, admin, repositoryID, ownerID)
 	})
 
+	t.Run("typed repository issue fields", func(t *testing.T) {
+		databaseMatrixIssueFields(t, handler, admin, member, repositoryID, boardIssueID)
+	})
+
 	t.Run("same repository blocking dependencies", func(t *testing.T) {
 		issues := "/api/v1/repos/" + repositoryID + "/issues"
 		create := func(title string) string {
@@ -319,6 +306,10 @@ func TestDatabaseMatrix(t *testing.T) {
 		if err := db.QueryRow("SELECT COUNT(*) FROM issue_dependencies").Scan(&orphan); err != nil || orphan != 0 {
 			t.Fatalf("issue deletion left %d dependency rows: %v", orphan, err)
 		}
+	})
+
+	t.Run("same repository duplicate links", func(t *testing.T) {
+		verifyIssueDuplicatesMatrix(t, db, request, admin, member, repositoryID)
 	})
 
 	t.Run("issue hierarchy write fence", func(t *testing.T) {
@@ -616,6 +607,27 @@ func TestDatabaseMatrix(t *testing.T) {
 	if err := db.QueryRow("SELECT COUNT(*) FROM users WHERE is_admin=? AND suspended=?", true, false).Scan(&active); err != nil || active != 1 || successes != 1 {
 		t.Fatalf("administrator race: successful requests=%d, active administrators=%d, err=%v", successes, active, err)
 	}
+}
+
+func databaseMatrixRequest(t *testing.T, handler http.Handler, method, path, body string, cookies []*http.Cookie, status int) *httptest.ResponseRecorder {
+	t.Helper()
+	r := httptest.NewRequest(method, path, strings.NewReader(body))
+	if body != "" {
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("Origin", "http://localhost:8080")
+	}
+	for _, cookie := range cookies {
+		r.AddCookie(cookie)
+		if cookie.Name == "sourcelab_csrf" && body != "" {
+			r.Header.Set("X-CSRF-Token", cookie.Value)
+		}
+	}
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, r)
+	if w.Code != status {
+		t.Fatalf("%s %s: got %d, want %d: %s", method, path, w.Code, status, w.Body.String())
+	}
+	return w
 }
 
 func databaseMatrixTarget(t *testing.T, engine string) (string, store.Dialect, string) {

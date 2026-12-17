@@ -789,6 +789,23 @@ func checkScheduledGitLoreMirror(t *testing.T, f nativeMergeTrial, local localMi
 		if err != nil || len(replayRange) != 3 || replayRange[0].Message != "--first Git replay" || replayRange[1].Message != "second Git replay" || replayRange[2].Message != "third Git replay" {
 			t.Fatalf("wrong reverse replay titles/order: %+v %v (history=%+v)", replayRange, err, nativeHistory)
 		}
+		// This branch uses the genuine Git HTTP/LFS replay, not the test
+		// author's attribution. The published pins must be independently
+		// readable by the same parser used for repository Activity.
+		var nativeID string
+		if err := sqlDB.QueryRow("SELECT lore_repository_id FROM repositories WHERE id=?", local.repositoryID).Scan(&nativeID); err != nil {
+			t.Fatal(err)
+		}
+		activityEvents := replayFixtureActivityEvidence(t, nativeHistory)
+		activityRows, err := readActivityHistoryPage(activityEvents, nativeID, published.CommonLocalRevision)
+		if err != nil {
+			t.Fatalf("actual replay history was not Activity-readable: %v", err)
+		}
+		for _, revision := range replayRange {
+			if nativeRow, ok := activityRows[revision.ID]; !ok || nativeRow.millis <= 0 {
+				t.Fatalf("missing native revision fed by genuine Git replay: %s", revision.ID)
+			}
+		}
 		for _, check := range []struct{ pin, file, want string }{
 			{replayRange[0].ID, "reverse-lfs.txt", "intermediate Git LFS payload"},
 			{replayRange[1].ID, "reverse.md", "ordinary Git blob"},
@@ -1327,4 +1344,38 @@ func checkScheduledGitLoreMirror(t *testing.T, f nativeMergeTrial, local localMi
 		t.Fatal(later)
 	}
 
+}
+
+// This older integration creates a stock daemon with no authentication API.
+// Keep the history command’s original completion; omit only its confirmed,
+// downstream login diagnostic in this fixture. Product parsing rejects it.
+func replayFixtureActivityEvidence(t *testing.T, events []loreEvent) []loreEvent {
+	t.Helper()
+	result := make([]loreEvent, 0, len(events))
+	done := false
+	for _, event := range events {
+		if event.TagName == "complete" {
+			var terminal struct {
+				Status *int
+				Error  struct {
+					ErrorCode      int
+					Message        string
+					TraceLocations []struct{ File string }
+				}
+			}
+			if json.Unmarshal(event.Data, &terminal) != nil || terminal.Status == nil {
+				t.Fatal("missing native completion status")
+			}
+			if done && *terminal.Status == 9 && terminal.Error.ErrorCode == 9 &&
+				terminal.Error.Message == "Operation not supported: No authentication configured on server" &&
+				len(terminal.Error.TraceLocations) > 0 && strings.HasSuffix(terminal.Error.TraceLocations[0].File, "/login.rs") {
+				continue
+			}
+			if *terminal.Status == 0 {
+				done = true
+			}
+		}
+		result = append(result, event)
+	}
+	return result
 }

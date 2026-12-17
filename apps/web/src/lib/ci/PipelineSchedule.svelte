@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { fetchPipelineSchedule, removePipelineSchedule, savePipelineSchedule, type PipelineSchedule } from '$lib/api/ci-schedule';
+  import { fetchPipelineSchedule, removePipelineSchedule, savePipelineSchedule, setPipelineSchedulePaused, type PipelineSchedule } from '$lib/api/ci-schedule';
   import { pipelineScheduleStatusLabels } from '$lib/ci/pipeline-schedule-status';
   import type { RepositoryBranch } from '$lib/api/lore';
   import { isRequestAccessDenied } from '$lib/api/request';
@@ -77,6 +77,25 @@
     }
   }
 
+  async function togglePause() {
+    const current = lifetime;
+    if (!current || !loaded || busy || !row) return;
+    const paused = !row.paused;
+    busy = true;
+    problem = ''; notice = '';
+    try {
+      const next = await setPipelineSchedulePaused(repositoryId, paused, current.signal);
+      if (!current.signal.aborted) {
+        row = next;
+        notice = paused ? 'Pipeline schedule paused. Existing runs are unchanged.' : 'Pipeline schedule resumed.';
+      }
+    } catch (err) {
+      if (!current.signal.aborted) reportMutationFailure(err, 'Could not change the pipeline schedule pause state.');
+    } finally {
+      if (!current.signal.aborted) busy = false;
+    }
+  }
+
   async function remove() {
     const current = lifetime;
     if (!current || !loaded || busy || !row) return;
@@ -94,7 +113,7 @@
 </script>
 
 <section class="pool-content" aria-label="Pipeline schedule">
-  <p>Run a pipeline from the current verified revision of a protected Lore branch. After downtime, at most one missed run is queued. Schedules never cancel existing runs.</p>
+  <p>Run a pipeline from the current verified revision of a protected Lore branch. While active, at most one missed run is queued after downtime. Schedules never cancel existing runs.</p>
   {#if problem}<p role="alert">{problem}</p>{/if}
   {#if notice}<p role="status">{notice}</p>{/if}
   {#if loading}
@@ -103,7 +122,11 @@
     <button type="button" onclick={() => { version++; }}>Retry loading schedule</button>
   {:else}
     {#if row}
-      <p>Next run: <time datetime={new Date(row.next_at * 1000).toISOString()}>{time.format(row.next_at * 1000)}</time></p>
+      {#if row.paused}
+        <p>Schedule paused. No new runs will be queued until it resumes.</p>
+      {:else}
+        <p>Next run: <time datetime={new Date(row.next_at * 1000).toISOString()}>{time.format(row.next_at * 1000)}</time></p>
+      {/if}
       {#if row.last_result}<p>Last attempt: {pipelineScheduleStatusLabels[row.last_result]}</p>{/if}
     {/if}
     <form onsubmit={save}>
@@ -118,7 +141,10 @@
       <p id="scheduled-cache-help">Requires parallel jobs, a cache-enabled runner and a <code>cache_key</code> in the pipeline. Managed CI/CD variables and job output are not supported.</p>
       <div class="pool-actions">
         <button type="submit" disabled={busy || !selected}>Save schedule</button>
-        {#if row}<button type="button" disabled={busy} onclick={remove}>Remove schedule</button>{/if}
+        {#if row}
+          <button type="button" aria-disabled={busy} onclick={togglePause}>{row.paused ? 'Resume schedule' : 'Pause schedule'}</button>
+          <button type="button" disabled={busy} onclick={remove}>Remove schedule</button>
+        {/if}
         <button type="button" disabled={busy} onclick={() => { version++; }}>Refresh schedule</button>
       </div>
     </form>

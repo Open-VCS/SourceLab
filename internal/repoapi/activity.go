@@ -13,15 +13,18 @@ import (
 const repositoryActivityDays = 30
 
 type repositoryActivityDay struct {
-	Date         string `json:"date"`
+	Date string `json:"date"`
+	// Legacy count for existing API callers, not the native activity chart.
 	WebCommits   int64  `json:"web_commits"`
+	Commits      *int64 `json:"commits"`
 	IssuesOpened *int64 `json:"issues_opened"`
 	PullsOpened  *int64 `json:"pulls_opened"`
 }
 
 type repositoryActivityReport struct {
-	ObservedAt string                  `json:"observed_at"`
-	Days       []repositoryActivityDay `json:"days"`
+	ObservedAt     string                  `json:"observed_at"`
+	CommitActivity commitActivityView      `json:"commit_activity"`
+	Days           []repositoryActivityDay `json:"days"`
 }
 
 type repositoryActivityRow struct {
@@ -72,8 +75,9 @@ func loadRepositoryActivity(ctx context.Context, db *gorm.DB, repoID, caller str
 		return repositoryActivityReport{}, false, nil
 	}
 	report := repositoryActivityReport{
-		ObservedAt: now.Format(time.RFC3339Nano),
-		Days:       make([]repositoryActivityDay, repositoryActivityDays),
+		ObservedAt:     now.Format(time.RFC3339Nano),
+		CommitActivity: activityResult("unavailable").view,
+		Days:           make([]repositoryActivityDay, repositoryActivityDays),
 	}
 	buckets := make(map[string]*repositoryActivityDay, repositoryActivityDays)
 	for i := range report.Days {
@@ -108,6 +112,7 @@ func loadRepositoryActivity(ctx context.Context, db *gorm.DB, repoID, caller str
 }
 
 func (s *Server) getRepositoryActivity(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "private, no-store")
 	caller, repo, ok := s.workbenchRepo(w, r)
 	if !ok {
 		return
@@ -128,7 +133,8 @@ func (s *Server) getRepositoryActivity(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
-	report, visible, err := loadRepositoryActivity(ctx, s.orm, repo.ID, caller, time.Now())
+	checkedWindow := time.Now()
+	report, visible, err := loadRepositoryActivity(ctx, s.orm, repo.ID, caller, checkedWindow)
 	if err != nil {
 		fail(w, r, http.StatusServiceUnavailable, "Unable to load repository activity. Try again shortly.")
 		return
@@ -136,6 +142,23 @@ func (s *Server) getRepositoryActivity(w http.ResponseWriter, r *http.Request) {
 	if !visible {
 		fail(w, r, http.StatusNotFound, "repository activity not found")
 		return
+	}
+	if repo.LoreRepositoryID != nil && s.remote != "" {
+		key := commitActivityKey{repository: repo.ID, native: *repo.LoreRepositoryID, actor: caller}
+		result := s.commitActivity.observe(key, checkedWindow, func(ctx context.Context, progress *commitActivityProgress, now time.Time) commitActivityResult {
+			return s.calculateCommitActivity(ctx, key, progress, now)
+		})
+		report.CommitActivity = result.view
+		if result.view.State == "observed" {
+			if _, err := s.currentActivityRepository(ctx, key); err != nil {
+				fail(w, r, http.StatusNotFound, "repository activity not found")
+				return
+			}
+			for i := range report.Days {
+				n := result.daily[report.Days[i].Date]
+				report.Days[i].Commits = &n
+			}
+		}
 	}
 	writeJSON(w, http.StatusOK, report)
 }

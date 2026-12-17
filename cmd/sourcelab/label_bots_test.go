@@ -220,6 +220,10 @@ func TestLabelBotScopeAndLifecycle(t *testing.T) {
 	drillJSON(t, owner, "POST", root+"/unarchive", nil, nil, 200)
 	machine(target, key.Token, 401)
 
+	key = issueKey(owner, "settings-archive-check", allowed)
+	verifySettingsArchiveRevokesLabelBot(t, db, owner, reader, repo, key.ID)
+	machine(target, key.Token, 401)
+
 	key = issueKey(owner, "transfer-check", allowed)
 	drillJSON(t, owner, "POST", root+"/transfer", map[string]string{"user_id": opsID}, nil, 200)
 	drillJSON(t, operations, "POST", root+"/transfer", map[string]string{"user_id": ownerID}, nil, 200)
@@ -237,6 +241,81 @@ func TestLabelBotScopeAndLifecycle(t *testing.T) {
 	drillJSON(t, owner, "DELETE", root+"/labels/"+allowed, nil, nil, 204)
 	machine(target, key.Token, 404)
 	count(1, "SELECT COUNT(*) FROM issue_labels WHERE issue_id=? AND label_id=?", issueID, otherLabel)
+}
+
+// Use the normal authenticated Repository Settings PATCH. Read the archive
+// state and revocation marker together to check atomicity and idempotence.
+func verifySettingsArchiveRevokesLabelBot(t *testing.T, db *sql.DB, owner, writer *sessionClient, repo, bot string) {
+	t.Helper()
+	path := "/api/v1/repos/" + repo
+	type archiveState struct {
+		archived            bool
+		description         string
+		generation, revoked int64
+		settingsAudits      int
+	}
+	state := func() archiveState {
+		t.Helper()
+		var out archiveState
+		err := db.QueryRowContext(t.Context(), `SELECT r.archived, r.description, r.access_group_grant_generation, b.revoked_at,
+			(SELECT COUNT(*) FROM repository_audit_events WHERE repository_id=r.id AND action='update_settings')
+			FROM repositories r JOIN issue_label_bots b ON b.repository_id=r.id WHERE r.id=? AND b.id=?`, repo, bot).
+			Scan(&out.archived, &out.description, &out.generation, &out.revoked, &out.settingsAudits)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	sqlFixture := func(query string) {
+		t.Helper()
+		if _, err := db.ExecContext(t.Context(), query); err != nil {
+			t.Fatal(err)
+		}
+	}
+	before := state()
+	if before.archived || before.revoked != 0 {
+		t.Fatalf("expected an active repository and active bot: %+v", before)
+	}
+	drillJSON(t, writer, "PATCH", path, map[string]bool{"archived": true}, nil, http.StatusForbidden)
+	if out := state(); out != before {
+		t.Fatalf("rejected archive changed repository or bot: before=%+v, after=%+v", before, out)
+	}
+	const description = "Archived from general settings"
+	update := map[string]any{"archived": true, "description": description}
+	sqlFixture(`CREATE TRIGGER reject_general_archive_audit BEFORE INSERT ON repository_audit_events
+		WHEN NEW.action='update_settings' BEGIN SELECT RAISE(ABORT,'fixture audit unavailable'); END`)
+	drillJSON(t, owner, "PATCH", path, update, nil, http.StatusInternalServerError)
+	if out := state(); out != before {
+		t.Fatalf("failed audit did not roll back the archive and revocation together: before=%+v, after=%+v", before, out)
+	}
+	sqlFixture("DROP TRIGGER reject_general_archive_audit")
+
+	drillJSON(t, owner, "PATCH", path, update, nil, http.StatusOK)
+	archived := state()
+	if !archived.archived || archived.description != description || archived.revoked <= 0 ||
+		archived.generation != before.generation+1 || archived.settingsAudits != before.settingsAudits+1 {
+		t.Fatalf("settings archive did not apply the normal permanent lifecycle: before=%+v, after=%+v", before, archived)
+	}
+	drillJSON(t, owner, "PATCH", path, map[string]bool{"archived": true}, nil, http.StatusOK)
+	if out := state(); out != archived {
+		t.Fatalf("repeating an archive duplicated a side effect or audit: before=%+v, after=%+v", archived, out)
+	}
+
+	// Non-archive settings in the same PATCH remain editable as before.
+	drillJSON(t, owner, "PATCH", path, map[string]any{"archived": true, "description": "Retained archive notes"}, nil, http.StatusOK)
+	archived.description = "Retained archive notes"
+	archived.settingsAudits++
+	if out := state(); out != archived {
+		t.Fatalf("repeated archive incorrectly blocked another settings change or repeated revocation: want=%+v, got=%+v", archived, out)
+	}
+
+	drillJSON(t, owner, "PATCH", path, map[string]bool{"archived": false}, nil, http.StatusOK)
+	want := archived
+	want.archived = false
+	want.settingsAudits++
+	if out := state(); out != want {
+		t.Fatalf("restoring ordinary settings did not preserve permanent revocation: want=%+v, got=%+v", want, out)
+	}
 }
 
 func seedLabelBotRepositories(t *testing.T, db *sql.DB, owner string) (string, string) {

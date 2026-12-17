@@ -93,6 +93,7 @@ export const repositorySettingsPages = [
   { slug: 'pulls', label: 'Pull request rules' },
   { slug: 'labels', label: 'Labels' },
   { slug: 'label-bots', label: 'Label bots' },
+  { slug: 'issue-fields', label: 'Issue fields' },
 ] as const;
 
 export type RepositorySettingsSlug = (typeof repositorySettingsPages)[number]['slug'];

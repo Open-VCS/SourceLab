@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	slstore "github.com/Open-VCS/SourceLab/internal/store"
 	_ "github.com/glebarez/go-sqlite"
 )
 
@@ -52,6 +53,7 @@ func newIssueTestStore(t *testing.T) (*sqlStore, issueTestSeed) {
 		`CREATE TABLE issue_boards (repository_id TEXT PRIMARY KEY, revision INTEGER NOT NULL DEFAULT 0)`,
 		`CREATE TABLE issue_parents (child_id TEXT PRIMARY KEY, repository_id TEXT NOT NULL, parent_id TEXT NOT NULL)`,
 		`CREATE TABLE issue_dependencies (repository_id TEXT NOT NULL, blocker_id TEXT NOT NULL, blocked_id TEXT NOT NULL, PRIMARY KEY(repository_id, blocker_id, blocked_id))`,
+		`CREATE TABLE issue_duplicates (repository_id TEXT NOT NULL, duplicate_id TEXT NOT NULL, canonical_id TEXT NOT NULL, PRIMARY KEY(repository_id, duplicate_id))`,
 		`CREATE TABLE issue_board_cards (repository_id TEXT NOT NULL, issue_id TEXT NOT NULL, lane TEXT NOT NULL, position INTEGER NOT NULL, PRIMARY KEY(repository_id,issue_id))`,
 		`CREATE TABLE team_milestones(id TEXT PRIMARY KEY,team_id TEXT NOT NULL,title TEXT NOT NULL,state TEXT NOT NULL,revision INTEGER NOT NULL)`,
 		`CREATE TABLE team_milestone_issues(milestone_id TEXT NOT NULL,repository_id TEXT NOT NULL,issue_id TEXT NOT NULL, PRIMARY KEY(milestone_id,issue_id))`,
@@ -111,7 +113,11 @@ func newIssueTestStore(t *testing.T) (*sqlStore, issueTestSeed) {
 			t.Fatalf("seed: %v", err)
 		}
 	}
-	return newSQLStore(db), seed
+	store := newSQLStore(db)
+	if err := store.orm.AutoMigrate(&slstore.IssueFieldDefinition{}, &slstore.IssueFieldChoice{}, &slstore.IssueFieldValue{}, &slstore.RepositoryAuditEvent{}); err != nil {
+		t.Fatal(err)
+	}
+	return store, seed
 }
 
 func TestSQLStoreAuthorization(t *testing.T) {

@@ -9,6 +9,7 @@ const schedule = z.object({
   interval_minutes: z.number().int().min(15).max(10080),
   parallel: z.boolean().optional(),
   cache: z.boolean().optional(),
+  paused: z.boolean().optional(),
   next_at: z.number().int().positive(),
   last_at: z.number().int().nonnegative(),
   last_run_id: z.uuid().optional(),
@@ -27,6 +28,17 @@ export async function savePipelineSchedule(repo: string, branch: string, interva
   }));
   if (saved.branch_id !== branch || saved.interval_minutes !== interval || Boolean(saved.parallel) !== mode.parallel || Boolean(saved.cache) !== mode.cache) {
     throw new Error('The saved schedule did not match your selection. Refresh the schedule before retrying.');
+  }
+  return saved;
+}
+
+export async function setPipelineSchedulePaused(repo: string, paused: boolean, signal: AbortSignal) {
+  const saved = schedule.parse(await requestJson(route(repo), {
+    method: 'PATCH', cache: 'no-store', headers: mutationHeaders(), signal, createError: requestErrorWithStatus,
+    body: JSON.stringify({ paused }),
+  }));
+  if (saved.paused !== paused) {
+    throw new Error('The saved pause state did not match your selection. Refresh the schedule before retrying.');
   }
   return saved;
 }

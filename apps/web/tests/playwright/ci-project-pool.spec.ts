@@ -75,14 +75,15 @@ for (const { width, theme, cache } of [{ width: 390, theme: 'dark', cache: false
       attempts: runState === 'success' ? 1 : 0, finished_at: runState === 'success' ? run.created_at + 30 : 0,
     }] : [] } }));
     let scheduled = false;
+    let paused = false;
     let requiresScheduledApproval = false;
     let scheduleFailure = 0;
     const pendingSchedule = { branch_id: b.id, interval_minutes: 30, next_at: run.created_at + 1800, last_at: 0, parallel: true, ...(cache ? { cache: true } : {}) };
     await page.route(`${api}/ci-pipeline-schedule`, (route) => {
       const request = route.request();
+      const approvalResult = requiresScheduledApproval ? { last_result: 'approval_required', last_at: run.created_at } : {};
       if (request.method() === 'GET') {
-        const approvalResult = requiresScheduledApproval ? { last_result: 'approval_required', last_at: run.created_at } : {};
-        return route.fulfill({ contentType: 'application/json', body: JSON.stringify(scheduled ? { ...pendingSchedule, ...approvalResult } : null) });
+        return route.fulfill({ json: scheduled ? { ...pendingSchedule, ...approvalResult, paused } : null });
       }
       expect(request.headers()['x-csrf-token']).toBe(csrf);
       if (scheduleFailure) return route.fulfill({ status: scheduleFailure, json: { error: 'Schedule request rejected' } });
@@ -90,6 +91,12 @@ for (const { width, theme, cache } of [{ width: 390, theme: 'dark', cache: false
         expect(request.postDataJSON()).toEqual({ branch_id: b.id, interval_minutes: 30, parallel: true, cache });
         scheduled = true;
         return route.fulfill({ json: pendingSchedule });
+      }
+      if (request.method() === 'PATCH') {
+        expect(scheduled).toBe(true);
+        expect(request.postDataJSON()).toEqual({ paused: !paused });
+        paused = !paused;
+        return route.fulfill({ json: { ...pendingSchedule, ...approvalResult, paused } });
       }
       expect(request.method()).toBe('DELETE');
       scheduled = false;
@@ -227,6 +234,22 @@ for (const { width, theme, cache } of [{ width: 390, theme: 'dark', cache: false
     await expect(scheduledCache).toBeEnabled();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
     await expect(schedule.getByText('Next run:', { exact: false })).toBeVisible();
+    const pause = schedule.getByRole('button', { name: 'Pause schedule', exact: true });
+    const resume = schedule.getByRole('button', { name: 'Resume schedule', exact: true });
+    await schedule.getByLabel('Interval in minutes').fill('45');
+    await pause.press('Enter');
+    await expect(resume).toBeFocused();
+    await expect(schedule.getByRole('status')).toHaveText('Pipeline schedule paused. Existing runs are unchanged.');
+    await expect(schedule.getByText('Next run:', { exact: false })).toHaveCount(0);
+    await expect(schedule.getByText('Last attempt:', { exact: false })).toBeVisible();
+    await expect(schedule.getByLabel('Interval in minutes')).toHaveValue('45');
+    await expect(scheduledCache).toBeChecked({ checked: cache });
+    expect(paused).toBe(true);
+    await resume.click();
+    await expect(schedule.getByRole('status')).toHaveText('Pipeline schedule resumed.');
+    await expect(schedule.getByText('Next run:', { exact: false })).toBeVisible();
+    expect(paused).toBe(false);
+    await schedule.getByLabel('Interval in minutes').fill('30');
     const editSchedule = schedule.getByRole('button', { name: cache ? 'Save schedule' : 'Remove schedule' });
     scheduleFailure = 503;
     await editSchedule.click();

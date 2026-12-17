@@ -10,6 +10,7 @@ type PipelineSchedule struct {
 	IntervalMinutes int    `gorm:"not null" json:"interval_minutes"`
 	Parallel        bool   `gorm:"not null;default:false" json:"parallel,omitempty"`
 	Cache           bool   `gorm:"column:cache_enabled;not null;default:false" json:"cache,omitempty"`
+	Paused          bool   `gorm:"not null;default:false" json:"paused"`
 	NextAt          int64  `gorm:"not null;index" json:"next_at"`
 	Lease           string `gorm:"type:varchar(36);not null" json:"-"`
 	LeaseUntil      int64  `gorm:"not null" json:"-"`

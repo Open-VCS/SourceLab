@@ -550,7 +550,7 @@ func (s *Server) updateRepository(w http.ResponseWriter, r *http.Request) {
 			}
 			return true, nil
 		},
-		func(tx *Server) error { return tx.updateRepositorySettings(ctx, repoID, updates) },
+		func(tx *Server) error { return tx.updateAuditedRepositorySettings(ctx, repoID, updates) },
 	); err != nil {
 		api := normalizeError(err)
 		fail(w, r, api.status, api.message)

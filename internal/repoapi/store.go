@@ -11,6 +11,7 @@ import (
 
 	"github.com/Open-VCS/SourceLab/internal/accountnamespace"
 	"github.com/Open-VCS/SourceLab/internal/repositoryacl"
+	"github.com/Open-VCS/SourceLab/internal/store"
 	"github.com/Open-VCS/SourceLab/internal/teamprofile"
 	"github.com/Open-VCS/SourceLab/internal/timeutil"
 	"gorm.io/gorm"
@@ -405,6 +406,9 @@ func (s *Server) updateRepositorySettings(ctx context.Context, id string, update
 		if err := db.Model(&repositoryRow{}).Where("id = ?", id).Updates(updates).Error; err != nil {
 			return err
 		}
+		if err := store.DeleteTeamReadRepositoryGrants(db, id); err != nil {
+			return err
+		}
 		if transfer {
 			if err := db.Exec("DELETE FROM team_milestone_issues WHERE repository_id = ?", id).Error; err != nil {
 				return err
@@ -485,6 +489,11 @@ func (s *Server) deleteRepositoryMetadata(ctx context.Context, id string) error 
 	}
 	defer unlock()
 	return s.orm.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// Issue relationship and custom-field writers take this same repository
+		// fence before checking current state and writing their scoped records.
+		if err := tx.Exec("UPDATE repositories SET id=id WHERE id=?", id).Error; err != nil {
+			return err
+		}
 		if err := s.queueDeletedRepositoryPackageRemovals(tx, id); err != nil {
 			return err
 		}
@@ -493,16 +502,23 @@ func (s *Server) deleteRepositoryMetadata(ctx context.Context, id string) error 
 		if err := tx.Exec("UPDATE pull_requests SET id=id WHERE repository_id=?", id).Error; err != nil {
 			return err
 		}
+		if err := store.DeleteTeamReadRepositoryGrants(tx, id); err != nil {
+			return err
+		}
 		statements := []string{
 			`DELETE FROM issue_comments WHERE issue_id IN (SELECT id FROM issues WHERE repository_id = ?)`,
 			`DELETE FROM issue_board_cards WHERE repository_id = ?`,
 			`DELETE FROM issue_parents WHERE repository_id = ?`,
 			`DELETE FROM issue_dependencies WHERE repository_id = ?`,
+			`DELETE FROM issue_duplicates WHERE repository_id = ?`,
 			`DELETE FROM team_project_board_cards WHERE repository_id = ?`,
 			`DELETE FROM team_milestone_issues WHERE repository_id = ?`,
 			`DELETE FROM access_group_repositories WHERE repository_id = ?`,
 			`DELETE FROM access_group_repository_lineage WHERE repository_id = ?`,
 			`DELETE FROM issue_boards WHERE repository_id = ?`,
+			`DELETE FROM issue_field_values WHERE repository_id = ?`,
+			`DELETE FROM issue_field_choices WHERE repository_id = ?`,
+			`DELETE FROM issue_field_definitions WHERE repository_id = ?`,
 			`DELETE FROM issues WHERE repository_id = ?`,
 			`DELETE FROM pull_review_replies WHERE thread_id IN (SELECT t.id FROM pull_review_threads t JOIN pull_requests p ON p.id=t.pull_id WHERE p.repository_id = ?)`,
 			`DELETE FROM pull_reviewed_files WHERE pull_id IN (SELECT id FROM pull_requests WHERE repository_id = ?)`,

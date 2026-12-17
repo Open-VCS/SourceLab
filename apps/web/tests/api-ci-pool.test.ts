@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fetchManualPipelineHistory, fetchPipelineJobDetails, fetchProjectRunners, queueManualPipeline, registerProjectRunner } from '../src/lib/api/ci-pool';
-import { fetchPipelineSchedule, savePipelineSchedule } from '../src/lib/api/ci-schedule';
+import { fetchPipelineSchedule, savePipelineSchedule, setPipelineSchedulePaused } from '../src/lib/api/ci-schedule';
 
 const id = '00000000-0000-4000-8000-000000000051';
 const rowId = '00000000-0000-4000-8000-000000000052';
@@ -37,6 +37,25 @@ describe('repository CI pool API', () => {
     await expect(fetchPipelineSchedule(id, signal)).rejects.toThrow();
     mocked(schedule);
     await expect(savePipelineSchedule(id, run.branch_id, 15, { parallel: true, cache: true }, signal)).rejects.toThrow('did not match');
+  });
+
+  it('pauses or resumes only the saved schedule and requires an explicit matching state', async () => {
+    const schedule = { branch_id: run.branch_id, interval_minutes: 30, next_at: 1800000000, last_at: 0 };
+    const signal = new AbortController().signal;
+    document.cookie = 'sourcelab_csrf=pool-test';
+    const send = mocked({ ...schedule, paused: true });
+    await expect(setPipelineSchedulePaused(id, true, signal)).resolves.toEqual({ ...schedule, paused: true });
+    expect(send).toHaveBeenCalledWith(`/api/v1/repos/${id}/ci-pipeline-schedule`, expect.objectContaining({
+      method: 'PATCH', cache: 'no-store', credentials: 'same-origin', signal,
+      headers: expect.objectContaining({ 'X-CSRF-Token': 'pool-test' }),
+      body: JSON.stringify({ paused: true }),
+    }));
+    mocked({ ...schedule, paused: false });
+    await expect(setPipelineSchedulePaused(id, false, signal)).resolves.toEqual({ ...schedule, paused: false });
+    mocked(schedule);
+    await expect(setPipelineSchedulePaused(id, false, signal)).rejects.toThrow('did not match');
+    mocked({ ...schedule, paused: false });
+    await expect(setPipelineSchedulePaused(id, true, signal)).rejects.toThrow('did not match');
   });
 
   it('retains only the cache opt-in for each job and rejects malformed flags', async () => {

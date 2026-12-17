@@ -94,6 +94,7 @@ export type UpdateCommentInput = z.infer<typeof updateCommentInputSchema>;
 export type IssueListOptions = {
   state?: IssueState;
   q?: string;
+  number?: string;
   labels?: string[];
   milestone?: string | 'none';
   assignee?: string | 'none';
@@ -126,6 +127,7 @@ const paginationQuery = (
   const query = new URLSearchParams();
   if ('state' in options && options.state) query.set('state', options.state);
   if ('q' in options && options.q) query.set('q', options.q);
+  if ('number' in options && options.number) query.set('number', options.number);
   if ('labels' in options && options.labels && options.labels.length > 0) {
     query.set('labels', options.labels.join(','));
   }

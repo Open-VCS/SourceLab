@@ -196,6 +196,9 @@ func (s *sqlStore) DeleteTeamNamespace(ctx context.Context, id string) error {
 			return err
 		}
 
+		if err := store.DeleteTeamReadTokensForTeam(tx, id); err != nil {
+			return err
+		}
 		if err := repositoryhook.DeleteTeamNamespace(tx, id); err != nil {
 			return err
 		}
@@ -333,6 +336,9 @@ func (s *sqlStore) UpdateMembershipRole(ctx context.Context, id string, r role) 
 				return errStoreNotFound
 			}
 			if member.Role == roleOwner {
+				if err := store.RevokeTeamReadTokensForMembership(tx, id, time.Now().UTC()); err != nil {
+					return err
+				}
 				if err := tx.Where("inviter_membership_id=?", id).Delete(&store.TeamInvitation{}).Error; err != nil {
 					return err
 				}
@@ -351,6 +357,9 @@ func (s *sqlStore) DeleteMembership(ctx context.Context, id string) error {
 			if errors.Is(err, store.ErrTeamMembershipRequired) {
 				return errConflict(err.Error())
 			}
+			return err
+		}
+		if err := store.RevokeTeamReadTokensForMembership(tx, id, time.Now().UTC()); err != nil {
 			return err
 		}
 		res := tx.Where("id = ?", id).Delete(&membershipRow{})

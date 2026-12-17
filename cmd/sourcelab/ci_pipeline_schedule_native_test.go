@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 	"time"
@@ -19,7 +20,7 @@ func TestOfficialLoreScheduledPipeline(t *testing.T) {
 	}
 	t.Setenv("NO_PROXY", "localhost,127.0.0.1,::1")
 	t.Setenv("no_proxy", "localhost,127.0.0.1,::1")
-	d := startMirrorInstanceWithAuth(t, lore, daemon, true)
+	d := startMirrorInstanceWithAuthAndWeb(t, lore, daemon, true, os.Getenv("SOURCELAB_TEST_SCHEDULE_WEB"))
 	selected := d.create(t, "scheduled-pipeline")
 	pin := d.seed(t, selected, ".sourcelab-ci.yml", []byte("version: 1\nsteps: [[echo, scheduled]]\n"))
 	remote := d.loreURL + "/" + selected.Native
@@ -108,8 +109,58 @@ func TestOfficialLoreScheduledPipeline(t *testing.T) {
 		t.Fatalf("schedule did not enqueue one immutable protected revision: %v", err)
 	}
 	setDue(false)
-	if repeated := waitResult("already_queued"); repeated.LastRun != run.ID {
+	repeated := waitResult("already_queued")
+	if repeated.LastRun != run.ID {
 		t.Fatal("a pending occurrence did not coalesce")
+	}
+	// Put an outbound occurrence in the claimed state so pause races a
+	// lease held before the scheduler has completed native preparation.
+	// The pending run, credentials and repository are not changed.
+	setDue(true)
+	var paused cijob.PipelineSchedule
+	drillJSON(t, d.owner, http.MethodPatch, schedule, map[string]bool{"paused": true}, &paused, 200)
+	if !paused.Paused || paused.Branch != branch || paused.IntervalMinutes != 15 ||
+		paused.LastAt != repeated.LastAt || paused.LastResult != repeated.LastResult || paused.LastRun != run.ID {
+		t.Fatalf("pausing did not retain the protected schedule and result: %+v", paused)
+	}
+	var pausedRow cijob.PipelineSchedule
+	if err := orm.Take(&pausedRow, "repository_id=?", selected.ID).Error; err != nil ||
+		!pausedRow.Paused || pausedRow.Lease != "" || pausedRow.LeaseUntil != 0 || pausedRow.NextAt >= time.Now().Unix() {
+		t.Fatalf("pause did not preserve the old due cursor and revoke its occurrence lease: %+v (%v)", pausedRow, err)
+	}
+	save["interval_minutes"] = 30
+	var edited cijob.PipelineSchedule
+	drillJSON(t, d.owner, http.MethodPut, schedule, save, &edited, 200)
+	if !edited.Paused || edited.IntervalMinutes != 30 || edited.LastRun != run.ID || edited.LastResult != paused.LastResult {
+		t.Fatalf("changing the interval implicitly resumed or reset the schedule: %+v", edited)
+	}
+	setDue(false)
+	time.Sleep(1500 * time.Millisecond)
+	drillJSON(t, d.owner, http.MethodGet, schedule, nil, &paused, 200)
+	if !paused.Paused || paused.LastAt != repeated.LastAt || paused.LastRun != run.ID || paused.LastResult != repeated.LastResult {
+		t.Fatalf("a due paused schedule was processed: %+v", paused)
+	}
+	var resumed cijob.PipelineSchedule
+	now := time.Now().Unix()
+	drillJSON(t, d.owner, http.MethodPatch, schedule, map[string]bool{"paused": false}, &resumed, 200)
+	if resumed.Paused || resumed.NextAt < now+30*60 || resumed.NextAt > time.Now().Unix()+30*60 ||
+		resumed.LastAt != paused.LastAt || resumed.LastRun != run.ID || resumed.LastResult != paused.LastResult {
+		t.Fatalf("resume caught up missed occurrences or reset the last result: %+v", resumed)
+	}
+	// For full-stack browser verification, set SOURCELAB_TEST_SCHEDULE_WEB
+	// to the production web build and SOURCELAB_TEST_SCHEDULE_BROWSER to
+	// apps/web/scripts/native-ci-schedule-browser.mjs (absolute paths).
+	if script := os.Getenv("SOURCELAB_TEST_SCHEDULE_BROWSER"); script != "" {
+		browser := exec.CommandContext(t.Context(), "node", script, d.webURL, selected.ID)
+		output, err := browser.CombinedOutput()
+		if err != nil {
+			t.Fatalf("pipeline schedule browser proof: %v: %s", err, output)
+		}
+		t.Log(string(output))
+	}
+	var retained cijob.PoolRun
+	if err := orm.Take(&retained, "id=?", run.ID).Error; err != nil || retained != run {
+		t.Fatalf("pause, editing or resume changed already queued native work: %+v (%v)", retained, err)
 	}
 	mirrorCLI(t, lore, workspace, home, certPath, "--remote", "branch", "unprotect", branch)
 	d.seed(t, selected, ".sourcelab-ci.yml", []byte(`version: 2

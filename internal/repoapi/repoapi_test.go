@@ -74,6 +74,7 @@ func newTestDB(t *testing.T) *sql.DB {
 			provisioning_state TEXT NOT NULL, icon_version TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL,
 			UNIQUE(project_id, slug))`,
 		`ALTER TABLE teams ADD COLUMN repository_limit INTEGER NOT NULL DEFAULT 0`,
+		`CREATE TABLE team_read_grants (token_id TEXT NOT NULL, repository_id TEXT NOT NULL, project_id TEXT NOT NULL, native_id TEXT NOT NULL, PRIMARY KEY(token_id,repository_id))`,
 		`CREATE TABLE revision_status_reports (repository_id TEXT NOT NULL, revision TEXT, status_context TEXT, state TEXT)`,
 		`CREATE TABLE required_revision_checks (repository_id TEXT NOT NULL, status_context TEXT NOT NULL)`,
 		`CREATE TABLE revision_status_credentials (repository_id TEXT NOT NULL)`,
@@ -120,6 +121,7 @@ func newTestDB(t *testing.T) *sql.DB {
 		`CREATE TABLE issue_boards (repository_id TEXT PRIMARY KEY, revision INTEGER NOT NULL DEFAULT 0)`,
 		`CREATE TABLE issue_parents (child_id TEXT PRIMARY KEY, repository_id TEXT NOT NULL, parent_id TEXT NOT NULL)`,
 		`CREATE TABLE issue_dependencies (repository_id TEXT NOT NULL, blocker_id TEXT NOT NULL, blocked_id TEXT NOT NULL, PRIMARY KEY(repository_id, blocker_id, blocked_id))`,
+		`CREATE TABLE issue_duplicates (repository_id TEXT NOT NULL, duplicate_id TEXT NOT NULL, canonical_id TEXT NOT NULL, PRIMARY KEY(repository_id, duplicate_id))`,
 		`CREATE TABLE issue_board_cards (repository_id TEXT NOT NULL, issue_id TEXT NOT NULL, lane TEXT NOT NULL, position INTEGER NOT NULL, PRIMARY KEY(repository_id,issue_id))`,
 		`CREATE TABLE team_milestones(id TEXT PRIMARY KEY,team_id TEXT NOT NULL,title TEXT NOT NULL,state TEXT NOT NULL,revision INTEGER NOT NULL)`,
 		`CREATE TABLE team_milestone_issues(milestone_id TEXT NOT NULL,repository_id TEXT NOT NULL,issue_id TEXT NOT NULL, PRIMARY KEY(milestone_id,issue_id))`,
@@ -161,7 +163,7 @@ func newTestDB(t *testing.T) *sql.DB {
 	if err != nil {
 		t.Fatal(err)
 	}
-	models := []any{&store.DefaultLabel{}, &civariable.Record{}, &cijob.PipelineCacheEntry{}, &mirrorjob.Job{}, &mirrorjob.ResolutionRecord{}, &mirrorconfig.ManagedPeer{}, &repometadata.Credential{}, &repositorywiki.Binding{}, &workfeed.LoreRevision{}}
+	models := []any{&store.IssueFieldDefinition{}, &store.IssueFieldChoice{}, &store.IssueFieldValue{}, &store.DefaultLabel{}, &civariable.Record{}, &cijob.PipelineCacheEntry{}, &mirrorjob.Job{}, &mirrorjob.ResolutionRecord{}, &mirrorconfig.ManagedPeer{}, &repometadata.Credential{}, &repositorywiki.Binding{}, &workfeed.LoreRevision{}}
 	if err := orm.AutoMigrate(append(models, ociregistry.SchemaModels()...)...); err != nil {
 		t.Fatal(err)
 	}
