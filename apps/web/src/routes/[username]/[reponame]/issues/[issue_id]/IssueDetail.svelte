@@ -37,6 +37,7 @@ import { instanceInfo } from '$lib/instance-info.svelte';
 import { useRepositoryWorkspace } from '$lib/repositories/workspace.svelte';
 import IssuePageStatus from '../IssuePageStatus.svelte';
 import NewIssueDialog from '../NewIssueDialog.svelte';
+import IssueHierarchy from './IssueHierarchy.svelte';
 
 const workspace = useRepositoryWorkspace();
 
@@ -455,6 +456,9 @@ const changeMilestone = async (value: string): Promise<void> => {
     <div class="issue-columns">
       <section class="issue-body" aria-label="Issue description">
         {@render post(issue, true)}
+        {#key issue.id + ':' + (authState.user?.id ?? '')}
+          <IssueHierarchy repositoryId={repository.id} issueId={issue.id} {issuesHref} />
+        {/key}
       </section>
 
       <aside class="issue-relations" aria-label="Issue metadata">

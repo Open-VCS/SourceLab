@@ -40,6 +40,7 @@ func RegisterWithConfiguration(mux *http.ServeMux, db *sql.DB, userID func(*http
 	st.newIssueRestriction = config.NewIssueRestriction
 	register(mux, st, userID, config)
 	registerIssueBoard(mux, st, userID)
+	registerIssueHierarchy(mux, st, userID, config)
 	registerTeamIssueBoard(mux, st, userID)
 	registerTeamProjectBoard(mux, st, userID)
 }

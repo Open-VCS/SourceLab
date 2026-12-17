@@ -497,6 +497,7 @@ func schemaModels() []any {
 		&teamcreation.Lineage{},
 		&teamcreation.Audit{},
 		&issueModel{},
+		&IssueParent{},
 		&IssueBoard{},
 		&IssueBoardCard{},
 		&TeamProjectBoard{},

@@ -5503,6 +5503,53 @@ const openAPISpecJSON = `{
         }
       }
     },
+    "/api/v1/repos/{repo_id}/issues/{issue_id}/sub-issues": {
+      "get": {
+        "tags": ["issues"],
+        "summary": "Read an issue's parent and immediate sub-issues",
+        "description": "Returns linked issues only from the same visible repository. Repository write permission is required for can_edit, which is false when archived or read-only.",
+        "operationId": "getIssueHierarchy",
+        "security": [],
+        "parameters": [{ "$ref": "#/components/parameters/RepoID" }, { "$ref": "#/components/parameters/IssueID" }],
+        "responses": {
+          "200": { "description": "Issue relationships.", "content": { "application/json": { "schema": { "type": "object", "required": ["parent", "children", "can_edit", "limit"], "properties": { "parent": { "type": ["object", "null"], "description": "ID, optional display number, title and state of the parent." }, "children": { "type": "array", "maxItems": 100, "items": { "type": "object", "required": ["id", "title", "state"], "properties": { "id": { "type": "string", "format": "uuid" }, "number": { "type": "integer" }, "title": { "type": "string" }, "state": { "type": "string", "enum": ["open", "closed"] } } } }, "can_edit": { "type": "boolean" }, "limit": { "type": "integer" } } } } } },
+          "404": { "description": "Repository or issue unavailable." },
+          "409": { "description": "Issues are disabled." },
+          "422": { "description": "Invalid repository or issue identifier." }
+        }
+      }
+    },
+    "/api/v1/repos/{repo_id}/issues/{issue_id}/sub-issues/{child_id}": {
+      "parameters": [{ "$ref": "#/components/parameters/RepoID" }, { "$ref": "#/components/parameters/IssueID" }, { "name": "child_id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }],
+      "put": {
+        "tags": ["issues"],
+        "summary": "Attach an existing issue as a sub-issue",
+        "operationId": "attachSubIssue",
+        "parameters": [{ "$ref": "#/components/parameters/CSRFToken" }],
+        "responses": {
+          "204": { "description": "Sub-issue linked; repeated requests for the same association are safe." },
+          "401": { "description": "Authentication required." },
+          "403": { "description": "Read-only, archived or insufficient repository permission." },
+          "404": { "description": "Repository or issue unavailable." },
+          "409": { "description": "Existing parent, cycle, sub-issue limit or issues disabled." },
+          "422": { "description": "Invalid repository or issue identifier." }
+        }
+      },
+      "delete": {
+        "tags": ["issues"],
+        "summary": "Detach a sub-issue without changing either issue",
+        "operationId": "detachSubIssue",
+        "parameters": [{ "$ref": "#/components/parameters/CSRFToken" }],
+        "responses": {
+          "204": { "description": "Relationship removed or already absent." },
+          "401": { "description": "Authentication required." },
+          "403": { "description": "Read-only, archived or insufficient repository permission." },
+          "404": { "description": "Repository or issue unavailable." },
+          "409": { "description": "Issues are disabled." },
+          "422": { "description": "Invalid repository or issue identifier." }
+        }
+      }
+    },
     "/api/v1/repos/{repo_id}/issues/{issue_id}/labels": {
       "get": {
         "tags": ["issues"],

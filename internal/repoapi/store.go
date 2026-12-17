@@ -491,6 +491,7 @@ func (s *Server) deleteRepositoryMetadata(ctx context.Context, id string) error 
 		statements := []string{
 			`DELETE FROM issue_comments WHERE issue_id IN (SELECT id FROM issues WHERE repository_id = ?)`,
 			`DELETE FROM issue_board_cards WHERE repository_id = ?`,
+			`DELETE FROM issue_parents WHERE repository_id = ?`,
 			`DELETE FROM team_project_board_cards WHERE repository_id = ?`,
 			`DELETE FROM access_group_repositories WHERE repository_id = ?`,
 			`DELETE FROM access_group_repository_lineage WHERE repository_id = ?`,
