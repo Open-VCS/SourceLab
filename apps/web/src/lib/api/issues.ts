@@ -6,6 +6,7 @@ import {
   labelSummarySchema,
   milestoneSummarySchema,
 } from './labels';
+import { listPageSchema } from './list-page';
 import { requestJson } from './request';
 import { workNumberSchema } from './work-number';
 
@@ -33,13 +34,7 @@ export const issueResponseSchema = z.object({
   can_delete: z.boolean().optional(),
 });
 
-export const issuePageSchema = z.object({
-  items: z.array(issueResponseSchema),
-  total: z.number().int().nonnegative(),
-  page: z.number().int().nonnegative(),
-  per_page: z.number().int().nonnegative(),
-  total_pages: z.number().int().nonnegative(),
-});
+export const issuePageSchema = listPageSchema(issueResponseSchema);
 
 export const commentResponseSchema = z.object({
   id: z.uuid(),

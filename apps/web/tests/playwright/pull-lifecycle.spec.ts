@@ -34,7 +34,7 @@ async function prepare(page: Page, { readOnly = false } = {}) {
     can_view: true, can_write: false, can_admin: false, can_create_issue: false,
     archived: false, issues_enabled: true, pulls_enabled: true,
   } }));
-  await page.route(repo + '/pulls?*', route => route.fulfill({ json: { items: [], next_offset: null } }));
+  await page.route(repo + '/pulls?*', route => route.fulfill({ json: { items: [], total: 0, page: 1, per_page: 20, total_pages: 0 } }));
   await page.route(repo + '/pulls/' + pullID + '/merge', route => route.fulfill({ json: { state: 'merged' } }));
   await page.route(repo + '/pulls/' + pullID + '/merge-job', route => route.fulfill({ json: { enabled: false, job: null } }));
   await page.route(endpoint + '/discussion?*', route => route.fulfill({ json: {

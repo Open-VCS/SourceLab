@@ -38,8 +38,16 @@ VALUES (?, ?, ?, ?, 'private-board', 'private', 'issue-owner/private-board', 'ac
 	seed(`INSERT INTO issues (id, repository_id, author_id, title, body, state, created_at)
 VALUES (?, ?, ?, 'Private team board issue', '', 'open', ?)`, privateIssue, secondRepo, owner, now)
 	seed(`INSERT INTO issue_board_cards (repository_id, issue_id, lane, position) VALUES (?, ?, 'in_progress', 1)`, secondRepo, privateIssue)
+	pull := func(title, description, state, created string) {
+		seed(`INSERT INTO pull_requests (id,repository_id,author_id,title,description,state,source_branch,target_branch,created_at,updated_at)
+VALUES (?,?,?,?,?,?,'feature','main',?,?)`, uuid.NewString(), repo, owner, title, description, state, created, created)
+	}
+	pull("Older change", "Renderer %_! +&", "open", now)
+	pull("Merged change", "Renderer %_! +&", "merged", now)
+	pull("Unrelated change", "Renderer XYZ! +&", "closed", now)
 	for i := 1; i <= 27; i++ {
 		created := start.Add(time.Duration(i) * time.Minute).Format(time.RFC3339Nano)
+		pull(fmt.Sprintf("Pull specimen %02d", i), "", "open", created)
 		seed(`INSERT INTO issues (id, repository_id, author_id, title, body, state, created_at)
 VALUES (?, ?, ?, ?, '', 'open', ?)`, uuid.NewString(), repo, owner, fmt.Sprintf("Issue specimen %02d", i), created)
 	}

@@ -72,7 +72,7 @@ const loadPage = async (
   currentUrl = new URL(`http://localhost/alice/demo-repository${query}`);
   fetchStar.mockResolvedValue({ starred: false, count: 2 });
   setWorkStar.mockResolvedValue(undefined);
-  fetchPulls.mockResolvedValue({ items: [], next_offset: null });
+  fetchPulls.mockResolvedValue({ items: [], total: 0, page: 1, per_page: 20, total_pages: 0 });
   fetchRepositoryMock.mockImplementation(fetchRepositoryByOwnerAndSlug);
   fetchHistoryMock.mockImplementation(fetchHistory);
   fetchReadmeMock.mockImplementation(fetchReadme);
@@ -481,7 +481,7 @@ describe('repository page', () => {
     expect(
       await view.findByText('No open pull requests.'),
     ).toBeTruthy();
-    expect(fetchPulls).toHaveBeenCalledWith(repository('active').id, 0, 'open', expect.any(AbortSignal));
+    expect(fetchPulls).toHaveBeenCalledWith(repository('active').id, { page: 1, state: 'open', q: '' }, expect.any(AbortSignal));
     expect(history).not.toHaveBeenCalled();
     expect(
       view

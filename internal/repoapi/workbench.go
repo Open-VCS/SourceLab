@@ -11,7 +11,10 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/Open-VCS/SourceLab/internal/listpage"
 	"github.com/Open-VCS/SourceLab/internal/lore"
+	"github.com/Open-VCS/SourceLab/internal/worksearch"
+	"gorm.io/gorm"
 )
 
 func (s *Server) workbenchRepo(w http.ResponseWriter, r *http.Request) (string, *repository, bool) {
@@ -208,16 +211,34 @@ func (s *Server) listWorkbenchPulls(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, http.StatusNotFound, "pull requests are disabled for this repository")
 		return
 	}
-	offset := 0
-	if raw := r.URL.Query().Get("offset"); raw != "" {
-		n, err := strconv.Atoi(raw)
-		if err != nil || n < 0 || n > 10000 {
-			fail(w, r, http.StatusBadRequest, "invalid page offset")
+	const legacySize, legacyMaxOffset = 25, 10000
+	values := r.URL.Query()
+	legacy := values.Has("offset")
+	offset, limit := 0, legacySize
+	var page listpage.Request
+	if legacy {
+		if values.Has("page") {
+			fail(w, r, http.StatusBadRequest, "use page or offset, not both")
 			return
 		}
-		offset = n
+		if raw := values.Get("offset"); raw != "" {
+			n, err := strconv.Atoi(raw)
+			if err != nil || n < 0 || n > legacyMaxOffset {
+				fail(w, r, http.StatusBadRequest, "invalid page offset")
+				return
+			}
+			offset = n
+		}
+	} else {
+		var err error
+		page, err = listpage.Parse(values, s.configuration.RepositoryWorkItemsPerPage())
+		if err != nil {
+			fail(w, r, http.StatusBadRequest, err.Error())
+			return
+		}
+		offset, limit = page.Offset(), page.Size
 	}
-	query := s.orm.WithContext(r.Context()).Table("pull_requests").Select("id,work_number,title,state,source_branch,target_branch,updated_at,draft").
+	query := s.orm.WithContext(r.Context()).Table("pull_requests").
 		Where("repository_id = ? AND state <> 'deleted'", repo.ID)
 	switch state := r.URL.Query().Get("state"); state {
 	case "":
@@ -229,26 +250,53 @@ func (s *Server) listWorkbenchPulls(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, http.StatusBadRequest, "invalid pull request state")
 		return
 	}
+	if term := strings.TrimSpace(r.URL.Query().Get("q")); term != "" {
+		if !utf8.ValidString(term) || len(term) > worksearch.MaxBytes || strings.ContainsRune(term, 0) {
+			fail(w, r, http.StatusBadRequest, "invalid pull request search")
+			return
+		}
+		pattern := worksearch.Pattern(term)
+		query = query.Where(`(LOWER(title) LIKE ? ESCAPE '!' OR LOWER(description) LIKE ? ESCAPE '!'
+			OR LOWER(source_branch) LIKE ? ESCAPE '!' OR LOWER(target_branch) LIKE ? ESCAPE '!')`,
+			pattern, pattern, pattern, pattern)
+	}
 	items := make([]workbenchPull, 0)
-	if err := query.Order("updated_at DESC, id ASC").Limit(26).Offset(offset).Scan(&items).Error; err != nil {
-		fail(w, r, http.StatusInternalServerError, "unable to load repository pull requests")
-		return
+	var total int64
+	if !legacy {
+		if err := query.Session(&gorm.Session{}).Count(&total).Error; err != nil {
+			fail(w, r, http.StatusInternalServerError, "unable to count repository pull requests")
+			return
+		}
+	}
+	if legacy || int64(offset) < total {
+		if err := query.Select("id,work_number,title,state,source_branch,target_branch,updated_at,draft").
+			Order("updated_at DESC, id ASC").Limit(limit + 1).Offset(offset).Scan(&items).Error; err != nil {
+			fail(w, r, http.StatusInternalServerError, "unable to load repository pull requests")
+			return
+		}
 	}
 	var next *int
-	if len(items) > 25 {
-		items = items[:25]
-		if offset+25 <= 10000 {
-			value := offset + 25
+	if len(items) > limit {
+		items = items[:limit]
+		if offset <= legacyMaxOffset-limit {
+			value := offset + limit
 			next = &value
 		}
 	}
 	for i := range items {
 		items[i].Href = "/dashboard/pulls/" + url.PathEscape(items[i].ID)
 	}
+	if legacy {
+		writeJSON(w, http.StatusOK, struct {
+			Items []workbenchPull `json:"items"`
+			Next  *int            `json:"next_offset"`
+		}{items, next})
+		return
+	}
 	writeJSON(w, http.StatusOK, struct {
-		Items []workbenchPull `json:"items"`
-		Next  *int            `json:"next_offset"`
-	}{items, next})
+		listpage.Result[workbenchPull]
+		Next *int `json:"next_offset"`
+	}{listpage.NewResult(items, int(total), page), next})
 }
 
 func (s *Server) attachHistoryAuthors(ctx context.Context, entries []historyEntryResponse) {

@@ -249,6 +249,10 @@ func TestDatabaseMatrix(t *testing.T) {
 	request(http.MethodGet, privatePath, "", member, http.StatusOK)
 	request(http.MethodPatch, boardPath, fmt.Sprintf(`{"revision":1,"operation":"remove","issue_id":%q}`, boardIssueID), member, http.StatusForbidden)
 
+	t.Run("repository issue and pull filtered numbered pages", func(t *testing.T) {
+		verifyRepositoryWorkPages(t, db, handler, admin, repositoryID, ownerID)
+	})
+
 	// Team grants must work both in the Go ACL preflight and in an atomic
 	// correlated write on this actual database engine.
 	const teamTeamNamespaceID = "00000000-0000-4000-8000-00000000b001"

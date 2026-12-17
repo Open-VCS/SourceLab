@@ -15,14 +15,15 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Open-VCS/SourceLab/internal/httpjson"
 	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
+	"github.com/Open-VCS/SourceLab/internal/listpage"
 	"github.com/Open-VCS/SourceLab/internal/timeutil"
 	"github.com/Open-VCS/SourceLab/internal/uuidutil"
+	"github.com/Open-VCS/SourceLab/internal/worksearch"
 )
 
 // Register mounts the issue, comment, and pull request listing routes on mux.
@@ -37,16 +38,20 @@ func Register(mux *http.ServeMux, db *sql.DB, userID func(*http.Request) (string
 func RegisterWithConfiguration(mux *http.ServeMux, db *sql.DB, userID func(*http.Request) (string, error), config *instanceconfig.Manager) {
 	st := newSQLStore(db)
 	st.newIssueRestriction = config.NewIssueRestriction
-	register(mux, st, userID)
+	register(mux, st, userID, config)
 	registerIssueBoard(mux, st, userID)
 	registerTeamIssueBoard(mux, st, userID)
 	registerTeamProjectBoard(mux, st, userID)
 }
 
-func register(mux *http.ServeMux, st store, userID func(*http.Request) (string, error)) {
+func register(mux *http.ServeMux, st store, userID func(*http.Request) (string, error), configs ...*instanceconfig.Manager) {
+	var config *instanceconfig.Manager
+	if len(configs) > 0 {
+		config = configs[0]
+	}
 	labels, _ := st.(labelStore)
 	assignees, _ := st.(assigneeStore)
-	h := &handler{store: st, labels: labels, assignees: assignees, userID: userID}
+	h := &handler{store: st, labels: labels, assignees: assignees, userID: userID, configuration: config}
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}/issues", h.listRepositoryIssues)
 	mux.HandleFunc("POST /api/v1/repos/{repo_id}/issues", h.createIssue)
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}/issues/{issue_id}", h.getIssue)
@@ -77,10 +82,11 @@ func register(mux *http.ServeMux, st store, userID func(*http.Request) (string, 
 }
 
 type handler struct {
-	store     store
-	labels    labelStore
-	assignees assigneeStore
-	userID    func(*http.Request) (string, error)
+	store         store
+	labels        labelStore
+	assignees     assigneeStore
+	userID        func(*http.Request) (string, error)
+	configuration *instanceconfig.Manager
 }
 
 func (h *handler) authenticate(w http.ResponseWriter, r *http.Request) (string, bool) {
@@ -110,7 +116,7 @@ func (h *handler) listRepositoryIssues(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	filter, page, err := parseIssueFilter(r)
+	filter, page, err := parseIssueFilter(r, h.configuration.RepositoryWorkItemsPerPage())
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
@@ -123,13 +129,13 @@ func (h *handler) listRepositoryIssues(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	items, total, err := h.store.listRepositoryIssues(ctx, repoID, filter, page.limit, page.offset)
+	items, total, err := h.store.listRepositoryIssues(ctx, repoID, filter, page.Size, page.Offset())
 	if err != nil {
 		writeStoreError(w, err)
 		return
 	}
 
-	writeJSON(w, http.StatusOK, newPage(items, total, page))
+	writeJSON(w, http.StatusOK, listpage.NewResult(items, total, page))
 }
 
 func (h *handler) listUserIssues(w http.ResponseWriter, r *http.Request) {
@@ -546,36 +552,12 @@ type pageParams struct {
 }
 
 func parsePagination(r *http.Request) (pageParams, error) {
-	p := pageParams{page: 1, perPage: 20}
-	q := r.URL.Query()
-
-	if raw := q.Get("page"); raw != "" {
-		n, err := strconv.Atoi(raw)
-		if err != nil || n < 0 {
-			return pageParams{}, fmt.Errorf("invalid page")
-		}
-		p.page = n
+	page, err := listpage.Parse(r.URL.Query(), 20)
+	if err != nil {
+		return pageParams{}, err
 	}
-	if raw := q.Get("per_page"); raw != "" {
-		n, err := strconv.Atoi(raw)
-		if err != nil || n < 0 {
-			return pageParams{}, fmt.Errorf("invalid per_page")
-		}
-		p.perPage = n
-	}
-
-	if p.page < 1 {
-		p.page = 1
-	}
-	p.perPage = clamp(p.perPage, 1, 100)
-	p.limit = p.perPage
-	p.offset = (p.page - 1) * p.perPage
-	return p, nil
+	return pageParams{page: page.Number, perPage: page.Size, limit: page.Size, offset: page.Offset()}, nil
 }
-
-// maxIssueSearchLength bounds the free-text filter so one request cannot push
-// an unbounded pattern into the database.
-const maxIssueSearchLength = 256
 
 // maxIssueFilterValues bounds the comma-separated label filter.
 const maxIssueFilterValues = 100
@@ -583,10 +565,10 @@ const maxIssueFilterValues = 100
 // parseIssueFilter reads the additive repository issue filters. Unknown states
 // remain ignored for backwards compatibility; malformed additive values are
 // rejected with a 4xx instead of reaching the store.
-func parseIssueFilter(r *http.Request) (issueFilter, pageParams, error) {
-	page, err := parsePagination(r)
+func parseIssueFilter(r *http.Request, defaultSize int) (issueFilter, listpage.Request, error) {
+	page, err := listpage.Parse(r.URL.Query(), defaultSize)
 	if err != nil {
-		return issueFilter{}, pageParams{}, err
+		return issueFilter{}, listpage.Request{}, err
 	}
 
 	query := r.URL.Query()
@@ -598,17 +580,17 @@ func parseIssueFilter(r *http.Request) (issueFilter, pageParams, error) {
 	}
 
 	if raw := query.Get("q"); raw != "" {
-		filter.Query = clampString(raw, maxIssueSearchLength)
+		filter.Query = clampString(raw, worksearch.MaxBytes)
 	}
 
 	if raw := query.Get("labels"); raw != "" {
 		values := splitCommaList(raw)
 		if len(values) > maxIssueFilterValues {
-			return issueFilter{}, pageParams{}, fmt.Errorf("too many labels")
+			return issueFilter{}, listpage.Request{}, fmt.Errorf("too many labels")
 		}
 		labelIDs, err := normalizeIDs(values)
 		if err != nil {
-			return issueFilter{}, pageParams{}, fmt.Errorf("invalid label filter")
+			return issueFilter{}, listpage.Request{}, fmt.Errorf("invalid label filter")
 		}
 		filter.LabelIDs = labelIDs
 	}
@@ -625,7 +607,7 @@ func parseIssueFilter(r *http.Request) (issueFilter, pageParams, error) {
 			id := value
 			filter.Milestone = &id
 		default:
-			return issueFilter{}, pageParams{}, fmt.Errorf("invalid milestone filter")
+			return issueFilter{}, listpage.Request{}, fmt.Errorf("invalid milestone filter")
 		}
 	}
 
@@ -641,7 +623,7 @@ func parseIssueFilter(r *http.Request) (issueFilter, pageParams, error) {
 			id := value
 			filter.Assignee = &id
 		default:
-			return issueFilter{}, pageParams{}, fmt.Errorf("invalid assignee filter")
+			return issueFilter{}, listpage.Request{}, fmt.Errorf("invalid assignee filter")
 		}
 	}
 
@@ -651,7 +633,7 @@ func parseIssueFilter(r *http.Request) (issueFilter, pageParams, error) {
 	case "title":
 		filter.Sort = "title"
 	default:
-		return issueFilter{}, pageParams{}, fmt.Errorf("invalid sort")
+		return issueFilter{}, listpage.Request{}, fmt.Errorf("invalid sort")
 	}
 
 	switch order := query.Get("order"); order {
@@ -660,7 +642,7 @@ func parseIssueFilter(r *http.Request) (issueFilter, pageParams, error) {
 	case "asc":
 		filter.Order = "asc"
 	default:
-		return issueFilter{}, pageParams{}, fmt.Errorf("invalid order")
+		return issueFilter{}, listpage.Request{}, fmt.Errorf("invalid order")
 	}
 
 	return filter, page, nil
@@ -691,15 +673,6 @@ func clampString(value string, maximum int) string {
 		maximum--
 	}
 	return value[:maximum]
-}
-func clamp(value, minimum, maximum int) int {
-	if value < minimum {
-		return minimum
-	}
-	if value > maximum {
-		return maximum
-	}
-	return value
 }
 
 // page is the JSON shape of PaginatedResponse used by repository listings.

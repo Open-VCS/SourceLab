@@ -103,7 +103,7 @@ beforeAll(() => {
   }));
   vi.doMock('$lib/api/lore', () => ({
     fetchHistory: vi.fn().mockResolvedValue(history),
-    fetchRepositoryPulls: vi.fn().mockResolvedValue({ items: [], next_offset: null }),
+    fetchRepositoryPulls: vi.fn().mockResolvedValue({ items: [], total: 0, page: 1, per_page: 20, total_pages: 0 }),
     fetchRepositoryStar: vi
       .fn()
       .mockResolvedValue({ starred: false, count: 0 }),
