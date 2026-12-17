@@ -119,8 +119,8 @@ describe('global work search', () => {
     expect(view.getByText('30 issues found')).toBeTruthy();
     const scope = view.getByRole('navigation', { name: 'Search result type' });
     expect(scope.querySelector('[aria-current="page"]')?.textContent).toBe('Issues');
-    expect(view.getByRole('link', { name: 'Pull requests', exact: true }).getAttribute('href')).toBe('/search?q=payment%20api&kind=pull');
-    expect(view.getByRole('link', { name: 'Page 1', exact: true }).getAttribute('href')).toBe('/search?q=payment%20api&kind=issue');
+    expect(view.getByRole('link', { name: /^Pull requests$/ }).getAttribute('href')).toBe('/search?q=payment%20api&kind=pull');
+    expect(view.getByRole('link', { name: /^Page 1$/ }).getAttribute('href')).toBe('/search?q=payment%20api&kind=issue');
     expect(fetchWorkSearchMock).toHaveBeenCalledWith('issue', 'payment api', 2, expect.any(AbortSignal));
     expect(fetchSearchMock).not.toHaveBeenCalled();
   });
@@ -128,7 +128,7 @@ describe('global work search', () => {
   it('preserves the pull query in the sign-in return URL', async () => {
     fetchWorkSearchMock.mockRejectedValue(new RequestStatusError('Sign in to search pull requests', 401));
     const view = await loadPage('?q=review&kind=pull&page=2');
-    const link = await view.findByRole('link', { name: 'Sign in', exact: true });
+    const link = await view.findByRole('link', { name: /^Sign in$/ });
     expect(link.getAttribute('href')).toBe('/sign-in?return_to=%2Fsearch%3Fq%3Dreview%26kind%3Dpull%26page%3D2');
   });
 
