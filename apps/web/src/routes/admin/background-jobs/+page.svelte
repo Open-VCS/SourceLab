@@ -242,6 +242,20 @@
                 {#if queue === 'ci' || queue === 'revision_checks'}
                   <div><dt>Runner</dt><dd>{#if job.runner_id}<code>{job.runner_id}</code>{:else}Not assigned{/if}</dd></div>
                 {/if}
+                {#if queue === 'webhooks' && job.next_attempt_unix !== undefined}
+                  <div>
+                    <dt>Next attempt</dt>
+                    <dd>
+                      {#if snapshot.instance_read_only || snapshot.scheduling_paused}
+                        Paused
+                      {:else if job.next_attempt_unix <= Date.parse(snapshot.sampled_at) / 1000}
+                        Eligible for delivery
+                      {:else}
+                        <time datetime={new Date(job.next_attempt_unix * 1000).toISOString()}>{timeLabel(job.next_attempt_unix)}</time>
+                      {/if}
+                    </dd>
+                  </div>
+                {/if}
                 <div><dt>{dueTimeQueue ? 'Next scheduled time' : 'Created'}</dt><dd>{queue === 'mirrors' && job.state === 'disabled' ? 'Not scheduled' : dueTimeQueue && (snapshot.instance_read_only || snapshot.scheduling_paused) ? 'Paused' : timeLabel(job.time_unix)}</dd></div>
               </dl>
             </li>

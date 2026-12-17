@@ -40,3 +40,10 @@ incompatible parallel plans and an unavailable shared runner service. Use
 It shows **No attempt yet** for an unused schedule and shows **Paused** when
 instance policy stops scheduling. This is not a measure of a runner's live
 health. Manage an individual schedule from that repository's **Pipelines** page.
+
+**Webhook deliveries** separates queued deliveries eligible at collection from
+retries with a future due time (UTC). An expired send is eligible to be
+reclaimed; this does not mean it has been sent again. When outbound delivery
+is paused or the instance is read-only, the queued entries show **Paused**
+instead of a next attempt. Active sends and finished attempts do not show a
+next attempt. The displayed time is queue eligibility, not a delivery guarantee.
