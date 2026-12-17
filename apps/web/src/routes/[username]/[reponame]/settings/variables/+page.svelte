@@ -4,7 +4,7 @@
   import VariableSettings from './VariableSettings.svelte';
 </script>
 
-<SettingsPage title="CI/CD variables" description="Manage values available to supported runners when they check out a manual pipeline.">
+<SettingsPage title="CI/CD variables" description="Manage values available to supported runners when they check out a manual pipeline or a scheduled pipeline on a protected Lore branch.">
   {#snippet children(session)}
     <SettingsSection id="repository-ci-variables" title="Repository variables">
       <VariableSettings repoId={session.repositoryId}
