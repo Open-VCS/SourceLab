@@ -4,6 +4,7 @@
   import { archiveRepositoryBranch } from '$lib/api/branch-actions';
   import { checkPullMerge, mergeWorkPull, pullMergeJob, refreshMirrorResolution, refreshPullSource, type WorkPullDetail, type WorkPullMergeJob, type WorkPullMergeStatus } from '$lib/api/work';
   import type { PullConflictReport } from '$lib/api/pull-conflicts';
+  import { instanceInfo } from '$lib/instance-info.svelte';
   import WorkIcon from './WorkIcon.svelte';
   import PullMergeChecklist from './PullMergeChecklist.svelte';
 
@@ -94,9 +95,14 @@
   ));
   const revision = $derived(pull.merged_revision ?? jobMergeRevision ?? job?.revision ?? result?.revision);
   const recording = $derived(!merged && result?.state === 'merged');
-  const canDeleteSourceBranch = $derived(Boolean(pull.can_delete_source_branch && pull.source_branch_id && pull.head_revision));
+  const canDeleteSourceBranch = $derived(Boolean(!instanceInfo.readOnly && pull.can_delete_source_branch && pull.source_branch_id && pull.head_revision));
   const sourceBranchDeleted = $derived(Boolean(branchDeleted || job?.source_branch_deleted || result?.source_branch_deleted));
   const sourceBranchDeleteError = $derived(branchDeleteError || job?.source_branch_delete_error || result?.source_branch_delete_error || '');
+  const mayDeleteMergedSource = $derived(pull.state === 'merged' && canDeleteSourceBranch && !sourceBranchDeleted && !detailWarning);
+
+  $effect(() => {
+    if (!mayDeleteMergedSource) deleteConfirmation?.close();
+  });
 
   $effect(() => {
     if (checkedFacts && checkedFacts !== facts && !merged) {
@@ -361,7 +367,7 @@
   }
 
   async function openDeleteConfirmation(): Promise<void> {
-    if (!canDeleteSourceBranch || sourceBranchDeleted || operation || externalBusy ||
+    if (!mayDeleteMergedSource || operation || externalBusy ||
       !pull.source_branch_id || !pull.head_revision) return;
     branchDeleteError = '';
     deleteConfirmation?.showModal();
@@ -372,7 +378,7 @@
   async function deleteSourceBranchNow(): Promise<void> {
     const branchID = pull.source_branch_id;
     const revision = pull.head_revision;
-    if (!canDeleteSourceBranch || !branchID || !revision || sourceBranchDeleted || operation || externalBusy) return;
+    if (!mayDeleteMergedSource || !branchID || !revision || operation || externalBusy) return;
     deleteConfirmation?.close();
     branchDeleteError = '';
     setOperation('delete-branch');
@@ -381,6 +387,7 @@
       branchDeleted = true;
     } catch (cause) {
       branchDeleteError = cause instanceof Error ? cause.message : 'Could not delete the source branch.';
+      await syncDetail();
     } finally {
       setOperation();
     }
@@ -411,7 +418,7 @@
     {:else if sourceBranchDeleteError}
       <p class="warning" role="alert">The source branch could not be deleted: {sourceBranchDeleteError}</p>
     {/if}
-    {#if canDeleteSourceBranch && !sourceBranchDeleted}
+    {#if mayDeleteMergedSource}
       <button type="button" disabled={Boolean(operation) || externalBusy} onclick={() => void openDeleteConfirmation()}>Delete source branch</button>
     {/if}
   {:else if jobLocked}
