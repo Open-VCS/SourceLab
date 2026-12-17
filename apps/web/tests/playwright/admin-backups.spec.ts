@@ -129,6 +129,12 @@ test('database backup status and monthly settings are separate from additional b
   await expect(status.getByText('Not found at the configured destination', { exact: false })).toBeVisible();
   await expect(status.getByText('sourcelab-sql-database-20261208T020000Z.tar.gz')).toBeVisible();
   const refresh = status.getByRole('button', { name: 'Refresh status' });
+  archivePresence = 'not_checked';
+  await refresh.click();
+  await expect(status.getByText('No matching verification record for the configured destination.', { exact: true })).toBeVisible();
+  await expect(status.getByText('File metadata matches', { exact: false })).toHaveCount(0);
+  await expect(status.getByText('Not found at the configured destination', { exact: false })).toHaveCount(0);
+  await expect(status.getByText('sourcelab-sql-database-20261208T020000Z.tar.gz')).toBeVisible();
   attemptActivity = 'lock_held';
   await refresh.click();
   await expect(status.getByText('Backup runner holds the lock')).toBeVisible();
