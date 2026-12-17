@@ -80,3 +80,17 @@ repository with Issues enabled. Neither action is available on a read-only
 instance. Completed changes are recorded in the repository audit log; the
 operational log records the administrator, repository and issue IDs and action
 only.
+
+### Parent issues and sub-issues
+
+Open an issue and find **Issue relationships** below its description. With
+repository write access, use **Set parent issue** or **Add sub-issue** to
+search for an existing issue in the same repository. Links work in both
+directions and show the original issue number and state. **Remove** unlinks
+the relationship without deleting the issue or changing its state.
+
+An issue can have one parent and up to 100 immediate sub-issues. A link
+cannot create a cycle. To move an existing sub-issue, remove its current
+parent first. Closing either issue does not automatically close the other.
+Deleted issues are unlinked from their parent and children. Existing links remain visible to readers in archived repositories and on
+read-only instances. Neither allows link changes.

@@ -286,6 +286,59 @@ func TestDatabaseMatrix(t *testing.T) {
 		verifyRepositoryWorkPages(t, db, handler, admin, repositoryID, ownerID)
 	})
 
+	t.Run("issue hierarchy write fence", func(t *testing.T) {
+		issueAPI := "/api/v1/repos/" + repositoryID + "/issues"
+		create := func(title string) string {
+			t.Helper()
+			created := request(http.MethodPost, issueAPI, fmt.Sprintf(`{"title":%q,"body":""}`, title), admin, http.StatusCreated)
+			var issue struct{ ID string }
+			if err := json.Unmarshal(created.Body.Bytes(), &issue); err != nil || issue.ID == "" {
+				t.Fatalf("issue fixture: %v %s", err, created.Body)
+			}
+			return issue.ID
+		}
+		left, right := create("Hierarchy left issue"), create("Hierarchy right issue")
+		path := func(parent, child string) string { return issueAPI + "/" + parent + "/sub-issues/" + child }
+		type outcome struct {
+			status  int
+			details string
+		}
+		results := make(chan outcome, 2)
+		begin := make(chan struct{})
+		for _, pair := range [][2]string{{left, right}, {right, left}} {
+			go func() {
+				<-begin
+				r := httptest.NewRequest(http.MethodPut, path(pair[0], pair[1]), nil)
+				r.Header.Set("Origin", "http://localhost:8080")
+				for _, cookie := range admin {
+					r.AddCookie(cookie)
+					if cookie.Name == "sourcelab_csrf" {
+						r.Header.Set("X-CSRF-Token", cookie.Value)
+					}
+				}
+				w := httptest.NewRecorder()
+				handler.ServeHTTP(w, r)
+				results <- outcome{w.Code, w.Body.String()}
+			}()
+		}
+		close(begin)
+		first, second := <-results, <-results
+		if first.status == http.StatusConflict {
+			first, second = second, first
+		}
+		if first.status != http.StatusNoContent || second.status != http.StatusConflict || !strings.Contains(second.details, "cycle") {
+			t.Fatalf("reciprocal writes on %s: expected one success and one cycle conflict, got %+v and %+v", engine, first, second)
+		}
+		var links int
+		if err := db.QueryRow("SELECT COUNT(*) FROM issue_parents WHERE repository_id=?", repositoryID).Scan(&links); err != nil || links != 1 {
+			t.Fatalf("issue relationships on %s: count=%d error=%v", engine, links, err)
+		}
+		request(http.MethodDelete, issueAPI+"/"+left, "{}", admin, http.StatusNoContent)
+		if err := db.QueryRow("SELECT COUNT(*) FROM issue_parents WHERE repository_id=?", repositoryID).Scan(&links); err != nil || links != 0 {
+			t.Fatalf("issue relationship cleanup on %s: count=%d error=%v", engine, links, err)
+		}
+	})
+
 	// Team grants must work both in the Go ACL preflight and in an atomic
 	// correlated write on this actual database engine.
 	const teamTeamNamespaceID = "00000000-0000-4000-8000-00000000b001"

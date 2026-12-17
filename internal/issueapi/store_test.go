@@ -50,6 +50,7 @@ func newIssueTestStore(t *testing.T) (*sqlStore, issueTestSeed) {
 			title TEXT NOT NULL, body TEXT NOT NULL, state TEXT NOT NULL,
 			created_at TEXT NOT NULL, closed_at TEXT NULL)`,
 		`CREATE TABLE issue_boards (repository_id TEXT PRIMARY KEY, revision INTEGER NOT NULL DEFAULT 0)`,
+		`CREATE TABLE issue_parents (child_id TEXT PRIMARY KEY, repository_id TEXT NOT NULL, parent_id TEXT NOT NULL)`,
 		`CREATE TABLE issue_board_cards (repository_id TEXT NOT NULL, issue_id TEXT NOT NULL, lane TEXT NOT NULL, position INTEGER NOT NULL, PRIMARY KEY(repository_id,issue_id))`,
 		`CREATE TABLE team_milestones(id TEXT PRIMARY KEY,team_id TEXT NOT NULL,title TEXT NOT NULL,state TEXT NOT NULL,revision INTEGER NOT NULL)`,
 		`CREATE TABLE team_milestone_issues(milestone_id TEXT NOT NULL,repository_id TEXT NOT NULL,issue_id TEXT NOT NULL, PRIMARY KEY(milestone_id,issue_id))`,
