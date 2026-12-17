@@ -155,3 +155,7 @@ func (l operationalLog) mergeQueueUnavailable() {
 func (l operationalLog) usageTrendUnavailable() {
 	l.emit(slog.LevelWarn, "usage_trends.sample_unavailable", "daily instance usage counts could not be read or saved")
 }
+
+func (l operationalLog) workEmailQueueUnavailable() {
+	l.emit(slog.LevelWarn, "work_email.state_unavailable", "watched issue email queue could not read or persist its state")
+}

@@ -47,3 +47,12 @@ reclaimed; this does not mean it has been sent again. When outbound delivery
 is paused or the instance is read-only, the queued entries show **Paused**
 instead of a next attempt. Active sends and finished attempts do not show a
 next attempt. The displayed time is queue eligibility, not a delivery guarantee.
+
+**Watched issue email** shows retained queue counts, the oldest pending event,
+and any reason delivery is paused. It does not show message bodies, addresses,
+repository details or IDs. **Accepted by relay** means the relay acknowledged
+the message, not that it arrived in the inbox. **Acceptance unknown** means
+SourceLab cannot know whether the relay accepted it and will not automatically
+send it again. **No longer eligible** includes unwatch, permission or mailbox
+changes and withdrawal of consent. Pending mail expires after 24 hours.
+Terminal records are retained for seven days; counts are not lifetime totals.

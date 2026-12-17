@@ -12,6 +12,7 @@ import (
 	"net"
 	"net/mail"
 	"net/smtp"
+	"net/textproto"
 	"os"
 	"strings"
 	"time"
@@ -117,6 +118,10 @@ func ValidVerificationCode(code string) bool {
 }
 
 func send(ctx context.Context, settings Settings, recipient, subject, body string) error {
+	return sendMessage(ctx, settings, recipient, subject, body, nil)
+}
+
+func sendMessage(ctx context.Context, settings Settings, recipient, subject, body string, fence *deliveryFence) error {
 	if ValidateMailbox(settings.From) != nil || ValidateMailbox(recipient) != nil {
 		return ErrAddress
 	}
@@ -135,7 +140,7 @@ func send(ctx context.Context, settings Settings, recipient, subject, body strin
 	defer cancel()
 	conn, err := (&net.Dialer{}).DialContext(ctx, "tcp", settings.Address)
 	if err != nil {
-		return ErrConnect
+		return relayError(ErrConnect, err, false)
 	}
 	defer conn.Close()
 	deadline, _ := ctx.Deadline()
@@ -156,12 +161,21 @@ func send(ctx context.Context, settings Settings, recipient, subject, body strin
 	}
 	client, err := smtp.NewClient(conn, host)
 	if err != nil {
-		return ErrConnect
+		return relayError(ErrConnect, err, false)
 	}
 	defer client.Close()
 	if settings.TLSMode == ModeSTARTTLS {
 		supported, _ := client.Extension("STARTTLS")
-		if !supported || client.StartTLS(tlsConfig) != nil {
+		if !supported {
+			return ErrTLS
+		}
+		if err := client.StartTLS(tlsConfig); err != nil {
+			// An explicit SMTP refusal can be retried without downgrading.
+			// Certificate, handshake, and protocol failures remain terminal.
+			var status *textproto.Error
+			if errors.As(err, &status) && status.Code >= 400 && status.Code <= 599 {
+				return relayError(ErrTLS, err, false)
+			}
 			return ErrTLS
 		}
 	}
@@ -172,28 +186,39 @@ func send(ctx context.Context, settings Settings, recipient, subject, body strin
 		return ErrTLS
 	}
 	if settings.User != "" || settings.Secret != "" {
-		if settings.User == "" || settings.Secret == "" ||
-			client.Auth(smtp.PlainAuth("", settings.User, settings.Secret, host)) != nil {
+		if settings.User == "" || settings.Secret == "" {
 			return ErrAuth
+		}
+		if err := client.Auth(smtp.PlainAuth("", settings.User, settings.Secret, host)); err != nil {
+			return relayError(ErrAuth, err, false)
 		}
 	}
 	if err := client.Mail(settings.From); err != nil {
-		return ErrRejected
+		return relayError(ErrRejected, err, false)
 	}
 	if err := client.Rcpt(recipient); err != nil {
-		return ErrRejected
+		return relayError(ErrRejected, err, false)
 	}
 	writer, err := client.Data()
 	if err != nil {
-		return ErrRejected
+		return relayError(ErrRejected, err, false)
+	}
+	messageID := ""
+	if fence != nil {
+		messageID = "Message-ID: <" + fence.messageID + ">\r\n"
 	}
 	if _, err := fmt.Fprintf(writer,
-		"From: %s\r\nTo: %s\r\nSubject: %s\r\nDate: %s\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=us-ascii\r\n\r\n%s",
-		settings.From, recipient, subject, time.Now().UTC().Format(time.RFC1123Z), body); err != nil {
-		return ErrRejected
+		"From: %s\r\nTo: %s\r\nSubject: %s\r\nDate: %s\r\n%sMIME-Version: 1.0\r\nContent-Type: text/plain; charset=us-ascii\r\n\r\n%s",
+		settings.From, recipient, subject, time.Now().UTC().Format(time.RFC1123Z), messageID, body); err != nil {
+		return relayError(ErrRejected, err, false)
+	}
+	if fence != nil && !fence.commit() {
+		// Do not close the DATA writer. Closing the socket discards a
+		// partially transmitted message without sending the terminator.
+		return deliveryError{ErrRejected, Abandoned}
 	}
 	if err := writer.Close(); err != nil {
-		return ErrRejected
+		return relayError(ErrRejected, err, true)
 	}
 	// DATA acceptance already completed; a failure to QUIT must not invite
 	// retries that could result in duplicate mail.

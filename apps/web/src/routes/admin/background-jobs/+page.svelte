@@ -17,7 +17,14 @@
     merges: 'Merge queue',
     mirrors: 'Repository mirrors',
     webhooks: 'Webhook deliveries',
+    issue_email: 'Watched issue email',
   } satisfies Record<BackgroundQueue, string>;
+
+  const emailStatuses = {
+    queued: 'Queued', preparing: 'Preparing', acceptance_possible: 'Awaiting relay acknowledgement',
+    accepted_by_relay: 'Accepted by relay', cancelled: 'No longer eligible', failed: 'Failed',
+    indeterminate: 'Acceptance unknown', expired: 'Expired',
+  } as const;
 
   const pipelineStatuses = {
     queued: 'Queued',
@@ -174,6 +181,7 @@
         Refresh jobs
       </button>
     </div>
+    {#if queue !== 'issue_email'}
     <form class="toolbar" aria-label="Filter jobs" onsubmit={applyFilters}>
       <div class="field">
         <label for="job-search">Find a job</label>
@@ -202,6 +210,7 @@
         <button type="button" onclick={clearFilters}>Clear filters</button>
       {/if}
     </form>
+    {/if}
     {#if loading}
       <p role="status">Loading background jobs…</p>
     {/if}
@@ -224,7 +233,16 @@
         {/if}
       {/if}
       <p role="status">{failed ? 'Showing last successful snapshot, collected ' : 'Collected '}<time datetime={snapshot.sampled_at}>{date.format(new Date(snapshot.sampled_at))} UTC</time>.</p>
-      {#if snapshot.jobs.length === 0}
+      {#if snapshot.email_summary}
+        <p>Counts are for retained records only. Relay acceptance is not confirmation of inbox delivery.</p>
+        {#if snapshot.email_summary.paused_reason}<p role="status">{snapshot.email_summary.paused_reason}</p>{/if}
+        <dl aria-label="Watched issue email status">
+          {#each Object.entries(emailStatuses) as [state, label] (state)}
+            <div><dt>{label}</dt><dd>{snapshot.email_summary.counts[state] ?? 0}</dd></div>
+          {/each}
+          <div><dt>Oldest pending</dt><dd>{snapshot.email_summary.oldest_pending_unix ? timeLabel(snapshot.email_summary.oldest_pending_unix) : 'None'}</dd></div>
+        </dl>
+      {:else if snapshot.jobs.length === 0}
         <p>{search || statusFilter ? 'No jobs match these filters.' : 'No jobs recorded in this queue.'}</p>
       {:else}
         <p>{dueTimeQueue ? 'Earliest saved schedule appears first.' : 'Newest jobs appear first.'}</p>

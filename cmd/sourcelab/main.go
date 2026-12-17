@@ -63,6 +63,7 @@ import (
 	"github.com/Open-VCS/SourceLab/internal/workaccess"
 	"github.com/Open-VCS/SourceLab/internal/workdirectory"
 	"github.com/Open-VCS/SourceLab/internal/workfeed"
+	"github.com/Open-VCS/SourceLab/internal/workmail"
 	"github.com/Open-VCS/SourceLab/internal/workqueue"
 )
 
@@ -884,6 +885,16 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 			})
 		}()
 		defer func() { cancelWebhook(); <-webhookDone }()
+		if mailDB, err := store.OpenGORMFromDB(db); err == nil {
+			mailDone := make(chan struct{})
+			go func() {
+				defer close(mailDone)
+				workmail.NewWorker(mailDB, cfg.configuration).Run(webhookCtx, events.workEmailQueueUnavailable)
+			}()
+			defer func() { cancelWebhook(); <-mailDone }()
+		} else {
+			events.workEmailQueueUnavailable()
+		}
 		branchHookDone := make(chan struct{})
 		go func() {
 			defer close(branchHookDone)
@@ -1171,6 +1182,7 @@ func applicationWithRepoOptions(
 		workaccess.Register(mux, orm, userID)
 		workdirectory.Register(mux, orm, userID)
 		workfeed.Register(mux, orm, userID, repoapi.NativeActivityReader(orm, cli, repoOptions))
+		workmail.RegisterPreferences(mux, orm, manager, userID, authapi.WriteError)
 	}
 	issues := http.NewServeMux()
 	issueReads := issueapi.RegisterWithConfiguration(issues, db, userID, manager)

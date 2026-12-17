@@ -5,10 +5,12 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
 	"github.com/Open-VCS/SourceLab/internal/issueintake"
 	"github.com/Open-VCS/SourceLab/internal/repositoryacl"
 	slstore "github.com/Open-VCS/SourceLab/internal/store"
 	"github.com/Open-VCS/SourceLab/internal/timeutil"
+	"github.com/Open-VCS/SourceLab/internal/workmail"
 	"github.com/Open-VCS/SourceLab/internal/worksearch"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -180,6 +182,7 @@ type sqlStore struct {
 	db                  *sql.DB
 	orm                 *gorm.DB
 	newIssueRestriction func() string
+	configuration       *instanceconfig.Manager
 }
 
 func newSQLStore(db *sql.DB) *sqlStore {
@@ -555,7 +558,7 @@ func (s *sqlStore) createIssue(ctx context.Context, repositoryID, authorID, titl
 				return err
 			}
 		}
-		return nil
+		return workmail.EnqueueIssueOpened(tx, s.configuration, id, time.Now().UTC())
 	}, issueintake.AdmissionOptions(s.orm)...)
 	if err != nil {
 		return issueDTO{}, err
