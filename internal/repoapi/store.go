@@ -534,6 +534,7 @@ func (s *Server) deleteRepositoryMetadata(ctx context.Context, id string) error 
 			`DELETE FROM ci_pipeline_cache_entries WHERE repository_id = ?`,
 			`DELETE FROM revision_status_credentials WHERE repository_id = ?`,
 			`DELETE FROM repository_metadata_tokens WHERE repository_id = ?`,
+			`DELETE FROM issue_label_bots WHERE repository_id = ?`,
 			`DELETE FROM required_revision_checks WHERE repository_id = ?`,
 			`DELETE FROM repository_collaborators WHERE repository_id = ?`,
 			`DELETE FROM repository_lore_tokens WHERE repository_id = ?`,

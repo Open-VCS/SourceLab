@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/Open-VCS/SourceLab/internal/store"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -21,11 +22,14 @@ const auditMaxOffset = 10000
 var errAuditNoChange = errors.New("repository state is unchanged")
 
 type repositoryAuditItem struct {
-	ID         string `json:"id"`
-	Action     string `json:"action"`
-	ActorID    string `json:"actor_id"`
-	Actor      string `json:"actor"`
-	OccurredAt string `json:"occurred_at"`
+	ID         string  `json:"id"`
+	Action     string  `json:"action"`
+	ActorID    string  `json:"actor_id"`
+	ActorKind  string  `json:"actor_kind"`
+	IssueID    *string `json:"issue_id,omitempty"`
+	LabelID    *string `json:"label_id,omitempty"`
+	Actor      string  `json:"actor"`
+	OccurredAt string  `json:"occurred_at"`
 }
 
 func (s *Server) repositoryAuditLog(w http.ResponseWriter, r *http.Request) {
@@ -70,8 +74,8 @@ func (s *Server) repositoryAuditLog(w http.ResponseWriter, r *http.Request) {
 	}
 	items := make([]repositoryAuditItem, 0)
 	if err := s.orm.WithContext(r.Context()).Table("repository_audit_events AS e").
-		Select("e.id, e.action, e.actor_id, COALESCE(u.username, '') AS actor, e.occurred_at").
-		Joins("LEFT JOIN users u ON u.id = e.actor_id").Where("e.repository_id = ?", id).
+		Select("e.id, e.action, e.actor_id, e.actor_kind, e.issue_id, e.label_id, CASE WHEN e.actor_kind = 'bot' THEN e.actor_label ELSE COALESCE(u.username, '') END AS actor, e.occurred_at").
+		Joins("LEFT JOIN users u ON u.id = e.actor_id AND e.actor_kind = 'user'").Where("e.repository_id = ?", id).
 		Order("e.occurred_at DESC, e.id DESC").Limit(auditPageSize + 1).Offset(offset).Scan(&items).Error; err != nil {
 		fail(w, r, http.StatusInternalServerError, "unable to load repository audit log")
 		return
@@ -136,8 +140,11 @@ func (s *Server) auditRepositoryMutation(ctx context.Context, actor, repoID, act
 }
 
 func appendRepositoryAudit(tx *gorm.DB, actor, repoID, action string) error {
-	return tx.Table("repository_audit_events").Create(map[string]any{
-		"id": uuid.NewString(), "repository_id": repoID, "actor_id": actor, "action": action,
-		"occurred_at": time.Now().UTC().Format("2006-01-02T15:04:05.000000000Z"),
-	}).Error
+	return writeRepositoryAudit(tx, store.RepositoryAuditEvent{RepositoryID: repoID, ActorID: actor, ActorKind: "user", Action: action})
+}
+
+func writeRepositoryAudit(tx *gorm.DB, event store.RepositoryAuditEvent) error {
+	event.ID = uuid.NewString()
+	event.OccurredAt = time.Now().UTC().Format("2006-01-02T15:04:05.000000000Z")
+	return tx.Create(&event).Error
 }

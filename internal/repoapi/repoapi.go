@@ -246,6 +246,7 @@ func RegisterWithOptions(
 	server.registerMirrors(mux)
 	server.registerReviewSuggestions(mux)
 	server.registerRepositoryMetadata(mux)
+	server.registerLabelBots(mux)
 	server.registerPersonalProfiles(mux)
 	server.registerFileLocks(mux)
 	if server.configureMergeQueue(mux) && opts.SetMergeWorker != nil {

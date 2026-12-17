@@ -108,3 +108,8 @@ Both issues must belong to the same repository. A repository writer can edit
 these links; archived repositories and read-only instances show links without
 editing. Duplicate, self-blocking, and circular dependencies are rejected.
 Each issue supports up to 100 dependencies in each direction.
+
+## Automation
+
+See [Repository label bots](ISSUE_LABEL_BOTS.md) for adding one pre-approved
+issue label with a repository-scoped machine identity.

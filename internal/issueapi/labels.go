@@ -807,22 +807,21 @@ func (s *sqlStore) replaceIssueLabels(ctx context.Context, repositoryID, issueID
 	if err := s.authorizeRepositoryPermission(ctx, repositoryID, userID, permWriteRepository); err != nil {
 		return nil, err
 	}
-	if err := s.issueInRepository(ctx, repositoryID, issueID); err != nil {
-		return nil, err
-	}
-	if len(labelIDs) > 0 {
-		var count int64
-		if err := s.orm.WithContext(ctx).
-			Model(&labelRow{}).
-			Where("repository_id = ? AND id IN ?", repositoryID, labelIDs).
-			Count(&count).Error; err != nil {
-			return nil, err
-		}
-		if int(count) != len(labelIDs) {
-			return nil, fmt.Errorf("%w: one or more labels do not belong to repository %s", errNotFound, repositoryID)
-		}
-	}
 	err := s.orm.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := lockIssueForLabels(tx, repositoryID, issueID); err != nil {
+			return err
+		}
+		if len(labelIDs) > 0 {
+			var count int64
+			if err := tx.Model(&labelRow{}).
+				Where("repository_id = ? AND id IN ?", repositoryID, labelIDs).
+				Count(&count).Error; err != nil {
+				return err
+			}
+			if int(count) != len(labelIDs) {
+				return fmt.Errorf("%w: one or more labels do not belong to repository %s", errNotFound, repositoryID)
+			}
+		}
 		if err := tx.Where("issue_id = ?", issueID).Delete(&issueLabelRow{}).Error; err != nil {
 			return err
 		}

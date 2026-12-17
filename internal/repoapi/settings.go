@@ -14,6 +14,7 @@ import (
 
 	"github.com/Open-VCS/SourceLab/internal/issueintake"
 	"github.com/Open-VCS/SourceLab/internal/repositoryacl"
+	"github.com/Open-VCS/SourceLab/internal/store"
 	"github.com/Open-VCS/SourceLab/internal/teamcreation"
 	"github.com/Open-VCS/SourceLab/internal/teamprofile"
 )
@@ -352,7 +353,13 @@ func (s *Server) changeRepositoryArchive(ctx context.Context, actor, id string, 
 		if current.Archived == archived {
 			return errAuditNoChange
 		}
-		return tx.updateRepositorySettings(ctx, id, map[string]any{"archived": archived})
+		if err := tx.updateRepositorySettings(ctx, id, map[string]any{"archived": archived}); err != nil {
+			return err
+		}
+		if archived {
+			return store.RevokeRepositoryLabelBots(tx.orm, id, time.Now().Unix())
+		}
+		return nil
 	}
 	if instanceAdmin {
 		return s.auditRepositoryMutation(ctx, actor, id, action,
@@ -432,7 +439,10 @@ func (s *Server) transferRepository(w http.ResponseWriter, r *http.Request) {
 		}
 		return true, nil
 	}, func(tx *Server) error {
-		return tx.updateRepositorySettings(ctx, repo.ID, map[string]any{"owner_id": targetID})
+		if err := tx.updateRepositorySettings(ctx, repo.ID, map[string]any{"owner_id": targetID}); err != nil {
+			return err
+		}
+		return store.RevokeRepositoryLabelBots(tx.orm, repo.ID, time.Now().Unix())
 	}); err != nil {
 		api := normalizeError(err)
 		fail(w, r, api.status, api.message)
