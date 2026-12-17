@@ -15,11 +15,12 @@ const commits = {
   [otherHead]: 'New feature push',
 };
 
-async function codeFixture(page: Page) {
+async function codeFixture(page: Page, beforeRoot?: (revision: string) => Promise<void>) {
   let main = mainBase;
   let feature = otherBase;
   let checks = 0;
   let failed = false;
+  let rootUnavailable = false;
   let readmeFailed = false;
   let readmeFailInitial = false;
   const readmePins: Array<string | null> = [];
@@ -50,11 +51,15 @@ async function codeFixture(page: Page) {
     checks++;
     return route.fulfill({ json: { branches: branches(), default_id: 'main', can_publish: true } });
   });
-  await page.route(`${api}/tree**`, (route) => {
+  await page.route(`${api}/tree**`, async (route) => {
     const params = new URL(route.request().url()).searchParams;
     const revision = params.get('revision') ?? main;
     const folder = params.get('path') || '';
     treeRequests.push(`${folder}:${revision}`);
+    if (!folder) {
+      await beforeRoot?.(revision);
+      if (rootUnavailable) return route.fulfill({ status: 503, json: { error: 'Tree unavailable' } });
+    }
     if (failed && folder && revision === mainHead) return route.fulfill({ status: 503, json: { error: 'Tree unavailable' } });
     const entries = folder
       ? [
@@ -65,6 +70,7 @@ async function codeFixture(page: Page) {
           { path: 'src', kind: 'dir' },
           { path: `${revision === mainHead || revision === otherHead ? 'after' : 'before'}.txt`, kind: 'file' },
           { path: 'README.md', kind: 'file' },
+          { path: revision === otherBase ? 'COPYING.md' : 'LICENSE.md', kind: 'file' },
         ];
     return route.fulfill({ json: { entries, revision, verified_revision: revision } });
   });
@@ -101,6 +107,7 @@ async function codeFixture(page: Page) {
     failTree: (next: boolean) => { failed = next; },
     checks: () => checks,
     treeRequests,
+    failRoot: (next: boolean) => { rootUnavailable = next; },
     sidebarRequests,
     failReadme: (next: boolean, includeInitial = false) => { readmeFailed = next; readmeFailInitial = includeInitial; },
     readmePins,
@@ -108,6 +115,77 @@ async function codeFixture(page: Page) {
     omitFeatureReadme: () => { readmeMissing = true; },
   };
 }
+
+
+for (const width of [390, 1440]) {
+  test(`root files and license share one tree read at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 860 });
+    await page.clock.install();
+    const fixture = await codeFixture(page);
+    const before = page.getByRole('button', { name: 'before.txt', exact: true });
+    const after = page.getByRole('button', { name: 'after.txt', exact: true });
+    const license = page.getByRole('link', { name: 'License file' });
+    await page.goto(path);
+    await expect(before).toBeVisible();
+    await expect(license).toHaveAttribute('href', new RegExp(mainBase));
+    expect(fixture.treeRequests).toEqual([`:${mainBase}`]);
+
+    fixture.advanceMain();
+    await page.clock.fastForward(15_100);
+    await expect(after).toBeVisible();
+    await expect(license).toHaveAttribute('href', new RegExp(mainHead));
+    expect(fixture.treeRequests).toEqual([`:${mainBase}`, `:${mainHead}`]);
+
+    await page.reload();
+    await expect(after).toBeVisible();
+    await expect(license).toHaveAttribute('href', new RegExp(mainHead));
+    expect(fixture.treeRequests).toEqual([`:${mainBase}`, `:${mainHead}`, `:${mainHead}`]);
+
+    await page.goto(`${path}?revision=${mainBase}`);
+    await expect(before).toBeVisible();
+    await expect(license).toHaveAttribute('href', new RegExp(mainBase));
+    expect(fixture.treeRequests).toEqual([`:${mainBase}`, `:${mainHead}`, `:${mainHead}`, `:${mainBase}`]);
+  });
+}
+
+test('a failed shared root read can be retried and restores the license link', async ({ page }) => {
+  const fixture = await codeFixture(page);
+  fixture.failRoot(true);
+  await page.goto(path);
+  await expect(page.getByText('Failed to load repository content')).toBeVisible();
+  expect(fixture.treeRequests).toEqual([`:${mainBase}`]);
+  fixture.failRoot(false);
+  await page.getByRole('button', { name: 'Retry', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'before.txt', exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'License file' })).toHaveAttribute('href', /file=LICENSE.md/);
+  expect(fixture.treeRequests).toEqual([`:${mainBase}`, `:${mainBase}`]);
+});
+
+test('a late root read cannot replace the license or tree of a different branch', async ({ page }) => {
+  const held = Promise.withResolvers<void>();
+  const fixture = await codeFixture(page, (pin) => pin === mainBase ? held.promise : Promise.resolve());
+  await page.goto(path);
+  try {
+    await expect.poll(() => fixture.treeRequests).toEqual([`:${mainBase}`]);
+    await page.locator('summary.revision-control').click();
+    await page.getByRole('link', { name: /feature/ }).click();
+    const license = page.getByRole('link', { name: 'License file' });
+    await expect(license).toHaveAttribute('href', /file=COPYING.md/);
+    const stale = page.waitForResponse((response) => {
+      const url = new URL(response.url());
+      return url.pathname.endsWith('/tree') && !url.searchParams.has('revision');
+    });
+    held.resolve();
+    await (await stale).finished();
+    await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+    await expect(license).toHaveAttribute('href', /file=COPYING.md/);
+    await expect(page.getByRole('button', { name: 'LICENSE.md', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'COPYING.md', exact: true })).toBeVisible();
+    expect(fixture.treeRequests).toEqual([`:${mainBase}`, `:${otherBase}`]);
+  } finally {
+    held.resolve();
+  }
+});
 
 test('production surface follows native default pushes in place and retries a transient tree read', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -117,6 +195,8 @@ test('production surface follows native default pushes in place and retries a tr
   await page.goto(`${path}?path=src`);
   await expect(page.getByRole('button', { name: 'before.txt', exact: true })).toBeVisible();
   await expect(page.getByText('README Initial main snapshot', { exact: true })).toBeVisible();
+  expect([...fixture.treeRequests].sort()).toEqual([`:${mainBase}`, `src:${mainBase}`]);
+  await expect(page.getByRole('link', { name: 'License file' })).toHaveAttribute('href', /file=LICENSE.md/);
   const originalReads = fixture.treeRequests.length;
   await page.clock.fastForward(15_100);
   await expect.poll(fixture.checks).toBe(1);

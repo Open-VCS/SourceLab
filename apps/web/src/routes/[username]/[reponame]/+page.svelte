@@ -11,6 +11,7 @@ import {
   fetchTree,
   type HistoryEntry,
   type ReadmeResponse,
+  type TreeResponse,
 } from '$lib/api/lore';
 import { ReadTimeoutError } from '$lib/api/read-deadline';
 import { RequestStatusError } from '$lib/api/request';
@@ -102,6 +103,50 @@ const branchLabel = $derived(
     ?? (revision ? revision.slice(0, 8) : branches.find((branch) => branch.current || branch.revision === latestCommit?.revision)?.name ?? 'Current revision'),
 );
 
+type PendingRootTree = {
+  repository: Repository | null;
+  scope: string;
+  actor: string | undefined;
+  ref: string | undefined;
+  response: Promise<TreeResponse>;
+};
+let pendingRootTree: PendingRootTree | undefined;
+
+// The file list and About's license link consume the same root listing. Share
+// only the matching in-flight request, not a cached live tip or a failed read.
+function loadRootTree(repoId: string, ref: string | undefined): Promise<TreeResponse> {
+  const target = repository;
+  const scope = codeViewKey;
+  const actor = authState.user?.id;
+  const pending = pendingRootTree;
+  if (pending && pending.repository === target && pending.scope === scope &&
+      pending.actor === actor && pending.ref === ref) {
+    return pending.response;
+  }
+  const response = fetchTree(repoId, undefined, ref);
+  const request = { repository: target, scope, actor, ref, response };
+  pendingRootTree = request;
+  function complete(tree?: TreeResponse) {
+    if (pendingRootTree !== request) return;
+    pendingRootTree = undefined;
+    if (repository !== target || target?.id !== repoId || codeViewKey !== scope || authState.user?.id !== actor) return;
+    license = undefined;
+    if (!tree) return;
+    const order = ['license', 'licence', 'copying', 'unlicense'];
+    for (const name of order) {
+      const result = tree.entries.find((entry) => entry.kind === 'file'
+        && !entry.path.includes('/')
+        && [name, `${name}.md`, `${name}.txt`, `${name}.rst`].includes(entry.path.toLowerCase()));
+      if (result) {
+        license = { path: result.path, revision: tree.verified_revision ?? tree.revision };
+        break;
+      }
+    }
+  }
+  void response.then(complete, () => complete());
+  return response;
+}
+
 $effect(() => {
   if (authState.status === 'loading' || !username || !reponame) return;
   const signedIn = authState.isAuthenticated;
@@ -179,20 +224,7 @@ $effect(() => {
     license = undefined;
     fileSelected = false;
   }
-  if (newPin) void fetchTree(repoId, undefined, ref).then((tree) => {
-    if (!current) return;
-    license = undefined;
-    const order = ['license', 'licence', 'copying', 'unlicense'];
-    for (const name of order) {
-      const result = tree.entries.find((entry) => entry.kind === 'file'
-        && !entry.path.includes('/')
-        && [name, `${name}.md`, `${name}.txt`, `${name}.rst`].includes(entry.path.toLowerCase()));
-      if (result) {
-        license = { path: result.path, revision: tree.revision };
-        break;
-      }
-    }
-  }).catch(() => { if (current) license = undefined; });
+  if (newPin) void loadRootTree(repoId, ref);
   const loadHistory = newPin || failures.history;
   const loadReadme = newPin || failures.readme;
   if (!loadHistory && !loadReadme) return;
@@ -427,6 +459,7 @@ async function toggleStar(): Promise<void> {
                 {revision}
                 {liveRevision}
                 {directoryRefresh}
+                {loadRootTree}
                 branch={selectedBranch}
                 locationHref={`${page.url.pathname}${page.url.search}`}
                 onFileSelection={(selected) => fileSelected = selected}
