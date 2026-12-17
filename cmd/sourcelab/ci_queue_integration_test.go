@@ -412,7 +412,7 @@ runner_token_file = %q
 lore_token_file = %q
 image = %q
 command = ["true"]
-%s`, filepath.Join(dir, "jobs"), proxy.URL, d.loreURL+"/"+repo.Native, d.webURL, lore, docker, ca, repo.ID, native, runnerSecret, loreSecret, image, publish)))
+%s`, filepath.Join(dir, "jobs"), proxy.URL, d.loreURL+"/"+repo.Native, d.webURL, runnerLoreFixture(t, lore), docker, ca, repo.ID, native, runnerSecret, loreSecret, image, publish)))
 	ctx, cancel := context.WithCancel(t.Context())
 	cmd := exec.CommandContext(ctx, binary, "-config", cfg)
 	cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr

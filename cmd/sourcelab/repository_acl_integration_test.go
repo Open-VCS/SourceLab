@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -19,12 +18,7 @@ func TestOfficialLoreWebAndNativeRepositoryACLTransitions(t *testing.T) {
 	if binary == "" || server == "" {
 		t.Skip("set SOURCELAB_TEST_LORESERVER and SOURCELAB_TEST_LORE to official v0.15.0 binaries")
 	}
-	for _, bin := range []string{binary, server} {
-		out, err := exec.Command(bin, "--version").CombinedOutput()
-		if err != nil || !strings.Contains(string(out), "0.15.0") {
-			t.Fatal("test requires official 0.15.0 binaries")
-		}
-	}
+	requirePinnedLoreTools(t, binary, server)
 	d := startMirrorInstance(t, binary, server)
 	repo := d.create(t, "acl-transitions")
 	pin := d.seed(t, repo, "base.txt", []byte("baseline"))

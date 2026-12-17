@@ -6,7 +6,7 @@ root="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 tmp="$(mktemp -d)"
 trap 'rm -rf -- "$tmp"' EXIT
 mkdir -p "$tmp/scripts" "$tmp/config" "$tmp/bin"
-for script in lore-version lore-release-archives test-go-lore test-lore-e2e test-native-lore-snapshot-mirror; do
+for script in lore-version lore-release-archives lore-compatibility-client test-go-lore test-lore-e2e test-native-lore-snapshot-mirror; do
     cp -- "$root/scripts/$script.sh" "$tmp/scripts/"
 done
 
@@ -71,3 +71,20 @@ if "$tmp/scripts/lore-release-archives.sh" install amd64 "$tmp/archives" "$tmp/o
 fi
 grep -q 'FAILED' "$tmp/stdout"
 test ! -e "$tmp/out"
+
+# Compatibility fixtures only accept explicitly pinned official releases.
+rm -f "$LORE_TEST_CALLS"
+if "$tmp/scripts/lore-compatibility-client.sh" 0.16.0 "$tmp/legacy" > "$tmp/stdout" 2> "$tmp/stderr"; then
+    printf 'unexpectedly accepted an unconfigured compatibility release\n' >&2
+    exit 1
+fi
+grep -q 'Unsupported Lore compatibility fixture' "$tmp/stderr"
+test ! -e "$LORE_TEST_CALLS"
+for legacy in 0.14.0 0.15.0; do
+    if "$tmp/scripts/lore-compatibility-client.sh" "$legacy" "$tmp/legacy"; then
+        printf 'expected the test curl to stop the fixture download\n' >&2
+        exit 1
+    fi
+    grep -Fxq "https://github.com/EpicGames/lore/releases/download/v$legacy/lore-v$legacy-x86_64-unknown-linux-gnu.tar.gz" "$LORE_TEST_CALLS"
+    test ! -e "$tmp/legacy"
+done

@@ -18,13 +18,13 @@ version="$("$repo_root/scripts/lore-version.sh")"
 case "$2" in
     amd64)
         suffix=x86_64-unknown-linux-gnu
-        cli_digest=5da5feb601b350b22e70cd3a97f5da27f70528817f363d83b2583386b2904d20
-        server_digest=99e5ea68c9b555ab847d77e678faf3e9b4a57415f33547b3fa87393a0ae525ce
+        cli_digest=f07340b06324b583e130280a0da0f7e3c3d78ed1b48c944ab10d28b52274eb04
+        server_digest=326f2044480736b72ad3381e6fce20c806684c6726aeb94635e5565edda1a0a4
         ;;
     arm64)
         suffix=aarch64-unknown-linux-gnu
-        cli_digest=8b5bce73462951e9648fc10f22a2de874ba0ec4cce6ef70d92ca7c9696ac7644
-        server_digest=d7220026bdc10df26e7bfa4fced60fb566913114b46d4da595d5f4ce6c3aabc4
+        cli_digest=333584e8da9307a378f2844c4d279cce691c4ef50a4d6a7f20e5f113e69fba4b
+        server_digest=e68a2741a6a49d8fdb34b58a692787067c5cdc8c11cf267e5a9d9feadb6cd953
         ;;
     *) echo "Unsupported Lore target architecture: '$2'" >&2; exit 1 ;;
 esac

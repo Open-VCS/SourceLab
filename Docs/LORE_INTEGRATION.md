@@ -272,15 +272,16 @@ ID and preserves the workspace. A conflicting or unverifiable identity is
 never reset or deleted automatically. An explicit repository deletion keeps
 its separate `deleting` row until cleanup completes.
 
-Upstream Lore v0.15.0 returns `UNIMPLEMENTED` for repository rename. Changing SourceLab display metadata must not silently change the native repository identity.
+SourceLab does not invoke native repository rename when changing repository display metadata. Keep the native repository identity and clone URLs stable.
 
 ## Repository administration
 
 Repository settings are owned by SourceLab and never write Lore internals.
 
-- **Rename** updates SourceLab display metadata only. Stock Lore v0.15.0
-  returns `UNIMPLEMENTED` for `repository rename`, so the native repository
-  name, identity, and clone URL stay stable. The settings UI states this.
+- **Rename** updates SourceLab display metadata only, keeping the native
+  repository name, identity and clone URL stable. Do not independently rename
+  a SourceLab-managed native repository using the new Lore 0.16 command;
+  SourceLab does not reconcile an out-of-band native rename.
 - **Visibility** and **collaborator permissions** are read from SourceLab's
   database on every native authorization call. Changes apply to new native
   calls immediately. As with revocation, an already-open QUIC session can keep

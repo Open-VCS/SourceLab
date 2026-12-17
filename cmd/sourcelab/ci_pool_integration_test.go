@@ -417,7 +417,7 @@ lore_repository_id=%q
 runner_token_file=%q
 lore_token_file=%q
 image=%q
-`, filepath.Join(dir, "state"), proxy.URL, d.loreURL+"/"+repo.Native, d.webURL, lore, docker, ca, repo.ID, native, runnerSecret, loreSecret, "sha256:"+strings.Repeat("a", 64))))
+`, filepath.Join(dir, "state"), proxy.URL, d.loreURL+"/"+repo.Native, d.webURL, runnerLoreFixture(t, lore), docker, ca, repo.ID, native, runnerSecret, loreSecret, "sha256:"+strings.Repeat("a", 64))))
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	cmd := exec.CommandContext(ctx, binary, "-config", cfg)

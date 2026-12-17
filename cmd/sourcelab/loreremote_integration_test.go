@@ -9,7 +9,6 @@ import (
 	"math/rand/v2"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -20,18 +19,13 @@ import (
 )
 
 // Run with SOURCELAB_TEST_LORE and SOURCELAB_TEST_LORESERVER set to the
-// official 0.15.0 binaries. Every HTTP and Lore endpoint is disposable loopback.
+// pinned official Lore binaries. Every HTTP and Lore endpoint is disposable loopback.
 func TestProductionLoreRemoteAdapter(t *testing.T) {
 	binary, server := os.Getenv("SOURCELAB_TEST_LORE"), os.Getenv("SOURCELAB_TEST_LORESERVER")
 	if binary == "" || server == "" {
-		t.Skip("official stock 0.15.0 binaries not supplied")
+		t.Skip("the pinned official Lore binaries not supplied")
 	}
-	for _, bin := range []string{binary, server} {
-		out, err := exec.Command(bin, "--version").CombinedOutput()
-		if err != nil || !strings.Contains(string(out), "0.15.0") {
-			t.Fatal("test requires official 0.15.0 binaries")
-		}
-	}
+	requirePinnedLoreTools(t, binary, server)
 	local := t.TempDir()
 	t.Setenv("NO_PROXY", "localhost,127.0.0.1,::1")
 	t.Setenv("no_proxy", "localhost,127.0.0.1,::1")

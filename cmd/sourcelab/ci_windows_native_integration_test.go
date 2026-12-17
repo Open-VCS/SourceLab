@@ -48,8 +48,13 @@ func TestOfficialLoreDedicatedWindowsRunner(t *testing.T) {
 		}
 		return filepath.Clean(value)
 	}
-	lore := executable("SOURCELAB_TEST_LORE")
+	// The installed fixture wrapper provides the Runner package's own CLI.
+	// The host uses a separate official client next to the verified server;
+	// the Runner still enforces its own independent version pin.
+	runnerLore := executable("SOURCELAB_TEST_LORE")
 	server := executable("SOURCELAB_TEST_LORESERVER")
+	lore := filepath.Join(filepath.Dir(server), "lore.exe")
+	requirePinnedLoreTools(t, lore, server)
 	runner := executable("SOURCELAB_TEST_WINDOWS_RUNNER_EXE")
 	account := required("SOURCELAB_TEST_WINDOWS_WORKER_ACCOUNT")
 	password := required("SOURCELAB_TEST_WINDOWS_WORKER_PASSWORD_FILE")
@@ -183,7 +188,7 @@ func TestOfficialLoreDedicatedWindowsRunner(t *testing.T) {
 	// dispatch. A passing repository-owner login does not test this scoped
 	// worker credential or this login mode.
 	probeHome := t.TempDir()
-	probe := e2eLoreCommand(lore, probeHome, probeHome, ca, "auth", "login", remote,
+	probe := e2eLoreCommand(runnerLore, probeHome, probeHome, ca, "auth", "login", remote,
 		"--token-type", "api-key", "--auth-url", d.authURL, "--no-browser")
 	probe.Env = append(probe.Env, "LORE_TOKEN="+nativeToken)
 	if raw, err := probe.CombinedOutput(); err != nil {
@@ -218,7 +223,7 @@ worker_account = %q
 worker_password_file = %q
 work_directory = %q
 checkout_mib = 16
-`, state, proxy.URL, remote, d.authURL, lore, ca, repo.ID, registration.Native, runnerToken, loreToken,
+`, state, proxy.URL, remote, d.authURL, runnerLore, ca, repo.ID, registration.Native, runnerToken, loreToken,
 			tool, worker.String(), runnerToken, loreToken, password, expected, account, password, work)))
 
 		ctx, cancel := context.WithCancel(t.Context())

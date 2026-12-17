@@ -14,7 +14,7 @@ SourceLab ships as one deployable application: a Go backend (`cmd/sourcelab`), a
 
 ## Commands
 
-Prerequisites: Go 1.27.5, Node 24, `just`, and the official Lore `lore` and `loreserver` binaries pinned by `config/lore.version` (0.15.0; resolved from `SOURCELAB_LORE_BIN` / `SOURCELAB_LORE_SERVER_BINARY` or `PATH`). Run `npm --prefix apps/web ci` once.
+Prerequisites: Go 1.27.5, Node 24, `just`, and the official Lore `lore` and `loreserver` binaries pinned by `config/lore.version` (resolved from `SOURCELAB_LORE_BIN` / `SOURCELAB_LORE_SERVER_BINARY` or `PATH`). Run `npm --prefix apps/web ci` once.
 
 - `just dev` — builds `.data/bin/sourcelab`, migrates, and starts the API (default `http://127.0.0.1:8080`) plus Vite (`http://127.0.0.1:5173`). Loads `.env`; uses `.data/sourcelab.toml` unless `SOURCELAB_CONFIG_FILE` (alias `SOURCELAB_CONFIG`) is set.
 - `just build` — builds `apps/web/build` and `.data/bin/sourcelab` + `.data/bin/sourcelabctl`.
@@ -48,7 +48,7 @@ Prerequisites: Go 1.27.5, Node 24, `just`, and the official Lore `lore` and `lor
 
 - Never modify Lore or repository internals directly; all repository operations use official gRPC or CLI.
 - SourceLab-issued native tokens must omit the `resources` claim: stock Lore v0.15.0 skips the permission callback when it is present. Lore calls SourceLab's `UrcAuthApi`/`RebacApi` services, and the SourceLab database is the grant authority.
-- Insert repository rows only after native creation succeeds, and do not hold a database transaction across a Lore callback RPC. Deletion keeps a `deleting` row until cleanup succeeds; reconcile unreferenced native repositories by immutable Lore ID. Repository rename is `UNIMPLEMENTED` in Lore v0.15.0.
+- Insert repository rows only after native creation succeeds, and do not hold a database transaction across a Lore callback RPC. Deletion keeps a `deleting` row until cleanup succeeds; reconcile unreferenced native repositories by immutable Lore ID. SourceLab does not use native repository rename; display changes preserve native identity.
 - Stock v0.15.0 revocation applies to new sessions and calls but cannot disconnect an already-open QUIC session; document this limit.
 
 ## Frontend and deployment conventions

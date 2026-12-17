@@ -186,7 +186,7 @@
         </div>
       {:else if dialog === 'transfer'}
         <h2 id="dialog-title">Transfer ownership</h2>
-        <p id="dialog-explanation">The selected user becomes the repository owner with full administration. Clone URLs are unchanged because native Lore v0.15.0 does not support rename.</p>
+        <p id="dialog-explanation">The selected user becomes the repository owner with full administration. Clone URLs are unchanged because this only transfers ownership in SourceLab.</p>
         <form class="search-row" onsubmit={(event) => { event.preventDefault(); void runTransferSearch(); }}>
           <label class="field field--inline">
             <span class="visually-hidden">Search users</span>

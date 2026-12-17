@@ -150,18 +150,25 @@ func (s *Server) findWorkbenchFiles(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		var node loreDumpNode
-		if json.Unmarshal(ev.Data, &node) != nil || strings.HasPrefix(node.TypeData, "child") || !validRepositoryPath(node.Name) || !strings.Contains(strings.ToLower(node.Name), needle) {
+		if json.Unmarshal(ev.Data, &node) != nil || strings.HasPrefix(node.TypeData, "child") {
 			continue
 		}
-		if _, ok := seen[node.Name]; ok {
+		name := node.Name
+		if node.isRepositoryLink() {
+			name = strings.TrimSuffix(name, "/")
+		}
+		if !validRepositoryPath(name) || !strings.Contains(strings.ToLower(name), needle) {
 			continue
 		}
-		seen[node.Name] = struct{}{}
+		if _, ok := seen[name]; ok {
+			continue
+		}
+		seen[name] = struct{}{}
 		if len(items) == 100 {
 			truncated = true
 			break
 		}
-		items = append(items, treeEntryResponse{Path: node.Name, Kind: "file"})
+		items = append(items, treeEntryResponse{Path: name, Kind: "file"})
 	}
 	writeJSON(w, http.StatusOK, struct {
 		Items     []treeEntryResponse `json:"items"`

@@ -243,9 +243,9 @@ func (s *Server) getTree(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		kind := "file"
-		// Current Lore marks directories with a "child" payload and a trailing
-		// slash; mode is zero for both files and directories.
-		if strings.HasPrefix(node.TypeData, "child") || strings.HasSuffix(node.Name, "/") {
+		// A typed repository link retains its legacy, non-directory row.
+		// Lore 0.16 adds a slash to its label, not a directory to this tree.
+		if !node.isRepositoryLink() && (strings.HasPrefix(node.TypeData, "child") || strings.HasSuffix(node.Name, "/")) {
 			kind = "dir"
 		}
 		name := scopedTreePath(path, strings.TrimSuffix(node.Name, "/"))

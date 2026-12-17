@@ -278,7 +278,7 @@ work_mib = 128
 artifact_mib = 4
 artifact_retained_mib = 16
 cpus = 1
-`, status, stateDir, proxyOrigin, d.loreURL+"/"+repo.Native, d.webURL, bin, docker, bundle, repo.ID,
+`, status, stateDir, proxyOrigin, d.loreURL+"/"+repo.Native, d.webURL, runnerLoreFixture(t, bin), docker, bundle, repo.ID,
 		event.NativeRepositoryID, event.Branch.ID, hookSecret, loreToken, statusToken, image, command)))
 	cancel, stopped := startStandaloneRunner(t, config)
 	t.Cleanup(func() {
