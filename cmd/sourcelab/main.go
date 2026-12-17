@@ -1167,6 +1167,7 @@ func applicationWithRepoOptions(
 	workqueue.RegisterCodeOwnerSuggestionsWithConfiguration(mux, db, userID, repositories.CodeOwnerUsernames, authapi.WriteError, instanceCodeOwners, repositories.PreparedCodeOwnerUsernames)
 	apidocs.Register(mux)
 	personalReads := registerPersonalAPITokens(mux, db, manager, userID, repositories, issueReads)
+	teamReads := registerTeamReportingTokens(mux, db, manager, userID, issueReads)
 	// The literal by-path route takes precedence over repository ID routes.
 	app := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !strings.HasPrefix(r.URL.Path, "/api/v1/repos/by-path/") {
@@ -1177,7 +1178,7 @@ func applicationWithRepoOptions(
 		}
 		mux.ServeHTTP(w, r)
 	})
-	handler := personalReads(authenticationGate(db, manager)(app))
+	handler := teamReads(personalReads(authenticationGate(db, manager)(app)))
 	if manager.ReadOnlyMode() {
 		handler = readOnlyWebPolicy(handler)
 	}

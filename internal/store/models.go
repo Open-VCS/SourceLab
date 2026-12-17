@@ -474,6 +474,8 @@ func schemaModels() []any {
 		revisionStatusCredentialModel(),
 		repositoryMetadataCredentialModel(),
 		&personalapi.Credential{},
+		&TeamReadToken{},
+		&TeamReadGrant{},
 		revisionStatusReportModel(),
 		ciRunnerModel(),
 		ciJobModel(),
