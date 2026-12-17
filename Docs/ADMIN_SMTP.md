@@ -2,7 +2,7 @@
 
 SourceLab can hand a test message to a relay configured by the operator. This
 does not verify account addresses, enable notification emails, or change how
-people sign in. A new installation sends nothing.
+people sign in. A new installation sends nothing. Optional [email verification](ACCOUNT_CREDENTIALS.md#verify-your-email) is disabled separately by default and sends mail only at a signed-in account’s request.
 
 Configure the relay in `sourcelab.toml`:
 

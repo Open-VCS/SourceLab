@@ -286,6 +286,9 @@ func (s *server) changeAdminCredentials(w http.ResponseWriter, r *http.Request) 
 			if err := tx.orm.Model(&userRow{}).Where("id=?", target.id).Update("email", email).Error; err != nil {
 				return err
 			}
+			if err := store.InvalidateAccountEmailVerification(tx.orm, target.id); err != nil {
+				return err
+			}
 		default:
 			if err := ValidatePasswordLength(passwordLength, s.instanceManager.MinimumPasswordLength()); err != nil {
 				return errInvalidOperation(err.Error())

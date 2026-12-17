@@ -289,3 +289,32 @@ export async function updateAccountCredentials(
     }),
   ).user;
 }
+
+const emailVerificationRoute = '/api/v1/auth/email-verification';
+const emailVerificationSchema = z.object({
+  available: z.boolean(),
+  verified: z.boolean(),
+  pending: z.boolean(),
+  reason: z.string().optional(),
+});
+export type EmailVerification = z.infer<typeof emailVerificationSchema>;
+
+export async function emailVerificationStatus(signal: AbortSignal): Promise<EmailVerification> {
+  const payload = await readWithDeadline(
+    (deadline) => requestAuthJson(emailVerificationRoute, { signal: AbortSignal.any([deadline, signal]), cache: 'no-store' }),
+    'SourceLab did not respond to the email verification check.',
+  );
+  return emailVerificationSchema.parse(payload);
+}
+
+export async function requestEmailVerification(signal: AbortSignal): Promise<EmailVerification> {
+  return emailVerificationSchema.parse(await requestAuthJson(emailVerificationRoute + '/request', {
+    method: 'POST', headers: mutationHeaders(), body: '{}', signal,
+  }));
+}
+
+export async function confirmEmailVerification(code: string, signal: AbortSignal): Promise<EmailVerification> {
+  return emailVerificationSchema.parse(await requestAuthJson(emailVerificationRoute + '/confirm', {
+    method: 'POST', headers: mutationHeaders(), body: JSON.stringify({ code }), signal,
+  }));
+}

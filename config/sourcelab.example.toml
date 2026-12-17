@@ -1114,7 +1114,7 @@ media = false
 glb = false
 
 [smtp]
-# Trusted SMTP submission relay. An empty address disables outbound test delivery. Configuring a relay does not enable automatic mail.
+# Trusted SMTP submission relay. An empty address disables SMTP delivery. Configuring a relay does not send mail automatically.
 # Default: ''. Restart required: no (live).
 # Supported: Host:port, or empty. Bracket IPv6 addresses.
 # Environment: SOURCELAB_SMTP_ADDRESS.
@@ -1149,6 +1149,11 @@ password = ''
 # Sensitive: prefer an environment variable or a mounted secret file.
 # Environment: SOURCELAB_SMTP_SECRET_PATH.
 password_file = ''
+
+# Signed-in users can request a code to verify their current login email over the configured SMTP relay. This does not change sign-in or enable notification emails.
+# Default: false. Restart required: no (live).
+# Environment: SOURCELAB_SMTP_EMAIL_VERIFICATION_ENABLED.
+email_verification_enabled = false
 
 # Optional PEM trust bundle for the relay only, replacing system trust for SMTP. Empty uses the system's certificate authorities. SourceLab still checks the relay's hostname.
 # Default: ''. Restart required: no (live).

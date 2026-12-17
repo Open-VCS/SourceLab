@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
@@ -24,12 +25,13 @@ const (
 )
 
 var (
-	ErrAddress  = errors.New("invalid single SMTP mailbox")
-	ErrTrust    = errors.New("SMTP trust bundle is unavailable or invalid")
-	ErrConnect  = errors.New("could not connect to the SMTP relay")
-	ErrTLS      = errors.New("could not establish verified TLS with the SMTP relay")
-	ErrAuth     = errors.New("SMTP authentication is unavailable or rejected")
-	ErrRejected = errors.New("SMTP relay did not confirm acceptance")
+	ErrVerificationCode = errors.New("invalid email verification code")
+	ErrAddress          = errors.New("invalid single SMTP mailbox")
+	ErrTrust            = errors.New("SMTP trust bundle is unavailable or invalid")
+	ErrConnect          = errors.New("could not connect to the SMTP relay")
+	ErrTLS              = errors.New("could not establish verified TLS with the SMTP relay")
+	ErrAuth             = errors.New("SMTP authentication is unavailable or rejected")
+	ErrRejected         = errors.New("SMTP relay did not confirm acceptance")
 )
 
 type Settings struct {
@@ -89,6 +91,32 @@ func readRoots(path string) (*x509.CertPool, error) {
 // recipient values in their replies, so those replies never leave this package.
 // A nil result means the relay acknowledged DATA, not inbox delivery.
 func SendTest(ctx context.Context, settings Settings, recipient string) error {
+	return send(ctx, settings, recipient, "SourceLab SMTP test",
+		"This test message was requested from SourceLab instance settings.\r\nNo action is required.\r\n")
+}
+
+// SendEmailVerification delivers a single code, never an externally supplied
+// subject, URL, or header.
+func SendEmailVerification(ctx context.Context, settings Settings, recipient, code string) error {
+	if !ValidVerificationCode(code) {
+		return ErrVerificationCode
+	}
+	return send(ctx, settings, recipient, "Verify your SourceLab email",
+		"A SourceLab account requested email verification. Enter this code in your signed-in SourceLab Preferences:\r\n\r\n"+
+			code+"\r\n\r\nIf you did not request this code, ignore this message. Do not share it.\r\n")
+}
+
+func ValidVerificationCode(code string) bool {
+	// The wire format is a canonical, unpadded base64url-encoded 256-bit value.
+	const bytes = 32
+	if len(code) != base64.RawURLEncoding.EncodedLen(bytes) {
+		return false
+	}
+	raw, err := base64.RawURLEncoding.Strict().DecodeString(code)
+	return err == nil && len(raw) == bytes && base64.RawURLEncoding.EncodeToString(raw) == code
+}
+
+func send(ctx context.Context, settings Settings, recipient, subject, body string) error {
 	if ValidateMailbox(settings.From) != nil || ValidateMailbox(recipient) != nil {
 		return ErrAddress
 	}
@@ -160,8 +188,8 @@ func SendTest(ctx context.Context, settings Settings, recipient string) error {
 		return ErrRejected
 	}
 	if _, err := fmt.Fprintf(writer,
-		"From: %s\r\nTo: %s\r\nSubject: SourceLab SMTP test\r\nDate: %s\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=us-ascii\r\n\r\nThis test message was requested from SourceLab instance settings.\r\nNo action is required.\r\n",
-		settings.From, recipient, time.Now().UTC().Format(time.RFC1123Z)); err != nil {
+		"From: %s\r\nTo: %s\r\nSubject: %s\r\nDate: %s\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=us-ascii\r\n\r\n%s",
+		settings.From, recipient, subject, time.Now().UTC().Format(time.RFC1123Z), body); err != nil {
 		return ErrRejected
 	}
 	if err := writer.Close(); err != nil {
