@@ -157,7 +157,10 @@
   }
 
   function resultHref(pin: string, file: string, line: number) {
-    return `${repoHref}?${new URLSearchParams({ file, revision: pin, line: String(line) })}#L${line}`;
+    const query = new URLSearchParams({ file, revision: pin, line: String(line) });
+    const slash = file.lastIndexOf('/');
+    if (slash > 0) query.set('path', file.slice(0, slash));
+    return `${repoHref}?${query}#L${line}`;
   }
 </script>
 
