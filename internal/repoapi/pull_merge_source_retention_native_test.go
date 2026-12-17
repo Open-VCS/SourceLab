@@ -73,10 +73,23 @@ func TestOfficialMergeRetainsSourceAfterLatePolicy(t *testing.T) {
 	f.run(dir, "branch", "create", "feature", "--scope", "default")
 	f.run(dir, "branch", "switch", "feature")
 	f.commit(dir, "feature.txt", "source")
-	source := f.get(dir, "feature", true)
+	source := f.get(dir, "feature", false)
 	f.run(dir, "branch", "switch", "main")
 	f.commit(dir, "target.txt", "target")
-	target := f.get(dir, "main", true)
+	target := f.get(dir, "main", false)
+	// As in the native merge fixture, get the exact commits just written from
+	// the local checkout. Remote branch listings can lag behind a push; verify
+	// publication via the same exact branch-info read used at merge admission.
+	assertRemoteTip := func(branch pullBranch, expected string) {
+		t.Helper()
+		info := f.run(dir, "--no-block", "--remote", "branch", "info", branch.ID)
+		current, active := branchFromInfo(parseLoreEvents(info), branch.ID)
+		if !active || !strings.EqualFold(current.Revision, expected) {
+			t.Fatalf("expected %s (%s) active at %s; exact branch info returned %s", branch.Name, branch.ID, expected, info)
+		}
+	}
+	assertRemoteTip(source, source.Latest)
+	assertRemoteTip(target, target.Latest)
 	pull := seedChecklistPull(t, db, seed.OwnerID, repo, target.Latest, source.Latest, source.ID, target.ID)
 	probe.afterArchiveClone = func() {
 		if _, err := cfg.Update(cfg.Snapshot().Revision, map[string]json.RawMessage{instanceconfig.RetainMergeSourceBranchKey: json.RawMessage("true")}); err != nil {
@@ -93,17 +106,11 @@ func TestOfficialMergeRetainsSourceAfterLatePolicy(t *testing.T) {
 		!strings.Contains(result.SourceBranchDeleteError, "merge policy keeps the source branch") {
 		t.Fatalf("late policy was not observed after a confirmed merge: %s", rec.Body)
 	}
-	active := f.get(dir, "feature", true)
-	if active.Latest != source.Latest {
-		t.Fatalf("source moved: got %s want %s", active.Latest, source.Latest)
+	assertRemoteTip(source, source.Latest)
+	if strings.EqualFold(result.Revision, target.Latest) {
+		t.Fatalf("merge receipt did not record a new target revision: %s", result.Revision)
 	}
-	branchInfo := f.run(dir, "--remote", "branch", "info", source.ID)
-	if !strings.Contains(branchInfo, `"archived":false`) {
-		t.Fatalf("expected active source branch: %s", branchInfo)
-	}
-	if main := f.get(dir, "main", true); main.Latest != result.Revision || main.Latest == target.Latest {
-		t.Fatalf("native merge not verified: main=%s receipt=%s", main.Latest, result.Revision)
-	}
+	assertRemoteTip(target, result.Revision)
 	rec = request(t, mux, http.MethodGet, mergePath, seed.OwnerID, nil)
 	if rec.Code != http.StatusOK || decode[pullMergeResponse](t, rec).Revision != result.Revision {
 		t.Fatalf("reload lost successful merge receipt: %d %s", rec.Code, rec.Body)
