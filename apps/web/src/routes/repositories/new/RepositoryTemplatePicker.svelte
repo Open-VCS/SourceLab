@@ -91,7 +91,7 @@
           {/each}
         </ul>
       {:else}
-        <p role="status">{appliedQuery ? 'No public templates match this search.' : 'No shared public templates are available.'}</p>
+        <p role="status">{cursors.length > 1 || result.next_after ? 'No templates on this page.' : appliedQuery ? 'No public templates match this search.' : 'No shared public templates are available.'}</p>
       {/if}
       {#if cursors.length > 1 || result.next_after}
         <nav aria-label="Template pages">
