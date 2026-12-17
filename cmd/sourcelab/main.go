@@ -739,7 +739,10 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 	if searchErr != nil {
 		fmt.Fprintln(opts.stderr, "sourcelab: code search unavailable (SQLite FTS5 trigram support is required)")
 	}
-	trafficIDs, _ := cfg.configuration.Value(instanceconfig.OverviewTrafficRepositoriesKey).([]string)
+	var trafficIDs []string
+	if cfg.configuration != nil {
+		trafficIDs, _ = cfg.configuration.Value(instanceconfig.OverviewTrafficRepositoriesKey).([]string)
+	}
 	traffic := overviewtraffic.New(trafficIDs, cfg.configuration.ReadOnlyMode())
 	app := applicationWithRepoOptions(cli, db, cfg.webDir, cfg.repoRoot, state, repoapi.Options{
 		OverviewTraffic:          traffic,
