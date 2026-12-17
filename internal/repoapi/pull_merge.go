@@ -31,6 +31,7 @@ type pullMergeResponse struct {
 	CanRefreshMirror         bool                 `json:"can_refresh_mirror,omitempty"`
 	HeadRevision             string               `json:"head_revision,omitempty"`
 	CanWaitForRequiredChecks bool                 `json:"can_wait_for_required_checks,omitempty"`
+	RetainSourceBranch       bool                 `json:"retain_source_branch,omitempty"`
 	SourceBranchDeleted      bool                 `json:"source_branch_deleted,omitempty"`
 	SourceBranchDeleteError  string               `json:"source_branch_delete_error,omitempty"`
 }
@@ -101,13 +102,15 @@ var mergeRepoPermission = `
 	)
 `
 
-var mergeDeleteBranchPolicy = `(? = FALSE OR EXISTS (
+var mergeDeleteBranchPolicy = `(? = FALSE OR (NOT ? AND EXISTS (
 	SELECT 1 FROM repositories delete_repository
 	JOIN users delete_actor ON delete_actor.id = ? AND delete_actor.suspended = FALSE
+	LEFT JOIN projects p ON p.id=delete_repository.project_id
+	LEFT JOIN teams o ON o.id=p.team_id
 	WHERE delete_repository.id = pull_requests.repository_id AND delete_repository.archived = FALSE
-	  AND delete_repository.provisioning_state = 'active'
+	  AND delete_repository.provisioning_state = 'active' AND NOT ` + mergeSourceBranchRetention + `
 	  AND ` + repositoryacl.Canonical.SQL(repositoryacl.AdministerRepository, "delete_repository", "delete_actor.id") + `
-))`
+)))`
 
 func (s *Server) readMergePull(ctx context.Context, repoID, id string) (mergePullRecord, bool, error) {
 	var pull mergePullRecord
@@ -288,16 +291,26 @@ func (s *Server) pullMergeStatus(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	var status pullMergeResponse
 	if r.Header.Get("X-SourceLab-Merge-Checklist") == "1" {
-		writeJSON(w, http.StatusOK, s.inspectMergeChecklist(r.Context(), user, repo, pull))
-		return
+		status = s.inspectMergeChecklist(r.Context(), user, repo, pull)
+	} else {
+		check, err := s.inspectPullMerge(r.Context(), user, repo, pull)
+		if err != nil {
+			fail(w, r, 503, "unable to verify native Lore branches")
+			return
+		}
+		status = check.status
 	}
-	check, err := s.inspectPullMerge(r.Context(), user, repo, pull)
-	if err != nil {
-		fail(w, r, 503, "unable to verify native Lore branches")
-		return
+	if pull.State == "open" {
+		retain, err := s.retainMergeSourceBranch(r.Context(), repo.ID)
+		if err != nil {
+			fail(w, r, 503, "unable to verify the source branch retention policy")
+			return
+		}
+		status.RetainSourceBranch = retain
 	}
-	writeJSON(w, 200, check.status)
+	writeJSON(w, http.StatusOK, status)
 }
 
 type mergeRequestOptions struct {
@@ -345,17 +358,15 @@ func decodeExpectedMergeHead(body io.Reader) (string, error) {
 }
 
 func (s *Server) deleteMergedSourceBranch(ctx context.Context, user string, repo *repository, pull mergePullRecord) (bool, string) {
-	allowed, err := s.canArchiveBranch(ctx, user, repo)
-	if err != nil {
-		return false, "unable to check repository permissions"
-	}
-	if !allowed {
-		return false, "repository administration permission and an active native repository are required to delete the source branch"
+	if failure := s.checkMergeSourceDeletion(ctx, user, repo); failure != nil {
+		return false, failure.message
 	}
 	if !fullMergeHash(pull.SourceBranchID, 32) || !fullMergeHash(pull.HeadRevision, 64) {
 		return false, "the source branch revision is unavailable"
 	}
-	if failure := s.archiveNativeBranch(ctx, user, repo, pull.SourceBranchID, pull.HeadRevision); failure != nil {
+	if failure := s.archiveNativeBranch(ctx, user, repo, pull.SourceBranchID, pull.HeadRevision, func(ctx context.Context) *apiError {
+		return s.checkMergeSourceRetention(ctx, repo.ID)
+	}); failure != nil {
 		return false, failure.message
 	}
 	return true, ""
@@ -402,13 +413,8 @@ func (s *Server) mergePull(w http.ResponseWriter, r *http.Request) {
 	}
 	expected, deleteSourceBranch := options.HeadRevision, options.DeleteSourceBranch
 	if deleteSourceBranch {
-		allowed, err := s.canArchiveBranch(r.Context(), user, repo)
-		if err != nil {
-			fail(w, r, http.StatusInternalServerError, "unable to check repository permissions")
-			return
-		}
-		if !allowed {
-			fail(w, r, http.StatusForbidden, "deleting the source branch requires an active native repository and repository administration permission")
+		if failure := s.checkMergeSourceDeletion(r.Context(), user, repo); failure != nil {
+			fail(w, r, failure.status, failure.message)
 			return
 		}
 	}
@@ -518,7 +524,7 @@ func (s *Server) mergePull(w http.ResponseWriter, r *http.Request) {
 		}
 		ownerSQL, ownerArgs := s.codeOwnerCondition(check.codeOwners)
 		claimArgs := append([]any{revision, pull.ID, repo.ID, pull.BaseRevision, pull.HeadRevision, pull.SourceBranchID, pull.TargetBranchID, user}, s.instanceMergePolicyArgs()...)
-		claimArgs = append(claimArgs, deleteSourceBranch, user)
+		claimArgs = append(claimArgs, s.mergeDeleteBranchArgs(deleteSourceBranch, user)...)
 		claimArgs = append(claimArgs, ownerArgs...)
 
 		claim := s.orm.WithContext(ctx).Exec(`UPDATE pull_requests SET merge_revision = ?
@@ -557,7 +563,7 @@ func (s *Server) mergePull(w http.ResponseWriter, r *http.Request) {
 	ownerSQL, ownerArgs := s.codeOwnerCondition(check.codeOwners)
 	finalArgs := append([]any{user}, s.instanceMergePolicyArgs()...)
 	finalArgs = append(finalArgs, ownerArgs...)
-	finalArgs = append(finalArgs, deleteSourceBranch, user)
+	finalArgs = append(finalArgs, s.mergeDeleteBranchArgs(deleteSourceBranch, user)...)
 	finalArgs = append(finalArgs, pull.ID, repo.ID, pull.MergeRevision, pull.HeadRevision, pull.BaseRevision, pull.SourceBranchID, pull.TargetBranchID)
 	// This statement is the final publication authorization. All policies,
 	// including exact-pin checks, are evaluated in one DB snapshot. Nothing
@@ -570,7 +576,7 @@ func (s *Server) mergePull(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !deleteAllowed {
-		fail(w, r, 403, "repository administration permission is required to delete the source branch before publication")
+		fail(w, r, 403, "source branch deletion is no longer allowed; retry without deleting the source branch")
 		return
 	}
 

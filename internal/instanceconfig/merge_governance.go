@@ -22,6 +22,12 @@ func RequireMergeHeadRevision(manager *Manager) bool {
 	return manager != nil && manager.Value(RequireMergeHeadRevisionKey) == true
 }
 
+const RetainMergeSourceBranchKey = "repositories.retain_merge_source_branch"
+
+func RetainMergeSourceBranch(manager *Manager) bool {
+	return manager != nil && manager.Value(RetainMergeSourceBranchKey) == true
+}
+
 const RequireResolvedMergeThreadsKey = "repositories.require_resolved_merge_threads"
 
 func RequireResolvedMergeThreads(manager *Manager) bool {
