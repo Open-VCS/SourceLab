@@ -1,15 +1,14 @@
 <script lang="ts">
   import { instanceInfo } from '$lib/instance-info.svelte';
   import { page } from '$app/state';
-  import { untrack } from 'svelte';
   import { fetchTeamProfile, setTeamProfileVisibility, type TeamProfile } from '$lib/api/teams';
   import { fetchOptionalReadme, type ReadmeResponse } from '$lib/api/lore';
   import MarkdownView from '$lib/components/MarkdownView.svelte';
   import { createTeamProject, fetchTeamProjects, type Project } from '$lib/api/projects';
-  import { fetchWorkDirectory, type WorkDirectoryEntry } from '$lib/api/work';
   import { authState, initialiseAuth } from '$lib/auth.svelte';
   import TeamPublicView from '$lib/components/TeamPublicView.svelte';
   import TeamDetail from '$lib/dashboard/TeamDetail.svelte';
+  import TeamRepositoryDirectory from '$lib/dashboard/TeamRepositoryDirectory.svelte';
 
   initialiseAuth();
   const slug = $derived(page.params.username ?? '');
@@ -22,10 +21,6 @@
   let epoch = 0;
   let moreBusy = $state(false);
   let moreError = $state('');
-  let memberRepos = $state<WorkDirectoryEntry[]>([]);
-  let memberNext = $state<number | null>(null);
-  let memberBusy = $state(false);
-  let memberError = $state('');
   let saving = $state(false);
   let saveError = $state('');
   let saveMessage = $state('');
@@ -110,10 +105,6 @@
     error = '';
     moreBusy = false;
     moreError = '';
-    memberRepos = [];
-    memberNext = null;
-    memberBusy = false;
-    memberError = '';
     saveError = '';
     saveMessage = '';
     confirmPublish = false;
@@ -123,31 +114,14 @@
         profile = result;
         missing = !result;
         if (result?.readme_repository) void loadReadme(result.readme_repository.id, request, controller.signal);
-        if (result?.view === 'member' && result.member_team_id) {
-          if (result.can_create_project) void loadProjects(result.member_team_id, request, controller.signal);
-          untrack(() => void loadMemberRepositories(result.member_team_id ?? '', 0, request));
+        if (result?.view === 'member' && result.member_team_id && result.can_create_project) {
+          void loadProjects(result.member_team_id, request, controller.signal);
         }
       })
       .catch(() => { if (request === epoch && !controller.signal.aborted) error = 'Could not load the team.'; })
       .finally(() => { if (request === epoch && !controller.signal.aborted) loading = false; });
     return () => { epoch++; controller.abort(); };
   });
-
-  async function loadMemberRepositories(id: string, offset: number, request = epoch) {
-    if (memberBusy) return;
-    memberBusy = true;
-    memberError = '';
-    try {
-      const result = await fetchWorkDirectory('team', id, offset);
-      if (request !== epoch) return;
-      memberRepos = offset === 0 ? result.items : [...memberRepos, ...result.items];
-      memberNext = result.next_offset;
-    } catch {
-      if (request === epoch) memberError = 'Could not load repositories.';
-    } finally {
-      if (request === epoch) memberBusy = false;
-    }
-  }
 
   async function loadPublicMore() {
     if (!profile || profile.next_offset === null || moreBusy) return;
@@ -268,20 +242,7 @@
               <p role="alert">{projectError}</p>
               {#if !newProject}<button type="button" onclick={() => void loadProjects(id, epoch)}>Retry loading projects</button>{/if}
             {/if}
-            {#if memberRepos.length}
-              <ul>
-                {#each memberRepos as repo (repo.id)}
-                  <li><div><a href={repo.href}>{repo.title}</a><p>{repo.context}{repo.description ? ` · ${repo.description}` : ''}</p></div><span class="badge">{repo.state}</span></li>
-                {/each}
-              </ul>
-            {:else if !memberBusy && !memberError}
-              <p>No repositories to show in this team.</p>
-            {/if}
-            {#if memberBusy}<p role="status">Loading repositories…</p>{/if}
-            {#if memberError}<p role="alert">{memberError}</p>{/if}
-            {#if memberNext !== null || memberError}
-              <button type="button" disabled={memberBusy} onclick={() => void loadMemberRepositories(id, memberNext ?? 0)}>{memberError ? 'Try again' : 'Load more repositories'}</button>
-            {/if}
+            <TeamRepositoryDirectory teamId={id} />
           </TeamDetail>
         {/key}
         <aside aria-label="Team information">
@@ -319,24 +280,19 @@
   .viewer a, button { padding: var(--space-2) var(--space-3); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); text-decoration: none; }
   .identity, aside { border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-panel); padding: var(--space-5); background: var(--color-surface-1); overflow-wrap: anywhere; }
   .identity { background: linear-gradient(125deg, var(--color-surface-selected), var(--color-surface-1) 70%); }
-  .identity p, li p, aside p { color: var(--color-ink-2); }
+  .identity p, aside p { color: var(--color-ink-2); }
   .identity h1, .identity p { margin: 0 0 var(--space-1); }
   .columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(15rem, 22rem); gap: var(--space-5); align-items: start; margin-block-start: var(--space-5); }
   aside { display: grid; gap: var(--space-2); grid-column: 2; grid-row: 1 / span 4; }
-  aside h2, aside p, .visibility h3, li p { margin: 0; }
+  aside h2, aside p, .visibility h3 { margin: 0; }
   .visibility { display: flex; flex-wrap: wrap; gap: var(--space-2); padding-block-start: var(--space-4); margin-block-start: var(--space-3); border-top: var(--border-width) solid var(--color-line-1); }
   .visibility h3, .visibility p { flex: 0 0 100%; }
-  ul { list-style: none; margin: 0; padding: 0; border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-panel); }
-  li { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); flex-wrap: wrap; padding: var(--space-3); overflow-wrap: anywhere; }
-  li + li { border-top: var(--border-width) solid var(--color-line-1); }
-  li a { font-weight: 650; }
   .repo-heading, .new-project { display: flex; gap: var(--space-2); align-items: center; flex-wrap: wrap; margin-block-end: var(--space-3); }
   .repo-heading h2 { margin: 0 auto 0 0; }
   .repo-action, .new-project input { padding: var(--space-2) var(--space-3); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); }
   .new-project input { max-width: 100%; color: var(--color-ink-1); background: var(--color-surface-2); }
   .readme { margin-block: var(--space-4); padding: var(--space-4); overflow-wrap: anywhere; min-width: 0; border-radius: var(--radius-panel); border: var(--border-width) solid var(--color-line-1); }
   .readme h2 { margin-block: 0 var(--space-3); }
-  .badge { padding: var(--space-1) var(--space-2); border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-pill); }
   button { background: var(--color-surface-1); color: var(--color-ink-1); cursor: pointer; }
   button:disabled { opacity: .6; cursor: not-allowed; }
   @media (max-width: 780px) { .columns { grid-template-columns: minmax(0, 1fr); } aside { grid-column: auto; grid-row: auto; } }

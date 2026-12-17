@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { mutationHeaders } from './csrf';
-import { requestJson } from './request';
+import { requestErrorWithStatus, requestJson } from './request';
 import { workNumberSchema } from './work-number';
 
 const endpoint = '/api/v1/user/work';
@@ -281,6 +281,7 @@ export async function setWorkStar(repositoryID: string, enabled: boolean): Promi
   });
 }
 
+const teamRepositoryArchive = z.enum(['all', 'active', 'archived']);
 const directoryEntry = z.object({
   id: z.string().min(1),
   title: z.string().min(1),
@@ -293,23 +294,31 @@ const directoryEntry = z.object({
   issues_total: z.int().nonnegative().optional(),
   issues_closed: z.int().nonnegative().optional(),
   can_manage: z.boolean().optional(),
+  archived: z.boolean().optional(),
 });
 const directoryPage = z.object({
   items: z.array(directoryEntry),
+  archive_filter: teamRepositoryArchive.optional(),
   counts: z.object({ open: z.int().nonnegative(), closed: z.int().nonnegative(), all: z.int().nonnegative() }).optional(),
   ...pagination,
 });
 export type WorkDirectoryEntry = z.infer<typeof directoryEntry>;
 export type WorkDirectory = 'teams' | 'team' | 'milestones' | 'milestone_repositories';
 export type WorkMilestoneState = 'open' | 'closed' | 'all';
+export type TeamRepositoryArchive = z.infer<typeof teamRepositoryArchive>;
 
-export async function fetchWorkDirectory(view: WorkDirectory, id = '', offset = 0, options?: { state?: WorkMilestoneState; q?: string }) {
+export async function fetchWorkDirectory(view: WorkDirectory, id = '', offset = 0, options?: {
+  state?: WorkMilestoneState; q?: string; archive?: TeamRepositoryArchive; signal?: AbortSignal;
+}) {
   const query = new URLSearchParams({ view, id, offset: String(offset) });
   if (options?.state) query.set('state', options.state);
   if (options?.q) query.set('q', options.q);
+  if (options?.archive && options.archive !== 'all') query.set('archive', options.archive);
   return directoryPage.parse(await requestJson(`${endpoint}/directory?${query}`, {
     cache: 'no-store',
     errorLabel: 'Work directory API',
+    signal: options?.signal,
+    createError: requestErrorWithStatus,
   }));
 }
 
