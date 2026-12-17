@@ -94,7 +94,7 @@ async function load(repository: string, state: RepositoryPullState, q: string, n
     <ul>
       {#each results as pull (pull.id)}
         <li>
-          <WorkRow kind="pull" href={`${repositoryHref}/pulls/${encodeURIComponent(pull.id)}`} title={pull.title}
+          <WorkRow kind="pull" fullRowLink terminalStateColors href={`${repositoryHref}/pulls/${encodeURIComponent(pull.id)}`} title={pull.title}
             state={pull.draft && pull.state === 'open' ? 'Draft' : pull.state}>
             {#snippet context()}{#if pull.number}<span>#{pull.number}</span> · {/if}<code>{pull.source_branch}</code> → <code>{pull.target_branch}</code>{/snippet}
           </WorkRow>
