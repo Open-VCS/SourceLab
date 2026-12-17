@@ -1,5 +1,8 @@
 <script lang="ts">
-  import { findPinnedCodeOwners, findPullPeople, setPullPerson, type WorkPullDetail, type WorkPerson, type WorkPersonRole } from '$lib/api/work';
+  import { tick } from 'svelte';
+  import { findPinnedCodeOwners, findPullPeople, requestCodeOwnerReviews, setPullPerson, type WorkPullDetail, type WorkPerson, type WorkPersonRole } from '$lib/api/work';
+
+  import { instanceInfo } from '$lib/instance-info.svelte';
 
   const { pull, changed }: { pull: WorkPullDetail; changed: () => Promise<void> } = $props();
 
@@ -7,12 +10,14 @@
   let candidates = $state<WorkPerson[]>([]);
   let candidate = $state('');
   let role = $state<WorkPersonRole>('reviewer');
+  let selectedOwners = $state<string[]>([]);
+  let findOwnersButton = $state<HTMLButtonElement>();
   let busy = $state(false);
   let error = $state('');
   let note = $state('');
   let suggestions = $state<{ key: string; base: string; head: string }>();
   const comparisonKey = $derived(`${pull.id}:${pull.base_revision ?? ''}:${pull.head_revision ?? ''}`);
-  const currentSuggestions = $derived(!suggestions || suggestions.key === comparisonKey);
+  const currentSuggestions = $derived(suggestions?.key === comparisonKey);
 
 
   async function find(event: SubmitEvent) {
@@ -24,6 +29,7 @@
     note = '';
     try {
       suggestions = undefined;
+      selectedOwners = [];
       candidates = [];
       candidate = '';
       const found = await findPullPeople(id, query.trim());
@@ -45,31 +51,57 @@
     note = '';
     candidates = [];
     candidate = '';
+    selectedOwners = [];
     suggestions = { key: requestKey, base, head };
-    role = 'reviewer';
     try {
       const result = await findPinnedCodeOwners(id, base, head);
       if (requestKey !== comparisonKey || !pull.can_manage_people) return;
       candidates = result.users;
-      candidate = candidates[0]?.id ?? '';
       if (!result.configured) note = 'No root CODEOWNERS file exists at the reviewed target revision.';
-      else if (!candidate) note = 'No eligible code owners were found for these changes.';
-      else note = 'Code owners from the reviewed target revision. Select a person and save to request a review.';
+      else if (!candidates.length) note = 'No new eligible Code Owners were found for these changes. Existing review requests are listed above.';
     } catch (cause: unknown) {
       if (requestKey === comparisonKey) error = cause instanceof Error ? cause.message : 'Unable to find code owners.';
     } finally { busy = false; }
   }
 
-  async function update(target: string, kind: WorkPersonRole, enable: boolean) {
-    if (enable && !currentSuggestions) {
-      error = 'The reviewed revisions changed. Find code owners again.';
-      return;
+  async function requestSelectedOwners(event: SubmitEvent) {
+    event.preventDefault();
+    const pin = suggestions;
+    if (!pin || !currentSuggestions || !pull.can_manage_people || instanceInfo.readOnly || busy || !selectedOwners.length) return;
+    busy = true;
+    error = '';
+    note = '';
+    const sent = [...selectedOwners];
+    const submitter = event.submitter;
+    try {
+      const added = await requestCodeOwnerReviews(pull.id, pin, sent);
+      if (comparisonKey !== pin.key) return;
+      candidates = candidates.filter(({ id }) => !sent.includes(id));
+      selectedOwners = [];
+      note = added > 0 ? `Requested ${added} Code Owner ${added === 1 ? 'review' : 'reviews'}.` : 'These Code Owner reviews were already requested.';
+      try {
+        await changed();
+      } catch {
+        error = 'The requests were saved, but the reviewer list could not be refreshed. Reload to see them.';
+      }
+    } catch (cause: unknown) {
+      if (comparisonKey === pin.key) error = cause instanceof Error ? cause.message : 'Unable to request Code Owner reviews.';
+    } finally {
+      busy = false;
+      await tick();
+      if (comparisonKey === pin.key && document.activeElement === document.body) {
+        if (submitter instanceof HTMLButtonElement && submitter.isConnected && !submitter.disabled) submitter.focus();
+        else findOwnersButton?.focus();
+      }
     }
+  }
+
+  async function update(target: string, kind: WorkPersonRole, enable: boolean) {
     busy = true;
     error = '';
     note = '';
     try {
-      await setPullPerson(pull.id, kind, target, enable, suggestions);
+      await setPullPerson(pull.id, kind, target, enable);
       await changed();
     } catch (cause: unknown) {
       error = cause instanceof Error ? cause.message : 'Unable to save the assignment.';
@@ -102,9 +134,22 @@
       </div>
     </form>
     {#if pull.base_revision && pull.head_revision}
-      <button type="button" disabled={busy} onclick={() => { void findCodeOwners(); }}>Find code owners</button>
+      <button type="button" bind:this={findOwnersButton} disabled={busy} onclick={() => { void findCodeOwners(); }}>Find code owners</button>
     {/if}
-    {#if candidates.length && currentSuggestions}
+    {#if suggestions && !currentSuggestions}
+      <p role="status">The reviewed revisions changed. Find Code Owners again.</p>
+    {:else if suggestions && candidates.length}
+      <form onsubmit={requestSelectedOwners}>
+        <fieldset disabled={busy || instanceInfo.readOnly} aria-describedby="code-owner-routing-help">
+          <legend>Suggested Code Owners</legend>
+          <p id="code-owner-routing-help">{instanceInfo.readOnly ? 'Review requests cannot be changed in read-only mode.' : 'Select owners from the reviewed target revision to request reviews.'}</p>
+          {#each candidates as owner (owner.id)}
+            <label class="owner-option"><input type="checkbox" value={owner.id} bind:group={selectedOwners} /> {owner.username}</label>
+          {/each}
+          <button type="submit" disabled={selectedOwners.length === 0}>Request selected reviews</button>
+        </fieldset>
+      </form>
+    {:else if !suggestions && candidates.length}
       <div class="fields">
         <label>
           <span id={`pull-person-label-${pull.id}`}>Person</span>
@@ -124,7 +169,7 @@
     {/if}
   {/if}
   {#if error}<p role="alert">{error}</p>{/if}
-  {#if note && currentSuggestions}<p role="status">{note}</p>{/if}
+  {#if note && (!suggestions || currentSuggestions)}<p role="status">{note}</p>{/if}
 </section>
 
 <style>
@@ -136,6 +181,9 @@
   ul { padding: 0; list-style: none; }
   li, .fields { display: flex; align-items: end; flex-wrap: wrap; gap: var(--space-2); margin-block: var(--space-2); }
   label { display: grid; gap: var(--space-1); }
+  fieldset { border: 0; min-width: 0; padding: 0; margin: var(--space-3) 0; }
+  legend { padding: 0; margin-bottom: var(--space-2); font: 600 var(--type-meta) var(--font-ui); }
+  .owner-option { display: flex; align-items: center; gap: var(--space-2); margin-block: var(--space-2); overflow-wrap: anywhere; }
   input, select, button { max-width: 100%; padding: var(--space-2); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-2); }
   button { cursor: pointer; }
 </style>

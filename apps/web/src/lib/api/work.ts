@@ -328,6 +328,18 @@ export async function findPinnedCodeOwners(id: string, base: string, head: strin
   ));
 }
 
+export async function requestCodeOwnerReviews(id: string, pin: { base: string; head: string }, reviewerIDs: string[]): Promise<number> {
+  const result = z.object({ added: z.int().nonnegative().max(30) }).parse(await requestJson(
+    `${endpoint}/pulls/${encodeURIComponent(id)}/people/code-owner-requests`,
+    {
+      method: 'POST', headers: mutationHeaders(),
+      body: JSON.stringify({ base_revision: pin.base, head_revision: pin.head, reviewer_ids: reviewerIDs }),
+      errorLabel: 'Code Owner review requests API',
+    },
+  ));
+  return result.added;
+}
+
 export async function setPullPerson(id: string, role: WorkPersonRole, userID: string, enabled: boolean, pin?: { base: string; head: string }): Promise<void> {
   const query = enabled && pin ? `?${new URLSearchParams({ base_revision: pin.base, head_revision: pin.head })}` : '';
   await requestJson(`${endpoint}/pulls/${encodeURIComponent(id)}/people/${role}/${encodeURIComponent(userID)}${query}`, {
