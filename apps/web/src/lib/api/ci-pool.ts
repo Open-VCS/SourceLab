@@ -142,6 +142,7 @@ const dagJob = z.object({
   attempts: z.number().int().min(0).max(3),
   requires_approval: z.boolean().optional(),
   approval: z.object({ id: z.uuid(), expires_at: epochSeconds }).optional(),
+  cache_enabled: z.boolean().optional(),
   log_available: z.boolean().optional(),
   artifact_available: z.boolean().optional(),
   live_log_available: z.boolean().optional(),

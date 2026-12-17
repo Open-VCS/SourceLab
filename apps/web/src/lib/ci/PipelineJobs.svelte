@@ -1,4 +1,5 @@
 <script lang="ts">
+  import PipelineJobCache from '$lib/ci/PipelineJobCache.svelte';
   import { fetchPipelineJobDetails, pipelineJobOutputHref, type PipelineJobState, type PipelineApprovalContext } from '$lib/api/ci-pool';
 
   import { RequestStatusError } from '$lib/api/request';
@@ -77,7 +78,7 @@
       {#each jobs as job (job.name)}
         <li class="pool-stack">
           <strong>{job.name} · {labels[job.state]}</strong>
-          <span class="pool-detail">{job.stage_name ?? `Stage ${job.stage + 1}`} · Attempts {job.attempts}</span>
+          <span class="pool-detail">{job.stage_name ?? `Stage ${job.stage + 1}`} · Attempts {job.attempts}<PipelineJobCache enabled={job.cache_enabled} /></span>
           {#if job.needs?.length}<span class="pool-detail">Needs {job.needs.join(', ')}</span>{/if}
           {#if !problem && approvalContext && job.requires_approval}
             <PipelineJobApproval {repositoryId} {runId} {job} context={approvalContext} onChange={() => { refresh++; }} />

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import PipelineJobCache from '$lib/ci/PipelineJobCache.svelte';
   import type { PipelineJobState } from '$lib/api/ci-pool';
 
   let { jobs, labels }: {
@@ -33,7 +34,7 @@
         <strong>{stageJobs[0]?.stage_name ?? `Stage ${stage + 1}`}</strong>
         {#each stageJobs as job (job.name)}
           <button type="button" aria-pressed={selected?.name === job.name} onclick={() => { selection = job.name; }}>
-            {job.name} <span class="pool-detail">· {labels[job.state]}</span>
+            {job.name} <span class="pool-detail">· {labels[job.state]}<PipelineJobCache enabled={job.cache_enabled} /></span>
           </button>
         {/each}
       </li>
