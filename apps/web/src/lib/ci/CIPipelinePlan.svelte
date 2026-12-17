@@ -1,4 +1,5 @@
 <script lang="ts">
+  import PipelineJobCache from '$lib/ci/PipelineJobCache.svelte';
   import { onDestroy } from 'svelte';
   import { getCIPipelinePlan, type CIPipelinePlan } from '$lib/api/ci-pipeline-plan';
 
@@ -56,7 +57,7 @@
             {#each jobs as job (job.name)}
               <li>
                 {job.name || 'Run'} · {job.step_count} {job.step_count === 1 ? 'step' : 'steps'}
-                {#if job.cache_enabled}<span> · Cache enabled</span>{/if}
+                <PipelineJobCache enabled={job.cache_enabled} />
                 {#if job.needs.length}<span> · Needs {job.needs.join(', ')}</span>{/if}
                 {#if job.requires_approval}<span> · Requires deployment approval</span>{/if}
               </li>

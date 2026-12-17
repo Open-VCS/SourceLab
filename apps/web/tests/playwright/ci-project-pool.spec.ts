@@ -111,7 +111,7 @@ for (const { width, theme, cache } of [{ width: 390, theme: 'dark', cache: false
       expect(route.request().method()).toBe('GET');
       if (jobStatusFailure) return route.fulfill({ status: jobStatusFailure, json: { error: 'Job status request rejected.' } });
       return route.fulfill({ json: { id: run.id, jobs: [
-        { name: 'Build', stage: 0, stage_name: 'build', state: 'passed', attempts: 1, log_available: true, artifact_available: true },
+        { name: 'Build', stage: 0, stage_name: 'build', state: 'passed', attempts: 1, log_available: true, artifact_available: true, ...(cache ? { cache_enabled: true } : {}) },
         { name: 'Assets', stage: 0, stage_name: 'build', state: 'passed', attempts: 1 },
         { name: 'Verify', stage: 1, stage_name: 'test', needs: ['Build'], state: 'running', attempts: 1, live_log_available: true },
         { name: 'Package', stage: 1, stage_name: 'test', needs: ['Verify'], state: 'queued', attempts: 0 },
@@ -305,9 +305,14 @@ for (const { width, theme, cache } of [{ width: 390, theme: 'dark', cache: false
     await expect(jobStates.getByText('Build · Passed')).toBeVisible();
     await expect(jobStates.getByText('Verify · Running')).toBeVisible();
     await expect(jobStates.getByText('Needs Build')).toBeVisible();
+    const cacheLabels = jobStates.getByText('Cache enabled', { exact: false });
+    await expect(cacheLabels).toHaveCount(cache ? 1 : 0);
+    if (cache) await expect(jobStates.getByRole('listitem').filter({ hasText: 'Build · Passed' })).toContainText('Cache enabled');
     await jobStates.getByRole('button', { name: 'View dependency graph' }).click();
     const graph = jobStates.getByRole('region', { name: 'Job dependency graph' });
     await expect(graph.getByText('Depends on: None')).toBeVisible();
+    await expect(graph.getByRole('button', { name: /Cache enabled/ })).toHaveCount(cache ? 1 : 0);
+    if (cache) await expect(graph.getByRole('button', { name: 'Build · Passed · Cache enabled', exact: true })).toBeVisible();
     await graph.getByRole('button', { name: 'Verify · Running' }).press('Enter');
     await expect(graph.getByRole('button', { name: 'Verify · Running' })).toHaveAttribute('aria-pressed', 'true');
     await expect(graph.getByText('Depends on: Build, Assets')).toBeVisible();
@@ -343,6 +348,7 @@ for (const { width, theme, cache } of [{ width: 390, theme: 'dark', cache: false
     await jobStates.getByRole('button', { name: 'Refresh job status' }).click();
     await expect(jobStates.getByRole('alert')).toContainText('Job status request rejected.');
     await expect(jobStates.getByText('Verify · Running')).toHaveCount(0);
+    await expect(cacheLabels).toHaveCount(0);
     await expect(jobStates.getByText('Showing last verified job status', { exact: false })).toHaveCount(0);
     await expect(jobStates.getByRole('link', { name: 'Open log' })).toHaveCount(0);
     jobStatusFailure = 0;

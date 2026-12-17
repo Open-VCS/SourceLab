@@ -334,6 +334,10 @@ jobs:
     steps: [[./scripts/build-using-cache]]
 ```
 
+**View jobs** and **View dependency graph** show **Cache enabled** only on
+jobs that opted in at the queued revision. This indicates configuration,
+not a cache hit. Neither view shows the cache key or its digest.
+
 Use the directory named by `SOURCELAB_CACHE_DIR` for small reusable build data.
 The runner checks out a fresh exact source revision even when the cache hits.
 After a successful build it can publish up to 1 MiB of cache archive data.
