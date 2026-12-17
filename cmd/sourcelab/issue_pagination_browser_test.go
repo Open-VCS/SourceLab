@@ -45,6 +45,8 @@ VALUES (?,?,?,?,?,?,'feature','main',?,?)`, uuid.NewString(), repo, owner, title
 	pull("Older change", "Renderer %_! +&", "open", now)
 	pull("Merged change", "Renderer %_! +&", "merged", now)
 	pull("Unrelated change", "Renderer XYZ! +&", "closed", now)
+	seed(`INSERT INTO pull_requests (id,repository_id,author_id,title,description,state,source_branch,target_branch,created_at,updated_at)
+VALUES (?,?,?,?,?,'open','feature','main',?,?)`, uuid.NewString(), secondRepo, owner, "Private render change", "Renderer %_! +&", now, now)
 	for i := 1; i <= 27; i++ {
 		created := start.Add(time.Duration(i) * time.Minute).Format(time.RFC3339Nano)
 		pull(fmt.Sprintf("Pull specimen %02d", i), "", "open", created)

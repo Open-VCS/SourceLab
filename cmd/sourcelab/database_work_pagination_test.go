@@ -70,4 +70,28 @@ func verifyRepositoryWorkPages(t *testing.T, db *sql.DB, handler http.Handler, c
 			}
 		}
 	}
+
+	// The same portable matrix runs the global query and its absent-page totals
+	// on SQLite, PostgreSQL, MySQL and MariaDB.
+	for _, kind := range []string{"issue", "pull"} {
+		for _, tc := range []struct{ page, count int }{{2, 6}, {9, 0}} {
+			r := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/v1/search/work?kind=%s&q=Database+numbered+fixture&page=%d", kind, tc.page), nil)
+			for _, cookie := range cookies {
+				r.AddCookie(cookie)
+			}
+			rr := httptest.NewRecorder()
+			handler.ServeHTTP(rr, r)
+			var result struct {
+				Items       []struct{ Title, Href string }
+				Total, Page int
+				Pages       int `json:"total_pages"`
+			}
+			err := json.Unmarshal(rr.Body.Bytes(), &result)
+			if rr.Code != http.StatusOK || err != nil || result.Items == nil || len(result.Items) != tc.count ||
+				result.Total != 26 || result.Page != tc.page || result.Pages != 2 ||
+				(tc.count > 0 && (result.Items[0].Title != "Database numbered fixture 21" || result.Items[0].Href == "")) {
+				t.Errorf("global %s page %d: %d %s (%v)", kind, tc.page, rr.Code, rr.Body.String(), err)
+			}
+		}
+	}
 }

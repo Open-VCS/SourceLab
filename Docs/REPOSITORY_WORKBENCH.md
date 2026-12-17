@@ -47,3 +47,20 @@ Deletion is unavailable in an archived repository or read-only instance,
 for mirror-managed reviews retained by synchronization, or while a merge or review suggestion has an unsettled native outcome. Cancel
 a queued merge or reconcile the native outcome before trying again. Close a mirror review rather than deleting
 it if you want to reject the proposed resolution.
+
+
+## Instance-wide search
+
+Use the Search box in the header, then choose **Repositories**, **Issues**, or
+**Pull requests**. The query stays in the URL when switching result types, so
+you can share the search or return to a numbered page with your browser's Back
+button. Issue search matches titles and descriptions. Pull request search also
+matches source and target branch names. Search terms are literal rather than
+SQL patterns.
+
+Only accessible repositories with the corresponding feature enabled contribute
+work results or totals. Signed-out visitors can search issues in public
+repositories; viewing and searching pull requests require a session. Private
+repositories appear only for users with the same grants needed to open each
+result. Repository-level searches remain available on each Issues and Pull
+requests list; source contents are searched separately in Code search.

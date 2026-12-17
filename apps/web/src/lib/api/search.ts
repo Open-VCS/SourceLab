@@ -1,7 +1,8 @@
 import { z } from 'zod';
 
+import { listPageSchema } from './list-page';
 import { repositoryResponseSchema } from './repos';
-import { requestJson } from './request';
+import { requestErrorWithStatus, requestJson } from './request';
 
 export const repositorySearchResponseSchema = z.array(repositoryResponseSchema);
 export const repositorySearchQuerySchema = z
@@ -38,3 +39,25 @@ export const fetchRepositorySearch = async (
   );
   return repositorySearchResponseSchema.parse(payload);
 };
+
+export type WorkSearchKind = 'issue' | 'pull';
+
+const workSearchItemSchema = z.object({
+  id: z.uuid(),
+  number: z.int().positive().optional(),
+  title: z.string(),
+  state: z.string(),
+  draft: z.boolean().optional(),
+  repository: z.string(),
+  href: z.string().regex(/^\/[^/]+\/[^/]+\/(issues|pulls)\/[^/]+$/),
+});
+const workSearchResponseSchema = listPageSchema(workSearchItemSchema);
+export type WorkSearchResponse = z.infer<typeof workSearchResponseSchema>;
+
+export async function fetchWorkSearch(
+  kind: WorkSearchKind, q: string, page: number, signal?: AbortSignal,
+): Promise<WorkSearchResponse> {
+  const params = new URLSearchParams({ kind, q: repositorySearchQuerySchema.parse(q), page: String(page) });
+  const payload = await requestJson(`/api/v1/search/work?${params}`, { cache: 'no-store', signal, createError: requestErrorWithStatus });
+  return workSearchResponseSchema.parse(payload);
+}

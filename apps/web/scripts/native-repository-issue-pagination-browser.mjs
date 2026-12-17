@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { chromium, expect } from '@playwright/test';
 import { verifyIssueThread } from './native-issue-thread-browser.mjs';
+import { verifyGlobalWorkSearch } from './native-global-work-search.mjs';
 
 const [origin, teamId, privateIssue, privateRepo] = process.argv.slice(2);
 async function signIn(request) {
@@ -194,6 +195,10 @@ try {
   await expect(configuredPullPager.getByRole('link')).toHaveCount(7);
   assert.equal(await settingsPage.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
 
+  await settingsPage.goto(`${origin}/search?q=specimen&kind=issue&page=5`);
+  const globalPager = settingsPage.getByRole('navigation', { name: 'Search result pages' });
+  await expect(globalPager.getByRole('status')).toHaveText('Page 5 of 9');
+
   await savePageSize(20);
   await settingsPage.goto(`${origin}/issue-owner/issue-shelf?view=pulls&page=5`);
   await expect(settingsPage).toHaveURL(/view=pulls&page=2$/);
@@ -203,6 +208,7 @@ try {
   await expect(configuredIssuePager.getByRole('status')).toHaveText('Page 2 of 2');
   console.log('Real admin change: set 3 then restore 20; both lists changed without restart, long ranges stayed bounded at 320px and stale URLs corrected.');
   await settingsPage.close();
+  await verifyGlobalWorkSearch(browser, origin, signIn, privateIssue);
   await verifyIssueThread(browser, origin, signIn);
 } finally {
   await browser.close();
