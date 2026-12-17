@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   fetchRepositorySearch,
+  fetchWorkSearch,
   repositorySearchLimitSchema,
   repositorySearchOffsetSchema,
   repositorySearchQuerySchema,
@@ -116,5 +117,27 @@ describe('fetchRepositorySearch', () => {
     await expect(fetchRepositorySearch({ q: 'api' })).rejects.toThrow(
       'invalid limit',
     );
+  });
+});
+
+describe('fetchWorkSearch', () => {
+  const id = '550e8400-e29b-41d4-a716-446655440000';
+  const item = { id, href: `/testuser/test-repo/pulls/${id}`, repository: 'testuser/test-repo',
+    state: 'open', draft: true, number: 7, title: 'Build queue bug' };
+  const data = { items: [item], total: 21, page: 2, per_page: 20, total_pages: 2 };
+  it('keeps query punctuation and uses the shared private, cancellable request path', async () => {
+    const fetchMock = vi.fn(() => Promise.resolve(new Response(JSON.stringify(data), { status: 200 })));
+    vi.stubGlobal('fetch', fetchMock);
+    const signal = new AbortController().signal;
+    await expect(fetchWorkSearch('pull', '  render & %_! ', 2, signal)).resolves.toEqual(data);
+    expect(fetchMock).toHaveBeenCalledWith('/api/v1/search/work?kind=pull&q=render+%26+%25_%21&page=2',
+      expect.objectContaining({ credentials: 'same-origin', cache: 'no-store', signal }));
+  });
+
+  it('rejects a broken result link rather than presenting it', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(new Response(JSON.stringify({
+      ...data, items: [{ ...item, href: '//unrelated.example/path/pulls/result' }],
+    }), { status: 200 }))));
+    await expect(fetchWorkSearch('pull', 'render', 2)).rejects.toThrow();
   });
 });
