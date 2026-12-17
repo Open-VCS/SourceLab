@@ -9,13 +9,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Open-VCS/SourceLab/config"
+	appconfig "github.com/Open-VCS/SourceLab/config"
 )
 
 func requirePinnedLoreTools(t *testing.T, cli, server string) {
 	t.Helper()
-	requireLoreFixtureVersion(t, cli, "lore", config.LoreVersion())
-	requireLoreFixtureVersion(t, server, "loreserver", config.LoreVersion())
+	requireLoreFixtureVersion(t, cli, "lore", appconfig.LoreVersion())
+	requireLoreFixtureVersion(t, server, "loreserver", appconfig.LoreVersion())
 }
 
 func requireLoreFixtureVersion(t *testing.T, binary, tool, version string) {

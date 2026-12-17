@@ -49,7 +49,15 @@ func (tools restoreDrillLore) verify(t *testing.T, role string) {
 	}
 }
 
-func newRestoreDrillSite(t *testing.T, tools restoreDrillLore, web, lore, health int) restoreDrillSite {
+// newRestoreDrillSite keeps the shared single-release fixture contract.
+func newRestoreDrillSite(t *testing.T, cli, server string, web, lore, health int) restoreDrillSite {
+	t.Helper()
+	return newRestoreDrillSiteWithLore(t, restoreDrillLore{cli: cli, server: server, version: appconfig.LoreVersion()}, web, lore, health)
+}
+
+// newRestoreDrillSiteWithLore also supports constructing the historical side
+// of the restore drill with its own earlier pinned CLI and server.
+func newRestoreDrillSiteWithLore(t *testing.T, tools restoreDrillLore, web, lore, health int) restoreDrillSite {
 	t.Helper()
 	root := t.TempDir()
 	site := restoreDrillSite{
@@ -233,8 +241,8 @@ func TestOfflineSourceLabUpgradeRestoreDrill(t *testing.T) {
 	for health == web || health == lore {
 		health = freePort(t)
 	}
-	source := newRestoreDrillSite(t, baselineLore, web, lore, health)
-	recovered := newRestoreDrillSite(t, currentLore, web, lore, health)
+	source := newRestoreDrillSiteWithLore(t, baselineLore, web, lore, health)
+	recovered := newRestoreDrillSiteWithLore(t, currentLore, web, lore, health)
 	stopSource := source.start(t, old)
 	owner := newSessionClient(t, source.webURL)
 	owner.http.Timeout = 30 * time.Second
