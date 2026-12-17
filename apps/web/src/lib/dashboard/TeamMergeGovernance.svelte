@@ -2,11 +2,13 @@
   import { fetchTeamMergeGovernance, type TeamMergeGovernance, saveTeamMergeGovernance, validPullCommitLimit } from '$lib/api/pull-settings';
 
   import MergePolicyForm from '$lib/repositories/MergePolicyForm.svelte';
+  import MergeSourceRetentionField from '$lib/repositories/MergeSourceRetentionField.svelte';
   import PullCommitLimitField from '$lib/repositories/PullCommitLimitField.svelte';
   import { readCheckContexts, validCheckContexts } from '$lib/repositories/required-check-contexts';
 
   let { teamId }: { teamId: string } = $props();
   let policy = $state<TeamMergeGovernance>();
+  let retainMergeSource = $state(false);
   let requireResolvedDiscussions = $state(false);
   let requireFreshApproval = $state(false);
   let requireCodeOwners = $state(false);
@@ -21,7 +23,7 @@
   let error = $state('');
   let saved = $state(false);
   const valid = $derived(minimum !== undefined && Number.isInteger(minimum) && minimum >= 0 && minimum <= 20 && checksValid && validPullCommitLimit(commitLimit));
-  const changed = $derived(policy !== undefined && (commitLimit !== policy.pull_max_commits || minimum !== policy.minimum_approvals || requireResolvedDiscussions !== policy.require_resolved_merge_threads || requireFreshApproval !== (policy.require_refreshed_source_approval ?? false) || requireCodeOwners !== (policy.require_code_owner_approval ?? false) || requireHeadRevision !== policy.require_merge_head_revision || checkNames.join('\n') !== policy.required_check_contexts.join('\n')));
+  const changed = $derived(policy !== undefined && (commitLimit !== policy.pull_max_commits || minimum !== policy.minimum_approvals || retainMergeSource !== policy.retain_merge_source_branch || requireResolvedDiscussions !== policy.require_resolved_merge_threads || requireFreshApproval !== (policy.require_refreshed_source_approval ?? false) || requireCodeOwners !== (policy.require_code_owner_approval ?? false) || requireHeadRevision !== policy.require_merge_head_revision || checkNames.join('\n') !== policy.required_check_contexts.join('\n')));
 
   $effect(() => {
     const id = teamId;
@@ -33,6 +35,7 @@
       commitLimit = result.pull_max_commits;
       requireHeadRevision = result.require_merge_head_revision;
       requireCodeOwners = result.require_code_owner_approval ?? false;
+      retainMergeSource = result.retain_merge_source_branch;
       requireResolvedDiscussions = result.require_resolved_merge_threads;
       requireFreshApproval = result.require_refreshed_source_approval ?? false;
       requiredChecks = result.required_check_contexts.join('\n');
@@ -55,12 +58,14 @@
         ...(commitLimit !== policy?.pull_max_commits ? { pull_max_commits: commitLimit } : {}),
         ...(minimum !== policy?.minimum_approvals ? { minimum_approvals: minimum } : {}),
         ...(requireFreshApproval !== (policy?.require_refreshed_source_approval ?? false) ? { require_refreshed_source_approval: requireFreshApproval } : {}),
+        ...(retainMergeSource !== policy?.retain_merge_source_branch ? { retain_merge_source_branch: retainMergeSource } : {}),
         ...(requireResolvedDiscussions !== policy?.require_resolved_merge_threads ? { require_resolved_merge_threads: requireResolvedDiscussions } : {}),
         ...(requireCodeOwners !== (policy?.require_code_owner_approval ?? false) ? { require_code_owner_approval: requireCodeOwners } : {}),
         ...(requireHeadRevision !== policy?.require_merge_head_revision ? { require_merge_head_revision: requireHeadRevision } : {}),
       });
       requireHeadRevision = policy.require_merge_head_revision;
       requireCodeOwners = policy.require_code_owner_approval ?? false;
+      retainMergeSource = policy.retain_merge_source_branch;
       requireResolvedDiscussions = policy.require_resolved_merge_threads;
       requireFreshApproval = policy.require_refreshed_source_approval ?? false;
       requiredChecks = policy.required_check_contexts.join('\n');
@@ -99,6 +104,10 @@
         Require resolved review discussions for this team
       </label>
       <p id="team-merge-discussion-help">Uncheck to inherit. Instance: {policy.instance_requires_resolved_merge_threads ? 'required' : 'optional'}. <strong>Saved effective discussion rule: {policy.effective_requires_resolved_merge_threads ? 'required' : 'optional'}.</strong> Repositories cannot opt out of a team or instance requirement.</p>
+      {#if policy.instance_retains_merge_source_branch !== undefined && policy.effective_retains_merge_source_branch !== undefined}
+        <MergeSourceRetentionField bind:retain={retainMergeSource} instance={policy.instance_retains_merge_source_branch}
+          effective={policy.effective_retains_merge_source_branch} onedit={() => { saved = false; }} />
+      {/if}
       {#if policy.require_refreshed_source_approval !== undefined}
         <label>
           <input type="checkbox" bind:checked={requireFreshApproval} aria-describedby="team-fresh-approval-help" onchange={() => { saved = false; }} />

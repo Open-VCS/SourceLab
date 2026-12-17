@@ -29,6 +29,7 @@ func TestExplicitCheckWaitTransitions(t *testing.T) {
 		{"cancelled-report", "failed", "checks_failed"},
 		{"revoked", "failed", "changed"},
 		{"revised", "failed", "changed"},
+		{"late-source-branch-retention", "failed", "changed"},
 		{"late-discussion", "failed", "changed"},
 		{"expired", "failed", "wait_expired"},
 		{"disabled", "failed", "changed"},
@@ -105,6 +106,9 @@ func TestExplicitCheckWaitTransitions(t *testing.T) {
 				exec("UPDATE users SET suspended=TRUE WHERE id=?", seed.OwnerID)
 			case "revised":
 				exec("UPDATE pull_requests SET head_revision=? WHERE id=?", base, pull)
+			case "late-source-branch-retention":
+				setPolicy(instanceconfig.RetainMergeSourceBranchKey, "true")
+				report(head, "success")
 			case "late-discussion":
 				setPolicy(instanceconfig.RequireResolvedMergeThreadsKey, "true")
 				exec(`INSERT INTO pull_review_threads (id,pull_id,author_id,body,base,head,file_path,side,start_line,end_line,occurred_at)

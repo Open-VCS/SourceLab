@@ -42,3 +42,21 @@ func TestRequiredRevisionChecksConfigPrecedence(t *testing.T) {
 		t.Fatalf("stored policy changed under override: %v", stored)
 	}
 }
+
+func TestMergeSourceRetentionConfigPrecedence(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "sourcelab.toml")
+	m := open(t, path, Options{Getenv: func(string) (string, bool) { return "", false }})
+	if RetainMergeSourceBranch(m) {
+		t.Fatal("default unexpectedly retains source branches")
+	}
+	if _, err := m.Update(m.Snapshot().Revision, map[string]json.RawMessage{RetainMergeSourceBranchKey: json.RawMessage("true")}); err != nil {
+		t.Fatal(err)
+	}
+	if !RetainMergeSourceBranch(m) {
+		t.Fatal("TOML change did not apply live")
+	}
+	override := open(t, path, Options{Getenv: func(name string) (string, bool) { return "false", name == "SOURCELAB_RETAIN_MERGE_SOURCE_BRANCH" }})
+	if RetainMergeSourceBranch(override) || override.Configured(RetainMergeSourceBranchKey) != true {
+		t.Fatal("environment override failed or changed the saved TOML")
+	}
+}

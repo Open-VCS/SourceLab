@@ -284,7 +284,7 @@ func (s *Server) verifyArchivePolicy(ctx context.Context, dir, user, nativeID, i
 // archiveNativeBranch archives one active native branch at its confirmed
 // revision. Callers must already have verified branch administration access.
 // An already archived branch at the same pin is the desired end state.
-func (s *Server) archiveNativeBranch(ctx context.Context, user string, repo *repository, id, revision string) *apiError {
+func (s *Server) archiveNativeBranch(ctx context.Context, user string, repo *repository, id, revision string, beforeArchive func(context.Context) *apiError) *apiError {
 	// Serialize this with web protection changes as well as other web archives
 	// of the same immutable branch. Stock Lore independently enforces default
 	// and protected branch guards for native clients outside this process.
@@ -346,6 +346,11 @@ func (s *Server) archiveNativeBranch(ctx context.Context, user string, repo *rep
 	if tip, err := s.mirrorBranchTip(ctx, dir, token, id); err != nil || !strings.EqualFold(tip, revision) {
 		return &apiError{status: http.StatusConflict, message: "the branch tip changed or is unavailable; refresh and try again"}
 	}
+	if beforeArchive != nil {
+		if failure := beforeArchive(ctx); failure != nil {
+			return failure
+		}
+	}
 	// Never supply --force: Lore independently rejects protected branches.
 	// The stock archive command acts by branch ID, not an atomic revision CAS.
 	_, archiveErr := s.runMirrorLore(ctx, dir, token, false, "--remote", "branch", "archive", id)
@@ -390,7 +395,7 @@ func (s *Server) archiveWorkbenchBranch(w http.ResponseWriter, r *http.Request) 
 		fail(w, r, http.StatusUnprocessableEntity, "provide a valid branch and its confirmed revision")
 		return
 	}
-	if failure := s.archiveNativeBranch(r.Context(), user, repo, id, input.Revision); failure != nil {
+	if failure := s.archiveNativeBranch(r.Context(), user, repo, id, input.Revision, nil); failure != nil {
 		fail(w, r, failure.status, failure.message)
 		return
 	}

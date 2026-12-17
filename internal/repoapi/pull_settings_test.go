@@ -44,6 +44,10 @@ func samePullSettings(got, want pullSettings) bool {
 		return false
 	}
 	got.MergeDiscussionPolicy = nil
+	if got.MergeSourceBranchPolicy == nil || *got.MergeSourceBranchPolicy != (mergeRequirementPolicy{Effective: want.RetainMergeSourceBranch}) {
+		return false
+	}
+	got.MergeSourceBranchPolicy = nil
 	codeOwnerPolicy := mergeRequirementPolicy{Effective: want.RequireCodeOwnerApproval}
 	if got.CodeOwnerApprovalPolicy == nil || *got.CodeOwnerApprovalPolicy != codeOwnerPolicy {
 		return false
@@ -64,13 +68,15 @@ func TestPullSettingsPersistenceAndPermissions(t *testing.T) {
 	seed := seedBase(t, db)
 	repoID, _ := insertActiveRepository(t, db, seed, "public")
 	otherID, _ := insertActiveRepository(t, db, seed, "private")
-	for _, column := range []string{"pull_max_commits", "minimum_pull_approvals", "merge_message_template", "invalidate_approvals_on_source_refresh", "require_merge_head_revision", "require_resolved_merge_threads"} {
+	for _, column := range []string{"pull_max_commits", "minimum_pull_approvals", "merge_message_template", "invalidate_approvals_on_source_refresh", "require_merge_head_revision", "require_resolved_merge_threads", "retain_merge_source_branch"} {
 		if _, err := db.Exec("ALTER TABLE repositories DROP COLUMN " + column); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := db.Exec("ALTER TABLE teams DROP COLUMN require_code_owner_approval"); err != nil {
-		t.Fatal(err)
+	for _, column := range []string{"require_code_owner_approval", "retain_merge_source_branch"} {
+		if _, err := db.Exec("ALTER TABLE teams DROP COLUMN " + column); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if err := store.Migrate(t.Context(), db); err != nil {
 		t.Fatalf("upgrade legacy repository schema: %v", err)
@@ -90,7 +96,7 @@ func TestPullSettingsPersistenceAndPermissions(t *testing.T) {
 	if got := get(repoID); !samePullSettings(got, pullSettings{PullsEnabled: true, InvalidateApprovalsOnSourceRefresh: true}) {
 		t.Fatalf("wrong defaults: %+v", got)
 	}
-	valid := pullSettings{PullsEnabled: true, RequireMergeHeadRevision: true, RequireCodeOwnerApproval: true, MinimumApprovals: 2, MergeMessageTemplate: "%{title}\nMerge %{source_branch} into %{target_branch}"}
+	valid := pullSettings{PullsEnabled: true, RetainMergeSourceBranch: true, RequireMergeHeadRevision: true, RequireCodeOwnerApproval: true, MinimumApprovals: 2, MergeMessageTemplate: "%{title}\nMerge %{source_branch} into %{target_branch}"}
 	for _, method := range []string{http.MethodGet, http.MethodPatch} {
 		for _, visitor := range []struct {
 			user string

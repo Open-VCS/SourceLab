@@ -143,6 +143,7 @@ const pullMergeStatus = z.object({
   can_refresh_mirror: z.boolean().optional(),
   can_refresh_source: z.boolean().optional(),
   can_wait_for_required_checks: z.boolean().optional(),
+  retain_source_branch: z.boolean().optional(),
   head_revision: z.string().min(1).optional(),
   source_branch_deleted: z.boolean().optional(),
   source_branch_delete_error: z.string().optional(),

@@ -31,6 +31,8 @@ type pullSettings struct {
 	ApprovalPolicy                     *approvalPolicy         `json:"approval_policy,omitempty" gorm:"-"`
 	RequireMergeHeadRevision           bool                    `json:"require_merge_head_revision"`
 	MergeHeadRevisionPolicy            *mergeRequirementPolicy `json:"merge_head_revision_policy,omitempty" gorm:"-"`
+	RetainMergeSourceBranch            bool                    `json:"retain_merge_source_branch"`
+	MergeSourceBranchPolicy            *mergeRequirementPolicy `json:"merge_source_branch_policy,omitempty" gorm:"-"`
 	RequireResolvedMergeThreads        bool                    `json:"require_resolved_merge_threads"`
 	MergeDiscussionPolicy              *mergeRequirementPolicy `json:"merge_discussion_policy,omitempty" gorm:"-"`
 	MinimumApprovals                   int                     `json:"minimum_approvals" gorm:"column:minimum_pull_approvals"`
@@ -56,15 +58,16 @@ const mergeHeadRevisionColumns = `r.require_merge_head_revision, COALESCE(o.requ
 
 func (s *Server) readPullSettings(ctx context.Context, repoID string) (pullSettings, error) {
 	var row struct {
-		Settings                    pullSettings `gorm:"embedded"`
-		TeamNamespace               int
-		TeamHeadRevision            bool
-		TeamCodeOwnerApproval       bool
-		TeamResolvedMergeThreads    bool
-		TeamRefreshedSourceApproval bool
+		Settings                     pullSettings `gorm:"embedded"`
+		TeamNamespace                int
+		TeamHeadRevision             bool
+		TeamCodeOwnerApproval        bool
+		TeamRetainsMergeSourceBranch bool
+		TeamResolvedMergeThreads     bool
+		TeamRefreshedSourceApproval  bool
 	}
 	res := s.orm.WithContext(ctx).Raw(`SELECT r.pulls_enabled, r.invalidate_approvals_on_source_refresh, COALESCE(o.require_refreshed_source_approval,FALSE) AS team_refreshed_source_approval, r.minimum_pull_approvals, r.require_code_owner_approval, COALESCE(o.require_code_owner_approval,FALSE) AS team_code_owner_approval,
-		COALESCE(r.merge_message_template, '') AS merge_message_template, COALESCE(o.minimum_web_merge_approvals, 0) AS team_namespace, `+mergeHeadRevisionColumns+` `+mergeHeadRevisionScopes, repoID).Scan(&row)
+		COALESCE(r.merge_message_template, '') AS merge_message_template, COALESCE(o.minimum_web_merge_approvals, 0) AS team_namespace, r.retain_merge_source_branch, COALESCE(o.retain_merge_source_branch,FALSE) AS team_retains_merge_source_branch, `+mergeHeadRevisionColumns+` `+mergeHeadRevisionScopes, repoID).Scan(&row)
 	settings := row.Settings
 	instance := s.instanceApprovalFloor()
 	settings.ApprovalPolicy = &approvalPolicy{Instance: instance, TeamNamespace: row.TeamNamespace,
@@ -80,6 +83,9 @@ func (s *Server) readPullSettings(ctx context.Context, repoID string) (pullSetti
 		Effective: instanceCodeOwners || row.TeamCodeOwnerApproval || settings.RequireCodeOwnerApproval}
 	instancePin := instanceconfig.RequireMergeHeadRevision(s.configuration)
 	settings.MergeHeadRevisionPolicy = &mergeRequirementPolicy{Instance: instancePin, TeamNamespace: row.TeamHeadRevision, Effective: instancePin || row.TeamHeadRevision || settings.RequireMergeHeadRevision}
+	instanceRetention := instanceconfig.RetainMergeSourceBranch(s.configuration)
+	settings.MergeSourceBranchPolicy = &mergeRequirementPolicy{Instance: instanceRetention, TeamNamespace: row.TeamRetainsMergeSourceBranch,
+		Effective: instanceRetention || row.TeamRetainsMergeSourceBranch || settings.RetainMergeSourceBranch}
 	instanceThreads := instanceconfig.RequireResolvedMergeThreads(s.configuration)
 	settings.MergeDiscussionPolicy = &mergeRequirementPolicy{Instance: instanceThreads, TeamNamespace: row.TeamResolvedMergeThreads, Effective: instanceThreads || row.TeamResolvedMergeThreads || settings.RequireResolvedMergeThreads}
 	limits, err := s.readPullCommitLimits(s.orm.WithContext(ctx), repoID)
@@ -115,6 +121,7 @@ func (s *Server) patchPullSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	var body struct {
 		PullMaxCommits                     *int64    `json:"pull_max_commits"`
+		RetainMergeSourceBranch            *bool     `json:"retain_merge_source_branch"`
 		RequireResolvedMergeThreads        *bool     `json:"require_resolved_merge_threads"`
 		RequireCodeOwnerApproval           *bool     `json:"require_code_owner_approval"`
 		RequiredCheckContexts              *[]string `json:"required_check_contexts"`
@@ -149,6 +156,9 @@ func (s *Server) patchPullSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	if body.RequireMergeHeadRevision != nil {
 		updates["require_merge_head_revision"] = *body.RequireMergeHeadRevision
+	}
+	if body.RetainMergeSourceBranch != nil {
+		updates["retain_merge_source_branch"] = *body.RetainMergeSourceBranch
 	}
 	if body.RequireResolvedMergeThreads != nil {
 		updates["require_resolved_merge_threads"] = *body.RequireResolvedMergeThreads

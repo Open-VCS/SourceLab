@@ -71,6 +71,10 @@ func TestQueuedMergeFencesCancellationAndLatePolicyChanges(t *testing.T) {
 		allowed bool
 	}{
 		{"unchanged", "", true},
+		{"late Team source branch retention", "UPDATE teams SET retain_merge_source_branch=TRUE WHERE id=?", false},
+		{"late repository source branch retention", "UPDATE repositories SET retain_merge_source_branch=TRUE WHERE id=?", false},
+		{"late instance source branch retention", "", false},
+		{"ordinary merge with late source branch retention", "UPDATE repositories SET retain_merge_source_branch=TRUE WHERE id=?", true},
 		{"late teamNamespace approval floor", "UPDATE teams SET minimum_web_merge_approvals=1 WHERE id=?", false},
 		{"late Team required CI", "INSERT INTO team_required_revision_checks (team_id,status_context) VALUES (?,'ci/exact')", false},
 		{"late instance required CI", "", false},
@@ -115,7 +119,8 @@ func TestQueuedMergeFencesCancellationAndLatePolicyChanges(t *testing.T) {
 			}
 			s := &Server{orm: orm, configuration: config}
 			job := mergejob.Job{PullID: id, ID: uuid.NewString(), RepositoryID: repo, NativeID: resolved, ActorID: seed.OwnerID, Head: head, Base: base, SourceID: source, TargetID: target,
-				State: "preparing", Lease: uuid.NewString(), NextAt: time.Now().Add(time.Minute).Unix()}
+				DeleteSourceBranch: strings.HasPrefix(tc.name, "late ") && strings.HasSuffix(tc.name, "source branch retention"),
+				State:              "preparing", Lease: uuid.NewString(), NextAt: time.Now().Add(time.Minute).Unix()}
 			if err = orm.Create(&job).Error; err != nil {
 				t.Fatal(err)
 			}
@@ -137,6 +142,11 @@ func TestQueuedMergeFencesCancellationAndLatePolicyChanges(t *testing.T) {
 			}
 			if !s.checkQueuedPolicies(t.Context(), job) {
 				t.Fatal("positive initial policy failed")
+			}
+			if tc.name == "late instance source branch retention" {
+				if _, err := config.Update(config.Snapshot().Revision, map[string]json.RawMessage{instanceconfig.RetainMergeSourceBranchKey: json.RawMessage("true")}); err != nil {
+					t.Fatal(err)
+				}
 			}
 			if tc.name == "late instance fresh approval rule" {
 				if _, err := config.Update(config.Snapshot().Revision, map[string]json.RawMessage{instanceconfig.RequireRefreshedSourceApprovalKey: json.RawMessage("true")}); err != nil {
@@ -164,7 +174,7 @@ VALUES (?,?,?,'Unresolved discussion',?,?,'README.md','head',1,1,?)`, uuid.NewSt
 			}
 			if tc.change != "" {
 				key := repo
-				if tc.name == "late teamNamespace approval floor" || tc.name == "late Team required CI" || tc.name == "late Team Code Owner policy without evidence" || tc.name == "late Team fresh approval rule" {
+				if tc.name == "late teamNamespace approval floor" || tc.name == "late Team required CI" || tc.name == "late Team Code Owner policy without evidence" || tc.name == "late Team fresh approval rule" || tc.name == "late Team source branch retention" {
 					key = seed.TeamNamespaceID
 				}
 				if tc.name == "actor suspended" {

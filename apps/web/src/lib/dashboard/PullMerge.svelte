@@ -336,7 +336,7 @@
 
   async function confirm(): Promise<void> {
     const head = pull.head_revision;
-    const removeBranch = deleteSourceBranch;
+    const removeBranch = deleteSourceBranch && canDeleteSourceBranch && result?.retain_source_branch !== true;
     if (!canProceed || !head || confirmationFacts !== facts) return;
     if (queueReady || queueWaiting) {
       await changeJob('POST', queueWaiting, removeBranch);
@@ -496,7 +496,9 @@
       <dt>Source</dt><dd><strong>{pull.source_branch}</strong><code>{pull.head_revision || 'Not available'}</code></dd>
       <dt>Target</dt><dd><strong>{pull.target_branch}</strong><code>{pull.base_revision || 'Not available'}</code></dd>
     </dl>
-    {#if canDeleteSourceBranch && !recording}
+    {#if !recording && canDeleteSourceBranch && result?.retain_source_branch}
+      <p class="hint">This repository’s merge policy keeps the source branch.</p>
+    {:else if canDeleteSourceBranch && !recording}
       <label class="confirm-option">
         <input type="checkbox" bind:checked={deleteSourceBranch} />
         Delete the source branch after merging

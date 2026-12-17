@@ -80,6 +80,7 @@ type teamNamespaceModel struct {
 	PauseManagedMirrors            bool   `gorm:"not null;default:false"`
 	PauseNewIssues                 bool   `gorm:"not null;default:false"`
 	RequireMergeHeadRevision       bool   `gorm:"not null;default:false"`
+	RetainMergeSourceBranch        bool   `gorm:"not null;default:false"`
 	RequireResolvedMergeThreads    bool   `gorm:"not null;default:false"`
 	RequireCodeOwnerApproval       bool   `gorm:"not null;default:false"`
 	MinimumWebMergeApprovals       int    `gorm:"not null;default:0"`
@@ -157,6 +158,7 @@ type repositoryModel struct {
 	PullMaxCommits int64 `gorm:"not null;default:0"`
 	// Web merge policy is optional and applies to this repository only.
 	RequireMergeHeadRevision    bool    `gorm:"not null;default:false"`
+	RetainMergeSourceBranch     bool    `gorm:"not null;default:false"`
 	RequireResolvedMergeThreads bool    `gorm:"not null;default:false"`
 	MinimumPullApprovals        int     `gorm:"column:minimum_pull_approvals;not null;default:0"`
 	MergeMessageTemplate        *string `gorm:"column:merge_message_template;type:text"`

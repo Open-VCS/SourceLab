@@ -128,7 +128,7 @@ func (s *Server) queuedPolicyIdentityArgs(j mergejob.Job) []any {
 }
 
 func (s *Server) queuedReviewArgs(j mergejob.Job) []any {
-	return append(s.queuedPolicyIdentityArgs(j), j.DeleteSourceBranch, j.ActorID)
+	return append(s.queuedPolicyIdentityArgs(j), s.mergeDeleteBranchArgs(j.DeleteSourceBranch, j.ActorID)...)
 }
 
 func (s *Server) queuedPolicyArgs(j mergejob.Job) []any {
@@ -169,13 +169,8 @@ func (s *Server) enqueueMergeJob(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if body.DeleteSourceBranch {
-		allowed, err := s.canArchiveBranch(r.Context(), actor, repo)
-		if err != nil {
-			fail(w, r, 500, "unable to check repository permissions")
-			return
-		}
-		if !allowed {
-			fail(w, r, http.StatusForbidden, "deleting the source branch requires an active native repository and repository administration permission")
+		if failure := s.checkMergeSourceDeletion(r.Context(), actor, repo); failure != nil {
+			fail(w, r, failure.status, failure.message)
 			return
 		}
 	}
