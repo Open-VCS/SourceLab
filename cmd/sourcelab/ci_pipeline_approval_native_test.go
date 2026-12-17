@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Open-VCS/SourceLab/internal/cijob"
 	"github.com/Open-VCS/SourceLab/internal/repoapi"
 	"github.com/Open-VCS/SourceLab/internal/store"
 	"github.com/Open-VCS/sourcelab-runner/pipeline"
@@ -200,6 +201,114 @@ jobs:
 	// The same endpoint remains healthy and the same revision is still
 	// visible to an independently entitled native user.
 	mirrorCLI(t, cli, paths, ownerHome, trust, "clone", "--revision", branch+"@"+revision, remote, filepath.Join(paths, "owner-control"))
+	t.Run("deployment_target_freeze", func(t *testing.T) {
+		targets := base + "/ci-deployment-targets"
+		var target cijob.DeploymentTarget
+		drillJSON(t, d.owner, http.MethodPost, targets, map[string]string{
+			"name": "Staging", "branch_id": branch, "revision": revision, "job_name": "Unknown",
+		}, nil, 422)
+		createTarget := map[string]string{"name": "Staging", "branch_id": branch, "revision": revision, "job_name": "Deploy"}
+		proof := d.owner.csrf
+		d.owner.csrf = ""
+		status, _ := d.owner.request(t, http.MethodPost, targets, createTarget)
+		d.owner.csrf = proof
+		if status != 401 && status != 403 {
+			t.Fatalf("target creation without browser mutation proof: %d", status)
+		}
+		drillJSON(t, d.owner, http.MethodPost, targets, createTarget, &target, 201)
+		if target.ID == "" || target.Generation != 1 || target.Frozen || target.Job != "Deploy" {
+			t.Fatal("did not create the exact approval target")
+		}
+		drillJSON(t, d.owner, http.MethodPost, targets, createTarget, nil, 409)
+		targetURL := targets + "/" + target.ID
+		toggle := func(frozen bool) {
+			t.Helper()
+			before := target.Generation
+			drillJSON(t, d.owner, http.MethodPatch, targetURL, map[string]any{
+				"frozen": frozen, "generation": before,
+			}, &target, 200)
+			if target.Frozen != frozen || target.Generation != before+1 {
+				t.Fatal("freeze change did not commit the new policy generation")
+			}
+		}
+		jobStatus := func(frozen bool, expected, decisionID string) {
+			t.Helper()
+			var observed struct {
+				Jobs []struct {
+					State  string
+					Target *struct {
+						Name   string
+						Frozen bool
+					} `json:"deployment_target"`
+					Approval *struct{ ID string }
+				}
+			}
+			drillJSON(t, other, http.MethodGet, jobsURL, nil, &observed, 200)
+			if len(observed.Jobs) != 1 || observed.Jobs[0].State != expected ||
+				observed.Jobs[0].Target == nil || observed.Jobs[0].Target.Frozen != frozen || observed.Jobs[0].Target.Name != "Staging" {
+				t.Fatalf("unexpected deployment target view: %+v", observed)
+			}
+			approval := observed.Jobs[0].Approval
+			if decisionID == "" && approval != nil || decisionID != "" && (approval == nil || approval.ID != decisionID) {
+				t.Fatal("job view showed an incorrect approval decision")
+			}
+		}
+		var stale struct {
+			ID string `json:"approval_id"`
+		}
+		drillJSON(t, other, http.MethodPut, decisionURL, approve, &stale, 201)
+		toggle(true)
+		jobStatus(true, "awaiting_approval", "")
+		drillJSON(t, other, http.MethodPut, decisionURL, approve, nil, 409)
+		call(claim, http.StatusNoContent)
+		drillJSON(t, d.owner, http.MethodPatch, targetURL, map[string]any{"frozen": false, "generation": 1}, nil, 409)
+		toggle(false)
+		jobStatus(false, "awaiting_approval", "")
+		call(claim, http.StatusNoContent)
+		var fresh struct {
+			ID string `json:"approval_id"`
+		}
+		drillJSON(t, other, http.MethodPut, decisionURL, approve, &fresh, 201)
+		if fresh.ID == "" || fresh.ID == stale.ID {
+			t.Fatal("unfreeze reused an earlier approval")
+		}
+		jobStatus(false, "queued", fresh.ID)
+		attempt := call(claim, http.StatusOK)
+		workerRequest := func(action string) map[string]string {
+			return map[string]string{"action": action, "id": attempt["id"], "lease": attempt["lease"]}
+		}
+		approved := call(workerRequest("checkout"), http.StatusOK)
+		checkedToken := approved["lore_token"]
+		if checkedToken == "" {
+			t.Fatal("fresh independently approved lease has no checkout authority")
+		}
+		freezeUser := filepath.Join(paths, "freeze-controls")
+		mirrorLogin(t, cli, paths, freezeUser, trust, d.authURL, remote, checkedToken)
+		mirrorCLI(t, cli, paths, freezeUser, trust, "clone", "--revision", branch+"@"+revision, remote, filepath.Join(paths, "freeze-native-positive"))
+		toggle(true)
+		jobStatus(true, "running", "")
+		call(workerRequest("checkout"), http.StatusConflict)
+		call(workerRequest("heartbeat"), http.StatusConflict)
+		finish := workerRequest("finish")
+		finish["result"] = "success"
+		call(finish, http.StatusConflict)
+		native := e2eLoreCommand(cli, paths, freezeUser, trust, "clone", "--revision", branch+"@"+revision, remote, filepath.Join(paths, "freeze-native-denied"))
+		if out, err := native.CombinedOutput(); err == nil || !strings.Contains(string(out), "Failed to resolve repository") {
+			t.Fatalf("the frozen target issued fresh native checkout authority: %v", err)
+		}
+		toggle(false)
+		call(workerRequest("heartbeat"), http.StatusConflict)
+		call(workerRequest("checkout"), http.StatusConflict)
+		var audit struct{ Items []struct{ Action string } }
+		drillJSON(t, d.owner, http.MethodGet, base+"/audit-log", nil, &audit, 200)
+		counts := map[string]int{}
+		for _, item := range audit.Items {
+			counts[item.Action]++
+		}
+		if counts["create_ci_deployment_target"] != 1 || counts["freeze_ci_deployment_target"] != 2 || counts["unfreeze_ci_deployment_target"] != 2 {
+			t.Fatalf("deployment target audit does not match committed transitions: %+v", counts)
+		}
+	})
 	if runner := os.Getenv("SOURCELAB_TEST_APPROVAL_DOCKER_RUNNER"); runner != "" {
 		drillJSON(t, d.owner, http.MethodPost, endpoint+"/"+queued.ID+"/cancel", nil, nil, 200)
 		runApprovedDockerWorkload(t, d, other, repo, worker.Token, runner, cli, trust, queue, approve)
