@@ -59,6 +59,14 @@ func TestAdminSecurityActionsRequireFreshFactorAndRevokeTargetSessions(t *testin
 	adminID, admin := signup("fixtureadmin", adminEmail, adminPass)
 	targetID, member := signup("fixturemember", memberEmail, memberPass)
 	_, _ = signup("conflicting@example.test", "other@fixture.example", "private-other-passphrase")
+	verified := store.AccountEmailVerification{
+		UserID: targetID, Generation: 3, AddressDigest: verificationAddressDigest(memberEmail),
+		VerifiedUnix: time.Now().Unix(), RequestedUnix: time.Now().Unix() - 25,
+	}
+	if err := s.orm.Create(&verified).Error; err != nil {
+		t.Fatal(err)
+	}
+
 	actorFactor := func(id string) []string {
 		t.Helper()
 		codes, hashes := mfa.RecoveryCodes()
@@ -112,12 +120,21 @@ func TestAdminSecurityActionsRequireFreshFactorAndRevokeTargetSessions(t *testin
 	require(login(memberEmail, memberPass, targetCodes[0]), 401, "invalid credentials")
 	afterReset := login(memberEmail, memberNewPass, targetCodes[0])
 	require(afterReset, 200, memberEmail)
+	if row, err := readVerificationState(s.orm, targetID); err != nil || row != verified {
+		t.Fatal("a password reset changed mailbox verification")
+	}
+
 	in = adminCredentialChange{CurrentPassword: adminPass, Code: adminCodes[0], Email: ptrTestValue("new@fixture.example")}
 	change(401, "mfa_invalid") // a consumed one-shot recovery code cannot authorize another action
 	in.Code, in.Email = adminCodes[1], ptrTestValue("CONFLICTING@example.test")
 	change(409, "unavailable") // conflicts against other usernames as well as email addresses
 	in.Email = ptrTestValue("  NEW@fixture.EXAMPLE  ")
 	change(204, "")
+	if row, err := readVerificationState(s.orm, targetID); err != nil || row.Generation != verified.Generation+1 ||
+		row.AddressDigest != "" || row.CodeDigest != "" || row.VerifiedUnix != 0 || row.RequestedUnix != verified.RequestedUnix {
+		t.Fatal("an administrator email change did not revoke mailbox verification")
+	}
+
 	require(call("GET", "/api/v1/auth/me", nil, afterReset.Result().Cookies(), false), 401, "")
 	require(login(memberEmail, memberNewPass, targetCodes[1]), 401, "invalid credentials")
 	afterEmail := login("new@fixture.example", memberNewPass, targetCodes[1])

@@ -446,6 +446,7 @@ func schemaModels() []any {
 		&InstanceAnnouncement{},
 		&appSchemaVersionModel{},
 		&userModel{},
+		&AccountEmailVerification{},
 		&UsernameAlias{},
 		&PersonalProfile{},
 		&sessionModel{},

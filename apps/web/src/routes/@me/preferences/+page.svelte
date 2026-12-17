@@ -5,6 +5,7 @@
   import AuthenticatorSettings from './AuthenticatorSettings.svelte';
   import PasskeySettings from './PasskeySettings.svelte';
   import AccountCredentialsSettings from './AccountCredentialsSettings.svelte';
+  import EmailVerificationSettings from './EmailVerificationSettings.svelte';
   import ExternalIdentitySettings from './ExternalIdentitySettings.svelte';
   import { goto } from '$app/navigation';
   import {
@@ -156,6 +157,7 @@ let loaded = $state(false);
 
     <Appearance />
     <AccountCredentialsSettings />
+    <EmailVerificationSettings />
     <AuthenticatorSettings />
     <PasskeySettings />
     <ExternalIdentitySettings />
