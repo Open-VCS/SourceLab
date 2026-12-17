@@ -275,6 +275,9 @@ func TestDatabaseMatrix(t *testing.T) {
 	t.Run("typed repository issue fields", func(t *testing.T) {
 		databaseMatrixIssueFields(t, handler, admin, member, repositoryID, boardIssueID)
 	})
+	t.Run("managed native deletion acknowledgement across restart", func(t *testing.T) {
+		databaseMatrixNativeDeletionReceipt(t, db, dbURL, admin, repositoryID, ownerID)
+	})
 
 	t.Run("same repository blocking dependencies", func(t *testing.T) {
 		issues := "/api/v1/repos/" + repositoryID + "/issues"
