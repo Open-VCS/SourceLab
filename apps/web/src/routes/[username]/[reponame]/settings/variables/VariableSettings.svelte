@@ -112,7 +112,7 @@
 </script>
 
 <div class="pool-content variable-settings">
-  <p>Variables apply to manual Lore pipelines on compatible shared Linux Docker runners. Existing runner permissions and access grants still apply.</p>
+  <p>Variables require a compatible shared Linux Docker runner. Kubernetes, Windows and legacy project runners do not receive these values. Existing runner permissions and access grants still apply.</p>
   <p>Masked values are redacted from ordinary runner logs, not protected from the job itself. Only run trusted pipeline code with secrets.</p>
   {#if error}<p role="alert">{error}</p>{/if}
   {#if notice}<p role="status">{notice}</p>{/if}
