@@ -250,6 +250,22 @@
     void tick().then(() => composer?.focus());
   }
 
+  async function cancelComment() {
+    const origin = anchor;
+    const { base, head } = comparison;
+    anchor = undefined;
+    body = '';
+    await tick();
+    if (!origin || anchor || base !== comparison.base || head !== comparison.head) return;
+    const file = document.getElementById(reviewFileId(origin.path));
+    if (!file || !diff?.contains(file)) return;
+    // Split and unified layouts can replace the original button while editing.
+    const line = file.querySelector<HTMLButtonElement>(
+      `button[data-review-side="${origin.side}"][data-review-line="${origin.start_line}"]`,
+    );
+    (line ?? file).focus();
+  }
+
   async function submit(event: SubmitEvent) {
     event.preventDefault();
     const asDraft = event.submitter?.getAttribute('value') === 'pending';
@@ -328,7 +344,7 @@
           <MarkdownComposer bind:this={composer} bind:value={body} label="Inline comment" required maxlength={16384} rows={3} disabled={saving} />
           {#if composerError}<p role="alert">{composerError}</p>{/if}
           <div class="actions">
-            <button type="button" disabled={saving} onclick={() => { anchor = undefined; body = ''; }}>Cancel comment</button>
+            <button type="button" disabled={saving} onclick={cancelComment}>Cancel comment</button>
             {#if canSavePending}
               <button type="submit" value="pending" disabled={saving || pendingBusy || !body.trim()}>Save pending comment</button>
             {/if}

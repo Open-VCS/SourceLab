@@ -129,7 +129,7 @@
     {#each sides as side (side)}
       {@const number = line[side]}
       {#if number && chooseLine}
-        <button class="diff-number" type="button"
+        <button class="diff-number" type="button" data-review-side={side} data-review-line={number}
           aria-label={`Comment on ${path}, ${side === 'base' ? 'old' : 'new'} line ${number}`}
           onclick={() => chooseLine?.(path, side, number, rangeEnd(lines, line, side))}>{number}</button>
       {:else}<span aria-hidden="true" class="diff-number">{number ?? ''}</span>{/if}
