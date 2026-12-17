@@ -561,6 +561,10 @@ func TestRemoteDeletionFailureKeepsRowForRetry(t *testing.T) {
 	db := newTestDB(t)
 	seed := seedBase(t, db)
 	repoID, _ := insertRepositoryWithSlug(t, db, seed, "remote-delete", "public")
+	const nativeID = "1234567890abcdef1234567890abcdef"
+	if _, err := db.Exec("UPDATE repositories SET lore_repository_id=? WHERE id=?", nativeID, repoID); err != nil {
+		t.Fatal(err)
+	}
 	cli := &fakeCLI{}
 	var failDelete = true
 	var deleteArgs []string
@@ -591,8 +595,8 @@ func TestRemoteDeletionFailureKeepsRowForRetry(t *testing.T) {
 	if err := db.QueryRow(`SELECT provisioning_state FROM repositories WHERE id = ?`, repoID).Scan(&state); err != nil {
 		t.Fatal(err)
 	}
-	if state != "active" {
-		t.Fatalf("state after failed delete = %q, want active", state)
+	if state != managedDeletePending {
+		t.Fatalf("state after uncertain delete = %q, want managed pending", state)
 	}
 
 	failDelete = false
@@ -608,7 +612,7 @@ func TestRemoteDeletionFailureKeepsRowForRetry(t *testing.T) {
 		t.Fatal("repository row survived a successful delete")
 	}
 	joined := strings.Join(deleteArgs, " ")
-	if !strings.Contains(joined, "repository delete lore://127.0.0.1:41337/owner/remote-delete") {
+	if !strings.Contains(joined, "repository delete lore://127.0.0.1:41337/"+nativeID) {
 		t.Fatalf("native delete args = %v", deleteArgs)
 	}
 	if !containsArg(deleteArgs, "--access-token", "native-token") {

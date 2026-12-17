@@ -483,6 +483,10 @@ func (s *Server) setProvisioningState(ctx context.Context, id, state string) err
 // scoped to it. It runs in one transaction so a failure leaves the row intact
 // for a retry.
 func (s *Server) deleteRepositoryMetadata(ctx context.Context, id string) error {
+	return s.deleteRepositoryMetadataAfter(ctx, id, nil)
+}
+
+func (s *Server) deleteRepositoryMetadataAfter(ctx context.Context, id string, authorize func(*gorm.DB) (bool, error), options ...*sql.TxOptions) error {
 	unlock, err := s.acquirePackagePublication(ctx)
 	if err != nil {
 		return err
@@ -493,6 +497,12 @@ func (s *Server) deleteRepositoryMetadata(ctx context.Context, id string) error 
 		// fence before checking current state and writing their scoped records.
 		if err := tx.Exec("UPDATE repositories SET id=id WHERE id=?", id).Error; err != nil {
 			return err
+		}
+		if authorize != nil {
+			proceed, err := authorize(tx)
+			if err != nil || !proceed {
+				return err
+			}
 		}
 		if err := s.queueDeletedRepositoryPackageRemovals(tx, id); err != nil {
 			return err
@@ -565,7 +575,7 @@ func (s *Server) deleteRepositoryMetadata(ctx context.Context, id string) error 
 			}
 		}
 		return nil
-	})
+	}, options...)
 }
 
 func (s *Server) insertCollaborator(ctx context.Context, c collaborator) error {

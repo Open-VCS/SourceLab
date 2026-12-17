@@ -289,12 +289,12 @@ Repository settings are owned by SourceLab and never write Lore internals.
 - **Archive** keeps read access but caps every native permission set at read;
   SourceLab's web commit endpoint also rejects writes. Unarchiving restores the
   normal permission mapping.
-- **Delete** is confirmed with the full repository name. SourceLab marks the
-  row `deleting`, calls the official `lore repository delete <url>` with the
-  repository owner's credential, then removes the repository row together with
-  its collaborators, issues, comments, and pull requests. If the native call
-  fails the row is restored for retry; an interrupted operation can be retried
-  by immutable identity.
+- **Delete** is confirmed with the full repository name. For an ordinary managed
+  repository, SourceLab calls Lore with the saved native ID and the repository
+  owner's credential. It records a successful acknowledgement before removing
+  the repository row and dependent data. Unconfirmed results retain the row
+  and workspace. See [repository deletion policy](MANAGED_REPOSITORY_DELETION.md)
+  for retries and operator reconciliation.
 - **Ownership transfer** changes SourceLab's repository owner and immediate
   permission precedence. It does not rename the native remote, so clone URLs
   remain unchanged.

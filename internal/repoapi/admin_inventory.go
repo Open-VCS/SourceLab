@@ -136,6 +136,9 @@ func (s *Server) listRepositoryInventory(w http.ResponseWriter, r *http.Request)
 		next := base64.RawURLEncoding.EncodeToString(payload)
 		reply.Next = &next
 	}
+	for i := range reply.Items {
+		reply.Items[i].State = publicRepositoryProvisioningState(reply.Items[i].State)
+	}
 	writeJSON(w, http.StatusOK, reply)
 }
 

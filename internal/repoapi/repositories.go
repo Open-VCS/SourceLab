@@ -103,7 +103,7 @@ func (s *Server) repositoryResponseFor(repo *repository, owner string) repositor
 		Archived:          repo.Archived,
 		IssuesEnabled:     repo.IssuesEnabled,
 		PullsEnabled:      repo.PullsEnabled,
-		ProvisioningState: repo.ProvisioningState,
+		ProvisioningState: publicRepositoryProvisioningState(repo.ProvisioningState),
 		LoreRemoteName:    repo.LoreRemoteName,
 		LoreRemoteURL:     nil,
 		IconVersion:       repo.IconVersion,
@@ -672,7 +672,7 @@ func (s *Server) deleteRepository(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, api.status, api.message)
 		return
 	}
-	if repo == nil || (!repo.isUserVisible() && repo.ProvisioningState != "deleting") {
+	if repo == nil || (!repo.isUserVisible() && !pendingRepositoryDeletion(repo.ProvisioningState)) {
 		fail(w, r, http.StatusNotFound, "repository not found")
 		return
 	}
@@ -706,7 +706,7 @@ func (s *Server) deleteRepository(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, http.StatusUnprocessableEntity, "enter the full repository name to confirm deletion")
 		return
 	}
-	if err := s.deleteRepositoryEverywhere(r.Context(), repo); err != nil {
+	if err := s.deleteRepositoryEverywhere(r.Context(), repo, managedDeleteConfirmation{actor: callerID, slug: confirm}); err != nil {
 		api := normalizeError(err)
 		fail(w, r, api.status, api.message)
 		return
@@ -720,9 +720,9 @@ type deleteRepositoryRequest struct {
 }
 
 // deleteRepositoryEverywhere removes native storage first, then the SourceLab
-// row and its dependent metadata. The row is marked deleting first so a crash
-// after the remote call can be retried without losing the operation.
-func (s *Server) deleteRepositoryEverywhere(ctx context.Context, repo *repository) error {
+// row and its dependent metadata. Ordinary managed repositories record an
+// exact native acknowledgement before beginning local cleanup.
+func (s *Server) deleteRepositoryEverywhere(ctx context.Context, repo *repository, confirmation managedDeleteConfirmation) error {
 	var hasWiki bool
 	if err := s.orm.WithContext(ctx).Raw("SELECT EXISTS(SELECT 1 FROM repository_wikis WHERE repository_id=?)", repo.ID).Row().Scan(&hasWiki); err != nil {
 		return err
@@ -736,6 +736,16 @@ func (s *Server) deleteRepositoryEverywhere(ctx context.Context, repo *repositor
 	}
 	if governed && s.remote != "" && repo.Archived {
 		return &apiError{status: http.StatusConflict, message: "unarchive this governed repository before deleting it in Lore"}
+	}
+	if managedRepositoryDeletionState(repo.ProvisioningState) || !governed && s.remote != "" {
+		if governed {
+			return &apiError{status: http.StatusConflict, message: "repository governance changed; deletion was not completed"}
+		}
+		if err := s.deleteOrdinaryManagedRepository(ctx, repo, confirmation); err != nil {
+			return err
+		}
+		s.removeDeletedRepositoryWorkspace(repo)
+		return nil
 	}
 	wasDeleting := repo.ProvisioningState == "deleting"
 	if !wasDeleting {
@@ -754,14 +764,7 @@ func (s *Server) deleteRepositoryEverywhere(ctx context.Context, repo *repositor
 			s.restoreProvisioningState(ctx, repo, wasDeleting)
 			return &apiError{status: http.StatusServiceUnavailable, message: "lore integration is not available"}
 		}
-		tolerateMissing := wasDeleting || repo.ProvisioningState != "active"
-		var err error
-		if governed {
-			err = s.deleteGovernedNativeRepository(ctx, repo)
-		} else {
-			err = s.deleteRemoteRepository(ctx, repo, tolerateMissing)
-		}
-		if err != nil {
+		if err := s.deleteGovernedNativeRepository(ctx, repo); err != nil {
 			s.restoreProvisioningState(ctx, repo, wasDeleting)
 			return err
 		}
@@ -769,12 +772,16 @@ func (s *Server) deleteRepositoryEverywhere(ctx context.Context, repo *repositor
 	if err := s.deleteRepositoryMetadata(ctx, repo.ID); err != nil {
 		return err
 	}
+	s.removeDeletedRepositoryWorkspace(repo)
+	return nil
+}
+
+func (s *Server) removeDeletedRepositoryWorkspace(repo *repository) {
 	if workspace, err := s.workspacePath(repo.StorageID); err == nil {
 		if removeErr := os.RemoveAll(workspace); removeErr != nil {
 			log.Printf("sourcelab: repository_cleanup repository=%s error=%v", repo.ID, removeErr)
 		}
 	}
-	return nil
 }
 
 func (s *Server) restoreProvisioningState(ctx context.Context, repo *repository, wasDeleting bool) {
@@ -782,38 +789,6 @@ func (s *Server) restoreProvisioningState(ctx context.Context, repo *repository,
 		return
 	}
 	_ = s.setProvisioningState(ctx, repo.ID, repo.ProvisioningState)
-}
-
-// deleteRemoteRepository deletes the repository from the native Lore server
-// using the repository owner's credential. Lore is the authority for its own
-// storage; SourceLab never removes native files directly.
-func (s *Server) deleteRemoteRepository(ctx context.Context, repo *repository, tolerateMissing bool) error {
-	token, err := s.accessToken(ctx, repo.OwnerID)
-	if err != nil {
-		return &apiError{status: http.StatusServiceUnavailable, message: "native Lore credential unavailable"}
-	}
-	args := []string{"--non-interactive", "--no-pager"}
-	if token != "" {
-		args = append(args, "--access-token", token)
-	}
-	args = append(args, "repository", "delete", s.remote+"/"+repo.LoreRemoteName)
-	if _, err := s.lore.Run(ctx, "", false, args...); err != nil {
-		if !tolerateMissing || s.remoteRepositoryExists(ctx, repo, token) {
-			return &apiError{status: http.StatusBadGateway, message: "native Lore repository deletion failed"}
-		}
-		return nil
-	}
-	return nil
-}
-
-func (s *Server) remoteRepositoryExists(ctx context.Context, repo *repository, token string) bool {
-	args := []string{"--non-interactive", "--no-pager"}
-	if token != "" {
-		args = append(args, "--access-token", token)
-	}
-	args = append(args, "repository", "info", s.remote+"/"+repo.LoreRemoteName)
-	_, err := s.lore.Run(ctx, "", false, args...)
-	return err == nil
 }
 
 func (s *Server) getRepositoryByPath(w http.ResponseWriter, r *http.Request) {
