@@ -1,14 +1,9 @@
 import { z } from 'zod';
 import { mutationHeaders } from './csrf';
 import { requestErrorWithStatus, requestJson } from './request';
-import { workNumberSchema } from './work-number';
+import { relatedIssueSchema } from './issue-relationship';
 
-const relatedIssueSchema = z.object({
-  id: z.uuid(),
-  number: workNumberSchema,
-  title: z.string().min(1),
-  state: z.enum(['open', 'closed']),
-});
+export type { RelatedIssue } from './issue-relationship';
 
 const hierarchySchema = z.object({
   parent: relatedIssueSchema.nullable(),
@@ -17,7 +12,6 @@ const hierarchySchema = z.object({
   limit: z.int().positive(),
 });
 
-export type RelatedIssue = z.infer<typeof relatedIssueSchema>;
 export type IssueHierarchy = z.infer<typeof hierarchySchema>;
 
 const path = (repository: string, issue: string) =>

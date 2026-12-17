@@ -692,7 +692,7 @@ func (s *sqlStore) deleteIssue(ctx context.Context, issueID, userID string) erro
 }
 
 func deleteIssueAndBoardCards(tx *gorm.DB, repo, issueID string) error {
-	if err := lockIssueHierarchy(tx, repo); err != nil {
+	if err := lockIssueRelationships(tx, repo); err != nil {
 		return err
 	}
 	// Serialize deletion with card placement. A changed board revision
@@ -719,6 +719,9 @@ func deleteIssueAndBoardCards(tx *gorm.DB, repo, issueID string) error {
 	}
 
 	if err := tx.Where("repository_id=? AND (child_id=? OR parent_id=?)", repo, issueID, issueID).Delete(&slstore.IssueParent{}).Error; err != nil {
+		return err
+	}
+	if err := tx.Where("repository_id=? AND (blocker_id=? OR blocked_id=?)", repo, issueID, issueID).Delete(&slstore.IssueDependency{}).Error; err != nil {
 		return err
 	}
 
