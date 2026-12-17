@@ -31,6 +31,7 @@ const openAPISpecJSON = `{
   ],
   "components": {
     "securitySchemes": {
+      "labelBotBearer": { "type": "http", "scheme": "bearer", "description": "One expiring key for adding one explicitly approved label to an exact issue in one repository." },
       "teamReportingBearer": { "type": "http", "scheme": "bearer", "description": "Read-only Team reporting token for an explicit set of existing repositories." },
       "personalAPIBearer": { "type": "http", "scheme": "bearer", "description": "A human-user token bound to one repository, with independently granted read scopes. Never creates a session or authenticates Lore." },
       "revisionStatusBearer": { "type": "http", "scheme": "bearer", "description": "One-time-issued SourceLab credential restricted to revision-status reporting for a repository and check context." },
@@ -3378,9 +3379,12 @@ const openAPISpecJSON = `{
         "responses": {
           "200": { "description": "Newest events first; requires current repository administration permission.", "content": { "application/json": { "schema": {
             "type": "object", "required": ["items", "next_offset"], "properties": {
-              "items": { "type": "array", "items": { "type": "object", "required": ["id", "action", "actor_id", "actor", "occurred_at"], "properties": {
+              "items": { "type": "array", "items": { "type": "object", "required": ["id", "action", "actor_id", "actor_kind", "actor", "occurred_at"], "properties": {
                 "id": { "type": "string", "format": "uuid" }, "action": { "type": "string" }, "actor_id": { "type": "string", "format": "uuid" },
-                "actor": { "type": "string", "description": "Current username, or empty for a deleted account." },
+                "actor_kind": { "type": "string", "enum": ["user", "bot"] },
+                "actor": { "type": "string", "description": "Current username, empty for a deleted account, or a label bot's name at the time of the event." },
+                "issue_id": { "type": "string", "format": "uuid", "description": "Exact issue acted on by a label bot, when recorded." },
+                "label_id": { "type": "string", "format": "uuid", "description": "Exact label added by a label bot, when recorded." },
                 "occurred_at": { "type": "string", "format": "date-time" }
               } } },
               "next_offset": { "type": "integer", "nullable": true }

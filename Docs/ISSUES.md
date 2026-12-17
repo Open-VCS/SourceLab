@@ -145,3 +145,8 @@ Each repository can have at most 24 definitions including archived ones, and
 each single-select field at most 30 choices including archived ones. The audit
 log records the type of change and actor, not the field value. This feature
 does not change issue creation, status, listing, search or board behavior.
+
+## Automation
+
+See [Repository label bots](ISSUE_LABEL_BOTS.md) for adding one pre-approved
+issue label with a repository-scoped machine identity.

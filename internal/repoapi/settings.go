@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io/fs"
 	"log"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/Open-VCS/SourceLab/internal/issueintake"
 	"github.com/Open-VCS/SourceLab/internal/repositoryacl"
+	"github.com/Open-VCS/SourceLab/internal/store"
 	"github.com/Open-VCS/SourceLab/internal/teamcreation"
 	"github.com/Open-VCS/SourceLab/internal/teamprofile"
 )
@@ -318,10 +320,6 @@ func (s *Server) setArchived(w http.ResponseWriter, r *http.Request, archived bo
 	if !ok {
 		return
 	}
-	if repo.Archived == archived {
-		s.respondRepository(r.Context(), w, http.StatusOK, repo, "")
-		return
-	}
 	if err := s.changeRepositoryArchive(r.Context(), callerID, repo.ID, archived, false); err != nil {
 		api := normalizeError(err)
 		fail(w, r, api.status, api.message)
@@ -342,17 +340,7 @@ func (s *Server) changeRepositoryArchive(ctx context.Context, actor, id string, 
 		action = "unarchive"
 	}
 	mutate := func(tx *Server) error {
-		current, err := tx.findRepository(ctx, id)
-		if err != nil {
-			return err
-		}
-		if current == nil {
-			return &apiError{http.StatusNotFound, "repository not found"}
-		}
-		if current.Archived == archived {
-			return errAuditNoChange
-		}
-		return tx.updateRepositorySettings(ctx, id, map[string]any{"archived": archived})
+		return tx.updateAuditedRepositorySettings(ctx, id, map[string]any{"archived": archived})
 	}
 	if instanceAdmin {
 		return s.auditRepositoryMutation(ctx, actor, id, action,
@@ -361,6 +349,40 @@ func (s *Server) changeRepositoryArchive(ctx context.Context, actor, id string, 
 			}, mutate)
 	}
 	return s.auditMutation(ctx, actor, id, action, mutate)
+}
+
+// updateAuditedRepositorySettings runs after the caller has locked and
+// authorized this repository in auditRepositoryMutation. Keep every archive
+// transition and its permanent capability revocation in the same transaction.
+func (s *Server) updateAuditedRepositorySettings(ctx context.Context, id string, updates map[string]any) error {
+	archived, includesArchive := updates["archived"].(bool)
+	if !includesArchive {
+		return s.updateRepositorySettings(ctx, id, updates)
+	}
+	current, err := s.findRepository(ctx, id)
+	if err != nil {
+		return err
+	}
+	if current == nil {
+		return &apiError{http.StatusNotFound, "repository not found"}
+	}
+	changed := current.Archived != archived
+	if !changed {
+		// A repeated archive-only request changes no state and adds no audit.
+		// Independent settings in the same PATCH must still be saved.
+		if len(updates) == 1 {
+			return errAuditNoChange
+		}
+		updates = maps.Clone(updates)
+		delete(updates, "archived")
+	}
+	if err := s.updateRepositorySettings(ctx, id, updates); err != nil {
+		return err
+	}
+	if changed && archived {
+		return store.RevokeRepositoryLabelBots(s.orm.WithContext(ctx), id, time.Now().Unix())
+	}
+	return nil
 }
 
 func (s *Server) transferRepository(w http.ResponseWriter, r *http.Request) {
@@ -432,7 +454,10 @@ func (s *Server) transferRepository(w http.ResponseWriter, r *http.Request) {
 		}
 		return true, nil
 	}, func(tx *Server) error {
-		return tx.updateRepositorySettings(ctx, repo.ID, map[string]any{"owner_id": targetID})
+		if err := tx.updateRepositorySettings(ctx, repo.ID, map[string]any{"owner_id": targetID}); err != nil {
+			return err
+		}
+		return store.RevokeRepositoryLabelBots(tx.orm, repo.ID, time.Now().Unix())
 	}); err != nil {
 		api := normalizeError(err)
 		fail(w, r, api.status, api.message)

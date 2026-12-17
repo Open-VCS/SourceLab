@@ -14,6 +14,9 @@
 
   const labels: Record<string, string> = {
     update_settings: 'Updated repository settings',
+    create_label_bot: 'Created a label bot',
+    revoke_label_bot: 'Revoked a label bot',
+    apply_bot_issue_label: 'Added an issue label by automation',
     archive: 'Archived the repository',
     unarchive: 'Unarchived the repository',
     transfer: 'Transferred repository ownership',
@@ -103,7 +106,10 @@
           <li>
             <div>
               <strong>{labels[event.action] ?? 'Repository administration event'}</strong>
-              <span title={event.actor_id}>{event.actor || 'Deleted account'}</span>
+              <span title={event.actor_id}>{event.actor_kind === 'bot' ? `Bot: ${event.actor}` : event.actor || 'Deleted account'}</span>
+              {#if event.issue_id && event.label_id}
+                <span>Issue <code>{event.issue_id}</code> · Label <code>{event.label_id}</code></span>
+              {/if}
             </div>
             <time datetime={event.occurred_at}>{date.format(new Date(event.occurred_at))}</time>
           </li>

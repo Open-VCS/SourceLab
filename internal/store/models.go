@@ -432,11 +432,15 @@ func (deviceCodeModel) TableName() string { return "lore_device_codes" }
 
 // RepositoryAuditEvent records a completed repository administration action.
 type RepositoryAuditEvent struct {
-	ID           string `gorm:"column:id;type:varchar(36);primaryKey;index:idx_repo_audit_page,priority:3;index:idx_repo_audit_retention,priority:2"`
-	RepositoryID string `gorm:"column:repository_id;type:varchar(36);not null;index:idx_repo_audit_page,priority:1"`
-	ActorID      string `gorm:"column:actor_id;type:varchar(36);not null"`
-	Action       string `gorm:"column:action;type:varchar(40);not null"`
-	OccurredAt   string `gorm:"column:occurred_at;type:varchar(35);not null;index:idx_repo_audit_page,priority:2;index:idx_repo_audit_retention,priority:1"`
+	ID           string  `gorm:"column:id;type:varchar(36);primaryKey;index:idx_repo_audit_page,priority:3;index:idx_repo_audit_retention,priority:2"`
+	RepositoryID string  `gorm:"column:repository_id;type:varchar(36);not null;index:idx_repo_audit_page,priority:1"`
+	ActorID      string  `gorm:"column:actor_id;type:varchar(36);not null"`
+	ActorKind    string  `gorm:"type:varchar(8);not null;default:user"`
+	ActorLabel   string  `gorm:"type:varchar(48);not null;default:''"`
+	IssueID      *string `gorm:"type:varchar(36)"`
+	LabelID      *string `gorm:"type:varchar(36)"`
+	Action       string  `gorm:"column:action;type:varchar(40);not null"`
+	OccurredAt   string  `gorm:"column:occurred_at;type:varchar(35);not null;index:idx_repo_audit_page,priority:2;index:idx_repo_audit_retention,priority:1"`
 }
 
 func (RepositoryAuditEvent) TableName() string { return "repository_audit_events" }
@@ -479,6 +483,7 @@ func schemaModels() []any {
 		&overviewtraffic.WriteFence{},
 		revisionStatusCredentialModel(),
 		repositoryMetadataCredentialModel(),
+		&IssueLabelBot{},
 		&personalapi.Credential{},
 		&TeamReadToken{},
 		&TeamReadGrant{},

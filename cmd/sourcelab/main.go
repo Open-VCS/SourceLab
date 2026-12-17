@@ -1268,7 +1268,7 @@ func authenticationGate(db *sql.DB, managers ...*instanceconfig.Manager) func(ht
 			if policy.Required {
 				exempt = webPolicyExemptPath(r.URL.Path)
 			}
-			if exempt || repoapi.RepositoryMetadataCapabilityRoute(r) {
+			if exempt || repoapi.RepositoryMetadataCapabilityRoute(r) || repoapi.LabelBotCapabilityRoute(r) {
 				next.ServeHTTP(w, r)
 				return
 			}

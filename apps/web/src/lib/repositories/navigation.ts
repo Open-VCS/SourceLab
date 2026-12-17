@@ -92,6 +92,7 @@ export const repositorySettingsPages = [
   { slug: 'webhooks', label: 'Webhooks' },
   { slug: 'pulls', label: 'Pull request rules' },
   { slug: 'labels', label: 'Labels' },
+  { slug: 'label-bots', label: 'Label bots' },
   { slug: 'issue-fields', label: 'Issue fields' },
 ] as const;
 
