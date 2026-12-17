@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-func TestIssueLifecycleCreator(t *testing.T) {
+func TestIssueLifecycleAuthorshipGrantsCloseButNotDelete(t *testing.T) {
 	st, seed := newIssueTestStore(t)
 	const creator = "creator-1"
 	insertIssueCollaborator(t, st, seed.repository, creator, "write")
@@ -23,11 +23,33 @@ func TestIssueLifecycleCreator(t *testing.T) {
 		t.Fatal(err)
 	}
 	path := endpoint + "/" + issue.ID
+	check := func(wantState string, wantDelete bool) {
+		t.Helper()
+		rec := requestWith(t, mux, http.MethodGet, path, "")
+		var got issueDTO
+		if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &got) != nil ||
+			got.State != wantState || got.CanClose == nil || !*got.CanClose || got.CanDelete == nil || *got.CanDelete != wantDelete {
+			t.Fatalf("creator capability: want state=%s close=true delete=%t, got HTTP %d: %s", wantState, wantDelete, rec.Code, rec.Body)
+		}
+	}
+	check("open", false)
 	if rec := requestWith(t, mux, http.MethodPost, path+"/close", ""); rec.Code != http.StatusOK {
 		t.Fatalf("creator close: %d: %s", rec.Code, rec.Body)
 	}
+	check("closed", false)
+	if rec := requestWith(t, mux, http.MethodPost, path+"/reopen", ""); rec.Code != http.StatusOK {
+		t.Fatalf("creator reopen: %d: %s", rec.Code, rec.Body)
+	}
+	if rec := requestWith(t, mux, http.MethodDelete, path, ""); rec.Code != http.StatusForbidden {
+		t.Fatalf("creator without administration grant: %d: %s", rec.Code, rec.Body)
+	}
+	check("open", false)
+	if _, err := st.db.ExecContext(t.Context(), "UPDATE repository_collaborators SET role = 'admin' WHERE repository_id = ? AND user_id = ?", seed.repository, creator); err != nil {
+		t.Fatal(err)
+	}
+	check("open", true)
 	if rec := requestWith(t, mux, http.MethodDelete, path, ""); rec.Code != http.StatusNoContent {
-		t.Fatalf("creator delete: %d: %s", rec.Code, rec.Body)
+		t.Fatalf("creator with independent administration grant: %d: %s", rec.Code, rec.Body)
 	}
 	if rec := requestWith(t, mux, http.MethodGet, path, ""); rec.Code != http.StatusNotFound {
 		t.Fatalf("deleted issue: %d: %s", rec.Code, rec.Body)
@@ -72,7 +94,7 @@ func TestIssueLifecycleActionPermissions(t *testing.T) {
 		name, actor   string
 		close, delete bool
 	}{
-		{"creator", creator, true, true},
+		{"creator", creator, true, false},
 		{"owner of repository only", "repo-owner-1", true, true},
 		{"owner of team only", "owner-1", true, true},
 		{"instance administrator without repo role", "instance-admin", true, true},
