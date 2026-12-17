@@ -28,7 +28,7 @@ type issueHierarchy struct {
 	Limit    int            `json:"limit"`
 }
 
-func (s *sqlStore) hierarchyGrant(ctx context.Context, repositoryID, issueID, actor string) (repositoryGrant, error) {
+func (s *sqlStore) issueRelationshipGrant(ctx context.Context, repositoryID, issueID, actor string) (repositoryGrant, error) {
 	grant, err := s.resolveRepositoryGrant(ctx, repositoryID, actor)
 	if err != nil {
 		return grant, err
@@ -43,13 +43,13 @@ func (s *sqlStore) hierarchyGrant(ctx context.Context, repositoryID, issueID, ac
 }
 
 func (s *sqlStore) readIssueHierarchy(ctx context.Context, repositoryID, issueID, actor string) (issueHierarchy, error) {
-	grant, err := s.hierarchyGrant(ctx, repositoryID, issueID, actor)
+	grant, err := s.issueRelationshipGrant(ctx, repositoryID, issueID, actor)
 	if err != nil {
 		return issueHierarchy{}, err
 	}
 	view := issueHierarchy{
 		Children: make([]relatedIssue, 0),
-		CanEdit:  !grant.archived && actor != "" && grant.allows(permWriteRepository),
+		CanEdit:  canEditIssueRelationships(grant, actor),
 		Limit:    maxSubIssues,
 	}
 	type relationRow struct {
@@ -78,27 +78,31 @@ func (s *sqlStore) readIssueHierarchy(ctx context.Context, repositoryID, issueID
 	return view, nil
 }
 
-// lockIssueHierarchy takes the repository write fence before reading the
+// lockIssueRelationships takes the repository write fence before reading a
 // graph. On SQLite the first statement must be a write to avoid upgrading an
 // old read snapshot; on server databases the row serializes this repo only.
 // Issue deletion takes the same fence before cleaning up either endpoint.
-func lockIssueHierarchy(tx *gorm.DB, repositoryID string) error {
+func lockIssueRelationships(tx *gorm.DB, repositoryID string) error {
 	return tx.Exec("UPDATE repositories SET id=id WHERE id=?", repositoryID).Error
 }
 
-func (s *sqlStore) changeSubIssue(ctx context.Context, repositoryID, parentID, childID, actor string, attach bool) error {
+func canEditIssueRelationships(grant repositoryGrant, actor string) bool {
+	return !grant.archived && actor != "" && grant.allows(permWriteRepository)
+}
+
+func (s *sqlStore) changeIssueRelationship(ctx context.Context, repositoryID, issueID, relatedID, actor, kind string, change func(*gorm.DB) error) error {
 	return s.orm.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := lockIssueHierarchy(tx, repositoryID); err != nil {
+		if err := lockIssueRelationships(tx, repositoryID); err != nil {
 			return err
 		}
 		txStore := *s
 		txStore.orm = tx
-		grant, err := txStore.hierarchyGrant(ctx, repositoryID, parentID, actor)
+		grant, err := txStore.issueRelationshipGrant(ctx, repositoryID, issueID, actor)
 		if err != nil {
 			return err
 		}
-		if grant.archived || actor == "" || !grant.allows(permWriteRepository) {
-			return fmt.Errorf("%w: repository write access is required to change sub-issues", errForbidden)
+		if !canEditIssueRelationships(grant, actor) {
+			return fmt.Errorf("%w: repository write access is required to change %s", errForbidden, kind)
 		}
 		var active bool
 		if err := tx.Raw("SELECT EXISTS(SELECT 1 FROM users WHERE id=? AND suspended=FALSE)", actor).Row().Scan(&active); err != nil {
@@ -107,9 +111,15 @@ func (s *sqlStore) changeSubIssue(ctx context.Context, repositoryID, parentID, c
 		if !active {
 			return errForbidden
 		}
-		if err := txStore.issueInRepository(ctx, repositoryID, childID); err != nil {
+		if err := txStore.issueInRepository(ctx, repositoryID, relatedID); err != nil {
 			return err
 		}
+		return change(tx)
+	})
+}
+
+func (s *sqlStore) changeSubIssue(ctx context.Context, repositoryID, parentID, childID, actor string, attach bool) error {
+	return s.changeIssueRelationship(ctx, repositoryID, parentID, childID, actor, "sub-issues", func(tx *gorm.DB) error {
 		if !attach {
 			return tx.Where("repository_id=? AND parent_id=? AND child_id=?", repositoryID, parentID, childID).
 				Delete(&sourcestore.IssueParent{}).Error

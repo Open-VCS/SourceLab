@@ -102,6 +102,7 @@ const fetchRepositoryMock = vi.fn();
 const listIssuesMock = vi.fn();
 const getIssueMock = vi.fn();
 const getIssueHierarchyMock = vi.fn();
+const getIssueDependenciesMock = vi.fn();
 const listCommentsMock = vi.fn();
 const createCommentMock = vi.fn();
 const closeIssueMock = vi.fn();
@@ -159,6 +160,10 @@ const installMocks = (): void => {
     createIssueComment: createCommentMock,
     closeRepositoryIssue: closeIssueMock,
     reopenRepositoryIssue: reopenIssueMock,
+  }));
+  vi.doMock('$lib/api/issue-dependencies', () => ({
+    getIssueDependencies: getIssueDependenciesMock,
+    changeIssueDependency: vi.fn(),
   }));
   vi.doMock('$lib/api/issue-hierarchy', () => ({
     getIssueHierarchy: getIssueHierarchyMock,
@@ -234,6 +239,12 @@ const renderDetailPage = async (
     ...permissionOverrides,
   });
   getIssueMock.mockResolvedValue(issue);
+  getIssueDependenciesMock.mockResolvedValue({
+    blocked_by: [],
+    blocks: [],
+    can_edit: mode === 'authenticated' && (permissionOverrides.can_write ?? canWrite),
+    limit: 100,
+  });
   getIssueHierarchyMock.mockResolvedValue({
     parent: null,
     children: [],

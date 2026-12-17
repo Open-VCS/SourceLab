@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { changeSubIssue, getIssueHierarchy, type IssueHierarchy, type RelatedIssue } from '$lib/api/issue-hierarchy';
+  import { changeIssueDependency, getIssueDependencies, type DependencyDirection, type IssueDependencies } from '$lib/api/issue-dependencies';
   import { listRepositoryIssues } from '$lib/api/issues';
   import { isRequestAccessDenied } from '$lib/api/request';
   import { dismissOnBackdrop } from '$lib/components/dismiss-on-backdrop';
@@ -8,19 +9,36 @@
 
   let { repositoryId, issueId, issuesHref }: { repositoryId: string; issueId: string; issuesHref: string } = $props();
   const id = $props.id();
+  type Relation = 'parent' | 'child' | DependencyDirection;
+  const dependencyGroups = [
+    { direction: 'blocked_by', title: 'Blocked by', empty: 'No blocking issues.' },
+    { direction: 'blocks', title: 'Blocks', empty: 'This issue does not block any issues.' },
+  ] as const;
+  const pickerTitles: Record<Relation, string> = {
+    parent: 'Set parent issue',
+    child: 'Add sub-issue',
+    blocked_by: 'Add blocking issue',
+    blocks: 'Add blocked issue',
+  };
+  const isDependency = (relation: Relation): relation is DependencyDirection => relation === 'blocked_by' || relation === 'blocks';
   let hierarchy = $state<IssueHierarchy>();
+  let dependencies = $state<IssueDependencies>();
+  let dependenciesLoading = $state(true);
+  let dependenciesError = $state('');
   let loading = $state(true);
   let error = $state('');
   let changeError = $state('');
   let notice = $state('');
   let saving = $state(false);
-  const canEdit = $derived(hierarchy?.can_edit && instanceInfo.repositoryWritesEnabled);
+  const canEditHierarchy = $derived(hierarchy?.can_edit && instanceInfo.repositoryWritesEnabled);
+  const canEditDependencies = $derived(dependencies?.can_edit && instanceInfo.repositoryWritesEnabled);
+  const canEdit = (relation: Relation) => isDependency(relation) ? canEditDependencies : canEditHierarchy;
   const scope = new AbortController();
   let searchRequest: AbortController | undefined;
   let dialog = $state<HTMLDialogElement>();
   let dialogOpen = $state(false);
   let opener: HTMLButtonElement | undefined;
-  let mode = $state<'parent' | 'child'>('child');
+  let mode = $state<Relation>('child');
   let query = $state('');
   let appliedQuery = $state('');
   let searching = $state(false);
@@ -29,7 +47,7 @@
   let page = $state(1);
   let totalPages = $state(0);
   let selected = $state('');
-  const pickerTitle = $derived(mode === 'parent' ? 'Set parent issue' : 'Add sub-issue');
+  const pickerTitle = $derived(pickerTitles[mode]);
 
   function issueLabel(issue: RelatedIssue) {
     return issue.number ? `#${issue.number} ${issue.title}` : issue.title;
@@ -51,8 +69,25 @@
     }
   }
 
+  async function loadDependencies() {
+    dependenciesLoading = true;
+    dependenciesError = '';
+    try {
+      const result = await getIssueDependencies(repositoryId, issueId, scope.signal);
+      if (!scope.signal.aborted) dependencies = result;
+    } catch (cause) {
+      if (!scope.signal.aborted) {
+        dependencies = undefined;
+        dependenciesError = isRequestAccessDenied(cause) ? 'Access to blocking dependencies was denied.' : 'Could not load blocking dependencies.';
+      }
+    } finally {
+      if (!scope.signal.aborted) dependenciesLoading = false;
+    }
+  }
+
   onMount(() => {
     void load();
+    void loadDependencies();
     return () => { scope.abort(); searchRequest?.abort(); };
   });
 
@@ -67,8 +102,9 @@
     try {
       const result = await listRepositoryIssues(repositoryId, { q: appliedQuery, page: nextPage, perPage: 15 }, request.signal);
       if (!request.signal.aborted) {
-        const alreadyAttached = new Set(hierarchy?.children.map(({ id }) => id));
-        candidates = result.items.filter((row) => row.id !== issueId && (mode === 'parent' || !alreadyAttached.has(row.id)));
+        const attached = isDependency(mode) ? dependencies?.[mode] : mode === 'child' ? hierarchy?.children : undefined;
+        const alreadyAttached = new Set(attached?.map(({ id }) => id));
+        candidates = result.items.filter((row) => row.id !== issueId && !alreadyAttached.has(row.id));
         page = result.page;
         totalPages = result.total_pages;
       }
@@ -79,8 +115,8 @@
     }
   }
 
-  function open(next: typeof mode, event: MouseEvent) {
-    if (!canEdit || !dialog || dialog.open || !(event.currentTarget instanceof HTMLButtonElement)) return;
+  function open(next: Relation, event: MouseEvent) {
+    if (!canEdit(next) || !dialog || dialog.open || !(event.currentTarget instanceof HTMLButtonElement)) return;
     opener = event.currentTarget;
     mode = next;
     query = '';
@@ -98,37 +134,51 @@
     opener = undefined;
   }
 
-  async function update(parent: string, child: string, attach: boolean) {
-    if (!canEdit || saving) return;
+  async function update(related: string, relation: Relation, attach: boolean) {
+    if (!canEdit(relation) || saving) return;
     saving = true;
     changeError = '';
     notice = '';
+    const reload = isDependency(relation) ? loadDependencies : load;
     try {
-      await changeSubIssue(repositoryId, parent, child, attach, scope.signal);
+      if (isDependency(relation)) {
+        await changeIssueDependency(repositoryId, issueId, relation, related, attach, scope.signal);
+      } else {
+        const [parent, child] = relation === 'parent' ? [related, issueId] : [issueId, related];
+        await changeSubIssue(repositoryId, parent, child, attach, scope.signal);
+      }
       if (scope.signal.aborted) return;
       dialog?.close();
-      await load();
-      notice = attach ? 'Issue linked.' : 'Issue unlinked.';
+      await reload();
+      notice = isDependency(relation)
+        ? attach ? 'Blocking dependency added.' : 'Blocking dependency removed.'
+        : attach ? 'Issue linked.' : 'Issue unlinked.';
     } catch (cause) {
       if (scope.signal.aborted) return;
       changeError = cause instanceof Error ? cause.message : 'Could not update issue relationships.';
       if (isRequestAccessDenied(cause)) {
         dialog?.close();
-        await load();
+        await reload();
       }
     } finally {
       if (!scope.signal.aborted) saving = false;
     }
   }
+
+  function removeLabel(issue: RelatedIssue, relation: Relation) {
+    if (relation === 'parent') return 'Remove parent issue';
+    const type = relation === 'child' ? 'sub-issue' : relation === 'blocked_by' ? 'blocking issue' : 'blocked issue';
+    return `Remove ${type} ${issueLabel(issue)}`;
+  }
 </script>
 
-{#snippet linkRow(issue: RelatedIssue, parent: boolean)}
+{#snippet linkRow(issue: RelatedIssue, relation: Relation)}
   <a href={`${issuesHref}/${issue.id}`}>{issueLabel(issue)}</a>
   <span>{issue.state === 'closed' ? 'Closed' : 'Open'}</span>
-  {#if canEdit}
+  {#if canEdit(relation)}
     <button type="button" disabled={saving}
-      aria-label={parent ? 'Remove parent issue' : `Remove sub-issue ${issueLabel(issue)}`}
-      onclick={() => void (parent ? update(issue.id, issueId, false) : update(issueId, issue.id, false))}>
+      aria-label={removeLabel(issue, relation)}
+      onclick={() => void update(issue.id, relation, false)}>
       Remove
     </button>
   {/if}
@@ -144,32 +194,62 @@
   {:else if hierarchy}
     <div class="relation-header">
       <h3>Parent issue</h3>
-      {#if canEdit && !hierarchy.parent}
+      {#if canEditHierarchy && !hierarchy.parent}
         <button type="button" disabled={saving} onclick={(event) => open('parent', event)}>Set parent issue</button>
       {/if}
     </div>
     {#if hierarchy.parent}
-      <div class="linked-issue">{@render linkRow(hierarchy.parent, true)}</div>
+      <div class="linked-issue">{@render linkRow(hierarchy.parent, 'parent')}</div>
     {:else}
       <p>No parent issue.</p>
     {/if}
     <div class="relation-header">
       <h3>Sub-issues</h3>
-      {#if canEdit && hierarchy.children.length < hierarchy.limit}
+      {#if canEditHierarchy && hierarchy.children.length < hierarchy.limit}
         <button type="button" disabled={saving} onclick={(event) => open('child', event)}>Add sub-issue</button>
       {/if}
     </div>
     {#if hierarchy.children.length}
       <ul aria-label="Sub-issues">
         {#each hierarchy.children as child (child.id)}
-          <li class="linked-issue">{@render linkRow(child, false)}</li>
+          <li class="linked-issue">{@render linkRow(child, 'child')}</li>
         {/each}
       </ul>
     {:else}
       <p>No sub-issues yet.</p>
     {/if}
-    {#if canEdit && hierarchy.children.length >= hierarchy.limit}<p>This issue has reached the limit of {hierarchy.limit} sub-issues.</p>{/if}
+    {#if canEditHierarchy && hierarchy.children.length >= hierarchy.limit}<p>This issue has reached the limit of {hierarchy.limit} sub-issues.</p>{/if}
   {/if}
+  <section class="blocking-dependencies" aria-labelledby={id + '-dependencies'}>
+    <h3 id={id + '-dependencies'}>Blocking dependencies</h3>
+    {#if dependenciesError}
+      <p role="alert">{dependenciesError}</p>
+      <button type="button" onclick={() => void loadDependencies()}>Retry dependencies</button>
+    {:else if dependenciesLoading && !dependencies}
+      <p role="status">Loading blocking dependencies…</p>
+    {:else if dependencies}
+      {#each dependencyGroups as group (group.direction)}
+        <div class="relation-header">
+          <h4>{group.title}</h4>
+          {#if canEditDependencies && dependencies[group.direction].length < dependencies.limit}
+            <button type="button" disabled={saving} onclick={(event) => open(group.direction, event)}>{pickerTitles[group.direction]}</button>
+          {/if}
+        </div>
+        {#if dependencies[group.direction].length}
+          <ul aria-label={group.title}>
+            {#each dependencies[group.direction] as related (related.id)}
+              <li class="linked-issue">{@render linkRow(related, group.direction)}</li>
+            {/each}
+          </ul>
+        {:else}
+          <p>{group.empty}</p>
+        {/if}
+        {#if canEditDependencies && dependencies[group.direction].length >= dependencies.limit}
+          <p>Limit reached: {dependencies.limit} in this direction.</p>
+        {/if}
+      {/each}
+    {/if}
+  </section>
   {#if changeError && !dialogOpen}<p role="alert">{changeError}</p>{/if}
   {#if notice}<p role="status">{notice}</p>{/if}
 </section>
@@ -210,8 +290,8 @@
   {#if changeError}<p role="alert">{changeError}</p>{/if}
   <div class="actions">
     <button type="button" disabled={saving} onclick={() => dialog?.close()}>Cancel</button>
-    <button type="button" disabled={!canEdit || !selected || searching || saving}
-      onclick={() => void (mode === 'parent' ? update(selected, issueId, true) : update(issueId, selected, true))}>
+    <button type="button" disabled={!canEdit(mode) || !selected || searching || saving}
+      onclick={() => void update(selected, mode, true)}>
       {saving ? 'Saving…' : pickerTitle}
     </button>
   </div>
@@ -219,9 +299,10 @@
 
 <style>
   .issue-hierarchy { display: grid; gap: var(--space-3); margin-block-start: var(--space-4); padding: var(--space-4); border: var(--border-width) solid var(--color-line-1); background: var(--color-surface-2); border-radius: var(--radius-panel); min-width: 0; }
-  .issue-hierarchy :is(h2, h3, p), dialog :is(h2, p), ul { margin: 0; }
+  .issue-hierarchy :is(h2, h3, h4, p), dialog :is(h2, p), ul { margin: 0; }
   h2 { font: 650 var(--type-subheading) var(--font-ui); }
-  h3 { font: 650 var(--type-body) var(--font-ui); }
+  h3, h4 { font: 650 var(--type-body) var(--font-ui); }
+  .blocking-dependencies { display: grid; gap: var(--space-3); border-block-start: var(--border-width) solid var(--color-line-1); padding-block-start: var(--space-3); min-width: 0; }
   ul { list-style: none; display: grid; gap: var(--space-2); padding: 0; }
   a, p, .candidate span { overflow-wrap: anywhere; }
   a { color: var(--color-signal-1); min-width: 0; }
