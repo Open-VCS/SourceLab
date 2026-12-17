@@ -300,7 +300,7 @@ func TestMigrateRepositoriesFinalSchema(t *testing.T) {
 	columns := tableInfo(t, db, "repositories")
 	wantColumns := []string{
 		"id", "project_id", "storage_id", "owner_id", "slug", "visibility",
-		"description", "archived", "issues_enabled", "pause_new_issues", "pulls_enabled",
+		"description", "archived", "issues_enabled", "pause_new_issues", "pause_managed_mirrors", "pulls_enabled",
 		"lore_repository_id", "lore_remote_name", "provisioning_state", "created_at",
 	}
 	for _, name := range wantColumns {
@@ -364,24 +364,28 @@ func TestMigratePreservesExistingData(t *testing.T) {
 
 	// Simulate an existing install predating repository-scoped issue intake.
 	mustExec(t, db, `ALTER TABLE repositories DROP COLUMN pause_new_issues`)
+	mustExec(t, db, `ALTER TABLE repositories DROP COLUMN pause_managed_mirrors`)
 	if err := Migrate(ctx, db); err != nil {
 		t.Fatalf("second Migrate: %v", err)
 	}
 
 	var (
-		username              string
-		remoteName            string
-		ownerID               string
-		provisioned           string
-		issuesEnabled, paused bool
+		username                            string
+		remoteName                          string
+		ownerID                             string
+		provisioned                         string
+		issuesEnabled, paused, mirrorPaused bool
 	)
 	if err := db.QueryRowContext(ctx, `
-		SELECT u."username", r."lore_remote_name", r."owner_id", r."provisioning_state", r."issues_enabled", r."pause_new_issues"
+		SELECT u."username", r."lore_remote_name", r."owner_id", r."provisioning_state", r."issues_enabled", r."pause_new_issues", r."pause_managed_mirrors"
 		FROM "repositories" r
 		JOIN "users" u ON u."id" = r."owner_id"
 		WHERE r."id" = ?
-	`, "r1").Scan(&username, &remoteName, &ownerID, &provisioned, &issuesEnabled, &paused); err != nil {
+	`, "r1").Scan(&username, &remoteName, &ownerID, &provisioned, &issuesEnabled, &paused, &mirrorPaused); err != nil {
 		t.Fatalf("select preserved repository: %v", err)
+	}
+	if mirrorPaused {
+		t.Fatal("a legacy repository must inherit its mirroring policy")
 	}
 	if !issuesEnabled || paused {
 		t.Fatalf("legacy repository changed issue availability: enabled=%t paused=%t", issuesEnabled, paused)

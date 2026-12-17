@@ -115,26 +115,34 @@ func acquireDueMirror(db *gorm.DB, id string, now time.Time, scopes []func(*gorm
 	return &job, nil
 }
 
-// withoutTeamPausedMirrors filters due and conditional lease queries on the
-// owning Team. Repositories with no owning Team still reach the regular
-// repository and operator validation before any mirror is opened.
-func withoutTeamPausedMirrors(db *gorm.DB) *gorm.DB {
-	return db.Where("NOT EXISTS (?)", pausedTeamRepositories(db.Session(&gorm.Session{NewDB: true})).
-		Where("r.id = repository_mirror_jobs.repository_id"))
+// mirrorRepositories resolves the current owning Team on every check. A
+// personal repository (or a project with no Team) still has its own policy.
+func mirrorRepositories(db *gorm.DB) *gorm.DB {
+	return db.Table("repositories r").
+		Joins("LEFT JOIN projects p ON p.id = r.project_id").
+		Joins("LEFT JOIN teams t ON t.id = p.team_id")
 }
 
-func pausedTeamRepositories(db *gorm.DB) *gorm.DB {
-	return db.Table("repositories r").Select("1").
-		Joins("JOIN projects p ON p.id = r.project_id").
-		Joins("JOIN teams t ON t.id = p.team_id").
-		Where("t.pause_managed_mirrors = ?", true)
+func withoutScopedPausedMirrors(db *gorm.DB) *gorm.DB {
+	paused := mirrorRepositories(db.Session(&gorm.Session{NewDB: true})).Select("1").
+		Where("r.id = repository_mirror_jobs.repository_id").
+		Where("(r.pause_managed_mirrors = ? OR t.pause_managed_mirrors = ?)", true, true)
+	return db.Where("NOT EXISTS (?)", paused)
 }
 
-// TeamPaused checks the current owner rather than a previous job's owner.
-func TeamPaused(ctx context.Context, db *gorm.DB, repositoryID string) (bool, error) {
-	var matches []int
-	err := pausedTeamRepositories(db.WithContext(ctx)).Where("r.id = ?", repositoryID).Limit(1).Scan(&matches).Error
-	return len(matches) != 0, err
+// ScopedPause exposes the saved restrictions without interpreting instance
+// policy, which is owned by the caller's authoritative configuration.
+type ScopedPause struct {
+	Team       bool
+	Repository bool
+}
+
+func RepositoryPauseState(ctx context.Context, db *gorm.DB, repositoryID string) (ScopedPause, error) {
+	var state ScopedPause
+	err := mirrorRepositories(db.WithContext(ctx)).
+		Select("COALESCE(t.pause_managed_mirrors, FALSE) AS team, r.pause_managed_mirrors AS repository").
+		Where("r.id = ?", repositoryID).Take(&state).Error
+	return state, err
 }
 
 func renewLease(ctx context.Context, db *gorm.DB, job Job, now time.Time) error {
