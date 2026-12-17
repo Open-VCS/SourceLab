@@ -13,6 +13,7 @@ import (
 	"github.com/Open-VCS/SourceLab/internal/uuidutil"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
+	"gorm.io/gorm/logger"
 )
 
 const (
@@ -132,6 +133,9 @@ func (r *Recorder) Flush(ctx context.Context, db *gorm.DB, now time.Time) error 
 	pending := r.pending
 	r.pending = map[bucket]int64{}
 	r.mu.Unlock()
+	// The application lifecycle already reports a failed flush without
+	// printing exact repository IDs or their private counts.
+	db = db.Session(&gorm.Session{Logger: logger.Discard})
 	today := UTCDay(now)
 	oldest := today - Days + 1
 	// With no configured repositories and no stored history, the default

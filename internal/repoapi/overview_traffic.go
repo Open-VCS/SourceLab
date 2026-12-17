@@ -7,6 +7,8 @@ import (
 
 	"github.com/Open-VCS/SourceLab/internal/overviewtraffic"
 	"github.com/Open-VCS/SourceLab/internal/repositoryacl"
+	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
 )
 
 type overviewTrafficDay struct {
@@ -50,7 +52,10 @@ func (s *Server) getOverviewTraffic(w http.ResponseWriter, r *http.Request) {
 		defer cancel()
 		var rows []overviewtraffic.Daily
 		permission := repositoryacl.Canonical.SQL(repositoryacl.AdministerRepository, "r", "actor.id")
-		if err := s.orm.WithContext(ctx).Table("repository_overview_daily d").Select("d.day_utc, d.read_count").
+		// The live authorization join uses a session's account ID. Do not
+		// expand it into slow-query diagnostics for this aggregate report.
+		db := s.orm.Session(&gorm.Session{Logger: logger.Discard}).WithContext(ctx)
+		if err := db.Table("repository_overview_daily d").Select("d.day_utc, d.read_count").
 			Joins("JOIN repositories r ON r.id=d.repository_id AND r.provisioning_state='active'").
 			Joins("JOIN users actor ON actor.id=? AND actor.suspended=FALSE", caller).
 			Where("r.id=? AND d.day_utc BETWEEN ? AND ? AND "+permission, repo.ID, day-overviewtraffic.Days+1, day).

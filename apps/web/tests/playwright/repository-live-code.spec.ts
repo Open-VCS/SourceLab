@@ -28,6 +28,7 @@ async function codeFixture(page: Page, beforeRoot?: (revision: string) => Promis
   let readmeMissing = false;
   const sidebarRequests: string[] = [];
   const treeRequests: string[] = [];
+  const overviewRequests: string[] = [];
   const branches = () => [
     { id: 'main', name: 'main', category: '', revision: main, current: true },
     { id: 'feature', name: 'feature', category: '', revision: feature, current: false },
@@ -55,6 +56,7 @@ async function codeFixture(page: Page, beforeRoot?: (revision: string) => Promis
     const params = new URL(route.request().url()).searchParams;
     const revision = params.get('revision') ?? main;
     const folder = params.get('path') || '';
+    if (route.request().headers()['x-sourcelab-web-overview'] === '1') overviewRequests.push(folder + ':' + revision);
     treeRequests.push(`${folder}:${revision}`);
     if (!folder) {
       await beforeRoot?.(revision);
@@ -107,6 +109,7 @@ async function codeFixture(page: Page, beforeRoot?: (revision: string) => Promis
     failTree: (next: boolean) => { failed = next; },
     checks: () => checks,
     treeRequests,
+    overviewRequests,
     failRoot: (next: boolean) => { rootUnavailable = next; },
     sidebarRequests,
     failReadme: (next: boolean, includeInitial = false) => { readmeFailed = next; readmeFailInitial = includeInitial; },
@@ -145,6 +148,7 @@ for (const width of [390, 1440]) {
     await expect(before).toBeVisible();
     await expect(license).toHaveAttribute('href', new RegExp(mainBase));
     expect(fixture.treeRequests).toEqual([`:${mainBase}`, `:${mainHead}`, `:${mainHead}`, `:${mainBase}`]);
+    expect(fixture.overviewRequests).toEqual([`:${mainBase}`, `:${mainHead}`]);
   });
 }
 
@@ -159,6 +163,7 @@ test('a failed shared root read can be retried and restores the license link', a
   await expect(page.getByRole('button', { name: 'before.txt', exact: true })).toBeVisible();
   await expect(page.getByRole('link', { name: 'License file' })).toHaveAttribute('href', /file=LICENSE.md/);
   expect(fixture.treeRequests).toEqual([`:${mainBase}`, `:${mainBase}`]);
+  expect(fixture.overviewRequests).toEqual([`:${mainBase}`]);
 });
 
 test('a late root read cannot replace the license or tree of a different branch', async ({ page }) => {
@@ -213,6 +218,7 @@ test('production surface follows native default pushes in place and retries a tr
   await expect(page.getByText('New main push', { exact: true })).toBeVisible();
   await expect(page.getByText('README New main push', { exact: true })).toBeVisible();
   await expect(page).toHaveURL(/[?]path=src$/);
+  expect(fixture.overviewRequests).toEqual([]);
 });
 
 test('production surface follows a selected branch but keeps an opened file and old share URLs pinned', async ({ page }) => {
