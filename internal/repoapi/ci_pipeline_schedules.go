@@ -21,6 +21,7 @@ func (s *Server) registerCIPipelineSchedule(mux *http.ServeMux) {
 	const route = "/api/v1/repos/{repo_id}/ci-pipeline-schedule"
 	mux.HandleFunc("GET "+route, s.readCIPipelineSchedule)
 	mux.HandleFunc("PUT "+route, s.saveCIPipelineSchedule)
+	mux.HandleFunc("PATCH "+route, s.setCIPipelineSchedulePaused)
 	mux.HandleFunc("DELETE "+route, s.removeCIPipelineSchedule)
 }
 
@@ -123,12 +124,87 @@ func (s *Server) saveCIPipelineSchedule(w http.ResponseWriter, r *http.Request) 
 			}
 		}
 		if existing {
+			row.Paused = prior.Paused
 			row.LastAt, row.LastRun, row.LastResult = prior.LastAt, prior.LastRun, prior.LastResult
 		}
 		return tx.orm.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "repository_id"}}, UpdateAll: true}).Create(&row).Error
 	})
 	if err != nil {
 		statusMutationError(w, r, err, "could not save pipeline schedule")
+		return
+	}
+	writeJSON(w, http.StatusOK, row)
+}
+
+func (s *Server) setCIPipelineSchedulePaused(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "private, no-store")
+	repo, actor, ok := s.loadAdminRepository(w, r)
+	if !ok {
+		return
+	}
+	if !s.validStatusRepository(repo) {
+		fail(w, r, http.StatusConflict, "schedules require an active managed Lore repository")
+		return
+	}
+	var in struct {
+		Paused *bool `json:"paused"`
+	}
+	if !decodeStatusRequest(w, r, &in) {
+		return
+	}
+	if in.Paused == nil {
+		fail(w, r, http.StatusUnprocessableEntity, "specify whether the schedule should be paused")
+		return
+	}
+	paused := *in.Paused
+	action := "resume_ci_pipeline_schedule"
+	if paused {
+		action = "pause_ci_pipeline_schedule"
+	}
+	ctx := r.Context()
+	var row cijob.PipelineSchedule
+	err := s.auditMutation(ctx, actor, repo.ID, action, func(tx *Server) error {
+		nativeID := *repo.LoreRepositoryID
+		if err := s.ciPoolScope(ctx, tx.orm, repo.ID, nativeID, actor, false); err != nil {
+			return ciPoolAdminError(err)
+		}
+		target := func() *gorm.DB {
+			return tx.orm.Where("repository_id=? AND native_id=?", repo.ID, nativeID)
+		}
+		if err := target().Take(&row).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return &apiError{http.StatusNotFound, "no pipeline schedule exists for this repository"}
+			}
+			return err
+		}
+		if row.Paused == paused {
+			return errAuditNoChange
+		}
+		if !paused && row.ActorID != actor {
+			if err := s.ciPoolScope(ctx, tx.orm, repo.ID, nativeID, row.ActorID, false); err != nil {
+				if errors.Is(err, errStatusScope) || errors.Is(err, gorm.ErrRecordNotFound) {
+					return &apiError{http.StatusConflict, "the schedule owner no longer has repository administration access; save the schedule under an active administrator before resuming"}
+				}
+				return err
+			}
+		}
+		// Drop the pending lease so a worker that already fetched the plan
+		// cannot queue or record an occurrence after the schedule is paused.
+		changes := map[string]any{"paused": paused, "lease": "", "lease_until": int64(0)}
+		if !paused {
+			changes["next_at"] = time.Now().Unix() + int64(row.IntervalMinutes)*60
+		}
+		result := target().Model(&cijob.PipelineSchedule{}).Where("paused=?", row.Paused).Updates(changes)
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected != 1 {
+			return &apiError{http.StatusConflict, "the pipeline schedule changed; refresh before retrying"}
+		}
+		return target().Take(&row).Error
+	})
+	if err != nil {
+		statusMutationError(w, r, err, "could not change pipeline schedule pause state")
 		return
 	}
 	writeJSON(w, http.StatusOK, row)
@@ -178,13 +254,13 @@ func (s *Server) scanCIPipelineSchedule(ctx context.Context, now int64) {
 	}
 	db := statusDB(s.orm, ctx)
 	var row cijob.PipelineSchedule
-	if db.Where("next_at<=? AND lease_until<=?", now, now).Order("next_at,repository_id").Take(&row).Error != nil {
+	if db.Where("paused=? AND next_at<=? AND lease_until<=?", false, now, now).Order("next_at,repository_id").Take(&row).Error != nil {
 		return
 	}
 	lease := uuid.NewString()
 	// A same-second edit can preserve next_at. Fence the exact observed
 	// settings as well, before taking ownership of this occurrence.
-	claim := db.Model(&cijob.PipelineSchedule{}).Where("repository_id=? AND next_at=? AND lease_until<=?", row.RepositoryID, row.NextAt, now).
+	claim := db.Model(&cijob.PipelineSchedule{}).Where("repository_id=? AND paused=? AND next_at=? AND lease_until<=?", row.RepositoryID, false, row.NextAt, now).
 		Where("native_id=? AND actor_id=? AND branch=? AND interval_minutes=? AND parallel=? AND cache_enabled=?",
 			row.NativeID, row.ActorID, row.Branch, row.IntervalMinutes, row.Parallel, row.Cache).
 		Updates(map[string]any{"lease": lease, "lease_until": now + ciScheduleLeaseSeconds})
@@ -330,7 +406,7 @@ func (s *Server) prepareScheduledPipeline(ctx context.Context, repo *repository,
 }
 
 func scheduleAdvance(db *gorm.DB, row cijob.PipelineSchedule, lease string, now int64, run, result string) *gorm.DB {
-	return db.Model(&cijob.PipelineSchedule{}).Where("repository_id=? AND lease=? AND next_at=? AND lease_until>?", row.RepositoryID, lease, row.NextAt, now).
+	return db.Model(&cijob.PipelineSchedule{}).Where("repository_id=? AND paused=? AND lease=? AND next_at=? AND lease_until>?", row.RepositoryID, false, lease, row.NextAt, now).
 		Updates(map[string]any{"next_at": row.NextAfter(now), "lease": "", "lease_until": 0, "last_at": now, "last_run": run, "last_result": result})
 }
 
