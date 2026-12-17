@@ -212,7 +212,7 @@ lore_binary = %q
 ca_file = %q
 runner_token_file = %q
 %s
-`, state, root, machineURL, d.authURL, d.loreURL, lore, ca, credentials, executorConfig)))
+`, state, root, machineURL, d.authURL, d.loreURL, runnerLoreFixture(t, lore), ca, credentials, executorConfig)))
 	ctx, cancel := context.WithCancel(t.Context())
 	cmd := exec.CommandContext(ctx, runnerBin, "-config", cfg)
 	output := &lockedBuffer{}
@@ -396,7 +396,7 @@ cpus = 1
 memory_mib = 512
 work_mib = 128
 timeout_seconds = 75
-`, state, root, machineURL, d.authURL, d.loreURL, lore, ca, token, docker, image)
+`, state, root, machineURL, d.authURL, d.loreURL, runnerLoreFixture(t, lore), ca, token, docker, image)
 		if publishOutputs {
 			cfg += "\npublish_logs = true\npublish_artifacts = true\nartifact_mib = 2\nartifact_retained_mib = 8\n"
 		}

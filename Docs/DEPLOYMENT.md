@@ -336,6 +336,32 @@ environment secrets. Back up `SOURCELAB_LORE_SIGNING_KEY_FILE` separately.
 See `Docs/BACKUP_RESTORE.md` for the complete procedure, overwrite semantics,
 and backend-specific requirements.
 
+## Upgrade the managed Lore binaries to 0.16.0
+
+The SourceLab image installs the checksum-pinned Epic release for its platform.
+For a binary installation, upgrade **both** the CLI and `loreserver` to the
+version in [config/lore.version](../config/lore.version). If your deployment
+explicitly sets `lore.expected_version` or `SOURCELAB_LORE_EXPECTED_VERSION`,
+update the pin with both binaries or remove the override to use SourceLab's
+default. The Runner's separately packaged CLI keeps its own exact pin.
+
+Before switching an existing instance, stop writes for the maintenance window
+and take a recoverable backup of the SourceLab database and the managed Lore
+store. Keep the previous application, tools and pre-upgrade data together.
+For rollback, restore that matching set; do not assume a 0.15 server can
+safely open data after 0.16 wrote to it. Confirm readiness, native sign-in and
+a read/write round trip on a disposable restored copy before cutover.
+
+SourceLab's managed single-node topology stays `none`. For an independently
+managed fixed or Consul topology, Epic's
+[v0.16.0 release notes](https://github.com/EpicGames/lore/releases/tag/v0.16.0)
+require the server's own `[topology] self_address` (or
+`LORE__TOPOLOGY__SELF_ADDRESS`) before upgrading. That server setting does not
+need to be added to the normal SourceLab configuration.
+
+The upstream release includes command hooks. SourceLab does not enable them
+or accept a hook command from the web/API as part of this upgrade.
+
 ## Lore native transports and TLS
 
 SourceLab separates the addresses it dials locally from the endpoints it

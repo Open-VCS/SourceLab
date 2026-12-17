@@ -4,6 +4,8 @@ on:
   pull_request:
     paths:
       - '.github/workflows/windows-runner-integration.yml'
+      - 'config/lore.version'
+      - 'cmd/sourcelab/lore_version_integration_test.go'
       - 'cmd/sourcelab/ci_windows_native_integration_test.go'
       - 'cmd/sourcelab/integration_ports_test.go'
       - 'cmd/sourcelab/authenticated_lore_mirror_integration_test.go'
@@ -64,17 +66,25 @@ jobs:
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           $root = Join-Path $env:RUNNER_TEMP 'sourcelab-windows-native-proof'
-          $serverArchive = Join-Path $root 'loreserver.zip'
-          $serverFiles = Join-Path $root 'loreserver'
-          $serverURL = 'https://github.com/EpicGames/lore/releases/download/v0.15.0/loreserver-v0.15.0-x86_64-pc-windows-msvc.zip'
-          $serverSHA = '2021939df2f8538ff776ae90c8204e1576ec4eca7bf873f41bf2bf9262126eb7'
-          Invoke-WebRequest -Uri $serverURL -OutFile $serverArchive -TimeoutSec 120
-          if ((Get-FileHash -LiteralPath $serverArchive -Algorithm SHA256).Hash -ine $serverSHA) {
-            throw 'Official Windows Lore server digest did not match.'
+          $version = (Get-Content -LiteralPath 'config/lore.version' -Raw).Trim()
+          if ($version -cne '0.16.0') { throw 'Update the reviewed Windows archive checksums with the Lore pin.' }
+          $appLore = Join-Path $root 'source-lore'
+          New-Item -ItemType Directory -Path $appLore | Out-Null
+          function Install-VerifiedLoreTool([string]$Tool, [string]$ExpectedSHA) {
+            $asset = "$Tool-v$version-x86_64-pc-windows-msvc.zip"
+            $archive = Join-Path $root $asset
+            $files = Join-Path $root "extract-$Tool"
+            Invoke-WebRequest -Uri "https://github.com/EpicGames/lore/releases/download/v$version/$asset" -OutFile $archive -TimeoutSec 120
+            if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ine $ExpectedSHA) {
+              throw "Official Windows $Tool digest did not match."
+            }
+            Expand-Archive -LiteralPath $archive -DestinationPath $files
+            $executables = @(Get-ChildItem -LiteralPath $files -Recurse -File -Filter "$Tool.exe")
+            if ($executables.Count -ne 1) { throw "Expected one verified $Tool executable." }
+            Copy-Item -LiteralPath $executables[0].FullName -Destination (Join-Path $appLore "$Tool.exe")
           }
-          Expand-Archive -LiteralPath $serverArchive -DestinationPath $serverFiles
-          $loreServers = @(Get-ChildItem -LiteralPath $serverFiles -Recurse -File -Filter 'loreserver.exe')
-          if ($loreServers.Count -ne 1) { throw 'Expected one verified Lore server executable.' }
+          Install-VerifiedLoreTool lore 'ec89e5a9112924f9c0c0add8b68f7121b6d093e6fbe30d778b8ab145b7664324'
+          Install-VerifiedLoreTool loreserver '6ab4957f13da874688d4355e9e54c1fb56a4ee67798a4accd55d115a9006720e'
           $installed = (Get-Content -LiteralPath (Join-Path $root 'installed.txt') -Raw).Trim()
           $test = Join-Path $root 'sourcelab-windows-integration.test.exe'
           go test -c -o $test ./cmd/sourcelab
@@ -82,4 +92,4 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & (Join-Path $root 'runner/scripts/test-windows-workload-identity.ps1') -TestBinary $test `
             -InstalledRunner (Join-Path $installed 'bin/sourcelab-runner.exe') `
-            -Lore (Join-Path $installed 'bin/lore.exe') -LoreServer $loreServers[0].FullName
+            -Lore (Join-Path $installed 'bin/lore.exe') -LoreServer (Join-Path $appLore 'loreserver.exe')

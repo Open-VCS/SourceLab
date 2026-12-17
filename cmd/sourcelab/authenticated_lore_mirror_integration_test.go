@@ -105,7 +105,6 @@ root = %q
 cli_binary = %q
 server_binary = %q
 data_root = %q
-expected_version = "0.15.0"
 public_url = %q
 port = %d
 health_port = %d
@@ -415,14 +414,9 @@ func TestAuthenticatedLoreSnapshotMirrorBoundary(t *testing.T) {
 		if os.Getenv("SOURCELAB_TEST_MIRROR_OUTAGE") == "1" {
 			t.Fatal("the opted-in mirror outage drill requires both stock Lore tools")
 		}
-		t.Skip("official stock 0.15.0 binaries not supplied")
+		t.Skip("the pinned official Lore binaries not supplied")
 	}
-	for _, bin := range []string{binary, server} {
-		out, err := exec.Command(bin, "--version").CombinedOutput()
-		if err != nil || !strings.Contains(string(out), "0.15.0") {
-			t.Fatal("test requires official 0.15.0 binaries")
-		}
-	}
+	requirePinnedLoreTools(t, binary, server)
 	for _, variable := range []string{"LORE_TOKEN", "LORE_ACCESS_TOKEN", "LORE_IDENTITY_TOKEN", "LORE_TLS_INSECURE", "LORE_INSECURE", "SOURCELAB_LORE_TLS_INSECURE"} {
 		t.Setenv(variable, "")
 	}

@@ -322,7 +322,7 @@ cpus = 1
 memory_mib = 512
 work_mib = 128
 timeout_seconds = 75
-`, state, root, machineURL, d.authURL, d.loreURL, lore, ca, secret, docker, image)))
+`, state, root, machineURL, d.authURL, d.loreURL, runnerLoreFixture(t, lore), ca, secret, docker, image)))
 			var runID string
 			if stage.scheduled {
 				setCacheFixtureProtection(t, d, repo, branch, pin, true)

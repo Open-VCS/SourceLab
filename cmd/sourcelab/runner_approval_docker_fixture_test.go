@@ -61,7 +61,7 @@ cpus = 1
 memory_mib = 512
 work_mib = 128
 timeout_seconds = 45
-`, state, root, machine, d.authURL, d.loreURL, cli, roots, key, docker, image)))
+`, state, root, machine, d.authURL, d.loreURL, runnerLoreFixture(t, cli), roots, key, docker, image)))
 	base := "/api/v1/repos/" + repo.ID + "/ci-pipelines"
 	var run struct{ ID string }
 	drillJSON(t, d.owner, http.MethodPost, base, queue, &run, 201)

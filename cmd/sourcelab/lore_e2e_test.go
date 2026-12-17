@@ -48,8 +48,9 @@ func TestOfficialLoreTLSDiscoveryPATClonePushAndScope(t *testing.T) {
 	loreServer := os.Getenv("SOURCELAB_TEST_LORESERVER")
 	loreCLI := os.Getenv("SOURCELAB_TEST_LORE")
 	if loreServer == "" || loreCLI == "" {
-		t.Skip("set SOURCELAB_TEST_LORESERVER and SOURCELAB_TEST_LORE to official v0.15.0 binaries")
+		t.Skip("set SOURCELAB_TEST_LORESERVER and SOURCELAB_TEST_LORE to the pinned official Lore binaries")
 	}
+	requirePinnedLoreTools(t, loreCLI, loreServer)
 	// The lane proves TLS verification with the generated CA. An ambient
 	// insecure opt-in would defeat it, so refuse to run in that environment.
 	for _, name := range []string{
@@ -462,19 +463,27 @@ signing_key_directory = %q
 	}
 	e2eLoreRun(t, loreCLI, root, writeHome, caFile, "clone", remote, filepath.Join(root, "post-mfa-pat-clone"))
 
-	t.Run("interactive-0.15", func(t *testing.T) {
+	t.Run("interactive-pinned", func(t *testing.T) {
 		e2eProveInteractiveLogin(t, loreCLI, root, caFile, publicURL, remote, created.LoreRemoteName, owner)
 	})
 	t.Run("oidc-device", func(t *testing.T) {
 		e2eProveOIDCDeviceLogin(t, loreCLI, root, caFile, publicURL, remote, created.LoreRemoteName, owner)
 	})
-	t.Run("interactive-0.14", func(t *testing.T) {
-		oldCLI := os.Getenv("SOURCELAB_TEST_LORE_014")
-		if oldCLI == "" {
-			t.Skip("set SOURCELAB_TEST_LORE_014 for the Lore Desktop 0.14 protocol compatibility check")
-		}
-		e2eProveInteractiveLogin(t, oldCLI, root, caFile, publicURL, remote, created.LoreRemoteName, owner)
-	})
+	for _, legacy := range []struct {
+		name, version, env string
+	}{
+		{"interactive-0.14", "0.14.0", "SOURCELAB_TEST_LORE_014"},
+		{"interactive-0.15", "0.15.0", "SOURCELAB_TEST_LORE_015"},
+	} {
+		t.Run(legacy.name, func(t *testing.T) {
+			oldCLI := os.Getenv(legacy.env)
+			if oldCLI == "" {
+				t.Skipf("set %s to verify the Lore %s interactive client protocol", legacy.env, legacy.version)
+			}
+			requireLoreFixtureVersion(t, oldCLI, "lore", legacy.version)
+			e2eProveInteractiveLogin(t, oldCLI, root, caFile, publicURL, remote, created.LoreRemoteName, owner)
+		})
+	}
 
 }
 

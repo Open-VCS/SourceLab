@@ -5,7 +5,8 @@ Run this opt-in integration test on a **disposable Windows amd64 VM**. Do not po
 ## Prepare the fixture
 
 - Use the Go version in SourceLab's `go.mod`. Build the Runner executable from the exact release candidate's checkout using `go build -o sourcelab-runner.exe ./cmd/sourcelab-runner`.
-- Supply the stock Epic Windows Lore client and server at the version expected by SourceLab (currently 0.15.0). Check their downloaded ZIPs against Epic's release checksums before extraction. For the AMD64 archives used for this fixture, `lore` SHA-256 is `c5cf10c6927a88aa39bb61c7cf280dc0daf30549d60bc46dc4e8305bc71a9442`; `loreserver` SHA-256 is `2021939df2f8538ff776ae90c8204e1576ec4eca7bf873f41bf2bf9262126eb7`.
+- Supply the stock Epic Windows Lore client and server at SourceLab's pin in [config/lore.version](../config/lore.version). Check both ZIPs against Epic's [release checksums](https://github.com/EpicGames/lore/releases/expanded_assets/v0.16.0) before extraction and put the verified `lore.exe` and `loreserver.exe` together as the SourceLab pair.
+- Use the separate `lore.exe` from the exact installed Runner package as the worker client. The hosted fixture deliberately tests the installed Runner's pinned 0.15.0 client against SourceLab's 0.16.0 server, not a replacement worker or a relaxed Runner version check.
 - Provision a separate local, non-administrative worker account using the dedicated Windows Runner's setup instructions. It must have batch logon rights and must not have privileged group membership or access to the operator's fixture credentials. Run the test as the supervised Runner operator with the permissions needed to launch a workload with the worker's primary token. The short-lived worker password file must be on local fixed NTFS and readable only by the operator, Administrators and SYSTEM. Do not put its contents in the command line or environment.
 - Keep executables, temporary files and the worker password file on a local fixed NTFS drive, with no reparse points through their paths. Do not run this inside an additional Job Object whose policy prevents the Runner from assigning the Windows workload Job Object.
 - Run from a fresh environment without existing `SOURCELAB_*` deployment settings or Lore credentials. Remove the disposable account and password file, or destroy the VM, afterwards.
@@ -15,8 +16,8 @@ In PowerShell in the SourceLab checkout, set these paths and the account name to
 ```powershell
 $env:SOURCELAB_TEST_WINDOWS_RUNNER = '1'
 $env:SOURCELAB_TEST_WINDOWS_RUNNER_EXE = 'C:\test-tools\sourcelab-runner.exe'
-$env:SOURCELAB_TEST_LORE = 'C:\test-tools\lore.exe'
-$env:SOURCELAB_TEST_LORESERVER = 'C:\test-tools\loreserver.exe'
+$env:SOURCELAB_TEST_LORE = 'C:\test-tools\runner-install\bin\lore.exe'
+$env:SOURCELAB_TEST_LORESERVER = 'C:\test-tools\source-lore\loreserver.exe'
 $env:SOURCELAB_TEST_WINDOWS_WORKER_ACCOUNT = 'sl-test-worker'
 $env:SOURCELAB_TEST_WINDOWS_WORKER_PASSWORD_FILE = 'C:\test-secrets\worker-password'
 go test -count=1 -timeout=10m -v ./cmd/sourcelab -run '^TestOfficialLoreDedicatedWindowsRunner$'

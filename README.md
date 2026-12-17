@@ -107,7 +107,7 @@ Compose uses `ghcr.io/open-vcs/sourcelab:latest` for stable releases. To follow 
 **Before allowing remote access**, [configure HTTPS and native TLS](Docs/DEPLOYMENT.md#lore-native-transports-and-tls). Set `SOURCELAB_PUBLIC_URL` for the web interface and `SOURCELAB_LORE_PUBLIC_URL` for native clients. Set `SOURCELAB_PUBLIC_HOST` to the hostname in the web URL. Use trusted certificates and keep the unauthenticated health port `41339` on loopback.
 
 - Native Lore needs **TCP and UDP on port 41337** by default. An HTTP reverse proxy cannot carry native QUIC. Keep the authentication origin reachable over gRPC-capable HTTP/2.
-- Sign in through a [SourceLab device approval or Lore token](Docs/LORE_INTEGRATION.md). With [Lore 0.15.0](config/lore.version), revocation applies to new sessions and calls but cannot disconnect an already open QUIC session.
+- Sign in through a [SourceLab device approval or Lore token](Docs/LORE_INTEGRATION.md). With [SourceLab’s pinned Lore](config/lore.version), revocation applies to new sessions and calls but cannot disconnect an already open QUIC session.
 
 ## Architecture
 
