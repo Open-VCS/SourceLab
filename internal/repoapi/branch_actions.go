@@ -262,6 +262,25 @@ func archivedBranchInfo(events []loreEvent, id, revision, name string) bool {
 	return false
 }
 
+func (s *Server) verifyArchivePolicy(ctx context.Context, dir, user, nativeID, id string) (string, *apiError) {
+	events, err := s.runLoreLimited(ctx, dir, user, false, "--remote", "repository", "info")
+	defaultID := verifiedArchiveDefault(events, nativeID)
+	if err != nil || defaultID == "" {
+		return "", &apiError{status: http.StatusServiceUnavailable, message: "unable to verify the default branch"}
+	}
+	if strings.EqualFold(id, defaultID) {
+		return "", &apiError{status: http.StatusConflict, message: "the default branch cannot be archived"}
+	}
+	protected := s.branchProtection(ctx, dir, user, id)
+	if protected == nil {
+		return "", &apiError{status: http.StatusServiceUnavailable, message: "unable to verify branch protection"}
+	}
+	if *protected {
+		return "", &apiError{status: http.StatusConflict, message: "protected branches cannot be archived"}
+	}
+	return defaultID, nil
+}
+
 // archiveNativeBranch archives one active native branch at its confirmed
 // revision. Callers must already have verified branch administration access.
 // An already archived branch at the same pin is the desired end state.
@@ -292,20 +311,9 @@ func (s *Server) archiveNativeBranch(ctx context.Context, user string, repo *rep
 	if err != nil || !active {
 		return &apiError{status: http.StatusConflict, message: "the branch tip changed or is unavailable; refresh and try again"}
 	}
-	events, err = s.runLoreLimited(ctx, dir, user, false, "--remote", "repository", "info")
-	defaultID := verifiedArchiveDefault(events, *repo.LoreRepositoryID)
-	if err != nil || defaultID == "" {
-		return &apiError{status: http.StatusServiceUnavailable, message: "unable to verify the default branch"}
-	}
-	if strings.EqualFold(id, defaultID) {
-		return &apiError{status: http.StatusConflict, message: "the default branch cannot be archived"}
-	}
-	protected := s.branchProtection(ctx, dir, user, id)
-	if protected == nil {
-		return &apiError{status: http.StatusServiceUnavailable, message: "unable to verify branch protection"}
-	}
-	if *protected {
-		return &apiError{status: http.StatusConflict, message: "protected branches cannot be archived"}
+	defaultID, failure := s.verifyArchivePolicy(ctx, dir, user, *repo.LoreRepositoryID, id)
+	if failure != nil {
+		return failure
 	}
 	if !strings.EqualFold(branch.Revision, revision) {
 		return &apiError{status: http.StatusConflict, message: "the branch tip changed or is unavailable; refresh and try again"}
