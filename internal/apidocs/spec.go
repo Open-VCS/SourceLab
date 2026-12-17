@@ -3685,18 +3685,32 @@ const openAPISpecJSON = `{
     "/api/v1/repos/{repo_id}/activity": {
       "get": {
         "tags": ["repositories"],
-        "summary": "Get recorded daily repository contributions",
-        "description": "Repository administrators only. Returns the last 30 UTC dates including today, oldest first. Includes retained opened issues, non-deleted pull requests and recorded web commits, not visits, native pushes or clone counts. Disabled feature counts are null. This request does not scan Lore.",
+        "summary": "Get daily repository contributions and commit contributors",
+        "description": "Repository administrators only. Returns the last 30 UTC dates including today. Commit totals and contributors use the same deduplicated Lore revisions reachable from reported active branches, independently of how the revisions were created. Branch discovery is eventually consistent. Older consumers can still read web_commits; it is not the native total. A bounded cache fills asynchronously and unavailable/incomplete counts are null.",
         "operationId": "getRepositoryActivity",
         "parameters": [{ "$ref": "#/components/parameters/RepoID" }],
         "responses": {
           "200": { "description": "Private, non-cacheable activity counts.", "content": { "application/json": { "schema": {
-            "type": "object", "required": ["observed_at", "days"], "properties": {
+            "type": "object", "required": ["observed_at", "days", "commit_activity"], "properties": {
               "observed_at": {"type": "string", "format": "date-time"},
+              "commit_activity": {
+                "type": "object", "required": ["state", "checked_at", "branch_count", "contributors"], "properties": {
+                  "state": {"type": "string", "enum": ["collecting", "observed", "incomplete", "unavailable"]},
+                  "checked_at": {"type": "string", "format": "date-time", "nullable": true},
+                  "branch_count": {"type": "integer", "minimum": 1, "nullable": true},
+                  "contributors": {"type": "array", "items": {
+                    "type": "object", "required": ["kind", "label", "count"], "properties": {
+                      "kind":{"type":"string","enum":["verified","recorded","unknown"]},
+                      "label":{"type":"string"}, "count":{"type":"integer","minimum":1}
+                    }
+                  }}
+                }
+              },
               "days": {"type": "array", "minItems": 30, "maxItems": 30, "items": {
-                "type": "object", "required": ["date", "web_commits", "issues_opened", "pulls_opened"], "properties": {
+                "type": "object", "required": ["date", "web_commits", "commits", "issues_opened", "pulls_opened"], "properties": {
                   "date": {"type": "string", "format": "date"},
                   "web_commits": {"type": "integer", "minimum": 0},
+                  "commits": {"type": "integer", "minimum": 0, "nullable": true},
                   "issues_opened": {"type": "integer", "minimum": 0, "nullable": true},
                   "pulls_opened": {"type": "integer", "minimum": 0, "nullable": true}
                 }

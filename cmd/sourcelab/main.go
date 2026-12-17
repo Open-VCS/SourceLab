@@ -734,6 +734,7 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 	var runMerges func(context.Context, func())
 	var runCI func(context.Context)
 	var runRepositoryUsage func(context.Context)
+	var stopCommitActivity func(context.Context) error
 	searchContext, stopSearch := context.WithCancel(ctx)
 	defer stopSearch()
 	searchWorker, searchErr := codesearch.New(searchContext)
@@ -746,6 +747,9 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 	}
 	traffic := overviewtraffic.New(trafficIDs, cfg.configuration.ReadOnlyMode())
 	app := applicationWithRepoOptions(cli, db, cfg.webDir, cfg.repoRoot, state, repoapi.Options{
+		ServiceContext:            ctx,
+		SetCommitActivityShutdown: func(stop func(context.Context) error) { stopCommitActivity = stop },
+
 		OverviewTraffic:          traffic,
 		CodeSearch:               searchWorker,
 		RegistryIssuer:           registryIssuer,
@@ -774,6 +778,24 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 		IssueRunnerCheckoutToken: authService.IssueRunnerCheckoutToken,
 		SetRunnerCheckoutLookup:  runnerCheckout.bind,
 	}, cfg.configuration)
+	closeCommitActivity := func() error {
+		stop := stopCommitActivity
+		stopCommitActivity = nil
+		if stop == nil {
+			return nil
+		}
+		drain, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := stop(drain); err != nil {
+			return fmt.Errorf("stop repository commit activity: %w", err)
+		}
+		return nil
+	}
+	defer func() {
+		if err := closeCommitActivity(); err != nil {
+			retErr = errors.Join(retErr, err)
+		}
+	}()
 	mux := http.NewServeMux()
 	mux.HandleFunc(metrics.Path, http.NotFound)
 	devices := http.NewServeMux()
@@ -806,15 +828,19 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 	events := newOperationalLog(cfg, opts.stderr)
 	if err := supervisor.Start(ctx); err != nil {
 		state.shuttingDown.Store(true)
+		activityErr := closeCommitActivity()
 		_ = shutdownHTTP(server)
 		<-serveErr
 		// A caller-initiated shutdown during startup is a clean stop, not a
 		// deployment failure. Readiness timeouts and real child failures still
 		// propagate because they do not wrap context.Canceled.
 		if errors.Is(err, context.Canceled) {
-			return nil
+			return activityErr
 		}
 		events.loreStartFailed(err)
+		if activityErr != nil {
+			return errors.Join(err, activityErr)
+		}
 		return err
 	}
 	events.loreReady(supervisor.TLSEnabled())
@@ -946,6 +972,9 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 	}
 
 	state.shuttingDown.Store(true)
+	if err := closeCommitActivity(); err != nil {
+		runErr = errors.Join(runErr, err)
+	}
 	stopMirror()
 	stopCtx, cancel := context.WithTimeout(context.Background(), supervisor.ShutdownTimeout())
 	stopErr := supervisor.Stop(stopCtx)
