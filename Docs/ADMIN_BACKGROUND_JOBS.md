@@ -31,8 +31,10 @@ that label remains until SourceLab verifies whether Lore accepted the
 publication. Inspection never changes a lease or retries the merge.
 
 
-**Pipeline schedules** shows each repository's next saved occurrence and last
-scheduling result. For example, a schedule can report that a previous run is
+**Pipeline schedules** shows each repository's next scheduled time and last
+scheduling result. A repository-paused schedule instead shows **Paused for this
+repository** and retains its last result and decision time. Rows still sort by
+the saved schedule, not by whether the repository is paused. For example, a schedule can report that a previous run is
 still pending or that the selected revision requires deployment approval.
 The **Last scheduling result** filter lists all current outcomes, including
 incompatible parallel plans and an unavailable shared runner service. Use

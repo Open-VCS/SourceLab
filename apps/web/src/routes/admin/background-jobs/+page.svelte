@@ -274,7 +274,20 @@
                     </dd>
                   </div>
                 {/if}
-                <div><dt>{dueTimeQueue ? 'Next scheduled time' : 'Created'}</dt><dd>{queue === 'mirrors' && job.state === 'disabled' ? 'Not scheduled' : dueTimeQueue && (snapshot.instance_read_only || snapshot.scheduling_paused) ? 'Paused' : timeLabel(job.time_unix)}</dd></div>
+                <div>
+                  <dt>{dueTimeQueue ? 'Next scheduled time' : 'Created'}</dt>
+                  <dd>
+                    {#if queue === 'pipeline_schedules' && job.schedule_paused}
+                      Paused for this repository
+                    {:else if queue === 'mirrors' && job.state === 'disabled'}
+                      Not scheduled
+                    {:else if dueTimeQueue && (snapshot.instance_read_only || snapshot.scheduling_paused)}
+                      Paused
+                    {:else}
+                      {timeLabel(job.time_unix)}
+                    {/if}
+                  </dd>
+                </div>
               </dl>
             </li>
           {/each}
