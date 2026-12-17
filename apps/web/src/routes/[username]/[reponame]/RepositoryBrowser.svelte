@@ -721,9 +721,9 @@ onMount(() => {
   :global(.file-content pre) { margin: 0; padding: var(--space-6); overflow-x: auto; color: var(--color-ink-1); background: var(--color-surface-2); font: var(--type-code) var(--font-mono); white-space: pre-wrap; }
   :global(.file-content__toolbar) { display: flex; justify-content: flex-end; padding: var(--space-2) var(--space-4) 0; }
   :global(.file-content__toolbar) { align-items: center; flex-wrap: wrap; gap: var(--space-3); justify-content: flex-start; color: var(--color-ink-2); font: var(--type-caption) var(--font-ui); }
-  :global(.file-meta) { margin-right: auto; }
+  .file-meta { min-inline-size: 0; margin-right: auto; overflow-wrap: anywhere; }
   .asset-toolbar { row-gap: var(--space-2); }
-  .asset-toolbar .file-meta { margin-right: 0; overflow-wrap: anywhere; }
+  .asset-toolbar .file-meta { margin-right: 0; }
   .asset-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-width: 0; margin: 0; padding: 0; border: 0; }
   .asset-actions .browse-button { text-decoration: none; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
   :global(.image-preview) { padding: var(--space-6); text-align: center; background: var(--color-surface-2); }
