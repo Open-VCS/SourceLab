@@ -67,7 +67,7 @@ test(`production surface scopes exact-pinned code search at ${width}px (${theme}
   await page.getByRole('searchbox', { name: 'Search text' }).fill('std::vector');
   await page.getByRole('button', { name: 'Search code', exact: true }).press('Enter');
   await expect(page.getByRole('link', { name: 'src/test.cpp:7' })).toHaveAttribute('href',
-    `/river/search-fixture?file=src%2Ftest.cpp&revision=${revision}&line=7#L7`);
+    `/river/search-fixture?file=src%2Ftest.cpp&revision=${revision}&line=7&path=src#L7`);
   await expect(page.getByText('<b>std::vector</b>', { exact: true })).toBeVisible();
   await page.getByLabel('Limit to folder').fill('../other-repo');
   await page.getByRole('button', { name: 'Apply folder' }).click();
@@ -81,7 +81,7 @@ test(`production surface scopes exact-pinned code search at ${width}px (${theme}
   await expect(page.getByRole('button', { name: 'Search code', exact: true })).toBeEnabled();
   await page.getByRole('button', { name: 'Search code', exact: true }).click();
   await expect(page.getByRole('link', { name: 'src/Game/scoped.cpp:7' })).toHaveAttribute('href',
-    `/river/search-fixture?file=src%2FGame%2Fscoped.cpp&revision=${revision}&line=7#L7`);
+    `/river/search-fixture?file=src%2FGame%2Fscoped.cpp&revision=${revision}&line=7&path=src%2FGame#L7`);
   expect(builds).toBe(2);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
 });
