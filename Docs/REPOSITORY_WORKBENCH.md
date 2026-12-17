@@ -24,6 +24,26 @@ for authoring README and other files. It also does not invent per-file
 last-commit information when a native tree listing has none. All operations
 use the unmodified official Lore tooling.
 
+## Repository activity
+
+Repository administrators can open **Activity** in the repository sidebar.
+It is separate from **Usage** (tracked storage), and opening Activity never
+scans Lore.
+
+The charts and **Exact daily counts** report the last 30 UTC dates, including
+today. They count issues opened, pull requests opened, and web commits
+SourceLab successfully recorded. Closing or merging an item does not remove
+its creation from the report. Deleted items are not counted; disabling Issues
+or Pull requests hides that category, rather than showing it as zero. The
+report is calculated from retained records, so counts can change if records
+are removed or features are enabled or disabled. Zero means no matching
+records, not proof that nothing happened on that date.
+
+The report is private, rechecks current repository permissions and is not
+cached. It adds no analytics collection, new retention or tracking of
+individuals. It does not include native Lore pushes, mirrors, browser
+visits, unique visitors or clones. This is not an audit or traffic report.
+
 ## Browser verification
 
 Browser verification covered the branch picker, nested file search, Markdown README, and the repository layout at mobile, desktop, and ultrawide sizes in both themes.
