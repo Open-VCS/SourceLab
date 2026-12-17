@@ -846,8 +846,16 @@ func (s *sqlStore) deleteComment(ctx context.Context, commentID, userID string) 
 }
 
 func (s *sqlStore) queryOneIssue(ctx context.Context, issueID string) (issueDTO, error) {
+	return s.queryOneIssueInRepository(ctx, issueID, "")
+}
+
+func (s *sqlStore) queryOneIssueInRepository(ctx context.Context, issueID, repoID string) (issueDTO, error) {
+	query := s.orm.WithContext(ctx).Where("id = ?", issueID)
+	if repoID != "" {
+		query = query.Where("repository_id = ?", repoID)
+	}
 	var rows []issueRow
-	if err := s.orm.WithContext(ctx).Where("id = ?", issueID).Find(&rows).Error; err != nil {
+	if err := query.Find(&rows).Error; err != nil {
 		return issueDTO{}, err
 	}
 	if len(rows) == 0 {

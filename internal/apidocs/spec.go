@@ -9,7 +9,7 @@ const openAPISpecJSON = `{
   "info": {
     "title": "SourceLab API",
     "version": "0.1.0",
-    "description": "SourceLab web API. Authentication uses the HttpOnly sourcelab_session cookie. Unsafe requests also require the X-CSRF-Token header (or _csrf query parameter) matching the sourcelab_csrf cookie, and an Origin header accepted by the configured allowed origins. Reads of public repositories (metadata, tree, file, history, compare, README, issues, labels, and milestones) are available anonymously; private repositories remain concealed with 404 for callers without a view grant, and writes always require authentication."
+    "description": "SourceLab web API. Browser authentication uses the HttpOnly sourcelab_session cookie. Personal API tokens only authenticate explicitly scoped repository GET operations. Unsafe requests also require the X-CSRF-Token header (or _csrf query parameter) matching the sourcelab_csrf cookie, and an Origin header accepted by the configured allowed origins. Reads of public repositories (metadata, tree, file, history, compare, README, issues, labels, and milestones) are available anonymously; private repositories remain concealed with 404 for callers without a view grant, and writes always require authentication."
   },
   "servers": [
     { "url": "/" }
@@ -31,6 +31,7 @@ const openAPISpecJSON = `{
   ],
   "components": {
     "securitySchemes": {
+      "personalAPIBearer": { "type": "http", "scheme": "bearer", "description": "A human-user token bound to one repository, with independently granted read scopes. Never creates a session or authenticates Lore." },
       "revisionStatusBearer": { "type": "http", "scheme": "bearer", "description": "One-time-issued SourceLab credential restricted to revision-status reporting for a repository and check context." },
       "sessionCookie": {
         "type": "apiKey",
@@ -2537,6 +2538,22 @@ const openAPISpecJSON = `{
         }
       }
     },
+    "/api/v1/auth/personal-api-tokens": {
+      "get": { "tags": ["auth"], "operationId": "listPersonalAPITokens", "summary": "List your personal API token metadata", "security": [{"sessionCookie": []}],
+        "responses": {"200": {"description": "Token IDs, repository IDs, names, scopes, expiry and revocation dates. Never contains a token secret."}, "401": {"description": "Session required."}} },
+      "post": { "tags": ["auth"], "operationId": "createPersonalAPIToken", "summary": "Issue a personal API token for one repository", "security": [{"sessionCookie": [], "csrfToken": []}],
+        "requestBody": {"required":true,"content":{"application/json":{"schema":{"type":"object","additionalProperties":false,"required":["name","repository_id","scopes","expires_in_days"],"properties":{
+          "name":{"type":"string","minLength":1,"maxLength":100},"repository_id":{"type":"string","format":"uuid"},
+          "scopes":{"type":"array","minItems":1,"uniqueItems":true,"items":{"type":"string","enum":["repository:read","issues:read","pull_requests:read"]}},
+          "expires_in_days":{"type":"integer","minimum":1,"maximum":90}
+        }}}}},
+        "responses": {"201": {"description": "Token metadata and one-time token secret."}, "401": {"description": "Session required."}, "403": {"description":"Origin, CSRF or required Terms check failed."}, "404": {"description": "Repository not visible."}, "409": {"description":"Active token limit reached."}, "422": {"description":"Invalid options."}} }
+    },
+    "/api/v1/auth/personal-api-tokens/{token_id}": {
+      "delete": { "tags": ["auth"], "operationId": "revokePersonalAPIToken", "summary": "Permanently revoke a personal API token you issued", "security": [{"sessionCookie": [], "csrfToken": []}],
+        "parameters": [{"name":"token_id","in":"path","required":true,"schema":{"type":"string","format":"uuid"}}],
+        "responses": {"204": {"description":"Revoked or already revoked."}, "401": {"description":"Session required."}, "403": {"description":"Origin, CSRF or required Terms check failed."}, "404": {"description":"Token not found."}} }
+    },
     "/api/v1/auth/lore-tokens": {
       "get": {
         "tags": ["auth"],
@@ -3200,7 +3217,8 @@ const openAPISpecJSON = `{
         "tags": ["repositories"],
         "summary": "Get a repository",
         "operationId": "getRepository",
-        "security": [ {}, { "sessionCookie": [] } ],
+        "x-personal-api-scope": "repository:read",
+        "security": [ {}, { "sessionCookie": [] }, { "personalAPIBearer": [] } ],
         "parameters": [ { "$ref": "#/components/parameters/RepoID" } ],
         "responses": {
           "200": { "description": "Repository.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Repository" } } } },
@@ -4182,7 +4200,8 @@ const openAPISpecJSON = `{
         "summary": "List repository issues",
         "operationId": "listRepositoryIssues",
         "description": "Defaults to the instance repository work page size (20 unless configured). An explicit per_page still overrides the default.",
-        "security": [],
+        "x-personal-api-scope": "issues:read",
+        "security": [ {}, { "sessionCookie": [] }, { "personalAPIBearer": [] } ],
         "parameters": [ { "$ref": "#/components/parameters/RepoID" }, { "$ref": "#/components/parameters/IssueState" }, { "$ref": "#/components/parameters/IssueSearch" }, { "$ref": "#/components/parameters/IssueLabelsFilter" }, { "$ref": "#/components/parameters/IssueMilestoneFilter" }, { "$ref": "#/components/parameters/IssueAssigneeFilter" }, { "$ref": "#/components/parameters/IssueSort" }, { "$ref": "#/components/parameters/IssueOrder" }, { "$ref": "#/components/parameters/Page" }, { "$ref": "#/components/parameters/PerPage" } ],
         "responses": {
           "200": { "description": "Paginated issues.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/IssuePage" } } } },
@@ -4217,7 +4236,8 @@ const openAPISpecJSON = `{
         "tags": ["issues"],
         "summary": "Get an issue",
         "operationId": "getIssue",
-        "security": [],
+        "x-personal-api-scope": "issues:read",
+        "security": [ {}, { "sessionCookie": [] }, { "personalAPIBearer": [] } ],
         "parameters": [ { "$ref": "#/components/parameters/RepoID" }, { "$ref": "#/components/parameters/IssueID" } ],
         "responses": {
           "200": { "description": "Issue.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Issue" } } } },
@@ -5271,7 +5291,7 @@ const openAPISpecJSON = `{
       "get": {"tags": ["work"],"summary": "List eligible branches from the official Lore client","operationId": "listPullBranches","responses": {"200": {"description": "List eligible branches from the official Lore client","content": {"application/json": {"schema": {"type": "array","items": {"type": "object","required": ["id","name","category","latest","archived"],"properties": {"id": {"type": "string"},"name": {"type": "string"},"category": {"type": "string"},"latest": {"type": "string"},"archived": {"type": "boolean"}}}}}}},"400": {"description": "Invalid request.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},"401": {"description": "Authentication required.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},"403": {"description": "Forbidden.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},"404": {"description": "Resource not found.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},"422": {"description": "Invalid options.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}},"parameters": [{"$ref": "#/components/parameters/RepoID"}]}
     },
     "/api/v1/repos/{repo_id}/pulls": {
-      "get": {"tags": ["work"],"summary": "List pull requests in this repository","operationId": "listRepositoryPulls","description": "Lists a numbered page by default, using the instance repository work page size (20 unless configured). Pass page and optional per_page for numbered pages. An explicit offset instead uses the legacy fixed 25-item listing and returns items and next_offset only.","parameters": [{"$ref": "#/components/parameters/RepoID"},{"name": "q","in": "query","description": "Literal case-insensitive substring of title, description, source or target branch (up to 256 UTF-8 bytes). Applied before pagination.","schema": {"type": "string","maxLength": 256}},{"$ref":"#/components/parameters/Page"},{"$ref":"#/components/parameters/PerPage"},{"name": "offset","in": "query","description":"Legacy 25-item pagination; do not send with page.","schema": {"type": "integer","minimum": 0,"maximum":10000}},{"name": "state","in": "query","description": "Filter by state; open includes drafts, closed includes merged pull requests, and merged shows only merged pull requests. Omit to list all states.","schema": {"type": "string","enum": ["open","merged","closed"]}}],"responses": {"200": {"description": "List pull requests in this repository","content": {"application/json": {"schema": {"type": "object","required": ["items","next_offset"],"properties": {"items": {"type": "array","items": {"type": "object","required": ["id","title","state","source_branch","target_branch","updated_at","href"],"properties": {"id": {"type": "string"},"number": {"type": "integer","minimum": 1},"title": {"type": "string"},"state": {"type": "string"},"draft": {"type": "boolean"},"source_branch": {"type": "string"},"target_branch": {"type": "string"},"updated_at": {"type": "string"},"href": {"type": "string"}}}},"next_offset": {"type": "integer","minimum": 0,"nullable": true},"total":{"type":"integer","minimum":0},"page":{"type":"integer","minimum":1},"per_page":{"type":"integer","minimum":1,"maximum":100},"total_pages":{"type":"integer","minimum":0}}}}}},"400": {"description": "Invalid pagination, search or state filter."},"401": {"description": "Sign-in required."},"403": {"description": "Insufficient permissions."},"404": {"description": "Repository or pull request not found."}}},
+      "get": {"tags": ["work"],"summary": "List pull requests in this repository","operationId": "listRepositoryPulls","x-personal-api-scope": "pull_requests:read","security":[{"sessionCookie":[]},{"personalAPIBearer":[]}],"description": "Lists a numbered page by default, using the instance repository work page size (20 unless configured). Pass page and optional per_page for numbered pages. An explicit offset instead uses the legacy fixed 25-item listing and returns items and next_offset only.","parameters": [{"$ref": "#/components/parameters/RepoID"},{"name": "q","in": "query","description": "Literal case-insensitive substring of title, description, source or target branch (up to 256 UTF-8 bytes). Applied before pagination.","schema": {"type": "string","maxLength": 256}},{"$ref":"#/components/parameters/Page"},{"$ref":"#/components/parameters/PerPage"},{"name": "offset","in": "query","description":"Legacy 25-item pagination; do not send with page.","schema": {"type": "integer","minimum": 0,"maximum":10000}},{"name": "state","in": "query","description": "Filter by state; open includes drafts, closed includes merged pull requests, and merged shows only merged pull requests. Omit to list all states.","schema": {"type": "string","enum": ["open","merged","closed"]}}],"responses": {"200": {"description": "List pull requests in this repository","content": {"application/json": {"schema": {"type": "object","required": ["items","next_offset"],"properties": {"items": {"type": "array","items": {"type": "object","required": ["id","title","state","source_branch","target_branch","updated_at","href"],"properties": {"id": {"type": "string"},"number": {"type": "integer","minimum": 1},"title": {"type": "string"},"state": {"type": "string"},"draft": {"type": "boolean"},"source_branch": {"type": "string"},"target_branch": {"type": "string"},"updated_at": {"type": "string"},"href": {"type": "string"}}}},"next_offset": {"type": "integer","minimum": 0,"nullable": true},"total":{"type":"integer","minimum":0},"page":{"type":"integer","minimum":1},"per_page":{"type":"integer","minimum":1,"maximum":100},"total_pages":{"type":"integer","minimum":0}}}}}},"400": {"description": "Invalid pagination, search or state filter."},"401": {"description": "Sign-in required."},"403": {"description": "Insufficient permissions."},"404": {"description": "Repository or pull request not found."}}},
       "post": {"tags": ["work"],"summary": "Open a pull request from two existing Lore branches","operationId": "createRepositoryPull","responses": {"200": {"description": "A prior creation with this request_id committed; returns the original pull ID."},"201": {"description": "Open a pull request from two existing Lore branches","content": {"application/json": {"schema": {"type": "object","required": ["id"],"properties": {"id": {"type": "string"}}}}}},"400": {"description": "Invalid request.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},"401": {"description": "Authentication required.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},"403": {"description": "Forbidden.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},"404": {"description": "Resource not found.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},"422": {"description": "Invalid options.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}},"parameters": [{"$ref": "#/components/parameters/RepoID"},{"$ref": "#/components/parameters/CSRFToken"}],"requestBody": {"required": true,"content": {"application/json": {"schema": {"type": "object","required": ["title","description","source","target"],"properties": {"title": {"type": "string"},"description": {"type": "string"},"source": {"type": "string"},"target": {"type": "string"},"draft": {"type": "boolean","default": false},"request_id": {"type": "string","format": "uuid","description": "Optional ID reused on retries for this caller and repository. The first committed submission owns the ID."}}}}}}}
     },
     "/api/v1/user/pulls": {

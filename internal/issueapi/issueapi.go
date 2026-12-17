@@ -10,6 +10,7 @@
 package issueapi
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -35,18 +36,19 @@ func Register(mux *http.ServeMux, db *sql.DB, userID func(*http.Request) (string
 }
 
 // RegisterWithConfiguration uses the live instance policy for issue intake.
-func RegisterWithConfiguration(mux *http.ServeMux, db *sql.DB, userID func(*http.Request) (string, error), config *instanceconfig.Manager) {
+func RegisterWithConfiguration(mux *http.ServeMux, db *sql.DB, userID func(*http.Request) (string, error), config *instanceconfig.Manager) *RepositoryReads {
 	st := newSQLStore(db)
 	st.newIssueRestriction = config.NewIssueRestriction
-	register(mux, st, userID, config)
+	h := register(mux, st, userID, config)
 	registerIssueBoard(mux, st, userID)
 	registerIssueHierarchy(mux, st, userID, config)
 	registerTeamIssueBoard(mux, st, userID)
 	registerTeamProjectBoard(mux, st, userID)
 	registerTeamMilestones(mux, st, userID)
+	return &RepositoryReads{handler: h, store: st}
 }
 
-func register(mux *http.ServeMux, st store, userID func(*http.Request) (string, error), configs ...*instanceconfig.Manager) {
+func register(mux *http.ServeMux, st store, userID func(*http.Request) (string, error), configs ...*instanceconfig.Manager) *handler {
 	var config *instanceconfig.Manager
 	if len(configs) > 0 {
 		config = configs[0]
@@ -81,6 +83,7 @@ func register(mux *http.ServeMux, st store, userID func(*http.Request) (string, 
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}/issues/{issue_id}/assignees", h.listIssueAssignees)
 	mux.HandleFunc("PUT /api/v1/repos/{repo_id}/issues/{issue_id}/assignees", h.replaceIssueAssignees)
 	mux.HandleFunc("PATCH /api/v1/repos/{repo_id}/issues/{issue_id}/milestone", h.setIssueMilestone)
+	return h
 }
 
 type handler struct {
@@ -112,6 +115,10 @@ func (h *handler) optionalCaller(r *http.Request) string {
 }
 
 func (h *handler) listRepositoryIssues(w http.ResponseWriter, r *http.Request) {
+	h.listRepositoryIssuesAs(w, r, h.optionalCaller(r), h.store.authorizeRepository)
+}
+
+func (h *handler) listRepositoryIssuesAs(w http.ResponseWriter, r *http.Request, caller string, authorize func(context.Context, string, string) error) {
 	repoID := r.PathValue("repo_id")
 	if !validUUID(repoID) {
 		writeError(w, http.StatusUnprocessableEntity, "invalid repository ID")
@@ -125,8 +132,7 @@ func (h *handler) listRepositoryIssues(w http.ResponseWriter, r *http.Request) {
 	}
 
 	ctx := r.Context()
-	caller := h.optionalCaller(r)
-	if err := h.store.authorizeRepository(ctx, repoID, caller); err != nil {
+	if err := authorize(ctx, repoID, caller); err != nil {
 		writeStoreError(w, err)
 		return
 	}
