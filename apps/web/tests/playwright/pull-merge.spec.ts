@@ -312,6 +312,43 @@ test('production surface can delete the source branch after merging', async ({ p
   expect(archives).toBe(1);
 });
 
+test('production surface stops offering deletion when the reviewed source branch changes', async ({ page, context, baseURL }) => {
+  if (!baseURL) throw new Error('Preview URL required');
+  await context.addCookies([{ name: 'sourcelab_csrf', value: 'fixture-csrf', url: baseURL }]);
+  const runtime = await workspace(page);
+  runtime.confirm();
+  let eligible = true;
+  await page.route(detailURL, (route) => route.fulfill({
+    json: {
+      ...details,
+      state: 'merged',
+      can_merge: false,
+      can_change_state: false,
+      merged_revision: revision,
+      can_delete_source_branch: eligible,
+      source_branch_id: sourceBranchId,
+    },
+  }));
+  await page.route(`**/api/v1/repos/${repositoryId}/branches/${sourceBranchId}/archive`, (route) => {
+    expect(route.request().method()).toBe('POST');
+    expect(route.request().postDataJSON()).toEqual({ revision: source });
+    eligible = false;
+    return route.fulfill({ status: 409, json: { message: 'The reviewed source branch has changed.' } });
+  });
+  await page.goto(location);
+  const merge = page.getByRole('region', { name: 'Merge', exact: true });
+  const deleteButton = merge.getByRole('button', { name: 'Delete source branch', exact: true });
+  await deleteButton.click();
+  const dialog = page.getByRole('dialog', { name: 'Delete source branch?', exact: true });
+  const refresh = page.waitForResponse((response) => response.url().endsWith(detailURL.slice(2)) && response.status() === 200);
+  await dialog.getByRole('button', { name: 'Delete branch', exact: true }).click();
+  expect((await (await refresh).json()).can_delete_source_branch).toBe(false);
+  await expect(dialog).toHaveCount(0);
+  await expect(merge.getByRole('alert')).toContainText('The source branch could not be deleted');
+  await expect(deleteButton).toHaveCount(0);
+  await expect(merge.getByText('This pull request was merged into')).toBeVisible();
+});
+
 test('production surface sends source branch deletion with a queued merge', async ({ page, context, baseURL }) => {
   if (!baseURL) throw new Error('Preview URL required');
   await context.addCookies([{ name: 'sourcelab_csrf', value: 'fixture-csrf', url: baseURL }]);
