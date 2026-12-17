@@ -513,7 +513,7 @@ describe('issue detail page', () => {
     expect(view.getByRole('heading', { name: openIssue.title })).toBeTruthy();
     expect(view.getByRole('region', { name: 'Comments' }).textContent).toContain(comment.body);
 
-    await fireEvent.click(relationships.getByRole('button', { name: 'Retry', exact: true }));
+    await fireEvent.click(relationships.getByRole('button', { name: /^Retry$/ }));
     expect(await relationships.findByText('No sub-issues yet.')).toBeTruthy();
     expect(relationships.queryByRole('alert')).toBeNull();
     expect(getIssueHierarchyMock).toHaveBeenCalledTimes(2);
