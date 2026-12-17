@@ -215,19 +215,43 @@ func TestOfficialLoreCommandHooks(t *testing.T) {
 	remote := d.loreURL + "/" + repo.Native
 	home := filepath.Join(t.TempDir(), "lore")
 	mirrorLogin(t, binary, t.TempDir(), home, d.ca, d.authURL, remote, d.owner.createManagedToken(t, "stock-hook-writer"))
-	dir := filepath.Join(t.TempDir(), "native")
-	mirrorCLI(t, binary, t.TempDir(), home, d.ca, "clone", remote, dir)
-	mirrorCLI(t, binary, dir, home, d.ca, "branch", "create", feature)
-	branch := mirrorField(t, mirrorCLI(t, binary, dir, home, d.ca, "branch", "info", feature), "branchInfo", "id")
-	commitLocal := func(contents string) {
+	// Keep the CLI's raw response available for exact structured assertions,
+	// but never print it on failure. Only process status/operation is reported.
+	runNative := func(workspace, credentialHome string, args ...string) (string, error) {
 		t.Helper()
-		mirrorWrite(t, filepath.Join(dir, "native.txt"), []byte(contents))
-		mirrorCLI(t, binary, dir, home, d.ca, "stage", "native.txt")
-		mirrorCLI(t, binary, dir, home, d.ca, "commit", "Advance the ordinary stock native hook fixture")
+		native := e2eLoreCommand(binary, workspace, credentialHome, d.ca,
+			append([]string{"--json", "--non-interactive"}, args...)...)
+		ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, native.Path, native.Args[1:]...)
+		cmd.Dir, cmd.Env = native.Dir, native.Env
+		raw, err := cmd.CombinedOutput()
+		if ctx.Err() != nil {
+			t.Fatalf("stock native %s did not resolve within its budget: %v", args[0], ctx.Err())
+		}
+		return string(raw), err
 	}
-	head := func(credentialHome string) string {
+	requireNative := func(workspace, credentialHome string, args ...string) string {
 		t.Helper()
-		return mirrorField(t, mirrorCLI(t, binary, dir, credentialHome, d.ca, "--remote", "branch", "info", branch), "branchInfo", "latestRemote")
+		out, err := runNative(workspace, credentialHome, args...)
+		if err != nil {
+			t.Fatalf("stock native %s failed: %v", args[0], err)
+		}
+		return out
+	}
+	dir := filepath.Join(t.TempDir(), "writer-native")
+	requireNative(t.TempDir(), home, "clone", remote, dir)
+	requireNative(dir, home, "branch", "create", feature)
+	branch := mirrorField(t, requireNative(dir, home, "branch", "info", feature), "branchInfo", "id")
+	commitLocal := func(workspace, credentialHome, contents string) {
+		t.Helper()
+		mirrorWrite(t, filepath.Join(workspace, "native.txt"), []byte(contents))
+		requireNative(workspace, credentialHome, "stage", "native.txt")
+		requireNative(workspace, credentialHome, "commit", "Advance the ordinary stock native hook fixture")
+	}
+	head := func(workspace, credentialHome string) string {
+		t.Helper()
+		return mirrorField(t, requireNative(workspace, credentialHome, "--remote", "branch", "info", branch), "branchInfo", "latestRemote")
 	}
 	cursor := func() int {
 		mu.Lock()
@@ -271,24 +295,10 @@ func TestOfficialLoreCommandHooks(t *testing.T) {
 			time.Sleep(20 * time.Millisecond)
 		}
 	}
-	push := func(credentialHome string) (string, error) {
-		t.Helper()
-		native := e2eLoreCommand(binary, dir, credentialHome, d.ca, "--json", "--non-interactive", "push")
-		ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
-		defer cancel()
-		cmd := exec.CommandContext(ctx, native.Path, native.Args[1:]...)
-		cmd.Dir, cmd.Env = native.Dir, native.Env
-		raw, err := cmd.CombinedOutput()
-		if ctx.Err() != nil {
-			t.Fatalf("stock push did not resolve within its budget: %v", ctx.Err())
-		}
-		return string(raw), err
-	}
-
-	commitLocal("first authenticated push\n")
+	commitLocal(dir, home, "first authenticated push\n")
 	start := cursor()
-	mirrorCLI(t, binary, dir, home, d.ca, "push")
-	pin := head(home)
+	requireNative(dir, home, "push")
+	pin := head(dir, home)
 	pre := await(start, "BranchPush", "pre", http.StatusNoContent)
 	published := await(start, "BranchPush", "post", http.StatusNoContent)
 	created := await(start, "BranchCreate", "post", http.StatusNoContent)
@@ -301,34 +311,40 @@ func TestOfficialLoreCommandHooks(t *testing.T) {
 	reader := newSessionClient(t, d.webURL)
 	readerID := reader.register(t, "hookreader", "hookreader@fixture.test", "disposable-hook-reader-password")
 	drillJSON(t, d.owner, "POST", "/api/v1/repos/"+repo.ID+"/collaborators", map[string]string{"user_id": readerID, "role": "read"}, nil, http.StatusCreated)
+	// A Lore checkout remembers its own native identity. Changing HOME on
+	// the writer checkout cannot select the reader's stored credential.
 	readHome := filepath.Join(t.TempDir(), "read-lore")
 	mirrorLogin(t, binary, t.TempDir(), readHome, d.ca, d.authURL, remote, reader.createManagedToken(t, "stock-hook-reader"))
-	if head(readHome) != pin {
-		t.Fatal("authenticated read-only fixture cannot read the pinned branch")
+	readDir := filepath.Join(t.TempDir(), "reader-native")
+	requireNative(t.TempDir(), readHome, "clone", "--branch", feature, remote, readDir)
+	readBranch := mirrorField(t, requireNative(readDir, readHome, "branch", "info"), "branchInfo", "id")
+	if readBranch != branch || head(readDir, readHome) != pin {
+		t.Fatal("authenticated read-only fixture cannot read the exact pinned branch")
 	}
-	commitLocal("candidate for denied and owner retry\n")
+	commitLocal(readDir, readHome, "reader's unpushed local work\n")
 	start = cursor()
-	raw, err := push(readHome)
+	raw, err := runNative(readDir, readHome, "push")
 	denial := strings.ToLower(raw)
 	permissionDenied := strings.Contains(denial, "not authorized") || strings.Contains(denial, "permission denied") ||
 		strings.Contains(denial, "permissiondenied") || strings.Contains(denial, "permission_denied")
 	if err == nil || !permissionDenied {
 		t.Fatal("reader push did not fail for repository permissions")
 	}
-	if head(home) != pin {
+	if head(dir, home) != pin {
 		t.Fatal("reader rejection changed the stock branch")
 	}
 	noPost(start)
 
-	// The same normal owner push must still commit if the loopback receiver
-	// rejects its post notification. This is a best-effort signal, not an outbox.
+	// A normal owner push must still commit if the loopback receiver rejects
+	// its post notification. This is a best-effort signal, not an outbox.
+	commitLocal(dir, home, "owner work despite a failed notification\n")
 	refusePost.Store(true)
 	start = cursor()
-	out, err := push(home)
+	out, err := runNative(dir, home, "push")
 	if err != nil || strings.Contains(out, nativeCommandHookRefusal) {
 		t.Fatal("post notification failure changed the authenticated push result")
 	}
-	updated := head(home)
+	updated := head(dir, home)
 	failed := await(start, "BranchPush", "post", http.StatusServiceUnavailable)
 	if updated == pin || failed.Revision != updated {
 		t.Fatal("failed notification did not correspond to the committed stock head")
@@ -337,20 +353,20 @@ func TestOfficialLoreCommandHooks(t *testing.T) {
 
 	// A pre veto is different: it refuses the push, leaves the head at its
 	// prior pin, and never runs the post entry for this attempted operation.
-	commitLocal("held by intentional pre veto\n")
+	commitLocal(dir, home, "held by intentional pre veto\n")
 	refusePre.Store(true)
 	start = cursor()
-	out, err = push(home)
-	if err == nil || !strings.Contains(out, nativeCommandHookRefusal) || head(home) != updated {
+	out, err = runNative(dir, home, "push")
+	if err == nil || !strings.Contains(out, nativeCommandHookRefusal) || head(dir, home) != updated {
 		t.Fatal("the explicit pre veto did not preserve the prior branch head")
 	}
 	_ = await(start, "BranchPush", "pre", http.StatusConflict)
 	noPost(start)
 	refusePre.Store(false)
 
-	mirrorCLI(t, binary, dir, home, d.ca, "branch", "switch", "main")
+	requireNative(dir, home, "branch", "switch", "main")
 	start = cursor()
-	mirrorCLI(t, binary, dir, home, d.ca, "--remote", "branch", "archive", branch)
+	requireNative(dir, home, "--remote", "branch", "archive", branch)
 	archived := await(start, "BranchDelete", "post", http.StatusNoContent)
 	if archived.Revision != "" || archived.Number != "" {
 		t.Fatal("stock BranchDelete should not furnish a revision")
