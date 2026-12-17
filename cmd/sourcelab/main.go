@@ -52,6 +52,7 @@ import (
 	"github.com/Open-VCS/SourceLab/internal/mirrorbridge"
 	"github.com/Open-VCS/SourceLab/internal/mirrorconfig"
 	"github.com/Open-VCS/SourceLab/internal/mirrorjob"
+	"github.com/Open-VCS/SourceLab/internal/overviewtraffic"
 	"github.com/Open-VCS/SourceLab/internal/packageblob"
 	"github.com/Open-VCS/SourceLab/internal/previewplugins"
 	"github.com/Open-VCS/SourceLab/internal/projectapi"
@@ -738,7 +739,13 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 	if searchErr != nil {
 		fmt.Fprintln(opts.stderr, "sourcelab: code search unavailable (SQLite FTS5 trigram support is required)")
 	}
+	var trafficIDs []string
+	if cfg.configuration != nil {
+		trafficIDs, _ = cfg.configuration.Value(instanceconfig.OverviewTrafficRepositoriesKey).([]string)
+	}
+	traffic := overviewtraffic.New(trafficIDs, cfg.configuration.ReadOnlyMode())
 	app := applicationWithRepoOptions(cli, db, cfg.webDir, cfg.repoRoot, state, repoapi.Options{
+		OverviewTraffic:          traffic,
 		CodeSearch:               searchWorker,
 		RegistryIssuer:           registryIssuer,
 		Root:                     cfg.repoRoot,
@@ -835,6 +842,14 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 	if !readOnly {
 		stopPackageCleanup := startPackageCleanup(ctx, cleanPackages, opts.stderr)
 		defer stopPackageCleanup()
+		if orm, err := store.OpenGORMFromDB(db); err == nil {
+			stopTraffic := startPeriodicMaintenance(ctx, traffic.Interval(), 10*time.Second, func(ctx context.Context) error {
+				return traffic.Flush(ctx, orm, time.Now())
+			}, func() {
+				fmt.Fprintln(opts.stderr, "sourcelab: overview traffic flush did not complete")
+			})
+			defer stopTraffic()
+		}
 	}
 	stopBackupScheduler := startScheduledBackups(ctx, cfg, opts.stderr)
 	defer stopBackupScheduler()

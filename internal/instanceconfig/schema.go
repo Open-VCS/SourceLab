@@ -17,6 +17,7 @@ import (
 	"github.com/Open-VCS/SourceLab/internal/loreserver"
 	"github.com/Open-VCS/SourceLab/internal/metrics"
 	"github.com/Open-VCS/SourceLab/internal/mirrorconfig"
+	"github.com/Open-VCS/SourceLab/internal/overviewtraffic"
 	"github.com/Open-VCS/SourceLab/internal/store"
 )
 
@@ -52,6 +53,8 @@ const RepositoryAuditRetentionDaysKey = "logging.repository_audit_retention_days
 
 const LandingModeKey = "instance.landing_mode"
 const LandingMarkdownKey = "instance.landing_markdown"
+
+const OverviewTrafficRepositoriesKey = "metrics.overview_traffic_repositories"
 
 var landingModes = []string{"sign_in", "product_showcase", "explore_repositories", "custom_markdown"}
 
@@ -208,6 +211,7 @@ var Schema = slices.Concat([]Setting{
 
 	{Key: "features.background_pull_merges", Label: "Background pull request merges", Description: "Queue ordinary native Lore pull request merges so they can continue after the browser disconnects. Disabling stops new queue requests; existing jobs finish or reconcile without automatically repeating an uncertain push.", Default: false, Editable: true, Env: []string{"SOURCELAB_BACKGROUND_PULL_MERGES"}},
 
+	{Key: OverviewTrafficRepositoriesKey, Label: "Repository overview traffic", Description: "Record aggregate web overview responses for selected repositories only. Empty disables recording.", Constraints: "Up to 128 lowercase SourceLab repository UUIDs. A restart is required.", Default: []string{}, Env: []string{"SOURCELAB_OVERVIEW_TRAFFIC_REPOSITORIES"}, Restart: true, DeploymentReason: "Select exact repositories in the instance configuration and restart every replica together.", Validate: func(v any) error { return overviewtraffic.ValidateRepositories(v.([]string)) }},
 	{Key: "metrics.bind_address", Label: "Prometheus listen address", Description: "Private HTTP listener for GET /metrics. Empty disables metrics. A separate bearer token is required when enabled.", Constraints: "Literal loopback IP and TCP port, e.g. 127.0.0.1:9091 or [::1]:9091, or empty.", Default: "", Env: []string{"SOURCELAB_METRICS_BIND_ADDRESS"}, Restart: true, DeploymentReason: "The host and scraper must agree on the dedicated loopback listener. It is never exposed through the public web port.", Validate: func(v any) error { return metrics.ValidateBind(v.(string)) }},
 	{Key: "metrics.bearer_token", Label: "Prometheus bearer token", Description: "Dedicated scrape credential with no SourceLab account permissions. Prefer a read-only mounted secret. Reload configuration after rotation.", Constraints: "32–128 ASCII letters, digits, hyphens, or underscores.", Default: "", Env: []string{"SOURCELAB_METRICS_TOKEN"}, Sensitive: true, SecretFileKey: "metrics.bearer_token_file", Validate: func(v any) error { return metrics.ValidateToken(v.(string)) }},
 	{Key: "metrics.bearer_token_file", Label: "Prometheus bearer token file", Description: "Optional mounted file containing the dedicated scrape token. Reload configuration after changing the mounted secret.", Default: "", Sensitive: true},

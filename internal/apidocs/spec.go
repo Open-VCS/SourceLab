@@ -3891,6 +3891,29 @@ const openAPISpecJSON = `{
         }
       }
     },
+    "/api/v1/repos/{repo_id}/overview-traffic": {
+      "get": {
+        "tags": ["repositories"],
+        "operationId": "getRepositoryOverviewTraffic",
+        "summary": "Get opt-in aggregate web overview response counts",
+        "description": "Repository administrator only. Counts are best effort, batched and limited to 14 UTC dates. Dates without saved counts are omitted. Does not count distinct visitors, rendered pages or Lore clones.",
+        "parameters": [{ "$ref": "#/components/parameters/RepoID" }],
+        "responses": {
+          "200": { "description": "Selection/recording state and private aggregate counts.", "content": { "application/json": { "schema": {
+            "type": "object", "required": ["selected", "recording", "through", "days"], "properties": {
+              "selected": {"type": "boolean"}, "recording": {"type": "boolean"}, "through": {"type": "string", "format": "date"},
+              "days": {"type": "array", "maxItems": 14, "items": { "type": "object", "required": ["date", "reads"], "properties": {
+                "date": {"type": "string", "format": "date"}, "reads": {"type": "integer", "minimum": 1}
+              } }}
+            }
+          } } } },
+          "401": {"description": "Sign-in required."},
+          "403": {"description": "Repository administrator required."},
+          "404": {"description": "Repository unavailable to this caller."},
+          "503": {"description": "Counts temporarily unavailable."}
+        }
+      }
+    },
     "/api/v1/repos/{repo_id}/tree": {
       "get": {
         "tags": ["browse"],
