@@ -251,3 +251,82 @@ for (const width of [1440, 390]) {
     await expect(page.getByLabel('Queue', { exact: true })).toHaveCount(0);
   });
 }
+
+for (const width of [1440, 390]) {
+  test(`production surface: a repository pause never presents a pipeline schedule as due at ${width}px`, async ({ page }) => {
+    test.skip(test.info().project.name === 'api', 'Browser fixture test');
+    await page.setViewportSize({ width, height: 850 });
+    await page.emulateMedia({ colorScheme: width === 390 ? 'dark' : 'light' });
+    await page.route('**/api/v1/auth/me', (route) => route.fulfill({ json: {
+      user: { id: '00000000-0000-4000-8000-000000000001', username: 'operator', email: 'operator@example.test', is_admin: true },
+    } }));
+    const sampled = '2026-12-17T16:00:00Z';
+    const decisionAt = '2026-12-17T15:00:00.000Z';
+    const savedDue = Date.parse('2026-12-17T15:30:00Z') / 1000;
+    const row = (name: string) => ({
+      id: name, repository_id: name, repository: name, runner_id: '', state: 'branch_unavailable',
+      time_unix: savedDue, last_decision_unix: Date.parse(decisionAt) / 1000,
+    });
+    let status = 200;
+    let instancePaused = false;
+    const cursor = 'next-saved-schedule-page';
+    const requests: string[] = [];
+    await page.route('**/api/v1/admin/background-jobs?*', (route) => {
+      const query = new URL(route.request().url()).searchParams;
+      const schedule = query.get('queue') === 'pipeline_schedules';
+      const pageTwo = query.get('after') === cursor;
+      requests.push(query.toString());
+      if (status !== 200) return route.fulfill({ status, json: { error: 'request rejected' } });
+      return route.fulfill({ json: {
+        jobs: !schedule ? [] : pageTwo ? [row('legacy-response')] : [
+          { ...row('paused-repository'), schedule_paused: true },
+          { ...row('active-repository'), schedule_paused: false },
+        ],
+        ...(instancePaused ? { scheduling_paused: true } : {}),
+        sampled_at: sampled, has_more: schedule && !pageTwo, next_after: schedule && !pageTwo ? cursor : null,
+      } });
+    });
+    await page.goto('/admin/background-jobs');
+    await page.getByLabel('Queue', { exact: true }).selectOption('pipeline_schedules');
+    const schedules = page.getByRole('list', { name: 'Pipeline schedules', exact: true });
+    const repository = (name: string) => schedules.getByRole('listitem').filter({ has: page.getByText(name, { exact: true }) });
+    const paused = repository('paused-repository');
+    const active = repository('active-repository');
+    const lastDecision = paused.locator('div').filter({ has: page.getByText('Last scheduling decision', { exact: true }) });
+    await expect(paused.locator('dd').last()).toHaveText('Paused for this repository');
+    await expect(active.locator('dd').last()).toHaveText(/UTC$/);
+    await expect(paused.locator('[data-state="branch_unavailable"]')).toBeVisible();
+    await expect(lastDecision.locator('time')).toHaveAttribute('datetime', decisionAt);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+
+    const refresh = page.getByRole('button', { name: 'Refresh jobs' });
+    instancePaused = true;
+    await refresh.click();
+    const instanceNotice = page.getByText('New scheduled pipelines are paused by instance policy.');
+    await expect(instanceNotice).toBeVisible();
+    await expect(paused.locator('dd').last()).toHaveText('Paused for this repository');
+    await expect(active.locator('dd').last()).toHaveText('Paused');
+
+    status = 503;
+    await refresh.click();
+    await expect(page.getByRole('alert')).toHaveText('Could not load the selected queue page.');
+    await expect(page.getByText('Showing last successful snapshot, collected', { exact: false }).locator('time')).toHaveAttribute('datetime', sampled);
+    await expect(paused.locator('dd').last()).toHaveText('Paused for this repository');
+    await expect(lastDecision.locator('time')).toHaveAttribute('datetime', decisionAt);
+    await expect(instanceNotice).toHaveCount(0);
+
+    status = 200;
+    instancePaused = false;
+    await refresh.click();
+    const next = page.getByRole('button', { name: 'Next page' });
+    await next.click();
+    await expect.poll(() => requests.at(-1)).toBe(`queue=pipeline_schedules&after=${cursor}`);
+    await expect(repository('legacy-response').locator('dd').last()).toHaveText(/UTC$/);
+    await expect(schedules.getByText('Paused for this repository')).toHaveCount(0);
+
+    status = 403;
+    await refresh.click();
+    await expect(page.getByRole('alert')).toHaveText('Access to background jobs was denied. Check your session or administrator access.');
+    await expect(schedules).toHaveCount(0);
+  });
+}
