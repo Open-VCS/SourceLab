@@ -43,6 +43,7 @@ func RegisterWithConfiguration(mux *http.ServeMux, db *sql.DB, userID func(*http
 	registerIssueBoard(mux, st, userID)
 	registerIssueHierarchy(mux, st, userID, config)
 	registerIssueDependencies(mux, st, userID, config)
+	registerIssueFields(mux, st, userID, config)
 	registerTeamIssueBoard(mux, st, userID)
 	registerTeamProjectBoard(mux, st, userID)
 	registerTeamMilestones(mux, st, userID)

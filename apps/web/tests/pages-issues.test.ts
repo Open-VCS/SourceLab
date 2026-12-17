@@ -165,6 +165,10 @@ const installMocks = (): void => {
     getIssueDependencies: getIssueDependenciesMock,
     changeIssueDependency: vi.fn(),
   }));
+  vi.doMock('$lib/api/issue-fields', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('$lib/api/issue-fields')>()),
+    getIssueFields: vi.fn(async () => ({ fields: [], can_edit: false, restriction: '' })),
+  }));
   vi.doMock('$lib/api/issue-hierarchy', () => ({
     getIssueHierarchy: getIssueHierarchyMock,
     changeSubIssue: vi.fn(),

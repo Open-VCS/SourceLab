@@ -92,6 +92,7 @@ export const repositorySettingsPages = [
   { slug: 'webhooks', label: 'Webhooks' },
   { slug: 'pulls', label: 'Pull request rules' },
   { slug: 'labels', label: 'Labels' },
+  { slug: 'issue-fields', label: 'Issue fields' },
 ] as const;
 
 export type RepositorySettingsSlug = (typeof repositorySettingsPages)[number]['slug'];
