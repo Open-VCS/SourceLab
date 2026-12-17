@@ -283,6 +283,10 @@
                       Not scheduled
                     {:else if dueTimeQueue && (snapshot.instance_read_only || snapshot.scheduling_paused)}
                       Paused
+                    {:else if queue === 'mirrors' && job.mirror_pause_scope === 'team'}
+                      Paused by the owning Team
+                    {:else if queue === 'mirrors' && job.mirror_pause_scope === 'repository'}
+                      Paused for this repository
                     {:else}
                       {timeLabel(job.time_unix)}
                     {/if}

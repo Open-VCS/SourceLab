@@ -15,6 +15,7 @@ const snapshotSchema = z.object({
     last_decision_unix: z.int().positive().optional(),
     next_attempt_unix: z.int().nonnegative().optional(),
     schedule_paused: z.boolean().optional(),
+    mirror_pause_scope: z.enum(['team', 'repository']).optional(),
   })).max(25),
   sampled_at: z.iso.datetime(),
   has_more: z.boolean(),

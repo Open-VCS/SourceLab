@@ -330,3 +330,71 @@ for (const width of [1440, 390]) {
     await expect(schedules).toHaveCount(0);
   });
 }
+
+for (const width of [1440, 390]) {
+  test(`guarded fixture: show why a mirror cannot schedule its next run at ${width}px`, async ({ page }) => {
+    test.skip(test.info().project.name === 'api', 'Browser fixture test');
+    await page.setViewportSize({ width, height: 850 });
+    await page.emulateMedia({ colorScheme: width === 390 ? 'dark' : 'light' });
+    await page.route('**/api/v1/auth/me', (route) => route.fulfill({ json: {
+      user: { id: '00000000-0000-4000-8000-000000000001', username: 'operator', email: 'operator@example.test', is_admin: true },
+    } }));
+    const sampled = '2026-12-17T16:00:00Z';
+    const savedDue = Date.parse('2026-12-17T15:30:00Z') / 1000;
+    const row = (id: string, state: string, scope?: 'team' | 'repository') => ({
+      id, repository_id: id, repository: `${id}-repo`, runner_id: '', state, time_unix: savedDue,
+      ...(scope ? { mirror_pause_scope: scope } : {}),
+    });
+    let teamPaused = true;
+    let instancePaused = false;
+    let failure = false;
+    await page.route('**/api/v1/admin/background-jobs?*', (route) => {
+      const query = new URL(route.request().url()).searchParams;
+      if (failure) return route.fulfill({ status: 503, json: { error: 'request rejected' } });
+      return route.fulfill({ json: {
+        jobs: query.get('queue') === 'mirrors' ? [
+          row('team-paused', 'git_tls_failed', teamPaused ? 'team' : undefined),
+          row('repo-paused', 'synced', 'repository'),
+          row('leased-mirror', 'running', 'team'),
+          row('disabled-mirror', 'disabled'),
+          row('unrestricted-mirror', 'synced'),
+        ] : [],
+        ...(instancePaused ? { scheduling_paused: true } : {}),
+        sampled_at: sampled, has_more: false, next_after: null,
+      } });
+    });
+    await page.goto('/admin/background-jobs');
+    await page.getByLabel('Queue', { exact: true }).selectOption('mirrors');
+    const mirrors = page.getByRole('list', { name: 'Repository mirrors', exact: true });
+    const mirror = (id: string) => mirrors.getByRole('listitem').filter({ has: page.getByText(id, { exact: true }) });
+    const schedule = (id: string) => mirror(id).locator('dd').last();
+    await expect(schedule('team-paused')).toHaveText('Paused by the owning Team');
+    await expect(schedule('repo-paused')).toHaveText('Paused for this repository');
+    await expect(schedule('leased-mirror')).toHaveText('Paused by the owning Team');
+    await expect(mirror('leased-mirror').locator('[data-state="running"]')).toBeVisible();
+    await expect(mirror('team-paused').locator('[data-state="git_tls_failed"]')).toBeVisible();
+    await expect(schedule('disabled-mirror')).toHaveText('Not scheduled');
+    await expect(schedule('unrestricted-mirror')).toHaveText(/UTC$/);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+
+    const refresh = page.getByRole('button', { name: 'Refresh jobs' });
+    failure = true;
+    await refresh.click();
+    await expect(page.getByText('Showing last successful snapshot, collected', { exact: false }).locator('time')).toHaveAttribute('datetime', sampled);
+    await expect(schedule('team-paused')).toHaveText('Paused by the owning Team');
+    failure = false;
+    instancePaused = true;
+    await page.getByRole('button', { name: 'Try again' }).click();
+    await expect(page.getByText('New mirror runs are paused by instance policy.', { exact: false })).toBeVisible();
+    await expect(schedule('team-paused')).toHaveText('Paused');
+    await expect(schedule('repo-paused')).toHaveText('Paused');
+    await expect(schedule('disabled-mirror')).toHaveText('Not scheduled');
+
+    instancePaused = false;
+    teamPaused = false;
+    await refresh.click();
+    await expect(schedule('team-paused')).toHaveText(/UTC$/);
+    await expect(schedule('repo-paused')).toHaveText('Paused for this repository');
+    await expect(mirror('team-paused').locator('[data-state="git_tls_failed"]')).toBeVisible();
+  });
+}
