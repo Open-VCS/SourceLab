@@ -129,9 +129,12 @@
       <p>See how much data is tracked on the default Lore branch.</p>
     </div>
     {#if repositoryId}
-      <button class="control" type="button" onclick={() => { scan += 1; }} disabled={calculating}>
-        {calculating ? 'Calculating…' : 'Recalculate usage'}
-      </button>
+      <div class="usage-actions">
+        <a class="control" href={`${repoHref}/usage/traffic`}>Overview traffic</a>
+        <button class="control" type="button" onclick={() => { scan += 1; }} disabled={calculating}>
+          {calculating ? 'Calculating…' : 'Recalculate usage'}
+        </button>
+      </div>
     {/if}
   </header>
 
@@ -225,6 +228,8 @@
 </div>
 
 <style>
+  .usage-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+  .usage-actions a { display: inline-flex; align-items: center; text-decoration: none; }
   .usage { padding-block: var(--space-4); }
   .usage-heading { display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: var(--space-3); margin-bottom: var(--space-5); }
   .control { background: var(--color-surface-3); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); cursor: pointer; padding: var(--space-2) var(--space-3); min-height: 40px; font: 600 var(--type-body) var(--font-ui); }

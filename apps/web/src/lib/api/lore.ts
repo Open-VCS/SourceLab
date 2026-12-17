@@ -120,11 +120,13 @@ export const fetchTree = async (
   repoId: string,
   path?: string,
   revision?: string,
+  options: { webOverview?: boolean } = {},
 ): Promise<TreeResponse> => {
   const params = new URLSearchParams();
   if (path) params.set('path', path);
   if (revision) params.set('revision', revision);
   const payload = await requestJson(withQuery(repositoryEndpoint(repoId, 'tree'), params), {
+    headers: options.webOverview ? { 'X-SourceLab-Web-Overview': '1' } : undefined,
     createError: requestErrorWithStatus,
   });
   return treeResponseSchema.parse(payload);

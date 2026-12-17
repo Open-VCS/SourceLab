@@ -195,6 +195,9 @@ func TestDatabaseMatrix(t *testing.T) {
 		}
 		t.Fatalf("exact date and count absent on %s: %s", engine, response.Body)
 	})
+	t.Run("watched issue email queue, claim and live delivery fence", func(t *testing.T) {
+		databaseMatrixIssueEmail(t, ctx, db, dbURL, repositoryID, ownerID, memberID, admin, member)
+	})
 	expiredAttempt := cijob.PoolRun{
 		ID: "matrix-pipeline", RepositoryID: repositoryID, State: "running",
 		RunnerID: "former-runner", Created: sampled.Unix(), LeaseUntil: sampled.Unix(),
@@ -303,6 +306,10 @@ func TestDatabaseMatrix(t *testing.T) {
 		if err := db.QueryRow("SELECT COUNT(*) FROM issue_dependencies").Scan(&orphan); err != nil || orphan != 0 {
 			t.Fatalf("issue deletion left %d dependency rows: %v", orphan, err)
 		}
+	})
+
+	t.Run("same repository duplicate links", func(t *testing.T) {
+		verifyIssueDuplicatesMatrix(t, db, request, admin, member, repositoryID)
 	})
 
 	t.Run("issue hierarchy write fence", func(t *testing.T) {

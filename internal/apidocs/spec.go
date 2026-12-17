@@ -31,6 +31,7 @@ const openAPISpecJSON = `{
   ],
   "components": {
     "securitySchemes": {
+      "teamReportingBearer": { "type": "http", "scheme": "bearer", "description": "Read-only Team reporting token for an explicit set of existing repositories." },
       "personalAPIBearer": { "type": "http", "scheme": "bearer", "description": "A human-user token bound to one repository, with independently granted read scopes. Never creates a session or authenticates Lore." },
       "revisionStatusBearer": { "type": "http", "scheme": "bearer", "description": "One-time-issued SourceLab credential restricted to revision-status reporting for a repository and check context." },
       "sessionCookie": {
@@ -3473,6 +3474,31 @@ const openAPISpecJSON = `{
         }
       }
     },
+    "/api/v1/repository-templates": {
+      "get": {
+        "tags": ["repositories"],
+        "summary": "Find shared public repository templates",
+        "operationId": "listRepositoryTemplates",
+        "parameters": [
+          { "name": "q", "in": "query", "schema": { "type": "string", "maxLength": 100 }, "description": "Optional literal name or owner search." },
+          { "name": "after", "in": "query", "schema": { "type": "string", "maxLength": 292 }, "description": "The next_after cursor from the previous page (up to ten items per page)." }
+        ],
+        "responses": {
+          "200": { "description": "Public routing metadata only. Use the exact template selection endpoint before sending a creation request.", "content": { "application/json": { "schema": {
+            "type": "object", "required": ["items", "next_after"], "properties": {
+              "items": { "type": "array", "items": { "type": "object", "required": ["id", "owner", "slug"], "properties": {
+                "id": { "type": "string", "format": "uuid" }, "owner": { "type": "string" }, "slug": { "type": "string" }
+              } } },
+              "next_after": { "type": ["string", "null"] }
+            }
+          } } } },
+          "400": { "description": "Invalid search or cursor." },
+          "401": { "description": "Authentication required." },
+          "403": { "description": "Instance policy does not permit the account to create repositories." },
+          "503": { "description": "Native repository templates are unavailable." }
+        }
+      }
+    },
     "/api/v1/repos/{repo_id}/template": {
       "get": {
         "tags": ["repositories"],
@@ -3582,6 +3608,8 @@ const openAPISpecJSON = `{
         "responses": { "200": { "description": "The caller is not watching." }, "401": { "description": "Authentication required." }, "404": { "description": "Repository not found or private." } }
       }
     },
+    "/api/v1/user/work/email-notification-preferences": {"get": {"tags": ["work"], "operationId": "getIssueEmailPreference", "summary": "Read your private watched issue email preference", "responses": {"200": {"description": "Current private email preference.", "content": {"application/json": {"schema": {"type": "object", "required": ["issue_opened", "verified", "can_enable", "can_disable"], "properties": {"issue_opened": {"type": "boolean"}, "verified": {"type": "boolean"}, "can_enable": {"type": "boolean"}, "can_disable": {"type": "boolean"}, "reason": {"type": "string"}}}}}}, "401": {"description": "Authentication required."}, "503": {"description": "Could not load preferences."}}}},
+    "/api/v1/user/work/email-notification-preferences/issue-opened": {"put": {"tags": ["work"], "operationId": "setIssueEmailPreference", "summary": "Opt in or out of future new-issue email", "description": "Off by default and separate from in-app preferences. Enabling requires a verified current address and instance opt-in. No historical events are queued.", "parameters": [{"$ref": "#/components/parameters/CSRFToken"}], "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "required": ["enabled"], "additionalProperties": false, "properties": {"enabled": {"type": "boolean"}}}}}}, "responses": {"200": {"description": "Current private email preference.", "content": {"application/json": {"schema": {"type": "object", "required": ["issue_opened", "verified", "can_enable", "can_disable"], "properties": {"issue_opened": {"type": "boolean"}, "verified": {"type": "boolean"}, "can_enable": {"type": "boolean"}, "can_disable": {"type": "boolean"}, "reason": {"type": "string"}}}}}}, "400": {"description": "Expected an enabled boolean."}, "401": {"description": "Authentication required."}, "403": {"description": "Permission or origin/CSRF denied, or writes paused."}, "409": {"description": "Email is paused or address is not verified."}, "503": {"description": "Could not save preferences."}}}},
     "/api/v1/user/work/notification-preferences": {"get":{"tags":["work"],"operationId":"getNotificationPreferences","summary":"Read your in-app watched-repository notification preferences","responses":{"200":{"description":"All categories are enabled by default.","content":{"application/json":{"schema":{"type":"object","required":["enabled"],"properties":{"enabled":{"type":"object","required":["issues","pull_requests","reviews"],"properties":{"issues":{"type":"boolean"},"pull_requests":{"type":"boolean"},"reviews":{"type":"boolean"}}}}}}}},"401":{"description":"Authentication required."}}}},
     "/api/v1/user/work/notification-preferences/{category}": {"put":{"tags":["work"],"operationId":"setNotificationPreference","summary":"Save one private in-app notification preference","parameters":[{"name":"category","in":"path","required":true,"schema":{"type":"string","enum":["issues","pull_requests","reviews"]}},{"$ref":"#/components/parameters/CSRFToken"}],"requestBody":{"required":true,"description":"Enable or hide this notification category without deleting read marks.","content":{"application/json":{"schema":{"type":"object","required":["enabled"],"properties":{"enabled":{"type":"boolean"}}}}}},"responses":{"200":{"description":"The saved preference.","content":{"application/json":{"schema":{"type":"object","required":["enabled"],"properties":{"enabled":{"type":"boolean"}}}}}},"400":{"description":"Expected an enabled boolean."},"401":{"description":"Valid session and CSRF required."},"404":{"description":"Unknown category."}}}},
     "/api/v1/user/work/notifications": {
@@ -3888,6 +3916,29 @@ const openAPISpecJSON = `{
           "410": { "description": "Continuation expired." },
           "422": { "description": "Invalid repository ID, path or revision." },
           "503": { "description": "Native history unavailable or scan busy." }
+        }
+      }
+    },
+    "/api/v1/repos/{repo_id}/overview-traffic": {
+      "get": {
+        "tags": ["repositories"],
+        "operationId": "getRepositoryOverviewTraffic",
+        "summary": "Get opt-in aggregate web overview response counts",
+        "description": "Repository administrator only. Counts are best effort, batched and limited to 14 UTC dates. Dates without saved counts are omitted. Does not count distinct visitors, rendered pages or Lore clones.",
+        "parameters": [{ "$ref": "#/components/parameters/RepoID" }],
+        "responses": {
+          "200": { "description": "Selection/recording state and private aggregate counts.", "content": { "application/json": { "schema": {
+            "type": "object", "required": ["selected", "recording", "through", "days"], "properties": {
+              "selected": {"type": "boolean"}, "recording": {"type": "boolean"}, "through": {"type": "string", "format": "date"},
+              "days": {"type": "array", "maxItems": 14, "items": { "type": "object", "required": ["date", "reads"], "properties": {
+                "date": {"type": "string", "format": "date"}, "reads": {"type": "integer", "minimum": 1}
+              } }}
+            }
+          } } } },
+          "401": {"description": "Sign-in required."},
+          "403": {"description": "Repository administrator required."},
+          "404": {"description": "Repository unavailable to this caller."},
+          "503": {"description": "Counts temporarily unavailable."}
         }
       }
     },
@@ -4202,7 +4253,7 @@ const openAPISpecJSON = `{
         "description": "Defaults to the instance repository work page size (20 unless configured). An explicit per_page still overrides the default.",
         "x-personal-api-scope": "issues:read",
         "security": [ {}, { "sessionCookie": [] }, { "personalAPIBearer": [] } ],
-        "parameters": [ { "$ref": "#/components/parameters/RepoID" }, { "$ref": "#/components/parameters/IssueState" }, { "$ref": "#/components/parameters/IssueSearch" }, { "$ref": "#/components/parameters/IssueLabelsFilter" }, { "$ref": "#/components/parameters/IssueMilestoneFilter" }, { "$ref": "#/components/parameters/IssueAssigneeFilter" }, { "$ref": "#/components/parameters/IssueSort" }, { "$ref": "#/components/parameters/IssueOrder" }, { "$ref": "#/components/parameters/Page" }, { "$ref": "#/components/parameters/PerPage" } ],
+        "parameters": [ { "$ref": "#/components/parameters/RepoID" }, { "$ref": "#/components/parameters/IssueState" }, { "$ref": "#/components/parameters/IssueSearch" }, { "name": "number", "in": "query", "schema": { "type": "integer", "format": "int64", "minimum": 1 }, "description": "Filter by the exact repository issue number." }, { "$ref": "#/components/parameters/IssueLabelsFilter" }, { "$ref": "#/components/parameters/IssueMilestoneFilter" }, { "$ref": "#/components/parameters/IssueAssigneeFilter" }, { "$ref": "#/components/parameters/IssueSort" }, { "$ref": "#/components/parameters/IssueOrder" }, { "$ref": "#/components/parameters/Page" }, { "$ref": "#/components/parameters/PerPage" } ],
         "responses": {
           "200": { "description": "Paginated issues.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/IssuePage" } } } },
           "400": { "description": "Invalid pagination or additive filter value.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
@@ -4813,11 +4864,11 @@ const openAPISpecJSON = `{
       "get": {
         "tags": ["admin"],
         "summary": "Inspect a background job queue",
-        "description": "Administrator-only, uncached page of up to 25 jobs from the live queue. No payloads, credentials, logs, or worker leases are included. CI runs, revision checks, merges, and webhook deliveries are ordered newest first. Mirrors and pipeline schedules are ordered by their saved due time. Pipeline schedules show the last scheduling result, not runner health. When instance policy pauses mirror scheduling, their existing state and last result are preserved.",
+        "description": "Administrator-only, uncached page of up to 25 jobs from the live queue. No payloads, credentials, logs, or worker leases are included. CI runs, revision checks, merges, and webhook deliveries are ordered newest first. Mirrors and pipeline schedules are ordered by their saved due time. Pipeline schedules show the last scheduling result, not runner health. When instance policy pauses mirror scheduling, their existing state and last result are preserved. The issue_email queue returns only an email_summary aggregate, without individual jobs.",
         "operationId": "getAdminBackgroundJobs",
-        "parameters": [{"name": "queue", "in": "query", "required": true, "schema": {"type": "string", "enum": ["ci", "pipeline_schedules", "revision_checks", "merges", "mirrors", "webhooks"]}}, {"name": "q", "in": "query", "schema": {"type": "string", "maxLength": 255}, "description": "Substring in repository slug or an exact job, repository, or runner ID."}, {"name": "state", "in": "query", "schema": {"type": "string", "maxLength": 48}, "description": "Exact displayed status code. Expired pipeline, revision-check and webhook attempts are listed as queued; active mirrors are listed as running."}, {"name": "after", "in": "query", "schema": {"type": "string", "maxLength": 256}, "description": "Opaque next_after cursor from the previous page. Keep queue and filters unchanged."}],
+        "parameters": [{"name": "queue", "in": "query", "required": true, "schema": {"type": "string", "enum": ["ci", "pipeline_schedules", "revision_checks", "merges", "mirrors", "webhooks", "issue_email"]}}, {"name": "q", "in": "query", "schema": {"type": "string", "maxLength": 255}, "description": "Substring in repository slug or an exact job, repository, or runner ID."}, {"name": "state", "in": "query", "schema": {"type": "string", "maxLength": 48}, "description": "Exact displayed status code. Expired pipeline, revision-check and webhook attempts are listed as queued; active mirrors are listed as running."}, {"name": "after", "in": "query", "schema": {"type": "string", "maxLength": 256}, "description": "Opaque next_after cursor from the previous page. Keep queue and filters unchanged."}],
         "responses": {
-          "200": {"description": "Queue snapshot.", "content": {"application/json": {"schema": {"type": "object", "required": ["jobs", "sampled_at", "has_more"], "properties": {"jobs": {"type": "array", "maxItems": 25, "items": {"type": "object", "required": ["id", "repository_id", "repository", "runner_id", "state", "time_unix"], "properties": {"id": {"type": "string"}, "repository_id": {"type": "string"}, "repository": {"type": "string"}, "runner_id": {"type": "string"}, "state": {"type": "string"}, "time_unix": {"type": "integer", "format": "int64", "description": "UTC Unix seconds at request/creation; next due time for mirrors and pipeline schedules."}, "next_attempt_unix": {"type": "integer", "format": "int64", "description": "Queued webhook deliveries only. UTC Unix seconds of a future retry or the collected time if already eligible; consult the pause flags before interpreting."}}}}, "sampled_at": {"type": "string", "format": "date-time"}, "has_more": {"type": "boolean"}, "instance_read_only": {"type": "boolean", "description": "Present and true when the running instance is read-only and does not process these queues. Saved restart-pending changes are not reflected."}, "scheduling_paused": {"type": "boolean", "description": "Present and true when instance policy pauses new mirror runs or new runner assignments in the CI and revision-check queues; it also pauses the pipeline scheduler. For webhooks it pauses outbound delivery."}, "next_after": {"type": ["string", "null"]}}}}}},
+          "200": {"description": "Queue snapshot.", "content": {"application/json": {"schema": {"type": "object", "required": ["jobs", "sampled_at", "has_more"], "properties": {"email_summary": {"type": "object", "required": ["counts", "oldest_pending_unix"], "properties": {"counts": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 0}}, "oldest_pending_unix": {"type": "integer", "minimum": 0}, "paused_reason": {"type": "string"}}}, "jobs": {"type": "array", "maxItems": 25, "items": {"type": "object", "required": ["id", "repository_id", "repository", "runner_id", "state", "time_unix"], "properties": {"id": {"type": "string"}, "repository_id": {"type": "string"}, "repository": {"type": "string"}, "runner_id": {"type": "string"}, "state": {"type": "string"}, "time_unix": {"type": "integer", "format": "int64", "description": "UTC Unix seconds at request/creation; next due time for mirrors and pipeline schedules."}, "next_attempt_unix": {"type": "integer", "format": "int64", "description": "Queued webhook deliveries only. UTC Unix seconds of a future retry or the collected time if already eligible; consult the pause flags before interpreting."}}}}, "sampled_at": {"type": "string", "format": "date-time"}, "has_more": {"type": "boolean"}, "instance_read_only": {"type": "boolean", "description": "Present and true when the running instance is read-only and does not process these queues. Saved restart-pending changes are not reflected."}, "scheduling_paused": {"type": "boolean", "description": "Present and true when instance policy pauses new mirror runs or new runner assignments in the CI and revision-check queues; it also pauses the pipeline scheduler. For webhooks it pauses outbound delivery."}, "next_after": {"type": ["string", "null"]}}}}}},
           "400": {"description": "Missing or unsupported queue, invalid filters or cursor."},
           "401": {"description": "Authentication required."},
           "403": {"description": "Administrator access required."}
@@ -5094,6 +5145,17 @@ const openAPISpecJSON = `{
     },
     "/api/v1/user/work/pulls/{id}/people": {
       "get": {"tags": ["work"],"summary": "Find eligible repository participants for assignment and review","operationId": "findWorkPullPeople","responses": {"200": {"description": "Find eligible repository participants for assignment and review","content": {"application/json": {"schema": {"type": "object","required": ["users"],"properties": {"users": {"type": "array","items": {"type": "object","required": ["id","username"],"properties": {"id": {"type": "string"},"username": {"type": "string"}}}}}}}}},"400": {"description": "Invalid request.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},"401": {"description": "Authentication required.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},"403": {"description": "Forbidden.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},"404": {"description": "Resource not found.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},"422": {"description": "Invalid options.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}},"parameters": [{"name": "id","in": "path","required": true,"schema": {"type": "string"}},{"name": "q","in": "query","schema": {"type": "string"}}]}
+    },
+    "/api/v1/user/work/pulls/{id}/people/code-owner-requests": {
+      "post": {"tags": ["work"], "summary": "Request reviews from selected eligible Code Owners for an exact comparison", "operationId": "requestWorkPullCodeOwnerReviews",
+        "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "string"}}, {"$ref": "#/components/parameters/CSRFToken"}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {
+          "type": "object", "additionalProperties": false, "required": ["base_revision", "head_revision", "reviewer_ids"],
+          "properties": {"base_revision": {"type": "string", "pattern": "^[0-9a-fA-F]{64}$"}, "head_revision": {"type": "string", "pattern": "^[0-9a-fA-F]{64}$"}, "reviewer_ids": {"type": "array", "minItems": 1, "maxItems": 30, "uniqueItems": true, "items": {"type": "string", "format": "uuid"}}}
+        }}}},
+        "responses": {"200": {"description": "The number of newly added reviewer requests; existing requests are unchanged.", "content": {"application/json": {"schema": {"type": "object", "required": ["added"], "properties": {"added": {"type": "integer", "minimum": 0, "maximum": 30}}}}}},
+          "400": {"description": "Invalid revision pins or reviewer selection."}, "401": {"description": "Sign-in required."}, "403": {"description": "Repository write access, an active repository and account, and writable mode are required."}, "404": {"description": "Pull request not accessible."}, "409": {"description": "Comparison or eligibility changed; no requests were added."}, "503": {"description": "The pinned Code Owners could not be verified; no requests were added."}}
+      }
     },
     "/api/v1/user/work/pulls/{id}/people/{kind}/{userID}": {
       "put": {"tags": ["work"],"summary": "Add a pull request assignee or reviewer","operationId": "addWorkPullPerson","responses": {"204": {"description": "No content."},"400": {"description": "Invalid request.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},"401": {"description": "Authentication required.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},"403": {"description": "Forbidden.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},"404": {"description": "Resource not found.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},"422": {"description": "Invalid options.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},"409": {"description": "The comparison changed or the pull request is no longer open."}},"parameters": [{"name": "id","in": "path","required": true,"schema": {"type": "string"}},{"name": "kind","in": "path","required": true,"schema": {"type": "string"}},{"name": "userID","in": "path","required": true,"schema": {"type": "string"}},{"$ref": "#/components/parameters/CSRFToken"},{"name": "base_revision","in": "query","description": "Optional exact comparison pin. Both revision parameters must be supplied together.","schema": {"type": "string","pattern": "^[0-9a-fA-F]{64}$"}},{"name": "head_revision","in": "query","description": "Optional exact comparison pin. Both revision parameters must be supplied together.","schema": {"type": "string","pattern": "^[0-9a-fA-F]{64}$"}}]},

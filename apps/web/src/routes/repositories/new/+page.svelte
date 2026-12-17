@@ -8,6 +8,8 @@
   import { authState, initialiseAuth } from '$lib/auth.svelte';
   import Icon from '$lib/components/Icon.svelte';
   import { instanceInfo } from '$lib/instance-info.svelte';
+  import RepositoryTemplatePicker from './RepositoryTemplatePicker.svelte';
+  import './repository-create.css';
 
   let { data }: { data?: { project: string | null; template?: string | null } } = $props();
 
@@ -35,19 +37,27 @@
   let destinationState = $state<'loading' | 'ready' | 'error'>('loading');
   let destinationError = $state('');
   let retry = $state(0);
-  let template = $state<RepositoryTemplateSource>();
+  let verifiedTemplate = $state<RepositoryTemplateSource>();
   let templateError = $state('');
   let templateRetry = $state(0);
-  const templateRequested = $derived(data?.template ?? '');
+  let pickedTemplate = $state<string>();
+  let pickerOpen = $state(false);
+  const templateRequested = $derived(pickedTemplate ?? data?.template ?? '');
+  const template = $derived(verifiedTemplate?.repository_id === templateRequested ? verifiedTemplate : undefined);
+  const chooseTemplate = (id: string): void => {
+    pickedTemplate = id;
+    pickerOpen = false;
+    error = null;
+  };
   $effect(() => {
     const id = templateRequested;
     void templateRetry;
-    template = undefined;
+    verifiedTemplate = undefined;
     templateError = '';
     if (!id || !authState.isAuthenticated || !instanceInfo.ready || !instanceInfo.canCreateRepository) return;
     const controller = new AbortController();
     void fetchRepositoryTemplate(id, controller.signal).then((source) => {
-      if (!controller.signal.aborted) template = source;
+      if (!controller.signal.aborted) verifiedTemplate = source;
     }).catch((reason: unknown) => {
       if (!controller.signal.aborted) templateError = reason instanceof Error ? reason.message : 'Template unavailable.';
     });
@@ -214,6 +224,11 @@
 
       <section class="form-section" aria-labelledby="initialize-heading">
         <h2 id="initialize-heading">Initialize repository</h2>
+        <div>
+          <button class="button button--secondary" type="button" disabled={loading} aria-haspopup="dialog" onclick={() => { pickerOpen = true; }}>
+            {templateRequested ? 'Change template' : 'Browse templates'}
+          </button>
+        </div>
         {#if templateRequested}
           {#if template}
             <p>Copy files from <a href={`/${encodeURIComponent(template.owner)}/${encodeURIComponent(template.slug)}`}>{template.owner}/{template.slug}</a> at <code>{template.revision.slice(0, 12)}</code>.</p>
@@ -225,7 +240,11 @@
           {:else}
             <p role="status">Verifying template revision…</p>
           {/if}
-          <a href={`/repositories/new${data?.project ? `?${new URLSearchParams({ project: data.project })}` : ''}`}>Create without this template</a>
+          {#if pickedTemplate !== undefined && !data?.template}
+            <button class="button button--secondary" type="button" disabled={loading} onclick={() => { pickedTemplate = undefined; error = null; }}>Create without this template</button>
+          {:else}
+            <a href={`/repositories/new${data?.project ? `?${new URLSearchParams({ project: data.project })}` : ''}`}>Create without this template</a>
+          {/if}
         {:else}
         <div class="config-card initialization-options">
           <label class="config-row">
@@ -261,6 +280,9 @@
         </button>
       </div>
     </form>
+    {#if pickerOpen}
+      <RepositoryTemplatePicker onchoose={chooseTemplate} onclose={() => { pickerOpen = false; }} />
+    {/if}
     {/if}
   </main>
 {/if}
@@ -280,7 +302,7 @@
   .form-field input, .form-field textarea, .form-field select { box-sizing: border-box; min-width: 0; width: 100%; min-height: 40px; padding: var(--space-2) var(--space-3); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-2); font: var(--type-body) var(--font-ui); }
   .form-field select { text-overflow: ellipsis; }
   .form-field textarea { resize: vertical; }
-  .form-field input:focus, .form-field textarea:focus, .form-field select:focus, .config-row select:focus, .config-row input:focus, .button:focus { outline: 2px solid var(--color-signal-1); outline-offset: 2px; }
+  .form-field input:focus, .form-field textarea:focus, .form-field select:focus, .config-row select:focus, .config-row input:focus { outline: 2px solid var(--color-signal-1); outline-offset: 2px; }
   .field-help { margin: var(--space-2) 0 0; color: var(--color-ink-3); font: var(--type-caption) var(--font-ui); }
   .form-section > .form-field { margin-top: var(--space-4); }
   .char-count { color: var(--color-ink-3); font: var(--type-caption) var(--font-ui); }
@@ -294,9 +316,5 @@
   .config-row select { min-height: 36px; padding: var(--space-2) var(--space-3); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-2); font: var(--type-body) var(--font-ui); }
   .form-error { color: var(--color-status-error); font: var(--type-body) var(--font-ui); }
   .form-actions { display: flex; justify-content: flex-end; gap: var(--space-3); padding-top: var(--space-6); border-top: var(--border-width) solid var(--color-line-1); }
-  .button { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; min-height: 40px; padding: var(--space-2) var(--space-5); border: var(--border-width) solid transparent; border-radius: var(--radius-control); font: 500 var(--type-body) var(--font-ui); text-decoration: none; cursor: pointer; }
-  .button--secondary { border-color: var(--color-line-2); color: var(--color-ink-2); background: var(--color-surface-2); }
-  .button--primary { border-color: var(--color-signal-1); color: var(--color-canvas); background: var(--color-signal-1); }
-  .button:disabled { border-color: var(--color-line-1); color: var(--color-ink-disabled); background: var(--color-surface-2); cursor: not-allowed; }
-  @media (max-width: 640px) { .create-page { width: calc(100% - var(--space-6) * 2); } .config-row { align-items: stretch; flex-direction: column; } .config-row select, .button { width: 100%; } .form-actions { display: grid; grid-template-columns: 1fr; } }
+  @media (max-width: 640px) { .create-page { width: calc(100% - var(--space-6) * 2); } .config-row { align-items: stretch; flex-direction: column; } .config-row select, .form-actions > a, .form-actions > button { width: 100%; } .form-actions { display: grid; grid-template-columns: 1fr; } }
 </style>

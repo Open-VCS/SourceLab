@@ -111,6 +111,12 @@ type PendingRootTree = {
   response: Promise<TreeResponse>;
 };
 let pendingRootTree: PendingRootTree | undefined;
+let pendingOverviewRead = false;
+
+function isDefaultOverview(): boolean {
+  return !showingPulls && !selectedBranch && !revision &&
+    !page.url.searchParams.get('path') && !page.url.searchParams.get('file');
+}
 
 // The file list and About's license link consume the same root listing. Share
 // only the matching in-flight request, not a cached live tip or a failed read.
@@ -123,7 +129,13 @@ function loadRootTree(repoId: string, ref: string | undefined): Promise<TreeResp
       pending.actor === actor && pending.ref === ref) {
     return pending.response;
   }
-  const response = fetchTree(repoId, undefined, ref);
+  // Mark only the initial default Code overview read. The same root loader
+  // also runs for refreshes, license lookup and branch navigation.
+  const webOverview = pendingOverviewRead && untrack(isDefaultOverview);
+  if (webOverview) pendingOverviewRead = false;
+  const response = webOverview
+    ? fetchTree(repoId, undefined, ref, { webOverview: true })
+    : fetchTree(repoId, undefined, ref);
   const request = { repository: target, scope, actor, ref, response };
   pendingRootTree = request;
   function complete(tree?: TreeResponse) {
@@ -186,6 +198,7 @@ $effect(() => {
           }
         }).catch(() => { if (current) branchStatus = 'error'; });
       }
+      pendingOverviewRead = isDefaultOverview();
       repository = data;
     })
     .catch((cause: unknown) => {

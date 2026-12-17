@@ -193,6 +193,9 @@ func (s *server) patchUser(
 			// managed Lore and registry credentials are revoked at the same time.
 			instant := s.now()
 			now := formatTimestamp(instant)
+			if err := store.RevokeTeamReadTokensForUser(tx, id, instant); err != nil {
+				return err
+			}
 			if err := personalapi.RevokeAccountCredentials(ctx, tx, id, instant); err != nil {
 				return err
 			}
@@ -258,12 +261,17 @@ func (s *server) removeUserLocked(tx *gorm.DB, id, confirmation string) error {
 	if err := store.GuardTeamMembershipRemoval(tx, "", id); err != nil {
 		return err
 	}
+	if err := store.DeleteTeamReadTokensForUser(tx, id); err != nil {
+		return err
+	}
 	statements := []string{
 		"DELETE FROM sessions WHERE user_id = ?",
 		"DELETE FROM web_totp WHERE user_id = ?",
 		"DELETE FROM web_policy_acceptances WHERE user_id = ?",
 		"DELETE FROM web_passkeys WHERE user_id = ?",
 		"DELETE FROM account_email_verifications WHERE user_id = ?",
+		"DELETE FROM work_email_preferences WHERE user_id = ?",
+		"DELETE FROM work_email_pacing WHERE scope = ?",
 		"DELETE FROM web_oidc_identities WHERE user_id = ?",
 		"DELETE FROM web_oidc_flows WHERE user_id = ?",
 		"DELETE FROM lore_tokens WHERE user_id = ?",

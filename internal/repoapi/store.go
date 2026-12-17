@@ -11,6 +11,7 @@ import (
 
 	"github.com/Open-VCS/SourceLab/internal/accountnamespace"
 	"github.com/Open-VCS/SourceLab/internal/repositoryacl"
+	"github.com/Open-VCS/SourceLab/internal/store"
 	"github.com/Open-VCS/SourceLab/internal/teamprofile"
 	"github.com/Open-VCS/SourceLab/internal/timeutil"
 	"gorm.io/gorm"
@@ -405,6 +406,9 @@ func (s *Server) updateRepositorySettings(ctx context.Context, id string, update
 		if err := db.Model(&repositoryRow{}).Where("id = ?", id).Updates(updates).Error; err != nil {
 			return err
 		}
+		if err := store.DeleteTeamReadRepositoryGrants(db, id); err != nil {
+			return err
+		}
 		if transfer {
 			if err := db.Exec("DELETE FROM team_milestone_issues WHERE repository_id = ?", id).Error; err != nil {
 				return err
@@ -498,11 +502,15 @@ func (s *Server) deleteRepositoryMetadata(ctx context.Context, id string) error 
 		if err := tx.Exec("UPDATE pull_requests SET id=id WHERE repository_id=?", id).Error; err != nil {
 			return err
 		}
+		if err := store.DeleteTeamReadRepositoryGrants(tx, id); err != nil {
+			return err
+		}
 		statements := []string{
 			`DELETE FROM issue_comments WHERE issue_id IN (SELECT id FROM issues WHERE repository_id = ?)`,
 			`DELETE FROM issue_board_cards WHERE repository_id = ?`,
 			`DELETE FROM issue_parents WHERE repository_id = ?`,
 			`DELETE FROM issue_dependencies WHERE repository_id = ?`,
+			`DELETE FROM issue_duplicates WHERE repository_id = ?`,
 			`DELETE FROM team_project_board_cards WHERE repository_id = ?`,
 			`DELETE FROM team_milestone_issues WHERE repository_id = ?`,
 			`DELETE FROM access_group_repositories WHERE repository_id = ?`,

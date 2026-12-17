@@ -64,7 +64,6 @@ func runOfficialSharedExecutor(t *testing.T, runnerBin, executor, arch, executor
 	t.Setenv("NO_PROXY", "localhost,127.0.0.1,::1")
 	t.Setenv("no_proxy", "localhost,127.0.0.1,::1")
 	d := startMirrorInstanceWithAuth(t, lore, daemon, true)
-	machineURL, proxyCA := sharedRunnerHTTPSFixture(t, d)
 	repo := d.create(t, "shared-real-"+executor)
 	d.seed(t, repo, "proof-input.txt", []byte("pinned tracked bytes\n"))
 	pipeline := `version: 1
@@ -113,42 +112,10 @@ steps:
 		t.Fatal("fixture did not advance the native branch")
 	}
 
-	dir := t.TempDir()
-	ca, credentials, cfg := filepath.Join(dir, "ca.pem"), filepath.Join(dir, "runner-token"), filepath.Join(dir, "runner.toml")
-	mirrorWrite(t, ca, append(nativeRoots, proxyCA...))
-	mirrorWrite(t, credentials, []byte(token))
-	mirrorWrite(t, cfg, []byte(fmt.Sprintf(`
-trigger = "server_shared_jobs"
-repository_pipeline = true
-state_directory = %q
-checkout_credential_directory = %q
-sourcelab_url = %q
-lore_auth_url = %q
-lore_url = %q
-lore_binary = %q
-ca_file = %q
-runner_token_file = %q
-%s
-`, filepath.Join(dir, "state"), root, machineURL, d.authURL, d.loreURL, lore, ca, credentials, executorConfig)))
-	ctx, cancel := context.WithCancel(t.Context())
-	cmd := exec.CommandContext(ctx, runnerBin, "-config", cfg)
-	output := &lockedBuffer{}
-	cmd.Stdout, cmd.Stderr = output, output
-	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
-	cmd.WaitDelay = 15 * time.Second
-	if err := cmd.Start(); err != nil {
-		cancel()
-		t.Fatal(err)
-	}
-	done := make(chan error, 1)
-	go func() { done <- cmd.Wait() }()
-	defer func() {
-		cancel()
-		<-done
-	}()
+	state, output := startSharedExecutorProofWorker(t, d, runnerBin, lore, root, token, nativeRoots, executorConfig)
 	report := func() string {
 		log := output.String()
-		files, _ := filepath.Glob(filepath.Join(dir, "state", "*.log"))
+		files, _ := filepath.Glob(filepath.Join(state, "*.log"))
 		for _, file := range files {
 			if bytes, err := os.ReadFile(file); err == nil && len(bytes) < 16384 {
 				log += "\n" + string(bytes)
@@ -175,7 +142,7 @@ runner_token_file = %q
 		// cleaning up the container. The expired lease rejects the report.
 		deadline = time.Now().Add(40 * time.Second)
 		for time.Now().Before(deadline) {
-			files, _ := filepath.Glob(filepath.Join(dir, "state", "*.json"))
+			files, _ := filepath.Glob(filepath.Join(state, "*.json"))
 			for _, file := range files {
 				var receipt struct {
 					ID            string `json:"delivery_id"`
@@ -220,6 +187,49 @@ runner_token_file = %q
 		time.Sleep(200 * time.Millisecond)
 	}
 	t.Fatalf("real shared runner never finished: %s", report())
+}
+
+// startSharedExecutorProofWorker runs the actual pinned Runner worker against
+// the disposable SourceLab and stock Lore fixtures, with no credential on
+// the command line and the normal isolated checkout lifecycle.
+func startSharedExecutorProofWorker(t *testing.T, d mirrorInstance, runnerBin, lore, root, token string, nativeRoots []byte, executorConfig string) (string, *lockedBuffer) {
+	t.Helper()
+	machineURL, proxyCA := sharedRunnerHTTPSFixture(t, d)
+	dir := t.TempDir()
+	state := filepath.Join(dir, "state")
+	ca, credentials, cfg := filepath.Join(dir, "ca.pem"), filepath.Join(dir, "runner-token"), filepath.Join(dir, "runner.toml")
+	mirrorWrite(t, ca, append(nativeRoots, proxyCA...))
+	mirrorWrite(t, credentials, []byte(token))
+	mirrorWrite(t, cfg, []byte(fmt.Sprintf(`
+trigger = "server_shared_jobs"
+repository_pipeline = true
+state_directory = %q
+checkout_credential_directory = %q
+sourcelab_url = %q
+lore_auth_url = %q
+lore_url = %q
+lore_binary = %q
+ca_file = %q
+runner_token_file = %q
+%s
+`, state, root, machineURL, d.authURL, d.loreURL, lore, ca, credentials, executorConfig)))
+	ctx, cancel := context.WithCancel(t.Context())
+	cmd := exec.CommandContext(ctx, runnerBin, "-config", cfg)
+	output := &lockedBuffer{}
+	cmd.Stdout, cmd.Stderr = output, output
+	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
+	cmd.WaitDelay = 15 * time.Second
+	if err := cmd.Start(); err != nil {
+		cancel()
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	t.Cleanup(func() {
+		cancel()
+		<-done
+	})
+	return state, output
 }
 
 // This TLS proxy serves only the runner machine API. Stock Lore uses the

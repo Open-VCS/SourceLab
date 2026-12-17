@@ -6,6 +6,7 @@
     confirmEmailVerification, emailVerificationStatus, requestEmailVerification, type EmailVerification,
   } from '$lib/api/auth';
 
+  const { onVerified }: { onVerified?: () => void } = $props();
   let view = $state<EmailVerification>();
   let error = $state('');
   let notice = $state('');
@@ -47,6 +48,7 @@
       if (signal.aborted) return;
       view = next;
       code = '';
+      if (next.verified) onVerified?.();
       if (send) notice = 'The relay accepted your code. Check your inbox and spam folder.';
       await tick();
       if (!signal.aborted) {
@@ -68,7 +70,7 @@
   }
 </script>
 
-<SettingsPanel heading="email-verification-heading" title="Email verification"
+<SettingsPanel id="email-verification" heading="email-verification-heading" title="Email verification"
   description="Confirm that you can receive email at your current login address. This does not change how you sign in or subscribe you to email.">
   {#if error}<p role="alert">{error}</p>{/if}
   {#if !view}

@@ -196,8 +196,11 @@ func TestOfficialSharedRunnerCIVariableCheckout(t *testing.T) {
 		)
 		output, err := command.CombinedOutput()
 		if err != nil {
-			// The proof binary should never emit test payload values.
-			t.Fatalf("exact Runner protocol proof failed: %v: %s", err, strings.ReplaceAll(string(output), secret, "[redacted]"))
+			// Do not print the child output of a variable fixture.
+			t.Fatalf("exact Runner protocol proof failed: %v", err)
+		}
+		if !bytes.Contains(output, []byte("--- PASS: TestLiveSourceLabVariableLeaseProtocol (")) {
+			t.Fatal("exact Runner protocol proof did not run to completion")
 		}
 		t.Log("Exact Runner client read variables over TLS, checked out the pinned Lore revision, and finished its lease.")
 	}

@@ -31,5 +31,16 @@ fi
 printf 'Drilling baseline %s → current checkout at %s\n' "$baseline" "$head"
 (cd "$work/baseline" && go build -buildvcs=false -o "$work/sourcelab-old" ./cmd/sourcelab)
 go build -buildvcs=false -o "$work/sourcelab-new" ./cmd/sourcelab
+log="$work/restore-drill.log"
 SOURCELAB_DRILL_OLD="$work/sourcelab-old" SOURCELAB_DRILL_NEW="$work/sourcelab-new" \
-  go test -timeout=4m -count=1 -v ./cmd/sourcelab -run '^TestOfflineSourceLabUpgradeRestoreDrill$'
+  go test -timeout=4m -count=1 -v ./cmd/sourcelab -run '^TestOfflineSourceLabUpgradeRestoreDrill$' | tee "$log"
+# go test can exit successfully with a skipped test or no matches.
+if ! grep -Eq '^--- PASS: TestOfflineSourceLabUpgradeRestoreDrill \([0-9.]+s\)$' "$log"; then
+  echo "The offline restore drill did not run and pass." >&2
+  exit 1
+fi
+if ! proof="$(grep -E 'historical pin [0-9a-f]{64} and separately preserved head [0-9a-f]{64}; recovered SHA-256 [0-9a-f]{64}$' "$log")"; then
+  echo "The offline restore drill did not report its recovered revision and byte digest." >&2
+  exit 1
+fi
+printf 'Restore drill evidence: historical pin %s\n' "${proof#*historical pin }"

@@ -7,8 +7,20 @@ or that the archive was taken at a consistent point across stores.
 
 ## Repeatable SQLite upgrade and restore drill
 
-From a full SourceLab Git checkout with both commits present and the Go version
-listed in `go.mod`, run:
+Once this workflow is on the default branch, open **Actions → Offline restore
+drill → Run workflow** on GitHub and select the SourceLab ref to verify. The job also runs on pull requests that change
+the restore-drill workflow or its runner script. Routine pushes, unrelated
+pull requests, and timers do not trigger it. A passing run records the baseline and tested
+commit, official Lore version, elapsed time, and recovered historical
+revision, branch tip, and file digest in the run summary. A skipped or
+missing test cannot pass the job.
+
+The workflow creates its own disposable data and does not read an existing
+backup. It does not verify a production recovery point or the native
+[S3 and DynamoDB backend](LORE_OBJECT_STORAGE.md#upgrades-and-recovery).
+
+To run the same drill locally, use a full SourceLab Git checkout with both
+commits present and the Go version listed in `go.mod`:
 
 ```sh
 SOURCELAB_TEST_LORE=/absolute/path/to/lore \

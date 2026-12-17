@@ -18,6 +18,7 @@ type templateSharingView struct {
 
 func (s *Server) registerRepositoryTemplates(mux *http.ServeMux) {
 	const repo = "/api/v1/repos/{repo_id}"
+	mux.HandleFunc("GET /api/v1/repository-templates", s.listRepositoryTemplates)
 	mux.HandleFunc("GET "+repo+"/template-sharing", s.getRepositoryTemplateSharing)
 	mux.HandleFunc("PUT "+repo+"/template-sharing", s.putRepositoryTemplateSharing)
 	mux.HandleFunc("GET "+repo+"/template", s.getRepositoryTemplate)

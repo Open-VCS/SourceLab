@@ -6,6 +6,7 @@ import (
 	"github.com/Open-VCS/SourceLab/internal/mirrorconfig"
 	"github.com/Open-VCS/SourceLab/internal/mirrorjob"
 	"github.com/Open-VCS/SourceLab/internal/ociregistry"
+	"github.com/Open-VCS/SourceLab/internal/overviewtraffic"
 	"github.com/Open-VCS/SourceLab/internal/personalapi"
 	"github.com/Open-VCS/SourceLab/internal/plugincatalog"
 	"github.com/Open-VCS/SourceLab/internal/pullversion"
@@ -449,6 +450,9 @@ func schemaModels() []any {
 		&appSchemaVersionModel{},
 		&userModel{},
 		&AccountEmailVerification{},
+		&WorkEmailPreference{},
+		&WorkEmailDelivery{},
+		&WorkEmailPacing{},
 		&UsernameAlias{},
 		&PersonalProfile{},
 		&sessionModel{},
@@ -471,9 +475,13 @@ func schemaModels() []any {
 		&RepositoryReport{},
 		&RegistrationInvite{},
 		&RepositoryAuditEvent{},
+		&overviewtraffic.Daily{},
+		&overviewtraffic.WriteFence{},
 		revisionStatusCredentialModel(),
 		repositoryMetadataCredentialModel(),
 		&personalapi.Credential{},
+		&TeamReadToken{},
+		&TeamReadGrant{},
 		revisionStatusReportModel(),
 		ciRunnerModel(),
 		ciJobModel(),
@@ -506,6 +514,7 @@ func schemaModels() []any {
 		&IssueFieldValue{},
 		&IssueParent{},
 		&IssueDependency{},
+		&IssueDuplicate{},
 		&IssueBoard{},
 		&IssueBoardCard{},
 		&TeamProjectBoard{},

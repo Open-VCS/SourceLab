@@ -163,6 +163,13 @@ jobs:
           export SOURCELAB_TEST_EMAIL_VERIFICATION_BROWSER="$PWD/apps/web/scripts/native-email-verification-browser.mjs"
           go test -count=1 -v -run '^TestEmailVerificationBrowser$' ./cmd/sourcelab
 
+      - name: Real SourceLab watched issue email browser tests
+        working-directory: .
+        run: |
+          export SOURCELAB_TEST_ISSUE_EMAIL_WEB="$PWD/apps/web/build"
+          export SOURCELAB_TEST_ISSUE_EMAIL_BROWSER="$PWD/apps/web/scripts/native-issue-email-browser.mjs"
+          go test -count=1 -v -run '^TestIssueEmailBrowser$' ./cmd/sourcelab
+
       - name: Real SourceLab policy and personal API token browser tests
         working-directory: .
         run: |

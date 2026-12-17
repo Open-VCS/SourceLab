@@ -212,9 +212,18 @@ The same configuration can be managed at
 After downtime a schedule coalesces missed occurrences rather than
 backfilling every interval. An outstanding scheduled run also absorbs the
 next occurrence. The current schedule is independent of queued or completed
-runs: removing it stops future scheduling, but does not cancel them.
+runs: pausing or removing it stops future scheduling, but does not cancel
+them. Use **Pause schedule** to keep the branch, interval, execution mode,
+owner, and latest result. **Resume schedule** starts a new interval without
+backfilling missed runs. An administrator can send `{"paused": true}` or
+`{"paused": false}` with `PATCH` to the same schedule endpoint; editing a
+schedule does not implicitly resume it. If the owner is no longer a repository
+administrator, an active administrator must explicitly save the schedule
+before resuming it.
+
 Read-only mode and the instance pause for new runner assignments both defer
-scheduling. Schedules use the existing serial pipeline path by default.
+scheduling independently of this per-repository setting. Schedules use the
+existing serial pipeline path by default.
 
 | Pipeline | Schedule settings |
 | --- | --- |

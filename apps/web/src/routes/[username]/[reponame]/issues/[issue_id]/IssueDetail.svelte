@@ -67,6 +67,7 @@ let actionError = $state<string | null>(null);
 let deleteDialog = $state<HTMLDialogElement>();
 let deleteBusy = $state(false);
 let deleteError = $state<string | null>(null);
+let duplicateCount = $state(0);
 let relationBusy = $state(false);
 let relationError = $state<string | null>(null);
 
@@ -448,8 +449,12 @@ const changeMilestone = async (value: string): Promise<void> => {
           <a class="button" href="/sign-in">Sign in to update this issue</a>
         {/if}
         {#if canDelete}
-          <button type="button" class="button delete-issue" onclick={openDelete}
-            disabled={deleteBusy || actionBusy || relationBusy || commentSubmitting}>Delete issue</button>
+          {#if duplicateCount}
+            <a class="button" href="#issue-duplicates">Remove duplicate links before deleting</a>
+          {:else}
+            <button type="button" class="button delete-issue" onclick={openDelete}
+              disabled={deleteBusy || actionBusy || relationBusy || commentSubmitting}>Delete issue</button>
+          {/if}
         {/if}
       </div>
     </header>
@@ -458,7 +463,7 @@ const changeMilestone = async (value: string): Promise<void> => {
       <section class="issue-body" aria-label="Issue description">
         {@render post(issue, true)}
         {#key issue.id + ':' + (authState.user?.id ?? '')}
-          <IssueHierarchy repositoryId={repository.id} issueId={issue.id} {issuesHref} />
+          <IssueHierarchy repositoryId={repository.id} issueId={issue.id} {issuesHref} bind:duplicateCount />
         {/key}
       </section>
 
