@@ -19,3 +19,22 @@ Team members can read only cards whose issues they can currently access.
 
 If a card becomes unavailable, owners can explicitly remove unavailable placements
 to free up space. This never removes the original issue or its repository card.
+
+## Team milestones
+
+In the team's **Member** view, open **Milestones**. A Team owner can create a
+milestone, select it, search for issues by title, and add issues from several
+of that Team’s repositories. Each issue opens in its original repository.
+Rename, close or reopen a Team milestone from the same view. Closing it freezes
+its issue list; it does not close issues. Removing an issue removes only that
+planning link. Each issue’s existing repository milestone stays unchanged.
+
+Team members see only the linked issues they can currently read. The number
+closed and the total use the same rule, across all pages, so two people may
+see different progress. Nonmembers and anonymous visitors cannot browse a
+Team's milestones. The find/add/remove controls require Team ownership and
+repository issue-write access; turned-off issues never appear. Archived
+repositories keep their permitted read-only history. Deleting an issue or
+repository removes its planning links. Transferring repository ownership
+clears its links so a later transfer back cannot restore an old placement.
+Team ownership transfer changes who can manage milestones, not their IDs.

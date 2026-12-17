@@ -707,6 +707,9 @@ func deleteIssueAndBoardCards(tx *gorm.DB, repo, issueID string) error {
 	if res.RowsAffected == 0 {
 		return fmt.Errorf("%w: issue %s", errNotFound, issueID)
 	}
+	if err := tx.Where("repository_id=? AND issue_id=?", repo, issueID).Delete(&slstore.TeamMilestoneIssue{}).Error; err != nil {
+		return err
+	}
 	if err := tx.Where("repository_id=? AND issue_id=?", repo, issueID).Delete(&slstore.TeamProjectBoardCard{}).Error; err != nil {
 		return err
 	}
