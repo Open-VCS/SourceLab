@@ -29,7 +29,7 @@
   const repositoryHref = $derived(`/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`);
   const tabs = $derived(repositorySections.filter((section) =>
     ((section !== 'issues' && section !== 'milestones') || issuesEnabled) && (section !== 'pulls' || pullsEnabled) &&
-    ((section !== 'settings' && section !== 'usage') || canAdmin)));
+    ((section !== 'settings' && section !== 'usage' && section !== 'activity') || canAdmin)));
 
   let expandedOverride = $state<boolean | undefined>();
   let planExpanded = $state(true);
@@ -163,13 +163,15 @@
 
 <svelte:window onpointerdown={closeOnOutsideInteraction} onfocusin={closeOnOutsideInteraction} onkeydown={onWindowKeydown} />
 
-{#snippet repoLink(section: RepositorySection)}
+{#snippet repoLink(section: RepositorySection, standalone = false)}
   {@const count = section === 'issues' ? openIssuesCount : section === 'pulls' ? openPullsCount : undefined}
   {@const counted = count !== undefined && count > 0}
   {@const countId = `${navId}-${section}-count`}
   <a class="rail-link repo-tab" class:repo-tab--active={active === section} aria-current={active === section ? 'page' : undefined}
-    aria-describedby={counted ? countId : undefined} href={href(section)} onclick={selectDestination}>
-    <WorkIcon kind={section}/><span>{repositorySectionLabels[section]}</span>
+    aria-describedby={counted ? countId : undefined} href={href(section)} onclick={selectDestination}
+    aria-label={standalone && compact ? repositorySectionLabels[section] : undefined}
+    data-hint={standalone && compact ? repositorySectionLabels[section] : undefined}>
+    <WorkIcon kind={section}/><span class:rail-label={standalone}>{repositorySectionLabels[section]}</span>
     {#if counted}
       <span class="rail-badge" use:feedback={count} aria-hidden="true">{count}</span>
       <span id={countId} class="visually-hidden" aria-hidden="true">{count} open {section === 'issues' ? (count === 1 ? 'issue' : 'issues') : (count === 1 ? 'pull request' : 'pull requests')}</span>
@@ -249,9 +251,8 @@
         {/each}
       {/snippet}
       {@render group(`${navId}-settings`, 'Settings', 'Settings', settingsExpanded, active === 'settings', undefined, '', (value) => { expandedOverride = value; }, settingsLinks)}
-      <a class="rail-link repo-tab" class:repo-tab--active={active === 'usage'} aria-current={active === 'usage' ? 'page' : undefined} href={href('usage')} data-hint={compact ? 'Usage' : undefined} onclick={selectDestination}>
-        <WorkIcon kind="usage" /><span class="rail-label">Usage</span>
-      </a>
+      {@render repoLink('usage', true)}
+      {@render repoLink('activity', true)}
     {/if}
   </nav>
   <div class="sidebar-actions">
