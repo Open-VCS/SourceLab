@@ -39,11 +39,14 @@ func TestEmailVerificationBrowser(t *testing.T) {
 				t.Fatal(err)
 			}
 			server := httptest.NewUnstartedServer(nil)
-			t.Setenv("SOURCELAB_PUBLIC_URL", "http://"+server.Listener.Addr().String())
+			origin := "http://" + server.Listener.Addr().String()
+			t.Setenv("SOURCELAB_PUBLIC_URL", origin)
 			relay := testfixture.StartSMTPRelay(t, testfixture.SMTPRelayOptions{Implicit: true})
 			manager, err := instanceconfig.Open(filepath.Join(root, "sourcelab.toml"), instanceconfig.Options{
+				// A real deployment SMTP environment must never enter this fixture.
+				Getenv: func(string) (string, bool) { return "", false },
 				Seed: map[string]any{
-					"smtp.email_verification_enabled": true, "smtp.tls": "implicit", "smtp.address": relay.Address,
+					"server.public_url": origin, "smtp.email_verification_enabled": true, "smtp.tls": "implicit", "smtp.address": relay.Address,
 					"smtp.from": "forge@example.test", "smtp.ca_file": relay.CAFile,
 				},
 			})

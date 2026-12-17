@@ -21,6 +21,7 @@ func TestMailboxVerificationUsesOnlyCurrentAccountAndVerifiedRelay(t *testing.T)
 	newManager := func(name string, enabled, readOnly bool) *instanceconfig.Manager {
 		t.Helper()
 		manager, err := instanceconfig.Open(filepath.Join(t.TempDir(), name+".toml"), instanceconfig.Options{
+			Getenv: func(string) (string, bool) { return "", false },
 			Seed: map[string]any{
 				"smtp.email_verification_enabled": enabled, "instance.read_only": readOnly,
 				"smtp.address": relay.Address, "smtp.from": "forge@example.test", "smtp.ca_file": relay.CAFile,
