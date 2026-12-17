@@ -6,6 +6,7 @@ import (
 	"github.com/Open-VCS/SourceLab/internal/mirrorconfig"
 	"github.com/Open-VCS/SourceLab/internal/mirrorjob"
 	"github.com/Open-VCS/SourceLab/internal/ociregistry"
+	"github.com/Open-VCS/SourceLab/internal/overviewtraffic"
 	"github.com/Open-VCS/SourceLab/internal/plugincatalog"
 	"github.com/Open-VCS/SourceLab/internal/pullversion"
 	"github.com/Open-VCS/SourceLab/internal/repositoryhook"
@@ -468,6 +469,8 @@ func schemaModels() []any {
 		&RepositoryReport{},
 		&RegistrationInvite{},
 		&RepositoryAuditEvent{},
+		&overviewtraffic.Daily{},
+		&overviewtraffic.WriteFence{},
 		revisionStatusCredentialModel(),
 		repositoryMetadataCredentialModel(),
 		revisionStatusReportModel(),

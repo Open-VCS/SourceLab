@@ -17,6 +17,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/Open-VCS/SourceLab/internal/httpjson"
 	"github.com/Open-VCS/SourceLab/internal/previewplugins"
 	"github.com/Open-VCS/SourceLab/internal/workfeed"
 )
@@ -256,7 +257,14 @@ func (s *Server) getTree(w http.ResponseWriter, r *http.Request) {
 	if revision == "" {
 		revision = "HEAD"
 	}
-	writeJSON(w, http.StatusOK, treeResponse{Entries: entries, Revision: revision, VerifiedRevision: verifiedRevision})
+	response := treeResponse{Entries: entries, Revision: revision, VerifiedRevision: verifiedRevision}
+	// This browser marker is only a measurement label. It never changes
+	// authorization, the read, the cache policy, or the response format.
+	countOverview := r.Method == http.MethodGet && path == "" &&
+		r.Header.Get("X-SourceLab-Web-Overview") == "1" && s.overviewTraffic.Recording(target.repoID)
+	if err := httpjson.WriteJSONResult(w, http.StatusOK, response); err == nil && countOverview && r.Context().Err() == nil {
+		s.overviewTraffic.Record(target.repoID, time.Now())
+	}
 }
 
 // An exact immutable pin needs no workspace tip refresh. Try the local

@@ -657,6 +657,11 @@ trusted_private_git_origins = []
 background_pull_merges = false
 
 [metrics]
+# Record aggregate successful web overview responses for selected SourceLab
+# repository UUIDs (up to 128). Empty disables recording. Restart required.
+# Environment: SOURCELAB_OVERVIEW_TRAFFIC_REPOSITORIES (comma-separated).
+overview_traffic_repositories = []
+
 # Private HTTP listener for GET /metrics. Empty disables metrics. A separate bearer token is required when enabled.
 # Default: ''. Restart required: yes.
 # Supported: Literal loopback IP and TCP port, e.g. 127.0.0.1:9091 or [::1]:9091, or empty.

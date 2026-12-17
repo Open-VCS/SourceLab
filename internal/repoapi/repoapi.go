@@ -28,6 +28,7 @@ import (
 	"github.com/Open-VCS/SourceLab/internal/mirrorconfig"
 	"github.com/Open-VCS/SourceLab/internal/mirrorjob"
 	"github.com/Open-VCS/SourceLab/internal/ociregistry"
+	"github.com/Open-VCS/SourceLab/internal/overviewtraffic"
 	"github.com/Open-VCS/SourceLab/internal/packageblob"
 	"github.com/Open-VCS/SourceLab/internal/repositoryhook"
 	"github.com/Open-VCS/SourceLab/internal/store"
@@ -65,6 +66,7 @@ func (f TokenProviderFunc) LoreAccessToken(ctx context.Context, userID string) (
 type Options struct {
 	RegistryIssuer           *ociregistry.Issuer
 	CodeSearch               *codesearch.Manager
+	OverviewTraffic          *overviewtraffic.Recorder
 	Mirrors                  *mirrorconfig.Config
 	MirrorBinary             string
 	MirrorManifest           func() *mirrorconfig.Config
@@ -118,6 +120,7 @@ type Server struct {
 	managedWorkspaceRemote   *lore.ManagedWorkspaceRemote
 	registryIssuer           *ociregistry.Issuer
 	codeSearch               *codesearch.Manager
+	overviewTraffic          *overviewtraffic.Recorder
 	mergeQueueWorker         bool
 	hooks                    *repositoryhook.Service
 	packageBlobs             *packageblob.Store
@@ -197,6 +200,7 @@ func RegisterWithOptions(
 		managedWorkspaceRemote: opts.ManagedWorkspaceRemote,
 		registryIssuer:         opts.RegistryIssuer,
 		codeSearch:             opts.CodeSearch,
+		overviewTraffic:        opts.OverviewTraffic,
 		mirrorManifest:         opts.MirrorManifest,
 		mirrorWorkspace:        opts.MirrorWorkspace,
 		mirrorKey:              deriveMirrorKey(opts.MirrorSecretKey),
@@ -306,6 +310,7 @@ func RegisterWithOptions(
 
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}/last-changes", server.getLastChanges)
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}/tree", server.getTree)
+	mux.HandleFunc("GET /api/v1/repos/{repo_id}/overview-traffic", server.getOverviewTraffic)
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}/branches", server.listWorkbenchBranches)
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}/branch-catalog", server.branchCatalog)
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}/branches/{branch_id}/tip", server.branchTip)
