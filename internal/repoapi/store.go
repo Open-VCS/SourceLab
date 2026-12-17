@@ -405,6 +405,11 @@ func (s *Server) updateRepositorySettings(ctx context.Context, id string, update
 		if err := db.Model(&repositoryRow{}).Where("id = ?", id).Updates(updates).Error; err != nil {
 			return err
 		}
+		if transfer {
+			if err := db.Exec("DELETE FROM team_milestone_issues WHERE repository_id = ?", id).Error; err != nil {
+				return err
+			}
+		}
 		return db.Exec("DELETE FROM access_group_repositories WHERE repository_id = ?", id).Error
 	}
 	return db.Model(&repositoryRow{}).Where("id = ?", id).Updates(updates).Error
@@ -492,6 +497,7 @@ func (s *Server) deleteRepositoryMetadata(ctx context.Context, id string) error 
 			`DELETE FROM issue_comments WHERE issue_id IN (SELECT id FROM issues WHERE repository_id = ?)`,
 			`DELETE FROM issue_board_cards WHERE repository_id = ?`,
 			`DELETE FROM team_project_board_cards WHERE repository_id = ?`,
+			`DELETE FROM team_milestone_issues WHERE repository_id = ?`,
 			`DELETE FROM access_group_repositories WHERE repository_id = ?`,
 			`DELETE FROM access_group_repository_lineage WHERE repository_id = ?`,
 			`DELETE FROM issue_boards WHERE repository_id = ?`,
