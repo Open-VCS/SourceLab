@@ -87,7 +87,11 @@
       const next = await setPipelineSchedulePaused(repositoryId, paused, current.signal);
       if (!current.signal.aborted) {
         row = next;
-        notice = paused ? 'Pipeline schedule paused. Existing runs are unchanged.' : 'Pipeline schedule resumed.';
+        notice = paused
+          ? 'Pipeline schedule paused. Existing runs are unchanged.'
+          : next.instance_paused
+            ? 'Repository schedule resumed. Instance policy still pauses new scheduled runs.'
+            : 'Pipeline schedule resumed.';
       }
     } catch (err) {
       if (!current.signal.aborted) reportMutationFailure(err, 'Could not change the pipeline schedule pause state.');
@@ -123,8 +127,12 @@
   {:else}
     {#if row}
       {#if row.paused}
-        <p>Schedule paused. No new runs will be queued until it resumes.</p>
-      {:else}
+        <p>Schedule paused for this repository.</p>
+      {/if}
+      {#if row.instance_paused}
+        <p>Instance policy pauses new scheduled runs. Existing runs are unchanged.</p>
+      {/if}
+      {#if !row.paused && !row.instance_paused}
         <p>Next run: <time datetime={new Date(row.next_at * 1000).toISOString()}>{time.format(row.next_at * 1000)}</time></p>
       {/if}
       {#if row.last_result}<p>Last attempt: {pipelineScheduleStatusLabels[row.last_result]}</p>{/if}

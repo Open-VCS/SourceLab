@@ -222,8 +222,13 @@ administrator, an active administrator must explicitly save the schedule
 before resuming it.
 
 Read-only mode and the instance pause for new runner assignments both defer
-scheduling independently of this per-repository setting. Schedules use the
-existing serial pipeline path by default.
+scheduling independently of this per-repository setting. The schedule panel
+shows each applicable pause and hides the next run time until both are lifted.
+Resuming a repository schedule does not lift the instance pause. In the
+schedule API, `paused` is the repository setting and the read-only
+`instance_paused` field reflects live instance policy. `next_at` remains the
+saved scheduling cursor, not an expected run time while either pause applies.
+Schedules use the existing serial pipeline path by default.
 
 | Pipeline | Schedule settings |
 | --- | --- |

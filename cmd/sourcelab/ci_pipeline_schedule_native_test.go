@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Open-VCS/SourceLab/internal/cijob"
+	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
 	"github.com/Open-VCS/SourceLab/internal/store"
 )
 
@@ -102,7 +103,53 @@ func TestOfficialLoreScheduledPipeline(t *testing.T) {
 	if err := orm.Model(&cijob.PoolRun{}).Where("repository_id=?", selected.ID).Count(&count).Error; err != nil || count != 0 {
 		t.Fatalf("unexpired schedule lease allowed another worker: count=%d err=%v", count, err)
 	}
+	type scheduleView struct {
+		cijob.PipelineSchedule
+		InstancePaused *bool `json:"instance_paused"`
+	}
+	checkPause := func(method string, input any, local, instance bool) scheduleView {
+		t.Helper()
+		var view scheduleView
+		drillJSON(t, d.owner, method, schedule, input, &view, 200)
+		if view.Paused != local || view.InstancePaused == nil || *view.InstancePaused != instance {
+			t.Fatalf("%s schedule returned incorrect pause state: repository=%v instance=%v; want %v/%v",
+				method, view.Paused, view.InstancePaused, local, instance)
+		}
+		return view
+	}
+	setInstanceClaims := func(enabled bool) {
+		t.Helper()
+		const configPath = "/api/v1/admin/configuration"
+		var config instanceconfig.Snapshot
+		drillJSON(t, d.owner, http.MethodGet, configPath, nil, &config, 200)
+		drillJSON(t, d.owner, http.MethodPatch, configPath, map[string]any{
+			"revision": config.Revision, "changes": map[string]bool{instanceconfig.CIRunnerClaimsEnabledKey: enabled},
+		}, nil, 200)
+	}
+	checkPause(http.MethodGet, nil, false, false)
+	setInstanceClaims(false)
+	checkPause(http.MethodPatch, map[string]bool{"paused": true}, true, true)
+	checkPause(http.MethodGet, nil, true, true)
+	checkPause(http.MethodPatch, map[string]bool{"paused": false}, false, true)
+	before := checkPause(http.MethodPut, save, false, true)
 	setDue(false)
+	due := checkPause(http.MethodGet, nil, false, true)
+	if due.NextAt >= time.Now().Unix() {
+		t.Fatalf("test fixture did not make the schedule due: %d", due.NextAt)
+	}
+	// Observe multiple one-second worker ticks while the real, eligible
+	// schedule is due. The live instance pause must leave its cursor and
+	// history untouched, not just prevent a runner claim.
+	time.Sleep(2500 * time.Millisecond)
+	after := checkPause(http.MethodGet, nil, false, true)
+	if after.LastAt != before.LastAt || after.LastResult != before.LastResult || after.NextAt != due.NextAt {
+		t.Fatalf("instance pause changed the schedule cursor or history: %+v", after)
+	}
+	if err := orm.Model(&cijob.PoolRun{}).Where("repository_id=?", selected.ID).Count(&count).Error; err != nil || count != 0 {
+		t.Fatalf("instance pause allowed a new run: count=%d err=%v", count, err)
+	}
+	setInstanceClaims(true)
+	checkPause(http.MethodGet, nil, false, false)
 	queued := waitResult("queued")
 	var run cijob.PoolRun
 	if err := orm.Where("id=? AND repository_id=?", queued.LastRun, selected.ID).Take(&run).Error; err != nil || run.Branch != branch || run.Revision != pin || !run.ProtectedVariablePin || queued.NextAt <= time.Now().Unix() {
