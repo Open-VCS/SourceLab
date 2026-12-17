@@ -26,23 +26,30 @@ use the unmodified official Lore tooling.
 
 ## Repository activity
 
-Repository administrators can open **Activity** in the repository sidebar.
-It is separate from **Usage** (tracked storage), and opening Activity never
-scans Lore.
+Repository administrators can open **Activity** for the last 30 UTC calendar
+dates, including today. Commit counts include each Lore revision reachable
+from reported active branches once, including both parents of merges and
+any native, web-created, or mirrored revision in that graph. A replayed Git
+commit counts if it actually became its own Lore revision; a snapshot mirror
+does not produce separate revisions for every upstream commit. Commits reachable
+only from removed or archived branches are not counted.
 
-The charts and **Exact daily counts** report the last 30 UTC dates, including
-today. They count issues opened, pull requests opened, and web commits
-SourceLab successfully recorded. Closing or merging an item does not remove
-its creation from the report. Deleted items are not counted; disabling Issues
-or Pull requests hides that category, rather than showing it as zero. The
-report is calculated from retained records, so counts can change if records
-are removed or features are enabled or disabled. Zero means no matching
-records, not proof that nothing happened on that date.
+**Commits by user** uses those same revisions, ordered by most commits first.
+An exact authenticated SourceLab web commit can be attributed to its account.
+Other safe recorded Lore author labels are shown as unverified; missing
+or unsafe author details are grouped as unknown. A mirror’s original author
+may not be present in the Lore history.
 
-The report is private, rechecks current repository permissions and is not
-cached. It adds no analytics collection, new retention or tracking of
-individuals. It does not include native Lore pushes, mirrors, browser
-visits, unique visitors or clones. This is not an audit or traffic report.
+The report shows when native history was checked. Lore's stock branch
+catalogue is eventually consistent, so recently created or changed branches
+may not yet be reported. SourceLab uses bounded, authenticated metadata reads
+without copying repository files. Activity may be waiting for capacity or
+collecting native history. An admitted scan can need several short native
+read batches, which continue in the background without further requests.
+Each scan is limited to 64 reported branches, 8,192 revisions, and 55 seconds.
+If access, branch consistency or traversal limits prevent a usable observation,
+the commit data is unavailable or incomplete rather than zero. Issue and pull request totals are separate and
+remain available while the commit data is being collected.
 
 ## Browser verification
 

@@ -3,6 +3,7 @@ package repoapi
 import (
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -80,7 +81,8 @@ func TestRepositoryActivityRequiresCurrentRepositoryAdmin(t *testing.T) {
 	repo, _ := insertRepositoryWithSlug(t, db, seed, "activity-privacy", "private")
 	pub, _ := insertRepositoryWithSlug(t, db, seed, "public-activity", "public")
 	mux := http.NewServeMux()
-	// No Lore is available; analytics must only count SourceLab records.
+	// No Lore is available; legacy counts and issues/PRs still work,
+	// while native activity truthfully stays unavailable.
 	RegisterWithOptions(mux, db, testUserID, nil, Options{})
 	check := func(repo, user string, want int) *httptest.ResponseRecorder {
 		t.Helper()
@@ -95,7 +97,8 @@ func TestRepositoryActivityRequiresCurrentRepositoryAdmin(t *testing.T) {
 	check(repo, seed.OutsiderID, http.StatusNotFound)
 	check(uuid.NewString(), seed.OutsiderID, http.StatusNotFound)
 	empty := decode[repositoryActivityReport](t, check(repo, seed.OwnerID, http.StatusOK))
-	if len(empty.Days) != 30 || empty.Days[29].WebCommits != 0 || *empty.Days[29].IssuesOpened != 0 || *empty.Days[29].PullsOpened != 0 {
+	if len(empty.Days) != 30 || empty.Days[29].WebCommits != 0 || *empty.Days[29].IssuesOpened != 0 || *empty.Days[29].PullsOpened != 0 ||
+		empty.Days[29].Commits != nil || empty.CommitActivity.State != "unavailable" || len(empty.CommitActivity.Contributors) != 0 {
 		t.Fatalf("fresh repository must have actual zeros: %+v", empty)
 	}
 	id := uuid.NewString()
@@ -112,4 +115,53 @@ func TestRepositoryActivityRequiresCurrentRepositoryAdmin(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(repo, seed.OwnerID, http.StatusNotFound)
+}
+
+func TestRepositoryActivityCacheDoesNotOutliveACLOrNativeBinding(t *testing.T) {
+	db := newUsageTestDB(t)
+	seed := seedBase(t, db)
+	repo, _ := insertRepositoryWithSlug(t, db, seed, "activity-cached", "private")
+	native := strings.Repeat("a", 32)
+	if _, err := db.Exec("UPDATE repositories SET lore_repository_id=? WHERE id=?", native, repo); err != nil {
+		t.Fatal(err)
+	}
+	member := uuid.NewString()
+	if _, err := db.Exec("INSERT INTO repository_collaborators (id,repository_id,user_id,role,created_at) VALUES (?,?,?,'admin',?)",
+		member, repo, seed.OutsiderID, nowTimestamp()); err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	s := RegisterWithOptions(mux, db, testUserID, nil, Options{RemoteBaseURL: "lore://127.0.0.1:1"})
+	now := time.Now().UTC()
+	s.commitActivity.entries[commitActivityKey{repo, native, seed.OutsiderID}] = &commitActivityEntry{
+		calendar: now.Format(time.DateOnly), expires: now.Add(time.Minute), result: commitActivityResult{
+			view:  commitActivityView{State: "observed", Contributors: []activityContributor{{Kind: "verified", Label: "Fixture author", Count: 2}}},
+			daily: map[string]int64{now.Format(time.DateOnly): 2},
+		},
+	}
+	read := func() *httptest.ResponseRecorder {
+		return request(t, mux, http.MethodGet, "/api/v1/repos/"+repo+"/activity", seed.OutsiderID, nil)
+	}
+	rec := read()
+	view := decode[repositoryActivityReport](t, rec)
+	if rec.Code != http.StatusOK || view.CommitActivity.State != "observed" || view.Days[29].Commits == nil || *view.Days[29].Commits != 2 {
+		t.Fatalf("missing observed admin result: %d %s", rec.Code, rec.Body)
+	}
+	if _, err := db.Exec("UPDATE repository_collaborators SET role='read' WHERE id=?", member); err != nil {
+		t.Fatal(err)
+	}
+	if rec := read(); rec.Code != http.StatusForbidden || strings.Contains(rec.Body.String(), "Fixture author") {
+		t.Fatalf("revoked admin received private cached activity: %d %s", rec.Code, rec.Body)
+	}
+	if _, err := db.Exec("UPDATE repository_collaborators SET role='admin' WHERE id=?", member); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec("UPDATE repositories SET lore_repository_id=? WHERE id=?", strings.Repeat("b", 32), repo); err != nil {
+		t.Fatal(err)
+	}
+	rec = read()
+	view = decode[repositoryActivityReport](t, rec)
+	if rec.Code != http.StatusOK || view.CommitActivity.State == "observed" || view.Days[29].Commits != nil || len(view.CommitActivity.Contributors) != 0 {
+		t.Fatalf("different native binding received cached activity: %d %s", rec.Code, rec.Body)
+	}
 }

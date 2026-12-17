@@ -64,6 +64,11 @@ func (f TokenProviderFunc) LoreAccessToken(ctx context.Context, userID string) (
 
 // Options configures the repository HTTP surface.
 type Options struct {
+	// ServiceContext cancels request-admitted background reads when the server shuts down.
+	ServiceContext context.Context
+	// SetCommitActivityShutdown provides the bounded drain for native and DB teardown.
+	SetCommitActivityShutdown func(func(context.Context) error)
+
 	RegistryIssuer           *ociregistry.Issuer
 	CodeSearch               *codesearch.Manager
 	OverviewTraffic          *overviewtraffic.Recorder
@@ -150,6 +155,7 @@ type Server struct {
 	languageCache            languageCache
 	usageMeasurements        repositoryUsageMeasurements
 	lastChangeCache          lastChangeCache
+	commitActivity           *commitActivityCache
 	reviewFiles              reviewFilesCache
 }
 
@@ -221,6 +227,10 @@ func RegisterWithOptions(
 		packageMaxFile:           opts.PackageMaxFile,
 		packageMaxRepo:           opts.PackageMaxRepo,
 		packageTimeout:           opts.PackageTimeout,
+		commitActivity:           newCommitActivityCache(opts.ServiceContext),
+	}
+	if opts.SetCommitActivityShutdown != nil {
+		opts.SetCommitActivityShutdown(server.commitActivity.shutdown)
 	}
 	if db != nil {
 		orm, err := store.OpenGORMFromDB(db)
