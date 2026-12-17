@@ -148,6 +148,65 @@ func TestScheduledFullArchivePresenceDistinguishesHistoryFromCurrentCopy(t *test
 	check(archiveNotChecked)
 }
 
+func TestStatusUsesLatestVerificationWhenArchiveNameIsReused(t *testing.T) {
+	s := scheduleFixture(t)
+	ctx := context.Background()
+	run := func(at time.Time) ScheduleStatus {
+		t.Helper()
+		if ran, err := s.Try(ctx, at, ScopeDatabase); !ran || err != nil {
+			t.Fatalf("backup at %s: ran=%v err=%v", at, ran, err)
+		}
+		status, err := s.Status(at)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return status
+	}
+
+	first := run(testSlot)
+	path := filepath.Join(s.Policy.StorageRoot, first.Archive)
+	retained := filepath.Join(s.Policy.StorageRoot, "operator-retained.tar.gz")
+	if err := os.Rename(path, retained); err != nil {
+		t.Fatal(err)
+	}
+	other := run(testSlot.AddDate(0, 0, 1))
+	// Make the new archive's metadata unambiguously different even on a
+	// filesystem with coarse mtimes. Do not edit the scheduler's journal.
+	db, err := store.Open(ctx, s.CreateOptions.DatabaseURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.Exec("INSERT INTO example VALUES (randomblob(65536))")
+	closeErr := db.Close()
+	if err != nil || closeErr != nil {
+		t.Fatalf("update database: %v; close: %v", err, closeErr)
+	}
+
+	// The clock returns to an earlier slot. Its filename is free, and Try
+	// creates and verifies a new archive at the original path.
+	current := run(testSlot)
+	if current.Archive != first.Archive || current.Result != "verified" || current.ArchivePresence != archiveMatchesRecord {
+		t.Fatalf("newly verified archive %q: result=%q presence=%q", current.Archive, current.Result, current.ArchivePresence)
+	}
+	for _, name := range []string{path, retained, filepath.Join(s.Policy.StorageRoot, other.Archive)} {
+		if _, err := Verify(ctx, name); err != nil {
+			t.Fatalf("verify %s: %v", filepath.Base(name), err)
+		}
+	}
+	// Even a valid older backup is not the copy that was just verified.
+	if err := os.Rename(path, path+".latest"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(retained, path); err != nil {
+		t.Fatal(err)
+	}
+	replaced, err := s.Status(testSlot)
+	if err != nil || replaced.ArchivePresence != archiveChanged || replaced.Result != "verified" {
+		t.Fatalf("replaced archive: result=%q presence=%q err=%v", replaced.Result, replaced.ArchivePresence, err)
+	}
+
+}
+
 func TestFullScheduleOnlyRunsOfflineAndChecksDestination(t *testing.T) {
 	ctx := context.Background()
 	s := scheduleFixture(t)
