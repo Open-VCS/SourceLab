@@ -318,6 +318,10 @@ func TestDatabaseMatrix(t *testing.T) {
 		}
 	})
 
+	t.Run("same repository duplicate links", func(t *testing.T) {
+		verifyIssueDuplicatesMatrix(t, db, request, admin, member, repositoryID)
+	})
+
 	t.Run("issue hierarchy write fence", func(t *testing.T) {
 		issueAPI := "/api/v1/repos/" + repositoryID + "/issues"
 		create := func(title string) string {
