@@ -13,6 +13,7 @@ import (
 	"github.com/Open-VCS/SourceLab/internal/mergejob"
 	"github.com/Open-VCS/SourceLab/internal/mirrorjob"
 	"github.com/Open-VCS/SourceLab/internal/repositoryhook"
+	"github.com/Open-VCS/SourceLab/internal/workmail"
 )
 
 const backgroundJobLimit = 25
@@ -31,12 +32,13 @@ type backgroundJob struct {
 }
 
 type backgroundQueue struct {
-	Jobs             []backgroundJob `json:"jobs"`
-	SampledAt        time.Time       `json:"sampled_at"`
-	HasMore          bool            `json:"has_more"`
-	NextAfter        *string         `json:"next_after"`
-	InstanceReadOnly bool            `json:"instance_read_only,omitempty"`
-	SchedulingPaused bool            `json:"scheduling_paused,omitempty"`
+	Jobs             []backgroundJob        `json:"jobs"`
+	SampledAt        time.Time              `json:"sampled_at"`
+	HasMore          bool                   `json:"has_more"`
+	NextAfter        *string                `json:"next_after"`
+	InstanceReadOnly bool                   `json:"instance_read_only,omitempty"`
+	SchedulingPaused bool                   `json:"scheduling_paused,omitempty"`
+	Email            *workmail.QueueSummary `json:"email_summary,omitempty"`
 }
 
 type backgroundCursor struct {
@@ -57,6 +59,15 @@ func (s *server) getBackgroundJobs(w http.ResponseWriter, r *http.Request) {
 	// Each query has a fixed table, projection, and sort. The caller can
 	// choose a queue but cannot request any additional fields.
 	queue := r.URL.Query().Get("queue")
+	if queue == "issue_email" {
+		view, err := workmail.Summarize(query, s.opts.Configuration)
+		if err != nil {
+			writeError(w, http.StatusServiceUnavailable, "could not inspect email queue")
+			return
+		}
+		writeJSON(w, http.StatusOK, backgroundQueue{Jobs: []backgroundJob{}, SampledAt: now, Email: &view})
+		return
+	}
 	switch queue {
 	case "ci":
 		query = s.orm.WithContext(ctx).

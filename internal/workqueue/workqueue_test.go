@@ -394,9 +394,9 @@ func TestPullMutationsRequireSessionAndCSRF(t *testing.T) {
 		websession.IDDigest(rawSession), websession.CSRFDigest(rawCSRF),
 		now.Format(time.RFC3339Nano), now.Add(time.Hour).Format(time.RFC3339Nano), now.Format(time.RFC3339Nano))
 	mux := http.NewServeMux()
-	workqueue.Register(mux, db, func(r *http.Request) (string, error) {
-		return authapi.UserID(r, db)
-	}, authapi.WriteError)
+	userID := func(r *http.Request) (string, error) { return authapi.UserID(r, db) }
+	workqueue.Register(mux, db, userID, authapi.WriteError)
+	workqueue.RegisterCodeOwnerSuggestions(mux, db, userID, nil, authapi.WriteError)
 	for _, test := range []struct {
 		session, csrf, origin string
 		status                int
@@ -412,6 +412,8 @@ func TestPullMutationsRequireSessionAndCSRF(t *testing.T) {
 			success            int
 		}{
 			{http.MethodPut, "/people/assignee/owner", "", http.StatusNoContent},
+			// Authorized session/CSRF reaches normal selection validation.
+			{http.MethodPost, "/people/code-owner-requests", `{}`, http.StatusBadRequest},
 			{http.MethodPatch, "/state", `{"state":"open"}`, http.StatusNoContent},
 			{http.MethodPost, "/discussion", `{"kind":"comment","verdict":"comment","body":"authorized"}`, http.StatusCreated},
 		} {

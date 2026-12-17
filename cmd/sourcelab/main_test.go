@@ -12,7 +12,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"math/rand/v2"
 	"net"
 	"net/http"
 	"net/http/cookiejar"
@@ -21,11 +20,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
-	"syscall"
 	"testing"
 	"time"
 
@@ -703,105 +700,6 @@ func TestOfficialServeLifecycleAndAuthenticatedReadiness(t *testing.T) {
 
 	if err := waitServe(); err != nil {
 		t.Fatalf("serve: %v", err)
-	}
-}
-
-// Keep previously issued ports distinct within this test process, even after
-// closing the probes so that the real subprocesses can bind them.
-var integrationPorts = struct {
-	sync.Mutex
-	used map[int]struct{}
-}{used: make(map[int]struct{})}
-
-// Stock Lore opens its own sockets, so the probe must release them before
-// the subprocess can bind. On Linux keep those candidates out of the kernel's
-// automatic source-port range so concurrent loopback clients don't take them
-// during the handoff. Other platforms retain the kernel-assigned probe.
-var integrationLinuxEphemeralPorts = sync.OnceValue(func() [2]int {
-	if runtime.GOOS != "linux" {
-		return [2]int{}
-	}
-	var first, last int
-	raw, err := os.ReadFile("/proc/sys/net/ipv4/ip_local_port_range")
-	if err != nil {
-		return [2]int{}
-	}
-	if _, err := fmt.Sscan(string(raw), &first, &last); err != nil || first < 1 || first > last || last > 65535 {
-		return [2]int{}
-	}
-	return [2]int{first, last}
-})
-
-func integrationProbePort(ephemeral [2]int) int {
-	if ephemeral[0] == 0 {
-		return 0
-	}
-	const firstUnprivileged, pastLastPort = 1024, 65536
-	below := max(0, ephemeral[0]-firstUnprivileged)
-	startAbove := max(firstUnprivileged, ephemeral[1]+1)
-	count := below + pastLastPort - startAbove
-	if count == 0 {
-		return 0
-	}
-	if offset := rand.IntN(count); offset < below {
-		return firstUnprivileged + offset
-	} else {
-		return startAbove + offset - below
-	}
-}
-
-func freePort(t *testing.T) int {
-	t.Helper()
-	integrationPorts.Lock()
-	defer integrationPorts.Unlock()
-	ephemeral := integrationLinuxEphemeralPorts()
-	for attempt := 0; attempt < 64; attempt++ {
-		port := integrationProbePort(ephemeral)
-		listener, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: port})
-		if err != nil {
-			if port != 0 && errors.Is(err, syscall.EADDRINUSE) {
-				continue
-			}
-			t.Fatal(err)
-		}
-		addr := listener.Addr().(*net.TCPAddr)
-		if _, used := integrationPorts.used[addr.Port]; !used {
-			// Official Lore binds both gRPC (TCP) and QUIC (UDP) on the
-			// public port. Probe UDP while the TCP port is still held.
-			packet, err := net.ListenUDP("udp4", &net.UDPAddr{IP: addr.IP, Port: addr.Port})
-			if err == nil {
-				integrationPorts.used[addr.Port] = struct{}{}
-				_ = packet.Close()
-				_ = listener.Close()
-				return addr.Port
-			}
-		}
-		_ = listener.Close()
-	}
-	t.Fatal("could not find a unique loopback port available for TCP and UDP")
-	return 0
-}
-
-func TestIntegrationPortsAreDistinctAndReleased(t *testing.T) {
-	const assigned = 32
-	seen := make(map[int]bool, assigned)
-	for range assigned {
-		port := freePort(t)
-		if seen[port] {
-			t.Fatalf("port %d was returned twice", port)
-		}
-		seen[port] = true
-		loopback := net.IPv4(127, 0, 0, 1)
-		listener, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: loopback, Port: port})
-		if err != nil {
-			t.Fatalf("TCP port %d not released: %v", port, err)
-		}
-		packet, err := net.ListenUDP("udp4", &net.UDPAddr{IP: loopback, Port: port})
-		_ = listener.Close()
-		if err != nil {
-			t.Fatalf("UDP port %d not released: %v", port, err)
-		}
-		_ = packet.Close()
 	}
 }
 
@@ -2014,43 +1912,4 @@ func workspaceFor(t *testing.T, databasePath, root, repositoryID string) string 
 		t.Fatal(err)
 	}
 	return filepath.Join(root, storageID)
-}
-
-func TestIntegrationPortsAvoidHostEphemeralRange(t *testing.T) {
-	raw, err := os.ReadFile("/proc/sys/net/ipv4/ip_local_port_range")
-	if err != nil {
-		t.Skipf("Linux ephemeral range unavailable: %v", err)
-	}
-	var first, last int
-	if _, err := fmt.Sscan(string(raw), &first, &last); err != nil {
-		t.Fatalf("read kernel ephemeral range: %v", err)
-	}
-	if first <= 1024 && last >= 65535 {
-		t.Skip("no unprivileged ports outside the kernel ephemeral range")
-	}
-	for range 32 {
-		port := freePort(t)
-		if port >= first && port <= last {
-			t.Fatalf("fixture selected port %d inside kernel ephemeral range [%d, %d]", port, first, last)
-		}
-	}
-}
-
-func TestIntegrationProbePortPortableAndCustomRanges(t *testing.T) {
-	for _, test := range []struct {
-		name      string
-		ephemeral [2]int
-		want      int
-	}{
-		{"platform fallback", [2]int{}, 0},
-		{"whole usable range", [2]int{1024, 65535}, 0},
-		{"only lower port", [2]int{1025, 65535}, 1024},
-		{"only upper port", [2]int{1, 65534}, 65535},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			if got := integrationProbePort(test.ephemeral); got != test.want {
-				t.Fatalf("probe port = %d, want %d", got, test.want)
-			}
-		})
-	}
 }

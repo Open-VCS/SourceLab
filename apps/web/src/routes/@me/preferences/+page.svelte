@@ -7,6 +7,7 @@
   import AccountCredentialsSettings from './AccountCredentialsSettings.svelte';
   import EmailVerificationSettings from './EmailVerificationSettings.svelte';
   import ExternalIdentitySettings from './ExternalIdentitySettings.svelte';
+  import IssueEmailSettings from './IssueEmailSettings.svelte';
   import PersonalAPITokenSettings from './PersonalAPITokenSettings.svelte';
   import { goto } from '$app/navigation';
   import {
@@ -25,6 +26,7 @@
   } from '$lib/lore';
 
   initialiseAuth();
+  let emailVerificationChange = $state(0);
 
   let tokenData = $state<ManagedLoreToken | null>(null);
 let tokens = $state<LoreTokenMetadata[]>([]);
@@ -158,7 +160,7 @@ let loaded = $state(false);
 
     <Appearance />
     <AccountCredentialsSettings />
-    <EmailVerificationSettings />
+    <EmailVerificationSettings onVerified={() => emailVerificationChange++} />
     <AuthenticatorSettings />
     <PasskeySettings />
     <ExternalIdentitySettings />
@@ -239,6 +241,7 @@ let loaded = $state(false);
       </div>
     </SettingsPanel>
     <NotificationPreferences />
+    <IssueEmailSettings refresh={emailVerificationChange} />
   </main>
 {/if}
 

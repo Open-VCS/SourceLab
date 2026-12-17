@@ -55,6 +55,9 @@ func (s *Server) moderateExactIssue(w http.ResponseWriter, r *http.Request) {
 			if errors.Is(err, issueapi.ErrExactIssueNotFound) {
 				return &apiError{http.StatusNotFound, unavailable}
 			}
+			if errors.Is(err, issueapi.ErrIssueHasDuplicates) {
+				return &apiError{http.StatusConflict, "Ask a repository writer to remove the duplicate links before deleting this issue."}
+			}
 			if err != nil {
 				return err
 			}

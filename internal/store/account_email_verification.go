@@ -1,6 +1,19 @@
 package store
 
-import "gorm.io/gorm"
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"strings"
+
+	"gorm.io/gorm"
+)
+
+// EmailVerificationAddressDigest matches the login namespace's case-insensitive
+// address normalization. Both verification and delivery must use the same proof.
+func EmailVerificationAddressDigest(email string) string {
+	sum := sha256.Sum256([]byte("sourcelab:email-address:v1\x00" + strings.ToLower(strings.TrimSpace(email))))
+	return hex.EncodeToString(sum[:])
+}
 
 // AccountEmailVerification binds a proof to one account and address generation.
 // It never duplicates the address or stores a raw challenge code.

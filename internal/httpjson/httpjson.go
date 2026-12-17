@@ -8,9 +8,14 @@ import (
 
 // WriteJSON encodes body as JSON with the project's standard content type.
 func WriteJSON(w http.ResponseWriter, status int, body any) {
+	_ = WriteJSONResult(w, status, body)
+}
+
+// WriteJSONResult is WriteJSON for callers that observe completed responses.
+func WriteJSONResult(w http.ResponseWriter, status int, body any) error {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(body)
+	return json.NewEncoder(w).Encode(body)
 }
 
 // WriteError writes the flat {"error": "..."} envelope used by the APIs.

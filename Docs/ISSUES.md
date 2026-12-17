@@ -95,6 +95,20 @@ parent first. Closing either issue does not automatically close the other.
 Deleted issues are unlinked from their parent and children. Existing links remain visible to readers in archived repositories and on
 read-only instances. Neither allows link changes.
 
+### Duplicate issues
+
+Repository writers can select **Mark as duplicate** on an issue and find its
+canonical issue in the same repository by `#number`, title, or description.
+The duplicate links directly to the canonical issue, which lists its duplicates
+in numbered pages. A duplicate has one canonical issue; a canonical issue
+cannot itself be a duplicate while linked duplicates remain. Remove an
+existing link explicitly to change it. Adding or removing a link never changes
+either issue's status, comments, or labels.
+
+To delete a canonical issue, remove its duplicate links first. Deleting a
+duplicate cleans up its link but leaves the canonical issue untouched.
+Repository access, archive and instance read-only rules still apply.
+
 ### Blocking dependencies
 
 Use **Add blocking issue** when the current issue depends on another issue, or

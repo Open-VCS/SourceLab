@@ -203,3 +203,65 @@ for (const width of [320, 390, 1440]) {
     );
   });
 }
+
+test('production surface only requests the selected Code Owner reviews and preserves failure feedback', async ({ page, context, baseURL }) => {
+  if (!baseURL) throw new Error('Preview URL required');
+  await context.addCookies([{ name: 'sourcelab_csrf', value: 'fixture-csrf', url: baseURL }]);
+  await mockDiscussion(page);
+  const base = 'a'.repeat(64);
+  const head = 'b'.repeat(64);
+  const docs = { id: '00000000-0000-4000-8000-000000000065', username: 'docs' };
+  const engine = { id: '00000000-0000-4000-8000-000000000066', username: 'engine' };
+  const endpoint = `**/api/v1/user/work/pulls/${pullId}`;
+  let list = { configured: false, users: [] as (typeof docs)[] };
+  let reviewers = details.reviewers;
+  let attempts = 0;
+  await page.route(endpoint, (route) => route.fulfill({ json: {
+    ...details, can_manage_people: true, base_revision: base, head_revision: head, reviewers,
+  } }));
+  await page.route(`${endpoint}/people/code-owner-suggestions?*`, (route) => {
+    const pins = new URL(route.request().url()).searchParams;
+    expect(pins.get('base_revision')).toBe(base);
+    expect(pins.get('head_revision')).toBe(head);
+    return route.fulfill({ json: list });
+  });
+  await page.route(`${endpoint}/people/code-owner-requests`, (route) => {
+    expect(route.request().method()).toBe('POST');
+    expect(route.request().headers()['x-csrf-token']).toBe('fixture-csrf');
+    expect(route.request().postDataJSON()).toEqual({ base_revision: base, head_revision: head, reviewer_ids: [engine.id] });
+    if (++attempts === 1) {
+      return route.fulfill({ status: 409, json: { error: 'Review eligibility changed. Find Code Owners again.' } });
+    }
+    reviewers = [...reviewers, { ...engine, pending: true }];
+    return route.fulfill({ status: 200, json: { added: 1 } });
+  });
+  await page.goto(details.href);
+  const people = page.getByRole('region', { name: 'People', exact: true });
+  const find = people.getByRole('button', { name: 'Find code owners', exact: true });
+  const suggestions = people.getByRole('group', { name: 'Suggested Code Owners', exact: true });
+  await find.click();
+  await expect(people.getByText('No root CODEOWNERS file exists at the reviewed target revision.')).toBeVisible();
+  await expect(suggestions).toHaveCount(0);
+  list = { configured: true, users: [] };
+  await find.click();
+  await expect(people.getByText(/No new eligible Code Owners were found/)).toBeVisible();
+  await expect(suggestions).toHaveCount(0);
+  list = { configured: true, users: [docs, engine] };
+  await find.click();
+  const submit = suggestions.getByRole('button', { name: 'Request selected reviews', exact: true });
+  await expect(submit).toBeDisabled();
+  await suggestions.getByRole('checkbox', { name: 'engine', exact: true }).check();
+  await expect(suggestions.getByRole('checkbox', { name: 'docs', exact: true })).not.toBeChecked();
+  await submit.click();
+  await expect(people.getByRole('alert')).toHaveText('Review eligibility changed. Find Code Owners again.');
+  await expect(people.getByRole('button', { name: 'Remove engine as reviewer', exact: true })).toHaveCount(0);
+  await expect(suggestions.getByRole('checkbox', { name: 'engine', exact: true })).toBeChecked();
+  await find.click();
+  await expect(submit).toBeDisabled();
+  await suggestions.getByRole('checkbox', { name: 'engine', exact: true }).check();
+  await submit.click();
+  await expect(people.getByText('Requested 1 Code Owner review.', { exact: true })).toBeVisible();
+  await expect(people.getByRole('button', { name: 'Remove engine as reviewer', exact: true })).toBeVisible();
+  await expect(suggestions.getByRole('checkbox', { name: 'docs', exact: true })).not.toBeChecked();
+  expect(attempts).toBe(2);
+});

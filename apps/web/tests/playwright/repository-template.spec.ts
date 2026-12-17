@@ -1,3 +1,4 @@
+import type { Page } from '@playwright/test';
 import { expect, test } from './fixture';
 
 const user = { id: '00000000-0000-4000-8000-000000000081', username: 'river', email: 'river@example.test' };
@@ -9,20 +10,24 @@ const pin = {
 };
 const templateURL = `**/api/v1/repos/${sourceID}/template`;
 
+async function mockRepositoryCreation(page: Page): Promise<void> {
+  await page.route('**/api/v1/auth/me', (route) => route.fulfill({ json: { user } }));
+  await page.route('**/api/v1/instance', (route) => route.fulfill({ json: {
+    name: 'SourceLab', allow_public_registration: true, default_repository_visibility: 'private',
+  } }));
+  await page.route('**/api/v1/user/repository-destinations', (route) => route.fulfill({ json: [{
+    id: project, team_id: '00000000-0000-4000-8000-000000000085', name: 'Default Project',
+    team_name: 'River', team_slug: 'river', personal_default: true, slug: 'default', created_at: '2026-01-01T00:00:00Z',
+  }] }));
+}
+
 for (const width of [390, 1440]) {
   test(`production surface: create from an exact shared template at ${width}px`, async ({ page, context, baseURL }, info) => {
     test.skip(info.project.name !== 'preview', 'Exercises the template UI request contract.');
     if (!baseURL) throw Error('Preview URL is required');
     await page.setViewportSize({ width, height: 850 });
     await context.addCookies([{ name: 'sourcelab_csrf', value: 'template-fixture', url: baseURL }]);
-    await page.route('**/api/v1/auth/me', (route) => route.fulfill({ json: { user } }));
-    await page.route('**/api/v1/instance', (route) => route.fulfill({ json: {
-      name: 'SourceLab', allow_public_registration: true, default_repository_visibility: 'private',
-    } }));
-    await page.route('**/api/v1/user/repository-destinations', (route) => route.fulfill({ json: [{
-      id: project, team_id: '00000000-0000-4000-8000-000000000085', name: 'Default Project',
-      team_name: 'River', team_slug: 'river', personal_default: true, slug: 'default', created_at: '2026-01-01T00:00:00Z',
-    }] }));
+    await mockRepositoryCreation(page);
     let templateAvailable = false;
     await page.route(templateURL, (route) => templateAvailable
       ? route.fulfill({ json: { ...pin, owner: 'studio', slug: 'starter' } })
@@ -53,6 +58,69 @@ for (const width of [390, 1440]) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
   });
 }
+
+test('New repository searches and pages templates without losing the current form', async ({ page, context, baseURL }, info) => {
+  test.skip(info.project.name !== 'preview', 'Exercises the picker request contract.');
+  if (!baseURL) throw Error('Preview URL is required');
+  await mockRepositoryCreation(page);
+  await context.addCookies([{ name: 'sourcelab_csrf', value: 'template-fixture', url: baseURL }]);
+  const cursor = 'next/00000000-0000-4000-8000-000000000086';
+  const queries: Array<[string | null, string | null]> = [];
+  let live = false;
+  await page.route('**/api/v1/repository-templates?*', (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    queries.push([params.get('q'), params.get('after')]);
+    return route.fulfill({
+      json: params.get('q') === 'studio/starter'
+        ? params.get('after') === cursor
+          ? { items: [{ id: sourceID, owner: 'studio', slug: 'starter' }], next_after: null }
+          : { items: [], next_after: cursor }
+        : { items: [], next_after: null },
+    });
+  });
+  await page.route(templateURL, (route) => live
+    ? route.fulfill({ json: { ...pin, owner: 'studio', slug: 'starter' } })
+    : route.fulfill({ status: 404, json: { error: 'shared repository template not found' } }));
+  await page.goto('/repositories/new');
+  const name = page.getByRole('textbox', { name: /^Repository name/ });
+  const browse = page.getByRole('button', { name: 'Browse templates' });
+  const create = page.getByRole('button', { name: 'Create repository', exact: true });
+  await name.fill('keep this draft');
+  await expect(create).toBeEnabled();
+  expect(queries).toEqual([]);
+  await browse.click();
+  const dialog = page.getByRole('dialog', { name: 'Choose a repository template' });
+  const search = dialog.getByRole('searchbox', { name: 'Search public templates' });
+  await expect(search).toBeFocused();
+  await expect(dialog.getByText('No shared public templates are available.')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(browse).toBeFocused();
+  await browse.click();
+  await expect(dialog.getByText('No shared public templates are available.')).toBeVisible();
+  await search.fill('studio/starter');
+  await search.press('Enter');
+  await expect(dialog.getByText('No templates on this page.')).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Next' })).toBeEnabled();
+  await dialog.getByRole('button', { name: 'Next' }).click();
+  await expect(dialog.getByText('Page 2')).toBeVisible();
+  await dialog.getByRole('button', { name: 'Previous' }).click();
+  await expect(dialog.getByText('Page 1')).toBeVisible();
+  await dialog.getByRole('button', { name: 'Next' }).click();
+  await dialog.getByRole('button', { name: 'studio/starter', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByRole('alert')).toHaveText('shared repository template not found');
+  await expect(create).toBeDisabled();
+  expect(queries).toEqual([['', null], ['', null], ['studio/starter', null], ['studio/starter', cursor], ['studio/starter', null], ['studio/starter', cursor]]);
+  live = true;
+  await page.getByRole('button', { name: 'Reload template' }).click();
+  await expect(page.getByRole('link', { name: 'studio/starter' })).toBeVisible();
+  await expect(create).toBeEnabled();
+  await expect(page.getByRole('checkbox', { name: /^Add a README/ })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Create without this template' }).click();
+  await expect(name).toHaveValue('keep this draft');
+  await expect(page.getByRole('checkbox', { name: /^Add a README/ })).toBeVisible();
+  await expect(create).toBeEnabled();
+});
 
 test('production surface: repository administration saves explicit template consent with its current generation', async ({ page, context, baseURL }, info) => {
   test.skip(info.project.name !== 'preview', 'Exercises the template settings request contract.');

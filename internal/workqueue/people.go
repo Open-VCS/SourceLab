@@ -239,10 +239,7 @@ func (h handler) changePerson(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if err == nil {
-			_, err = tx.ExecContext(ctx, `INSERT INTO pull_request_people (pull_request_id, user_id, kind, requested_at)
-				SELECT ?, ?, ?, ? WHERE NOT EXISTS (
-					SELECT 1 FROM pull_request_people WHERE pull_request_id = ? AND user_id = ? AND kind = ?
-				)`, pullID, candidate, kind, time.Now().UTC().Format(workTimestampFormat), pullID, candidate, kind)
+			_, err = insertPullPerson(ctx, tx, pullID, candidate, kind, time.Now().UTC().Format(workTimestampFormat))
 		}
 	}
 	if err == nil {
@@ -253,6 +250,13 @@ func (h handler) changePerson(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func insertPullPerson(ctx context.Context, tx *sql.Tx, pullID, candidate, kind, requestedAt string) (sql.Result, error) {
+	return tx.ExecContext(ctx, `INSERT INTO pull_request_people (pull_request_id, user_id, kind, requested_at)
+		SELECT ?, ?, ?, ? WHERE NOT EXISTS (
+			SELECT 1 FROM pull_request_people WHERE pull_request_id = ? AND user_id = ? AND kind = ?
+		)`, pullID, candidate, kind, requestedAt, pullID, candidate, kind)
 }
 
 // matchesPullPeopleSelection checks the comparison used to select somebody,

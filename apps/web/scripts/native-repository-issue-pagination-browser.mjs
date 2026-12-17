@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { chromium, expect } from '@playwright/test';
 import { verifyIssueThread } from './native-issue-thread-browser.mjs';
+import { verifyIssueDuplicates } from './native-issue-duplicates-browser.mjs';
 import { verifyIssueDependencies } from './native-issue-dependencies-browser.mjs';
 import { verifyGlobalWorkSearch } from './native-global-work-search.mjs';
 
@@ -212,6 +213,7 @@ try {
   await verifyGlobalWorkSearch(browser, origin, signIn, privateIssue);
   await verifyIssueThread(browser, origin, signIn);
   await verifyIssueDependencies(browser, origin, signIn);
+  await verifyIssueDuplicates(browser, origin, signIn);
 } finally {
   await browser.close();
 }

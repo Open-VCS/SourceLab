@@ -73,11 +73,6 @@ func readVerificationState(db *gorm.DB, userID string) (store.AccountEmailVerifi
 	return row, err
 }
 
-func verificationAddressDigest(email string) string {
-	sum := sha256.Sum256([]byte("sourcelab:email-address:v1\x00" + normalizedIdentity(email)))
-	return hex.EncodeToString(sum[:])
-}
-
 func verificationCodeDigest(row store.AccountEmailVerification, code string) string {
 	hash := sha256.New()
 	_, _ = fmt.Fprintf(hash, "sourcelab:email-verification:v1\x00%s\x00%d\x00%s\x00%s",
@@ -90,7 +85,7 @@ func (s *server) emailVerificationView(account userRecord, row store.AccountEmai
 	if reason == "" && instancemail.ValidateMailbox(account.email) != nil {
 		reason = "Set a valid login email before requesting verification."
 	}
-	matchesAddress := row.AddressDigest == verificationAddressDigest(account.email)
+	matchesAddress := row.AddressDigest == store.EmailVerificationAddressDigest(account.email)
 	return emailVerificationView{
 		Available: reason == "", Reason: reason,
 		Verified: matchesAddress && row.VerifiedUnix > 0,
@@ -245,7 +240,7 @@ func (s *server) issueVerificationCode(account userRecord, code string, now int6
 	if err != nil {
 		return row, err
 	}
-	address := verificationAddressDigest(account.email)
+	address := store.EmailVerificationAddressDigest(account.email)
 	if row.AddressDigest == address && row.VerifiedUnix > 0 {
 		return row, newError(http.StatusConflict, "This email is already verified.")
 	}
@@ -300,7 +295,7 @@ func (s *server) acceptVerificationCode(account userRecord, code string, now int
 		return false, err
 	}
 	if row.CodeDigest == "" || row.ExpiresUnix <= now || row.FailedAttempts >= verificationAttempts ||
-		row.AddressDigest != verificationAddressDigest(account.email) {
+		row.AddressDigest != store.EmailVerificationAddressDigest(account.email) {
 		return false, nil
 	}
 	live := s.orm.Model(&store.AccountEmailVerification{}).
