@@ -570,9 +570,10 @@ type issueLifecycleAccess struct {
 	canDelete    bool
 }
 
-// issueLifecycle uses the issue's actual repository and creator. An instance
-// admin can moderate a visible repository without acquiring repository code
-// access; authorship and administration never override an archived repository.
+// issueLifecycle uses the issue's actual repository and creator. Authorship
+// grants close and reopen, not deletion. An instance admin can moderate a
+// visible repository without acquiring repository code access; neither role
+// overrides an archived repository.
 func (s *sqlStore) issueLifecycle(ctx context.Context, issueID, userID string) (issueLifecycleAccess, error) {
 	row, err := s.issueIdentity(ctx, issueID)
 	if err != nil {
@@ -589,7 +590,7 @@ func (s *sqlStore) issueLifecycle(ctx context.Context, issueID, userID string) (
 	if userID == "" || grant.archived || !grant.issuesEnabled {
 		return access, nil
 	}
-	moderator := grant.allows(permAdministerRepository) || row.AuthorID == userID
+	moderator := grant.allows(permAdministerRepository)
 	if !moderator {
 		var count int64
 		err := s.orm.WithContext(ctx).Table("users").
@@ -601,7 +602,7 @@ func (s *sqlStore) issueLifecycle(ctx context.Context, issueID, userID string) (
 		moderator = count != 0
 	}
 	access.canEdit = grant.allows(permCommentOnIssue)
-	access.canClose = moderator || access.canEdit
+	access.canClose = moderator || access.canEdit || row.AuthorID == userID
 	access.canDelete = moderator
 	return access, nil
 }
