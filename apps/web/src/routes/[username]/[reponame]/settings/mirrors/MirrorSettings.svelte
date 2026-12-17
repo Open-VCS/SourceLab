@@ -5,8 +5,8 @@
   import { mirrorStatusLabel } from '$lib/mirror-status';
   import { fetchBranchCatalog, type RepositoryBranch } from '$lib/api/lore';
   import {
-    createMirror, listMirrors, removeMirror, scheduleMirror, updateMirror,
-    type Mirror, type MirrorDirection, type MirrorListing, type MirrorOptions, type MirrorPeer,
+    createMirror, listMirrors, removeMirror, scheduleMirror, updateMirror, updateMirrorPolicy,
+    type Mirror, type MirrorDirection, type MirrorListing, type MirrorOptions, type MirrorPeer, type MirrorPolicy,
   } from '$lib/api/repository-mirrors';
   import MirrorPeerSettings from './MirrorPeerSettings.svelte';
   import SettingsSection from '../SettingsSection.svelte';
@@ -44,7 +44,14 @@
   let enabled = $state(true);
   let scope: AbortController | undefined;
   let revision = 0;
-  const policyPaused = $derived(Boolean(listing?.instance_paused || listing?.team_paused));
+  let policyDraft = $state<MirrorPolicy>();
+  const savedPolicy = $derived(listing?.repository_paused ? 'paused' : 'inherit');
+  const selectedPolicy = $derived(policyDraft ?? savedPolicy);
+  const policyDirty = $derived(selectedPolicy !== savedPolicy);
+  const pausedBy = (current?: MirrorListing) => current?.instance_paused ? 'instance' :
+    current?.team_paused ? 'Team' : current?.repository_paused ? 'repository' : undefined;
+  const policySource = $derived(pausedBy(listing));
+  const policyPaused = $derived(Boolean(policySource));
 
   const directionLabels: Record<MirrorDirection, string> = {
     pull: 'Pull to SourceLab', push: 'Push from SourceLab', two_way: 'Two-way sync',
@@ -64,8 +71,7 @@
   const statusFor = (mirror: Mirror) => {
     if (mirror.running) return mirrorStatusLabel('running');
     if (!mirror.enabled) return mirrorStatusLabel('disabled');
-    if (listing?.instance_paused) return 'Paused by instance policy';
-    if (listing?.team_paused) return 'Paused by Team policy';
+    if (policySource) return `Paused by ${policySource} policy`;
     return mirrorStatusLabel(mirror.status);
   };
   const reason = (cause: unknown, fallback: string) => cause instanceof Error ? cause.message : fallback;
@@ -76,7 +82,7 @@
       const current = await listMirrors(id, guard.signal);
       if (!guard.signal.aborted && version === revision) {
         listing = current;
-        if (current.instance_paused || current.team_paused || (editing && !current.mirrors.some(({ id }) => id === editing))) {
+        if (pausedBy(current) || (editing && !current.mirrors.some(({ id }) => id === editing))) {
           formOpen = false;
         }
         if (!quiet) error = '';
@@ -108,6 +114,7 @@
     const id = repositoryId;
     const guard = new AbortController();
     scope = guard;
+    policyDraft = undefined;
     void refresh(id, guard);
     void readBranches(id, guard);
     const timer = window.setInterval(() => {
@@ -181,6 +188,15 @@
     }
   }
 
+  async function savePolicy(event: SubmitEvent) {
+    event.preventDefault();
+    if (!listing?.can_change_policy || !policyDirty) return;
+    const policy = selectedPolicy;
+    await perform(() => updateMirrorPolicy(repositoryId, policy), 'Managed mirroring policy saved.');
+    // Keep an unsaved choice when the update or the follow-up GET failed.
+    if (savedPolicy === policy) policyDraft = undefined;
+  }
+
   async function save(event: SubmitEvent) {
     event.preventDefault();
     if (!interval || !Number.isInteger(interval)) return;
@@ -209,6 +225,34 @@
 {/if}
 {#if message}
   <p class="message message--ok" role="status">{message}</p>
+{/if}
+
+{#if listing?.can_change_policy !== undefined}
+  <SettingsSection id="mirroring-policy" title="Managed mirroring policy">
+    <p class="section-intro">Pause this repository without disabling its individual mappings. Inheriting does not override an instance or Team pause.</p>
+    <p id="effective-mirror-policy" class="section-intro">
+      <strong>Effective policy: {policySource ? `Paused by ${policySource} policy` : 'No policy pause'}.</strong>
+      Instance: {listing.instance_paused ? 'Paused' : 'No pause'}. Team: {listing.team_paused ? 'Paused' : 'No pause'}.
+    </p>
+    {#if listing.can_change_policy}
+      <form class="settings-form" onsubmit={savePolicy}>
+        <label class="field">
+          <span>Repository mirroring policy</span>
+          <select aria-describedby="effective-mirror-policy" value={selectedPolicy} disabled={busy}
+            onchange={(event) => { policyDraft = event.currentTarget.value === 'paused' ? 'paused' : 'inherit'; }}>
+            <option value="inherit">Inherit parent policy</option>
+            <option value="paused">Pause managed mirroring</option>
+          </select>
+        </label>
+        <div class="actions">
+          <button type="submit" class="button button--primary" disabled={busy || !policyDirty}>Save mirroring policy</button>
+        </div>
+        {#if policyDirty && !busy}<p class="section-intro" role="status">Unsaved mirroring policy.</p>{/if}
+      </form>
+    {:else}
+      <p class="section-intro">Saved repository policy: {savedPolicy === 'paused' ? 'Paused' : 'Inherited'}. {archived ? 'Archived repositories cannot change this policy.' : 'This instance is read-only.'}</p>
+    {/if}
+  </SettingsSection>
 {/if}
 
 {#if listing?.can_manage_peers && !archived}
@@ -240,6 +284,8 @@
       <p class="section-intro">An instance administrator paused managed mirroring. No new transfers will start. Existing destinations, mappings and queued work are kept; you can still disable or remove them.</p>
     {:else if listing?.team_paused}
       <p class="section-intro">The owning Team paused managed mirroring. Existing destinations, mappings and queued work are kept; you can still disable or remove them.</p>
+    {:else if listing?.repository_paused}
+      <p class="section-intro">Managed mirroring is paused for this repository. Existing destinations, mappings and queued work are kept; you can still disable or remove them.</p>
     {:else if archived}
       <p class="section-intro">This repository is archived. You can view or remove mirror configurations, but cannot create or run mirrors.</p>
     {:else if listing?.can_manage_peers && availablePeers.length === 0}

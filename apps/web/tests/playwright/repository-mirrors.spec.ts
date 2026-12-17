@@ -55,13 +55,16 @@ for (const [width, colorScheme] of [[390, 'dark'], [1440, 'light']] as const) {
     let mirrored: Mirror | undefined;
     let statusOverride: string | undefined;
     let paused: false | 'team' | 'instance' = false;
+    let repositoryPaused = false;
     await page.route(`**/api/v1/repos/${repoId}/mirrors**`, async (route) => {
       const request = route.request();
       if (request.method() === 'GET') {
         await route.fulfill({ json: {
-          available: !paused,
+          available: !paused && !repositoryPaused,
           instance_paused: paused === 'instance',
           team_paused: paused === 'team',
+          repository_paused: repositoryPaused,
+          can_change_policy: true,
           can_manage_peers: Boolean(paused),
           commit_replay_allowed: true,
           peers: destinationConfigured ? [{ id: 'staging', label: 'Staging', kind: 'git', branch: 'release' }] : [],
@@ -70,6 +73,13 @@ for (const [width, colorScheme] of [[390, 'dark'], [1440, 'light']] as const) {
         return;
       }
       expect(request.headers()['x-csrf-token']).toBe('mirror-fixture');
+      if (request.method() === 'PUT' && request.url().endsWith('/policy')) {
+        const body = request.postDataJSON();
+        expect(['paused', 'inherit']).toContain(body.policy);
+        repositoryPaused = body.policy === 'paused';
+        await route.fulfill({ status: 204 });
+        return;
+      }
       if (request.method() === 'DELETE') {
         mirrored = undefined;
       } else if (request.url().endsWith('/run')) {
@@ -171,7 +181,7 @@ for (const [width, colorScheme] of [[390, 'dark'], [1440, 'light']] as const) {
     await expect(page.getByRole('checkbox', { name: 'Overwrite destination changes' })).not.toBeChecked();
     await expect(page.getByRole('checkbox', { name: 'Overwrite destination changes' })).toBeDisabled();
     replayDirection = 'push';
-    await page.getByRole('button', { name: 'Save mirror' }).click();
+    await page.getByRole('button', { name: 'Save mirror', exact: true }).click();
     await expect(page.getByText('Experimental replay', { exact: false })).toBeVisible();
     await page.getByRole('button', { name: 'Edit', exact: true }).click();
     await page.getByLabel('Direction').selectOption('pull');
@@ -179,14 +189,14 @@ for (const [width, colorScheme] of [[390, 'dark'], [1440, 'light']] as const) {
     await page.getByRole('checkbox', { name: 'Replay commits', exact: false }).check();
     await expect(page.getByText('Git changes and titles to Lore', { exact: false })).toBeVisible();
     replayDirection = 'pull';
-    await page.getByRole('button', { name: 'Save mirror' }).click();
+    await page.getByRole('button', { name: 'Save mirror', exact: true }).click();
     await expect(page.getByText('Experimental replay', { exact: false })).toBeVisible();
     replayDirection = null;
     await page.getByRole('button', { name: 'Edit', exact: true }).click();
     await page.getByLabel('Direction').selectOption('two_way');
     await expect(page.getByRole('checkbox', { name: 'Replay commits', exact: false })).toHaveCount(0);
     await expect(page.getByRole('checkbox', { name: 'Overwrite destination changes' })).toHaveCount(0);
-    const save = editor.getByRole('button', { name: 'Save mirror' });
+    const save = editor.getByRole('button', { name: 'Save mirror', exact: true });
     await interval.fill('0');
     await save.click();
     await expect(interval).toBeFocused();
@@ -245,10 +255,27 @@ for (const [width, colorScheme] of [[390, 'dark'], [1440, 'light']] as const) {
     await page.getByRole('button', { name: 'Refresh status' }).click();
     await expect(page.getByText('Reviewed · local differences kept')).toBeVisible();
     await expect(page.getByRole('link', { name: 'Review sync pull request' })).toHaveCount(0);
+    const policy = page.getByRole('region', { name: 'Managed mirroring policy', exact: true });
+    const choice = policy.getByRole('combobox', { name: 'Repository mirroring policy' });
+    const savePolicy = policy.getByRole('button', { name: 'Save mirroring policy' });
+    await expect(choice).toHaveValue('inherit');
+    await expect(savePolicy).toBeDisabled();
+    await choice.selectOption('paused');
+    await expect(policy.getByText('Unsaved mirroring policy.')).toBeVisible();
+    await savePolicy.click();
+    await expect(policy.getByText('Effective policy: Paused by repository policy.')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Sync now' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Disable schedule' })).toBeVisible();
     paused = 'team';
     await page.getByRole('button', { name: 'Refresh status' }).click();
     await expect(page.getByText('Paused by Team policy', { exact: true })).toBeVisible();
     await expect(page.getByText(/The owning Team paused managed mirroring/)).toBeVisible();
+    await choice.selectOption('inherit');
+    await savePolicy.click();
+    await expect(savePolicy).toBeDisabled();
+    await expect(policy.getByText('Effective policy: Paused by Team policy.')).toBeVisible();
+    await expect(choice).toHaveValue('inherit');
+    expect(mirrored?.enabled).toBe(true);
     await expect(page.getByRole('button', { name: 'Sync now' })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Disable schedule' })).toBeVisible();
     paused = 'instance';

@@ -31,7 +31,9 @@ in the merge confirmation. The branch is archived through Lore only after the
 merge succeeds, while keeping its revision history. The branch is retained if
 it is the default branch, is protected, or has moved past the reviewed source
 revision. A failed deletion is reported without undoing the merge, and the
-merged pull request keeps a **Delete source branch** action for retrying later.
+merged pull request only offers **Delete source branch** when SourceLab
+can verify that the original Lore branch still exists, is eligible for
+archival, and still points to the reviewed revision.
 
 API clients can send `X-SourceLab-Merge-Checklist: 1` to the existing
 merge-status GET route. Its `checks` list distinguishes `passed`, `failed`,

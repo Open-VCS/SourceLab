@@ -527,7 +527,7 @@ func TestPolicyPausePreservesDueJobAndInterruptedLease(t *testing.T) {
 	for _, policy := range []struct {
 		name string
 		err  error
-	}{{"instance", ErrInstancePaused}, {"team", ErrTeamPaused}} {
+	}{{"instance", ErrInstancePaused}, {"team", ErrTeamPaused}, {"repository", ErrRepositoryPaused}} {
 		t.Run(policy.name, func(t *testing.T) { testPausePreservesDueJob(t, policy.err) })
 	}
 }

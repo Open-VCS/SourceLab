@@ -1163,7 +1163,6 @@ func applicationWithRepoOptions(
 	}
 	repoOptions.Configuration = manager
 	instanceCodeOwners := func() bool { return instanceconfig.RequireCodeOwnerApproval(manager) }
-	workqueue.RegisterManagedWithConfiguration(mux, db, userID, repoOptions.RemoteBaseURL != "" && repoOptions.Tokens != nil, instanceCodeOwners, authapi.WriteError)
 	if orm, err := store.OpenGORMFromDB(db); err == nil {
 		workaccess.Register(mux, orm, userID)
 		workdirectory.Register(mux, orm, userID)
@@ -1171,13 +1170,15 @@ func applicationWithRepoOptions(
 		workmail.RegisterPreferences(mux, orm, manager, userID, authapi.WriteError)
 	}
 	issues := http.NewServeMux()
-	issueapi.RegisterWithConfiguration(issues, db, userID, manager)
+	issueReads := issueapi.RegisterWithConfiguration(issues, db, userID, manager)
 	markdownembed.Register(mux, manager)
 	repositories := repoapi.RegisterWithOptions(mux, db, userID, cli, repoOptions)
+	workqueue.RegisterManagedWithSourceArchive(mux, db, userID, repoOptions.RemoteBaseURL != "" && repoOptions.Tokens != nil, instanceCodeOwners, repositories.VerifyMergedSourceArchive, authapi.WriteError)
 	workqueue.RegisterReviewThreads(mux, db, userID, repositories.VerifyReviewAnchor, authapi.WriteError)
 	workqueue.RegisterReviewedFiles(mux, db, userID, repositories.VerifyReviewFile, authapi.WriteError)
 	workqueue.RegisterCodeOwnerSuggestionsWithConfiguration(mux, db, userID, repositories.CodeOwnerUsernames, authapi.WriteError, instanceCodeOwners, repositories.PreparedCodeOwnerUsernames)
 	apidocs.Register(mux)
+	personalReads := registerPersonalAPITokens(mux, db, manager, userID, repositories, issueReads)
 	// The literal by-path route takes precedence over repository ID routes.
 	app := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !strings.HasPrefix(r.URL.Path, "/api/v1/repos/by-path/") {
@@ -1188,7 +1189,7 @@ func applicationWithRepoOptions(
 		}
 		mux.ServeHTTP(w, r)
 	})
-	handler := authenticationGate(db, manager)(app)
+	handler := personalReads(authenticationGate(db, manager)(app))
 	if manager.ReadOnlyMode() {
 		handler = readOnlyWebPolicy(handler)
 	}

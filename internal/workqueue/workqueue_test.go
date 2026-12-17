@@ -1,6 +1,7 @@
 package workqueue_test
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"fmt"
@@ -230,13 +231,22 @@ func TestWorkQueuePullExposesSourceBranchDeletionCapability(t *testing.T) {
 	repository(t, db, "repo", "project", "owner", "private", "active", true, true)
 	pull(t, db, "pr", "repo", "merged", "owner")
 	branchID := strings.Repeat("a", 32)
-	execute(t, db, "UPDATE pull_requests SET source_branch_id=? WHERE id='pr'", branchID)
+	head := strings.Repeat("b", 64)
+	execute(t, db, "UPDATE pull_requests SET source_branch_id=?, head_revision=? WHERE id='pr'", branchID, head)
 	execute(t, db, `INSERT INTO repository_collaborators (id, repository_id, user_id, role, created_at)
 		VALUES ('c1', 'repo', 'viewer', 'write', ?)`, createdAt)
 	mux := http.NewServeMux()
-	workqueue.RegisterManaged(mux, db, func(r *http.Request) (string, error) {
+	calls := 0
+	verified := true
+	workqueue.RegisterManagedWithSourceArchive(mux, db, func(r *http.Request) (string, error) {
 		return r.Header.Get("X-Test-User"), nil
-	}, true)
+	}, true, nil, func(_ context.Context, actor, repo, branch, revision string) bool {
+		if actor != "owner" || repo != "repo" || branch != branchID || revision != head {
+			t.Fatalf("unexpected native archive verification: %s %s %s %s", actor, repo, branch, revision)
+		}
+		calls++
+		return verified
+	})
 	for actor, want := range map[string]bool{"owner": true, "viewer": false} {
 		w := request(mux, actor, "pulls/pr")
 		var detail pullDetail
@@ -244,6 +254,20 @@ func TestWorkQueuePullExposesSourceBranchDeletionCapability(t *testing.T) {
 			detail.SourceBranchID != branchID || detail.CanDeleteSourceBranch != want {
 			t.Fatalf("%s detail = %+v (%d %s), want deletion %v", actor, detail, w.Code, w.Body, want)
 		}
+	}
+	if calls != 1 {
+		t.Fatalf("verification must run only for the repository administrator, got %d calls", calls)
+	}
+	verified = false
+	unverified := request(mux, "owner", "pulls/pr")
+	var detail pullDetail
+	if unverified.Code != http.StatusOK || json.Unmarshal(unverified.Body.Bytes(), &detail) != nil || detail.CanDeleteSourceBranch {
+		t.Fatalf("unverified merged pull incorrectly offered archive: %d %s", unverified.Code, unverified.Body)
+	}
+	execute(t, db, "UPDATE pull_requests SET state='open' WHERE id='pr'")
+	open := request(mux, "owner", "pulls/pr")
+	if open.Code != http.StatusOK || json.Unmarshal(open.Body.Bytes(), &detail) != nil || !detail.CanDeleteSourceBranch || calls != 2 {
+		t.Fatalf("open pull must keep its merge option and not cause a new verification: %d %s (%d calls)", open.Code, open.Body, calls)
 	}
 }
 

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { chromium, expect } from '@playwright/test';
 import { verifyIssueThread } from './native-issue-thread-browser.mjs';
+import { verifyIssueDependencies } from './native-issue-dependencies-browser.mjs';
 import { verifyGlobalWorkSearch } from './native-global-work-search.mjs';
 
 const [origin, teamId, privateIssue, privateRepo] = process.argv.slice(2);
@@ -210,6 +211,7 @@ try {
   await settingsPage.close();
   await verifyGlobalWorkSearch(browser, origin, signIn, privateIssue);
   await verifyIssueThread(browser, origin, signIn);
+  await verifyIssueDependencies(browser, origin, signIn);
 } finally {
   await browser.close();
 }

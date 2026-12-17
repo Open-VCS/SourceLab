@@ -13,6 +13,7 @@ import (
 	"github.com/Open-VCS/SourceLab/internal/accountnamespace"
 	"github.com/Open-VCS/SourceLab/internal/clientip"
 	"github.com/Open-VCS/SourceLab/internal/ociregistry"
+	"github.com/Open-VCS/SourceLab/internal/personalapi"
 	"github.com/Open-VCS/SourceLab/internal/store"
 	"github.com/google/uuid"
 )
@@ -302,6 +303,9 @@ func (s *server) changeAdminCredentials(w http.ResponseWriter, r *http.Request) 
 		}
 		instant := time.Now().UTC()
 		now := instant.Format(time.RFC3339Nano)
+		if err := personalapi.RevokeAccountCredentials(ctx, tx.orm, target.id, instant); err != nil {
+			return err
+		}
 		if err := ociregistry.RevokeAccountCredentials(ctx, tx.orm, target.id, instant); err != nil {
 			return err
 		}

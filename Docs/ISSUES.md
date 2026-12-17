@@ -94,3 +94,17 @@ cannot create a cycle. To move an existing sub-issue, remove its current
 parent first. Closing either issue does not automatically close the other.
 Deleted issues are unlinked from their parent and children. Existing links remain visible to readers in archived repositories and on
 read-only instances. Neither allows link changes.
+
+### Blocking dependencies
+
+Use **Add blocking issue** when the current issue depends on another issue, or
+**Add blocked issue** when the current issue is the blocker. Both issues show
+the same relationship from opposite directions. You can remove it from either
+issue. This is separate from parent issues and sub-issues.
+
+Dependencies are informational: closing or reopening either issue does not
+change the other's status, and deleting an issue removes its blocking links.
+Both issues must belong to the same repository. A repository writer can edit
+these links; archived repositories and read-only instances show links without
+editing. Duplicate, self-blocking, and circular dependencies are rejected.
+Each issue supports up to 100 dependencies in each direction.

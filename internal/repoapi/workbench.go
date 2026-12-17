@@ -18,11 +18,15 @@ import (
 )
 
 func (s *Server) workbenchRepo(w http.ResponseWriter, r *http.Request) (string, *repository, bool) {
-	w.Header().Set("Cache-Control", "private, no-store")
 	user, ok := s.caller(w, r, false)
 	if !ok {
 		return "", nil, false
 	}
+	return s.workbenchRepoAs(w, r, user)
+}
+
+func (s *Server) workbenchRepoAs(w http.ResponseWriter, r *http.Request, user string) (string, *repository, bool) {
+	w.Header().Set("Cache-Control", "private, no-store")
 	id := r.PathValue("repo_id")
 	if !isUUID(id) {
 		fail(w, r, http.StatusUnprocessableEntity, "invalid repository ID")
@@ -199,7 +203,14 @@ type workbenchPull struct {
 }
 
 func (s *Server) listWorkbenchPulls(w http.ResponseWriter, r *http.Request) {
-	user, repo, ok := s.workbenchRepo(w, r)
+	user, ok := s.caller(w, r, false)
+	if ok {
+		s.readRepositoryPulls(w, r, user)
+	}
+}
+
+func (s *Server) readRepositoryPulls(w http.ResponseWriter, r *http.Request, actor string) {
+	user, repo, ok := s.workbenchRepoAs(w, r, actor)
 	if !ok {
 		return
 	}

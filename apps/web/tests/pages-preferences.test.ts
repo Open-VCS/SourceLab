@@ -64,7 +64,7 @@ const loadPage = async () => {
 };
 
 async function findIssueEmailControl(view: Awaited<ReturnType<typeof loadPage>>) {
-  const email = within(view.getByRole('region', { name: 'Email notifications', exact: true }));
+  const email = within(view.getByRole('region', { name: /^Email notifications$/ }));
   const option = await email.findByRole('checkbox', { name: 'New issues on watched repositories' });
   return { email, option };
 }
@@ -135,7 +135,7 @@ describe('preferences page', () => {
       .mockResolvedValueOnce(emailEligible);
     const view = await loadPage();
     const { email, option } = await findIssueEmailControl(view);
-    const inApp = await view.findByRole('checkbox', { name: 'Issues', exact: true });
+    const inApp = await view.findByRole('checkbox', { name: /^Issues$/ });
 
     expect(option).toHaveProperty('disabled', false);
     expect(option).toHaveProperty('checked', false);

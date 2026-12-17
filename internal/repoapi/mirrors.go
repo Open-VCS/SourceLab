@@ -12,7 +12,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
 	"github.com/Open-VCS/SourceLab/internal/mirrorbridge"
 	"github.com/Open-VCS/SourceLab/internal/mirrorconfig"
 	"github.com/Open-VCS/SourceLab/internal/mirrorjob"
@@ -47,37 +46,6 @@ type mirrorPeerView struct {
 	Unavailable bool   `json:"unavailable,omitempty"`
 }
 
-func (s *Server) mirrorPolicyPaused() bool {
-	return instanceconfig.ManagedMirrorsPaused(s.configuration)
-}
-
-func (s *Server) checkMirrorPolicy(ctx context.Context, repositoryID string) error {
-	if s.mirrorPolicyPaused() {
-		return mirrorjob.ErrInstancePaused
-	}
-	paused, err := mirrorjob.TeamPaused(ctx, s.orm, repositoryID)
-	if err != nil {
-		return err
-	}
-	if paused {
-		return mirrorjob.ErrTeamPaused
-	}
-	return nil
-}
-
-func (s *Server) requireMirrorPolicy(w http.ResponseWriter, r *http.Request, repositoryID string) bool {
-	err := s.checkMirrorPolicy(r.Context(), repositoryID)
-	switch {
-	case err == nil:
-		return true
-	case errors.Is(err, mirrorjob.ErrInstancePaused), errors.Is(err, mirrorjob.ErrTeamPaused):
-		fail(w, r, http.StatusForbidden, err.Error())
-	default:
-		fail(w, r, http.StatusInternalServerError, "could not load mirror policy")
-	}
-	return false
-}
-
 func (s *Server) wakeMirror() {
 	select {
 	case s.mirrorWake <- struct{}{}:
@@ -89,6 +57,7 @@ func (s *Server) registerMirrors(mux *http.ServeMux) {
 	const base = "/api/v1/repos/{repo_id}/mirrors"
 	mux.HandleFunc("GET "+base, s.listMirrors)
 	mux.HandleFunc("POST "+base, s.createMirror)
+	mux.HandleFunc("PUT "+base+"/policy", s.setRepositoryMirrorPolicy)
 	mux.HandleFunc("PATCH "+base+"/{mirror_id}", s.updateMirror)
 	mux.HandleFunc("DELETE "+base+"/{mirror_id}", s.deleteMirror)
 	mux.HandleFunc("POST "+base+"/{mirror_id}/run", s.runMirror)
@@ -213,13 +182,19 @@ func (s *Server) listMirrors(w http.ResponseWriter, r *http.Request) {
 	for _, j := range jobs {
 		views = append(views, s.mirrorView(r.Context(), j))
 	}
-	paused := s.mirrorPolicyPaused()
-	teamPaused, err := mirrorjob.TeamPaused(r.Context(), s.orm, repo.ID)
+	policy, err := s.mirrorPauseState(r.Context(), repo.ID)
 	if err != nil {
 		fail(w, r, http.StatusInternalServerError, "could not load mirror policy")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"available": s.hasMirrorWorker() && !repo.Archived && !paused && !teamPaused, "instance_paused": paused, "team_paused": teamPaused, "can_manage_peers": !repo.Archived && s.canManageMirrorPeers(), "can_add_lore_peer": !repo.Archived && s.canManageMirrorPeers() && len(s.trustedLoreMirrorOrigins()) > 0, "peers": peers, "mirrors": views, "commit_replay_allowed": s.mirrorReplayAllowed()})
+	writeJSON(w, http.StatusOK, map[string]any{
+		"available":       s.hasMirrorWorker() && !repo.Archived && policy.denial() == nil,
+		"instance_paused": policy.instance, "team_paused": policy.scoped.Team, "repository_paused": policy.scoped.Repository,
+		"can_change_policy": !repo.Archived && !s.configuration.ReadOnlyMode(),
+		"can_manage_peers":  !repo.Archived && s.canManageMirrorPeers(),
+		"can_add_lore_peer": !repo.Archived && s.canManageMirrorPeers() && len(s.trustedLoreMirrorOrigins()) > 0,
+		"peers":             peers, "mirrors": views, "commit_replay_allowed": s.mirrorReplayAllowed(),
+	})
 }
 
 type mirrorChanges struct {
