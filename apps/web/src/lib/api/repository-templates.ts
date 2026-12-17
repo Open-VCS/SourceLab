@@ -20,6 +20,18 @@ export type RepositoryTemplatePin = z.infer<typeof repositoryTemplatePinSchema>;
 const templateSource = repositoryTemplatePinSchema.extend({ owner: z.string().min(1), slug: z.string().min(1) });
 export type RepositoryTemplateSource = z.infer<typeof templateSource>;
 
+const repositoryTemplatePage = z.object({
+  items: z.array(z.object({ id: z.uuid(), owner: z.string().min(1), slug: z.string().min(1) })),
+  next_after: z.string().nullable(),
+});
+export type RepositoryTemplatePage = z.infer<typeof repositoryTemplatePage>;
+
+export async function searchRepositoryTemplates(query: string, after: string, signal?: AbortSignal): Promise<RepositoryTemplatePage> {
+  const params = new URLSearchParams({ q: query });
+  if (after) params.set('after', after);
+  return repositoryTemplatePage.parse(await requestJson('/api/v1/repository-templates?' + params, { cache: 'no-store', signal }));
+}
+
 export async function fetchRepositoryTemplate(id: string, signal?: AbortSignal): Promise<RepositoryTemplateSource> {
   const repoID = z.uuid().parse(id);
   const result = templateSource.parse(await requestJson(repositoryEndpoint(repoID, 'template'), { cache: 'no-store', signal }));

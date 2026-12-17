@@ -3455,6 +3455,31 @@ const openAPISpecJSON = `{
         }
       }
     },
+    "/api/v1/repository-templates": {
+      "get": {
+        "tags": ["repositories"],
+        "summary": "Find shared public repository templates",
+        "operationId": "listRepositoryTemplates",
+        "parameters": [
+          { "name": "q", "in": "query", "schema": { "type": "string", "maxLength": 100 }, "description": "Optional literal name or owner search." },
+          { "name": "after", "in": "query", "schema": { "type": "string", "maxLength": 292 }, "description": "The next_after cursor from the previous page (up to ten items per page)." }
+        ],
+        "responses": {
+          "200": { "description": "Public routing metadata only. Use the exact template selection endpoint before sending a creation request.", "content": { "application/json": { "schema": {
+            "type": "object", "required": ["items", "next_after"], "properties": {
+              "items": { "type": "array", "items": { "type": "object", "required": ["id", "owner", "slug"], "properties": {
+                "id": { "type": "string", "format": "uuid" }, "owner": { "type": "string" }, "slug": { "type": "string" }
+              } } },
+              "next_after": { "type": ["string", "null"] }
+            }
+          } } } },
+          "400": { "description": "Invalid search or cursor." },
+          "401": { "description": "Authentication required." },
+          "403": { "description": "Instance policy does not permit the account to create repositories." },
+          "503": { "description": "Native repository templates are unavailable." }
+        }
+      }
+    },
     "/api/v1/repos/{repo_id}/template": {
       "get": {
         "tags": ["repositories"],
