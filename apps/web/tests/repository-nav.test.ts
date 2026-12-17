@@ -162,6 +162,14 @@ beforeAll(() => {
     transferRepository: vi.fn(),
     deleteRepository: vi.fn(),
   }));
+  vi.doMock('$lib/api/issue-dependencies', () => ({
+    getIssueDependencies: vi.fn().mockResolvedValue({ blocked_by: [], blocks: [], can_edit: true, limit: 100 }),
+    changeIssueDependency: vi.fn(),
+  }));
+  vi.doMock('$lib/api/issue-hierarchy', () => ({
+    getIssueHierarchy: vi.fn().mockResolvedValue({ parent: null, children: [], can_edit: true, limit: 100 }),
+    changeSubIssue: vi.fn(),
+  }));
   vi.doMock('$lib/api/labels', () => ({
     listRepositoryLabels: vi.fn().mockResolvedValue([]),
     listRepositoryMilestones: vi.fn().mockResolvedValue([]),

@@ -17,6 +17,7 @@ const shell = {
   '/api/v1/auth/totp': { enabled: false, enrollment_available: false },
   '/api/v1/auth/lore-tokens': [],
   '/api/v1/auth/credentials': { has_local_password: true, requires_factor: false },
+  '/api/v1/auth/email-verification': { available: false, verified: false, pending: false, reason: 'This instance has not enabled email verification.' },
   '/api/v1/teams': [],
   '/api/v1/user/work/notification-preferences': { enabled: { issues: true, pull_requests: true, reviews: true } },
   '/api/v1/user/work/todos': { ...emptyPage, total: 0 },
@@ -47,6 +48,8 @@ const reviewSidebar = {
 type Reply = { status?: number; json?: unknown };
 const id = '[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}';
 const repositoryResource = new RegExp(`^/api/v1/repos/${id}/([^/]+)$`, 'i');
+const subIssueResource = new RegExp(`^/api/v1/repos/${id}/issues/${id}/sub-issues$`, 'i');
+const dependencyResource = new RegExp(`^/api/v1/repos/${id}/issues/${id}/dependencies$`, 'i');
 const teamAccessGroups = new RegExp(`^/api/v1/teams/${id}/access-groups$`, 'i');
 const reviewResource = new RegExp(`^/api/v1/user/work/pulls/${id}/([^/]+)$`, 'i');
 const pullResource = new RegExp(`^/api/v1/repos/${id}/pulls/${id}/(conflicts|source-status)$`, 'i');
@@ -76,6 +79,8 @@ export function previewResponse(method: string, url: URL, postData?: () => unkno
       if (resource === 'revision-statuses') return { json: { revision, items: [] } };
     }
   }
+  if (subIssueResource.test(path)) return { json: { parent: null, children: [], can_edit: false, limit: 100 } };
+  if (dependencyResource.test(path)) return { json: { blocked_by: [], blocks: [], can_edit: false, limit: 100 } };
   if (teamAccessGroups.test(path)) return { json: { access_groups: [], repositories: [] } };
   const [, review] = reviewResource.exec(path) ?? [];
   if (review && Object.hasOwn(reviewSidebar, review)) return { json: reviewSidebar[review as keyof typeof reviewSidebar] };

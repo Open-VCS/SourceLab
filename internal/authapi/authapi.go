@@ -129,6 +129,7 @@ func (s *server) routes(mux *http.ServeMux) {
 	s.registerTOTP(mux)
 	s.registerPasskeys(mux)
 	s.registerAccountCredentials(mux)
+	s.registerEmailVerification(mux)
 	s.registerAdminCredentials(mux)
 	s.registerOIDC(mux)
 	s.registerWebPolicy(mux)

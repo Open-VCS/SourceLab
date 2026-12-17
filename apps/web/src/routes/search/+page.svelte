@@ -3,16 +3,47 @@
   import { page } from '$app/state';
   import {
     fetchRepositorySearch,
+    fetchWorkSearch,
+    type WorkSearchKind,
+    type WorkSearchResponse,
     repositorySearchQuerySchema,
   } from '$lib/api/search';
   import type { RepositoryResponse } from '$lib/api/repos';
   import Icon from '$lib/components/Icon.svelte';
+  import PageNavigation from '$lib/components/PageNavigation.svelte';
+  import WorkRow from '$lib/dashboard/WorkRow.svelte';
+  import { RequestStatusError } from '$lib/api/request';
 
-  type SearchStatus = 'idle' | 'loading' | 'ready' | 'error';
+  type SearchStatus = 'idle' | 'loading' | 'ready' | 'sign-in' | 'error';
+  type ResultKind = 'repository' | WorkSearchKind;
+
+  const resultTypes = [
+    { kind: 'repository', label: 'Repositories', singular: 'repository', plural: 'repositories' },
+    { kind: 'issue', label: 'Issues', singular: 'issue', plural: 'issues' },
+    { kind: 'pull', label: 'Pull requests', singular: 'pull request', plural: 'pull requests' },
+  ] as const;
+
+  function searchHref(term: string, kind: ResultKind, number = 1): string {
+    const parts = [];
+    if (term) parts.push(`q=${encodeURIComponent(term)}`);
+    if (kind !== 'repository') parts.push(`kind=${kind}`);
+    if (number > 1 && kind !== 'repository') parts.push(`page=${number}`);
+    return parts.length ? `/search?${parts.join('&')}` : '/search';
+  }
+
+  function requestedPage(raw: string | null): number {
+    if (!raw || !/^[0-9]+$/.test(raw)) return 1;
+    const number = Number(raw);
+    return Number.isSafeInteger(number) && number > 0 ? number : 1;
+  }
 
   const query = $derived((page.url.searchParams.get('q') ?? '').trim());
+  const selection = $derived(resultTypes.find(({ kind }) => kind === page.url.searchParams.get('kind')) ?? resultTypes[0]);
+  const number = $derived(requestedPage(page.url.searchParams.get('page')));
+  const label = $derived(`Search ${selection.plural}`);
   let draft = $state('');
   let results = $state<RepositoryResponse[]>([]);
+  let work = $state<WorkSearchResponse | null>(null);
   let status = $state<SearchStatus>('idle');
   let errorMessage = $state<string | null>(null);
   let requestID = 0;
@@ -23,7 +54,11 @@
 
   $effect(() => {
     const term = query;
+    const { kind, plural } = selection;
+    const targetPage = kind === 'repository' ? 1 : number;
     const currentRequest = ++requestID;
+    results = [];
+    work = null;
     if (term === '') {
       results = [];
       status = 'idle';
@@ -43,25 +78,32 @@
 
     status = 'loading';
     errorMessage = null;
-    fetchRepositorySearch({ q: validated.data })
-      .then((payload) => {
-        if (currentRequest !== requestID) return;
+    const controller = new AbortController();
+    const failed = (error: unknown) => {
+      if (controller.signal.aborted || currentRequest !== requestID) return;
+      status = kind === 'pull' && error instanceof RequestStatusError && error.status === 401 ? 'sign-in' : 'error';
+      errorMessage = error instanceof Error ? error.message : `Unable to search ${plural}.`;
+    };
+    if (kind === 'repository') {
+      fetchRepositorySearch({ q: validated.data }).then((payload) => {
+        if (controller.signal.aborted || currentRequest !== requestID) return;
         results = payload;
         status = 'ready';
-      })
-      .catch((error: unknown) => {
-        if (currentRequest !== requestID) return;
-        results = [];
-        status = 'error';
-        errorMessage =
-          error instanceof Error ? error.message : 'Repository search failed';
-      });
+      }).catch(failed);
+    } else {
+      fetchWorkSearch(kind, validated.data, targetPage, controller.signal).then((payload) => {
+        if (controller.signal.aborted || currentRequest !== requestID) return;
+        work = payload;
+        status = 'ready';
+      }).catch(failed);
+    }
+    return () => controller.abort();
   });
 
   const submitSearch = (event: SubmitEvent): void => {
     event.preventDefault();
     const term = draft.trim();
-    goto(term === '' ? '/search' : `/search?q=${encodeURIComponent(term)}`);
+    void goto(searchHref(term, selection.kind));
   };
 </script>
 
@@ -72,15 +114,15 @@
 <section class="search-page" aria-labelledby="search-title">
   <header class="search-page__header">
     <p class="eyebrow">Discover</p>
-    <h1 id="search-title">Search repositories</h1>
+    <h1 id="search-title">{label}</h1>
     <p class="search-page__lede">
-      Find repositories by name, description, or owner.
+      Find repositories, issues, and pull requests you can access.
     </p>
   </header>
 
   <!-- biome-ignore lint/a11y/useSemanticElements: <form role="search"> is a valid search landmark; wrapping it in <search> would only duplicate the landmark. -->
   <form class="search-form" role="search" onsubmit={submitSearch}>
-    <label class="sr-only" for="repository-search-input">Search repositories</label>
+    <label class="sr-only" for="repository-search-input">{label}</label>
     <span class="search-form__icon" aria-hidden="true"><Icon name="search" /></span>
     <input
       id="repository-search-input"
@@ -88,21 +130,57 @@
       type="search"
       bind:value={draft}
       maxlength="100"
-      placeholder="Search repositories"
+      placeholder={label}
       autocomplete="off"
     />
     <button type="submit">Search</button>
   </form>
 
+  <nav class="search-types" aria-label="Search result type">
+    {#each resultTypes as type (type.kind)}
+      <a href={searchHref(query, type.kind)} aria-current={type.kind === selection.kind ? 'page' : undefined}>{type.label}</a>
+    {/each}
+  </nav>
+
   <div class="search-results" aria-live="polite">
     {#if status === 'idle'}
-      <p class="search-hint">Enter a search term to find repositories.</p>
+      <p class="search-hint">Enter a search term to find {selection.plural}.</p>
     {:else if status === 'loading'}
-      <p class="search-hint" role="status">Searching repositories…</p>
+      <p class="search-hint" role="status">Searching {selection.plural}…</p>
     {:else if status === 'error'}
       <p class="search-error" role="alert">
-        {errorMessage ?? 'Repository search failed.'}
+        {errorMessage ?? `Unable to search ${selection.plural}.`}
       </p>
+    {:else if status === 'sign-in'}
+      <div class="search-empty">
+        <h2>Sign in to search pull requests</h2>
+        <a href={`/sign-in?return_to=${encodeURIComponent(searchHref(query, selection.kind, number))}`}>Sign in</a>
+      </div>
+    {:else if work}
+      {#if work.items.length}
+        <p class="search-count">{work.total} {work.total === 1 ? selection.singular : selection.plural} found</p>
+        <ul class="result-list">
+          {#each work.items as result (result.id)}
+            <li class="result">
+              <WorkRow kind={selection.kind} href={result.href} title={result.title} fullRowLink terminalStateColors
+                state={result.draft && result.state === 'open' ? 'Draft' : result.state}
+                context={result.number ? `${result.repository} · #${result.number}` : result.repository} />
+            </li>
+          {/each}
+        </ul>
+        <PageNavigation label="Search result pages" page={work.page} totalPages={work.total_pages}
+          hrefForPage={(target) => searchHref(query, selection.kind, target)} />
+      {:else if work.total > 0}
+        <div class="search-empty">
+          <h2>No results on this page</h2>
+          <a href={searchHref(query, selection.kind)}>Go to the first page</a>
+        </div>
+      {:else}
+        <div class="search-empty">
+          <h2>No {selection.plural} found</h2>
+          <p>No {selection.plural} match “{query}”. Try a different search term.</p>
+        </div>
+      {/if}
     {:else if results.length === 0}
       <div class="search-empty">
         <h2>No repositories found</h2>
@@ -190,7 +268,11 @@
     cursor: pointer;
   }
 
-  .search-results { margin-top: var(--space-6); }
+  .search-types { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-4); }
+  .search-types a { display: inline-flex; align-items: center; min-height: 44px; padding-inline: var(--space-3); border-bottom: 2px solid transparent; color: var(--color-ink-2); font: 600 var(--type-meta) var(--font-ui); text-decoration: none; }
+  .search-types a:hover { color: var(--color-ink-1); }
+  .search-types a[aria-current='page'] { border-color: var(--color-signal-1); color: var(--color-signal-1); }
+  .search-results { margin-top: var(--space-4); }
 
   .search-hint,
   .search-count {

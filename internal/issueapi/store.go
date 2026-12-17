@@ -570,9 +570,10 @@ type issueLifecycleAccess struct {
 	canDelete    bool
 }
 
-// issueLifecycle uses the issue's actual repository and creator. An instance
-// admin can moderate a visible repository without acquiring repository code
-// access; authorship and administration never override an archived repository.
+// issueLifecycle uses the issue's actual repository and creator. Authorship
+// grants close and reopen, not deletion. An instance admin can moderate a
+// visible repository without acquiring repository code access; neither role
+// overrides an archived repository.
 func (s *sqlStore) issueLifecycle(ctx context.Context, issueID, userID string) (issueLifecycleAccess, error) {
 	row, err := s.issueIdentity(ctx, issueID)
 	if err != nil {
@@ -589,7 +590,7 @@ func (s *sqlStore) issueLifecycle(ctx context.Context, issueID, userID string) (
 	if userID == "" || grant.archived || !grant.issuesEnabled {
 		return access, nil
 	}
-	moderator := grant.allows(permAdministerRepository) || row.AuthorID == userID
+	moderator := grant.allows(permAdministerRepository)
 	if !moderator {
 		var count int64
 		err := s.orm.WithContext(ctx).Table("users").
@@ -601,7 +602,7 @@ func (s *sqlStore) issueLifecycle(ctx context.Context, issueID, userID string) (
 		moderator = count != 0
 	}
 	access.canEdit = grant.allows(permCommentOnIssue)
-	access.canClose = moderator || access.canEdit
+	access.canClose = moderator || access.canEdit || row.AuthorID == userID
 	access.canDelete = moderator
 	return access, nil
 }
@@ -691,6 +692,9 @@ func (s *sqlStore) deleteIssue(ctx context.Context, issueID, userID string) erro
 }
 
 func deleteIssueAndBoardCards(tx *gorm.DB, repo, issueID string) error {
+	if err := lockIssueRelationships(tx, repo); err != nil {
+		return err
+	}
 	// Serialize deletion with card placement. A changed board revision
 	// stops a second client reordering against a vanished neighbor.
 	if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&slstore.IssueBoard{RepositoryID: repo}).Error; err != nil {
@@ -707,7 +711,17 @@ func deleteIssueAndBoardCards(tx *gorm.DB, repo, issueID string) error {
 	if res.RowsAffected == 0 {
 		return fmt.Errorf("%w: issue %s", errNotFound, issueID)
 	}
+	if err := tx.Where("repository_id=? AND issue_id=?", repo, issueID).Delete(&slstore.TeamMilestoneIssue{}).Error; err != nil {
+		return err
+	}
 	if err := tx.Where("repository_id=? AND issue_id=?", repo, issueID).Delete(&slstore.TeamProjectBoardCard{}).Error; err != nil {
+		return err
+	}
+
+	if err := tx.Where("repository_id=? AND (child_id=? OR parent_id=?)", repo, issueID, issueID).Delete(&slstore.IssueParent{}).Error; err != nil {
+		return err
+	}
+	if err := tx.Where("repository_id=? AND (blocker_id=? OR blocked_id=?)", repo, issueID, issueID).Delete(&slstore.IssueDependency{}).Error; err != nil {
 		return err
 	}
 
@@ -835,8 +849,16 @@ func (s *sqlStore) deleteComment(ctx context.Context, commentID, userID string) 
 }
 
 func (s *sqlStore) queryOneIssue(ctx context.Context, issueID string) (issueDTO, error) {
+	return s.queryOneIssueInRepository(ctx, issueID, "")
+}
+
+func (s *sqlStore) queryOneIssueInRepository(ctx context.Context, issueID, repoID string) (issueDTO, error) {
+	query := s.orm.WithContext(ctx).Where("id = ?", issueID)
+	if repoID != "" {
+		query = query.Where("repository_id = ?", repoID)
+	}
 	var rows []issueRow
-	if err := s.orm.WithContext(ctx).Where("id = ?", issueID).Find(&rows).Error; err != nil {
+	if err := query.Find(&rows).Error; err != nil {
 		return issueDTO{}, err
 	}
 	if len(rows) == 0 {

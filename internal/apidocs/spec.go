@@ -9,7 +9,7 @@ const openAPISpecJSON = `{
   "info": {
     "title": "SourceLab API",
     "version": "0.1.0",
-    "description": "SourceLab web API. Authentication uses the HttpOnly sourcelab_session cookie. Unsafe requests also require the X-CSRF-Token header (or _csrf query parameter) matching the sourcelab_csrf cookie, and an Origin header accepted by the configured allowed origins. Reads of public repositories (metadata, tree, file, history, compare, README, issues, labels, and milestones) are available anonymously; private repositories remain concealed with 404 for callers without a view grant, and writes always require authentication."
+    "description": "SourceLab web API. Browser authentication uses the HttpOnly sourcelab_session cookie. Personal API tokens only authenticate explicitly scoped repository GET operations. Unsafe requests also require the X-CSRF-Token header (or _csrf query parameter) matching the sourcelab_csrf cookie, and an Origin header accepted by the configured allowed origins. Reads of public repositories (metadata, tree, file, history, compare, README, issues, labels, and milestones) are available anonymously; private repositories remain concealed with 404 for callers without a view grant, and writes always require authentication."
   },
   "servers": [
     { "url": "/" }
@@ -31,6 +31,7 @@ const openAPISpecJSON = `{
   ],
   "components": {
     "securitySchemes": {
+      "personalAPIBearer": { "type": "http", "scheme": "bearer", "description": "A human-user token bound to one repository, with independently granted read scopes. Never creates a session or authenticates Lore." },
       "revisionStatusBearer": { "type": "http", "scheme": "bearer", "description": "One-time-issued SourceLab credential restricted to revision-status reporting for a repository and check context." },
       "sessionCookie": {
         "type": "apiKey",
@@ -202,6 +203,7 @@ const openAPISpecJSON = `{
       }
     },
     "schemas": {
+      "EmailVerificationStatus": {"type": "object", "required": ["available", "verified", "pending"], "properties": {"available": {"type": "boolean"}, "verified": {"type": "boolean", "description": "SourceLab has verified the current login address; a previous address does not qualify."}, "pending": {"type": "boolean", "description": "An unexpired code can be submitted for the current address."}, "reason": {"type": "string", "description": "Safe explanation when verification is not available."}}},
       "AccessGroup": {"type": "object", "required": ["id", "name", "revision", "membership_ids", "repository_ids"], "properties": {"id": {"type": "string", "format": "uuid"}, "name": {"type": "string", "minLength": 1, "maxLength": 80, "description": "A trimmed name of up to 80 UTF-8 bytes."}, "revision": {"type": "string", "format": "uuid"}, "membership_ids": {"type": "array", "uniqueItems": true, "maxItems": 500, "items": {"type": "string", "format": "uuid"}}, "repository_ids": {"type": "array", "uniqueItems": true, "maxItems": 500, "items": {"type": "string", "format": "uuid"}}}},
       "AccessGroupRepository": {"type": "object", "required": ["id", "project", "slug", "generation"], "properties": {"id": {"type": "string", "format": "uuid"}, "project": {"type": "string"}, "slug": {"type": "string"}, "generation": {"type": "integer", "format": "int64", "minimum": 0}}},
       "AccessGroupWrite": {"type": "object", "additionalProperties": false, "required": ["name"], "properties": {"name": {"type": "string", "minLength": 1, "maxLength": 80, "description": "A trimmed name of up to 80 UTF-8 bytes."}, "revision": {"type": "string", "format": "uuid", "description": "Required on replacement, omitted on creation."}, "membership_ids": {"type": "array", "uniqueItems": true, "maxItems": 500, "items": {"type": "string", "format": "uuid"}}, "repositories": {"type": "array", "maxItems": 500, "items": {"type": "object", "required": ["id", "generation"], "properties": {"id": {"type": "string", "format": "uuid"}, "generation": {"type": "integer", "format": "int64", "minimum": 0}}}}}},
@@ -2492,7 +2494,10 @@ const openAPISpecJSON = `{
         }
       }
     },
-    "/api/v1/auth/credentials": {"get": {"tags": ["auth"], "operationId": "getAccountCredentialStatus", "summary": "Get local sign-in settings and factor requirement for the current account", "responses": {"200": {"description": "Account credential capabilities.", "content": {"application/json": {"schema": {"type": "object", "required": ["has_local_password", "requires_factor"], "properties": {"has_local_password": {"type": "boolean"}, "requires_factor": {"type": "boolean"}}}}}}, "401": {"description": "Authentication required."}}}, "patch": {"tags": ["auth"], "operationId": "updateAccountCredentials", "summary": "Change the current account’s local email or password", "description": "Requires current local password and enrolled factor. Rotates the current browser session and revokes all other browser sessions without changing its expiry or linked-provider binding, and does not revoke independent native automation tokens.", "parameters": [{"$ref": "#/components/parameters/CSRFToken"}], "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "required": ["current_password"], "additionalProperties": false, "properties": {"current_password": {"type": "string", "format": "password"}, "code": {"type": "string", "description": "Current authenticator or unused recovery code, required when two-factor authentication is enabled."}, "email": {"type": "string", "format": "email", "maxLength": 254, "description": "Unverified local sign-in identifier. No email is sent."}, "new_password": {"type": "string", "format": "password", "minLength": 12, "description": "At most 1024 UTF-8 bytes."}}, "oneOf": [{"required": ["email"]}, {"required": ["new_password"]}]}}}}, "responses": {"200": {"description": "Saved; returns the current user and replacement session cookies."}, "400": {"description": "Malformed request."}, "401": {"description": "Authentication, password, or factor proof refused."}, "403": {"description": "Origin or CSRF validation failed."}, "409": {"description": "Unavailable login email or no local password."}, "422": {"description": "Invalid or unchanged input."}, "429": {"description": "Attempt budget reached."}}}},
+    "/api/v1/auth/credentials": {"get": {"tags": ["auth"], "operationId": "getAccountCredentialStatus", "summary": "Get local sign-in settings and factor requirement for the current account", "responses": {"200": {"description": "Account credential capabilities.", "content": {"application/json": {"schema": {"type": "object", "required": ["has_local_password", "requires_factor"], "properties": {"has_local_password": {"type": "boolean"}, "requires_factor": {"type": "boolean"}}}}}}, "401": {"description": "Authentication required."}}}, "patch": {"tags": ["auth"], "operationId": "updateAccountCredentials", "summary": "Change the current account’s local email or password", "description": "Requires current local password and enrolled factor. Rotates the current browser session and revokes all other browser sessions without changing its expiry or linked-provider binding, and does not revoke independent native automation tokens.", "parameters": [{"$ref": "#/components/parameters/CSRFToken"}], "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "required": ["current_password"], "additionalProperties": false, "properties": {"current_password": {"type": "string", "format": "password"}, "code": {"type": "string", "description": "Current authenticator or unused recovery code, required when two-factor authentication is enabled."}, "email": {"type": "string", "format": "email", "maxLength": 254, "description": "Local sign-in identifier. Changing it clears any verification; no email is sent."}, "new_password": {"type": "string", "format": "password", "minLength": 12, "description": "At most 1024 UTF-8 bytes."}}, "oneOf": [{"required": ["email"]}, {"required": ["new_password"]}]}}}}, "responses": {"200": {"description": "Saved; returns the current user and replacement session cookies."}, "400": {"description": "Malformed request."}, "401": {"description": "Authentication, password, or factor proof refused."}, "403": {"description": "Origin or CSRF validation failed."}, "409": {"description": "Unavailable login email or no local password."}, "422": {"description": "Invalid or unchanged input."}, "429": {"description": "Attempt budget reached."}}}},
+    "/api/v1/auth/email-verification": {"get": {"tags": ["auth"], "operationId": "getEmailVerificationStatus", "summary": "Read mailbox verification status for your current account", "responses": {"200": {"description": "Current verification state.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/EmailVerificationStatus"}}}}, "401": {"description": "Authentication required."}}}},
+    "/api/v1/auth/email-verification/request": {"post": {"tags": ["auth"], "operationId": "requestEmailVerificationCode", "summary": "Send an expiring code to your current login email", "description": "Requires an authenticated session from the instance public origin. No recipient override is accepted. No sign-in, registration, or notification settings change.", "parameters": [{"$ref": "#/components/parameters/CSRFToken"}], "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false}}}}, "responses": {"202": {"description": "The relay accepted the message; not proof of inbox delivery.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/EmailVerificationStatus"}}}}, "400": {"description": "Invalid JSON request."}, "401": {"description": "Authentication required."}, "403": {"description": "Public-origin or CSRF validation failed, or the instance disallows verification."}, "409": {"description": "Email already verified or eligibility changed before SMTP."}, "422": {"description": "The current address is not a valid mailbox."}, "429": {"description": "A send cooldown is active.", "headers": {"Retry-After": {"schema": {"type": "integer", "minimum": 1}}}}, "502": {"description": "Relay acceptance could not be confirmed. No automatic resend."}}}},
+    "/api/v1/auth/email-verification/confirm": {"post": {"tags": ["auth"], "operationId": "confirmEmailVerificationCode", "summary": "Confirm your current login email with its one-time code", "description": "Codes expire after 15 minutes and become invalid after the account email changes, a replacement code is sent, or six incorrect attempts.", "parameters": [{"$ref": "#/components/parameters/CSRFToken"}], "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["code"], "properties": {"code": {"type": "string", "minLength": 43, "maxLength": 43, "writeOnly": true}}}}}}, "responses": {"200": {"description": "Current address verified.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/EmailVerificationStatus"}}}}, "400": {"description": "Invalid JSON request."}, "401": {"description": "Authentication required."}, "403": {"description": "Public-origin or CSRF validation failed, or the instance disallows verification."}, "422": {"description": "Incorrect, expired, exhausted, or superseded code."}}}},
     "/api/v1/auth/passkeys/status": {"get": {"tags": ["auth"],"operationId": "passkeyAvailability","summary": "Check whether WebAuthn is available at the configured public origin","description": "Public; does not disclose enrolled credentials.","responses": {"200": {"description": "Completed."},"401": {"description": "Authentication or proof refused."},"403": {"description": "Origin or CSRF validation failed."},"429": {"description": "Attempt budget reached."}}}},
     "/api/v1/auth/passkeys": {"get": {"tags": ["auth"],"operationId": "listPasskeys","summary": "List the signed-in account’s passkey names and usage timestamps","description": "Requires an authenticated browser session.","responses": {"200": {"description": "Completed."},"401": {"description": "Authentication or proof refused."},"403": {"description": "Origin or CSRF validation failed."},"429": {"description": "Attempt budget reached."}}}},
     "/api/v1/auth/passkeys/enroll/start": {"post": {"tags": ["auth"],"operationId": "beginPasskeyEnrollment","summary": "Begin passkey enrollment with current password and enrolled factor","description": "Returns browser options and a short-lived, session-bound challenge cookie.","responses": {"200": {"description": "Completed."},"401": {"description": "Authentication or proof refused."},"403": {"description": "Origin or CSRF validation failed."},"429": {"description": "Attempt budget reached."}},"parameters": [{"$ref": "#/components/parameters/CSRFToken"}]}},
@@ -2532,6 +2537,22 @@ const openAPISpecJSON = `{
           "403": { "description": "CSRF or Origin validation failed.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
         }
       }
+    },
+    "/api/v1/auth/personal-api-tokens": {
+      "get": { "tags": ["auth"], "operationId": "listPersonalAPITokens", "summary": "List your personal API token metadata", "security": [{"sessionCookie": []}],
+        "responses": {"200": {"description": "Token IDs, repository IDs, names, scopes, expiry and revocation dates. Never contains a token secret."}, "401": {"description": "Session required."}} },
+      "post": { "tags": ["auth"], "operationId": "createPersonalAPIToken", "summary": "Issue a personal API token for one repository", "security": [{"sessionCookie": [], "csrfToken": []}],
+        "requestBody": {"required":true,"content":{"application/json":{"schema":{"type":"object","additionalProperties":false,"required":["name","repository_id","scopes","expires_in_days"],"properties":{
+          "name":{"type":"string","minLength":1,"maxLength":100},"repository_id":{"type":"string","format":"uuid"},
+          "scopes":{"type":"array","minItems":1,"uniqueItems":true,"items":{"type":"string","enum":["repository:read","issues:read","pull_requests:read"]}},
+          "expires_in_days":{"type":"integer","minimum":1,"maximum":90}
+        }}}}},
+        "responses": {"201": {"description": "Token metadata and one-time token secret."}, "401": {"description": "Session required."}, "403": {"description":"Origin, CSRF or required Terms check failed."}, "404": {"description": "Repository not visible."}, "409": {"description":"Active token limit reached."}, "422": {"description":"Invalid options."}} }
+    },
+    "/api/v1/auth/personal-api-tokens/{token_id}": {
+      "delete": { "tags": ["auth"], "operationId": "revokePersonalAPIToken", "summary": "Permanently revoke a personal API token you issued", "security": [{"sessionCookie": [], "csrfToken": []}],
+        "parameters": [{"name":"token_id","in":"path","required":true,"schema":{"type":"string","format":"uuid"}}],
+        "responses": {"204": {"description":"Revoked or already revoked."}, "401": {"description":"Session required."}, "403": {"description":"Origin, CSRF or required Terms check failed."}, "404": {"description":"Token not found."}} }
     },
     "/api/v1/auth/lore-tokens": {
       "get": {
@@ -3196,7 +3217,8 @@ const openAPISpecJSON = `{
         "tags": ["repositories"],
         "summary": "Get a repository",
         "operationId": "getRepository",
-        "security": [ {}, { "sessionCookie": [] } ],
+        "x-personal-api-scope": "repository:read",
+        "security": [ {}, { "sessionCookie": [] }, { "personalAPIBearer": [] } ],
         "parameters": [ { "$ref": "#/components/parameters/RepoID" } ],
         "responses": {
           "200": { "description": "Repository.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Repository" } } } },
@@ -3633,6 +3655,35 @@ const openAPISpecJSON = `{
         }
       }
     },
+    "/api/v1/repos/{repo_id}/activity": {
+      "get": {
+        "tags": ["repositories"],
+        "summary": "Get recorded daily repository contributions",
+        "description": "Repository administrators only. Returns the last 30 UTC dates including today, oldest first. Includes retained opened issues, non-deleted pull requests and recorded web commits, not visits, native pushes or clone counts. Disabled feature counts are null. This request does not scan Lore.",
+        "operationId": "getRepositoryActivity",
+        "parameters": [{ "$ref": "#/components/parameters/RepoID" }],
+        "responses": {
+          "200": { "description": "Private, non-cacheable activity counts.", "content": { "application/json": { "schema": {
+            "type": "object", "required": ["observed_at", "days"], "properties": {
+              "observed_at": {"type": "string", "format": "date-time"},
+              "days": {"type": "array", "minItems": 30, "maxItems": 30, "items": {
+                "type": "object", "required": ["date", "web_commits", "issues_opened", "pulls_opened"], "properties": {
+                  "date": {"type": "string", "format": "date"},
+                  "web_commits": {"type": "integer", "minimum": 0},
+                  "issues_opened": {"type": "integer", "minimum": 0, "nullable": true},
+                  "pulls_opened": {"type": "integer", "minimum": 0, "nullable": true}
+                }
+              }}
+            }
+          } } } },
+          "401": { "description": "Authentication required." },
+          "403": { "description": "Repository administration required." },
+          "404": { "description": "Repository activity unavailable to this caller." },
+          "422": { "description": "Invalid repository ID." },
+          "503": { "description": "Temporary failure reading activity." }
+        }
+      }
+    },
     "/api/v1/repos/{repo_id}/archive": {
       "post": {
         "tags": ["repositories"],
@@ -3726,6 +3777,7 @@ const openAPISpecJSON = `{
         }
       }
     },
+    "/api/v1/search/work": {"get":{"tags":["repositories"],"operationId":"searchRepositoryWork","summary":"Search readable issues or pull requests across repositories","description":"Matches literal text, case-insensitively. Active public issues can be searched without signing in. Pull requests require a valid session. Totals and results contain only work the caller can read; disabled features and deleted pull requests are excluded.","security":[{},{"sessionCookie":[]}],"parameters":[{"name":"kind","in":"query","required":true,"schema":{"type":"string","enum":["issue","pull"]},"description":"The result type."},{"name":"q","in":"query","required":false,"schema":{"type":"string","maxLength":100},"description":"Issue titles and bodies, or pull request titles, descriptions, and branch names. Empty terms return no results."},{"name":"page","in":"query","required":false,"schema":{"type":"integer","minimum":1,"default":1},"description":"Numbered page, starting at one."},{"name":"per_page","in":"query","required":false,"schema":{"type":"integer","minimum":1,"maximum":100},"description":"Page size; defaults to the instance repository work page size."}],"responses":{"200":{"description":"Page of matching work summaries and its visible total.","content":{"application/json":{"schema":{"type":"object","required":["items","total","page","per_page","total_pages"],"properties":{"items":{"type":"array","items":{"type":"object","required":["id","title","state","repository","href"],"properties":{"id":{"type":"string","format":"uuid"},"number":{"type":"integer","minimum":1},"title":{"type":"string"},"state":{"type":"string"},"draft":{"type":"boolean"},"repository":{"type":"string"},"href":{"type":"string","description":"Repository-scoped relative item URL."}}}},"total":{"type":"integer","minimum":0},"page":{"type":"integer","minimum":1},"per_page":{"type":"integer","minimum":1},"total_pages":{"type":"integer","minimum":0}}}}}},"400":{"description":"Invalid result kind, query, or paging values."},"401":{"description":"Sign-in required to search pull requests."}}}},
     "/api/v1/user/repos": {
       "get": {
         "tags": ["repositories"],
@@ -4171,7 +4223,8 @@ const openAPISpecJSON = `{
         "summary": "List repository issues",
         "operationId": "listRepositoryIssues",
         "description": "Defaults to the instance repository work page size (20 unless configured). An explicit per_page still overrides the default.",
-        "security": [],
+        "x-personal-api-scope": "issues:read",
+        "security": [ {}, { "sessionCookie": [] }, { "personalAPIBearer": [] } ],
         "parameters": [ { "$ref": "#/components/parameters/RepoID" }, { "$ref": "#/components/parameters/IssueState" }, { "$ref": "#/components/parameters/IssueSearch" }, { "$ref": "#/components/parameters/IssueLabelsFilter" }, { "$ref": "#/components/parameters/IssueMilestoneFilter" }, { "$ref": "#/components/parameters/IssueAssigneeFilter" }, { "$ref": "#/components/parameters/IssueSort" }, { "$ref": "#/components/parameters/IssueOrder" }, { "$ref": "#/components/parameters/Page" }, { "$ref": "#/components/parameters/PerPage" } ],
         "responses": {
           "200": { "description": "Paginated issues.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/IssuePage" } } } },
@@ -4206,7 +4259,8 @@ const openAPISpecJSON = `{
         "tags": ["issues"],
         "summary": "Get an issue",
         "operationId": "getIssue",
-        "security": [],
+        "x-personal-api-scope": "issues:read",
+        "security": [ {}, { "sessionCookie": [] }, { "personalAPIBearer": [] } ],
         "parameters": [ { "$ref": "#/components/parameters/RepoID" }, { "$ref": "#/components/parameters/IssueID" } ],
         "responses": {
           "200": { "description": "Issue.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Issue" } } } },
@@ -5260,7 +5314,7 @@ const openAPISpecJSON = `{
       "get": {"tags": ["work"],"summary": "List eligible branches from the official Lore client","operationId": "listPullBranches","responses": {"200": {"description": "List eligible branches from the official Lore client","content": {"application/json": {"schema": {"type": "array","items": {"type": "object","required": ["id","name","category","latest","archived"],"properties": {"id": {"type": "string"},"name": {"type": "string"},"category": {"type": "string"},"latest": {"type": "string"},"archived": {"type": "boolean"}}}}}}},"400": {"description": "Invalid request.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},"401": {"description": "Authentication required.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},"403": {"description": "Forbidden.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},"404": {"description": "Resource not found.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},"422": {"description": "Invalid options.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}},"parameters": [{"$ref": "#/components/parameters/RepoID"}]}
     },
     "/api/v1/repos/{repo_id}/pulls": {
-      "get": {"tags": ["work"],"summary": "List pull requests in this repository","operationId": "listRepositoryPulls","description": "Lists a numbered page by default, using the instance repository work page size (20 unless configured). Pass page and optional per_page for numbered pages. An explicit offset instead uses the legacy fixed 25-item listing and returns items and next_offset only.","parameters": [{"$ref": "#/components/parameters/RepoID"},{"name": "q","in": "query","description": "Literal case-insensitive substring of title, description, source or target branch (up to 256 UTF-8 bytes). Applied before pagination.","schema": {"type": "string","maxLength": 256}},{"$ref":"#/components/parameters/Page"},{"$ref":"#/components/parameters/PerPage"},{"name": "offset","in": "query","description":"Legacy 25-item pagination; do not send with page.","schema": {"type": "integer","minimum": 0,"maximum":10000}},{"name": "state","in": "query","description": "Filter by state; open includes drafts, closed includes merged pull requests, and merged shows only merged pull requests. Omit to list all states.","schema": {"type": "string","enum": ["open","merged","closed"]}}],"responses": {"200": {"description": "List pull requests in this repository","content": {"application/json": {"schema": {"type": "object","required": ["items","next_offset"],"properties": {"items": {"type": "array","items": {"type": "object","required": ["id","title","state","source_branch","target_branch","updated_at","href"],"properties": {"id": {"type": "string"},"number": {"type": "integer","minimum": 1},"title": {"type": "string"},"state": {"type": "string"},"draft": {"type": "boolean"},"source_branch": {"type": "string"},"target_branch": {"type": "string"},"updated_at": {"type": "string"},"href": {"type": "string"}}}},"next_offset": {"type": "integer","minimum": 0,"nullable": true},"total":{"type":"integer","minimum":0},"page":{"type":"integer","minimum":1},"per_page":{"type":"integer","minimum":1,"maximum":100},"total_pages":{"type":"integer","minimum":0}}}}}},"400": {"description": "Invalid pagination, search or state filter."},"401": {"description": "Sign-in required."},"403": {"description": "Insufficient permissions."},"404": {"description": "Repository or pull request not found."}}},
+      "get": {"tags": ["work"],"summary": "List pull requests in this repository","operationId": "listRepositoryPulls","x-personal-api-scope": "pull_requests:read","security":[{"sessionCookie":[]},{"personalAPIBearer":[]}],"description": "Lists a numbered page by default, using the instance repository work page size (20 unless configured). Pass page and optional per_page for numbered pages. An explicit offset instead uses the legacy fixed 25-item listing and returns items and next_offset only.","parameters": [{"$ref": "#/components/parameters/RepoID"},{"name": "q","in": "query","description": "Literal case-insensitive substring of title, description, source or target branch (up to 256 UTF-8 bytes). Applied before pagination.","schema": {"type": "string","maxLength": 256}},{"$ref":"#/components/parameters/Page"},{"$ref":"#/components/parameters/PerPage"},{"name": "offset","in": "query","description":"Legacy 25-item pagination; do not send with page.","schema": {"type": "integer","minimum": 0,"maximum":10000}},{"name": "state","in": "query","description": "Filter by state; open includes drafts, closed includes merged pull requests, and merged shows only merged pull requests. Omit to list all states.","schema": {"type": "string","enum": ["open","merged","closed"]}}],"responses": {"200": {"description": "List pull requests in this repository","content": {"application/json": {"schema": {"type": "object","required": ["items","next_offset"],"properties": {"items": {"type": "array","items": {"type": "object","required": ["id","title","state","source_branch","target_branch","updated_at","href"],"properties": {"id": {"type": "string"},"number": {"type": "integer","minimum": 1},"title": {"type": "string"},"state": {"type": "string"},"draft": {"type": "boolean"},"source_branch": {"type": "string"},"target_branch": {"type": "string"},"updated_at": {"type": "string"},"href": {"type": "string"}}}},"next_offset": {"type": "integer","minimum": 0,"nullable": true},"total":{"type":"integer","minimum":0},"page":{"type":"integer","minimum":1},"per_page":{"type":"integer","minimum":1,"maximum":100},"total_pages":{"type":"integer","minimum":0}}}}}},"400": {"description": "Invalid pagination, search or state filter."},"401": {"description": "Sign-in required."},"403": {"description": "Insufficient permissions."},"404": {"description": "Repository or pull request not found."}}},
       "post": {"tags": ["work"],"summary": "Open a pull request from two existing Lore branches","operationId": "createRepositoryPull","responses": {"200": {"description": "A prior creation with this request_id committed; returns the original pull ID."},"201": {"description": "Open a pull request from two existing Lore branches","content": {"application/json": {"schema": {"type": "object","required": ["id"],"properties": {"id": {"type": "string"}}}}}},"400": {"description": "Invalid request.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},"401": {"description": "Authentication required.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},"403": {"description": "Forbidden.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},"404": {"description": "Resource not found.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},"422": {"description": "Invalid options.","content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}},"parameters": [{"$ref": "#/components/parameters/RepoID"},{"$ref": "#/components/parameters/CSRFToken"}],"requestBody": {"required": true,"content": {"application/json": {"schema": {"type": "object","required": ["title","description","source","target"],"properties": {"title": {"type": "string"},"description": {"type": "string"},"source": {"type": "string"},"target": {"type": "string"},"draft": {"type": "boolean","default": false},"request_id": {"type": "string","format": "uuid","description": "Optional ID reused on retries for this caller and repository. The first committed submission owns the ID."}}}}}}}
     },
     "/api/v1/user/pulls": {
@@ -5296,8 +5350,14 @@ const openAPISpecJSON = `{
         "responses": {"204": {"description": "Endpoint removed."}, "400": {"description": "Malformed request."}, "401": {"description": "Sign-in required."}, "403": {"description": "Repository administration required."}, "404": {"description": "Webhook not found for this repository."}}}
     },
     "/api/v1/repos/{repo_id}/mirrors": {
-      "get": {"tags": ["repositories"],"summary": "List mirror schedules and destinations for a repository","operationId": "listRepositoryMirrors","parameters": [{"$ref": "#/components/parameters/RepoID"}],"responses": {"200": {"description": "List mirror schedules and destinations for a repository","content": {"application/json": {"schema": {"type": "object","properties": {"available": {"type": "boolean"},"can_manage_peers": {"type": "boolean"},"can_add_lore_peer": {"type": "boolean"},"commit_replay_allowed": {"type": "boolean"},"mirrors": {"type": "array","items": {"type": "object","properties": {"id": {"type": "string","format": "uuid"},"local_branch": {"type": "string"},"peer_ref": {"type": "string"},"peer_branch": {"type": "string"},"status": {"type": "string"},"last_run": {"type": "integer"},"next_due": {"type": "integer"},"review_id": {"type": "string"},"running": {"type": "boolean"},"direction": {"type": "string","enum": ["pull","push","two_way"]},"overwrite": {"type": "boolean","default": false},"replay": {"type": "boolean","default": false,"description": "Experimental one-way linear Git replay; requires instance Labs."},"interval_minutes": {"type": "integer","minimum": 1,"maximum": 43200},"enabled": {"type": "boolean"}}}},"peers": {"type": "array","items": {"type": "object","properties": {"id": {"type": "string"},"label": {"type": "string"},"kind": {"type": "string","enum": ["git","lore"]},"branch": {"type": "string"},"managed": {"type": "boolean"},"unavailable": {"type": "boolean"}}}}}}}}},"400": {"description": "Malformed request."},"401": {"description": "Authentication required."},"403": {"description": "Insufficient permissions."},"404": {"description": "Not found."},"409": {"description": "Repository, mirror or native branch changed."},"422": {"description": "Invalid inputs."}}},
+      "get": {"tags": ["repositories"],"summary": "List mirror schedules and destinations for a repository","operationId": "listRepositoryMirrors","parameters": [{"$ref": "#/components/parameters/RepoID"}],"responses": {"200": {"description": "List mirror schedules and destinations for a repository","content": {"application/json": {"schema": {"type": "object","properties": {"available": {"type": "boolean"},"instance_paused": {"type": "boolean"},"team_paused": {"type": "boolean"},"repository_paused": {"type": "boolean"},"can_change_policy": {"type": "boolean"},"can_manage_peers": {"type": "boolean"},"can_add_lore_peer": {"type": "boolean"},"commit_replay_allowed": {"type": "boolean"},"mirrors": {"type": "array","items": {"type": "object","properties": {"id": {"type": "string","format": "uuid"},"local_branch": {"type": "string"},"peer_ref": {"type": "string"},"peer_branch": {"type": "string"},"status": {"type": "string"},"last_run": {"type": "integer"},"next_due": {"type": "integer"},"review_id": {"type": "string"},"running": {"type": "boolean"},"direction": {"type": "string","enum": ["pull","push","two_way"]},"overwrite": {"type": "boolean","default": false},"replay": {"type": "boolean","default": false,"description": "Experimental one-way linear Git replay; requires instance Labs."},"interval_minutes": {"type": "integer","minimum": 1,"maximum": 43200},"enabled": {"type": "boolean"}}}},"peers": {"type": "array","items": {"type": "object","properties": {"id": {"type": "string"},"label": {"type": "string"},"kind": {"type": "string","enum": ["git","lore"]},"branch": {"type": "string"},"managed": {"type": "boolean"},"unavailable": {"type": "boolean"}}}}}}}}},"400": {"description": "Malformed request."},"401": {"description": "Authentication required."},"403": {"description": "Insufficient permissions."},"404": {"description": "Not found."},"409": {"description": "Repository, mirror or native branch changed."},"422": {"description": "Invalid inputs."}}},
       "post": {"tags": ["repositories"],"summary": "Create a repository mirror schedule","operationId": "createRepositoryMirror","parameters": [{"$ref": "#/components/parameters/RepoID"},{"$ref": "#/components/parameters/CSRFToken"}],"responses": {"201": {"description": "Create a repository mirror schedule","content": {"application/json": {"schema": {"type": "object","properties": {"id": {"type": "string","format": "uuid"},"local_branch": {"type": "string"},"peer_ref": {"type": "string"},"peer_branch": {"type": "string"},"status": {"type": "string"},"last_run": {"type": "integer"},"next_due": {"type": "integer"},"review_id": {"type": "string"},"running": {"type": "boolean"},"direction": {"type": "string","enum": ["pull","push","two_way"]},"overwrite": {"type": "boolean","default": false},"replay": {"type": "boolean","default": false,"description": "Experimental one-way linear Git replay; requires instance Labs."},"interval_minutes": {"type": "integer","minimum": 1,"maximum": 43200},"enabled": {"type": "boolean"}}}}}},"400": {"description": "Malformed request."},"401": {"description": "Authentication required."},"403": {"description": "Insufficient permissions."},"404": {"description": "Not found."},"409": {"description": "Repository, mirror or native branch changed."},"422": {"description": "Invalid inputs."}},"requestBody": {"required": true,"content": {"application/json": {"schema": {"type": "object","properties": {"local_branch": {"type": "string","pattern": "^[a-f0-9]{32}$"},"peer_ref": {"type": "string"},"direction": {"type": "string","enum": ["pull","push","two_way"]},"overwrite": {"type": "boolean","default": false},"replay": {"type": "boolean","default": false,"description": "Experimental one-way linear Git replay; requires instance Labs."},"interval_minutes": {"type": "integer","minimum": 1,"maximum": 43200},"enabled": {"type": "boolean"}},"required": ["local_branch","peer_ref"]}}}}}
+    },
+    "/api/v1/repos/{repo_id}/mirrors/policy": {
+      "put": {"tags": ["repositories"], "summary": "Pause managed mirroring for this repository or restore inherited policy", "operationId": "updateRepositoryMirrorPolicy",
+        "parameters": [{"$ref": "#/components/parameters/RepoID"}, {"$ref": "#/components/parameters/CSRFToken"}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "required": ["policy"], "additionalProperties": false, "properties": {"policy": {"type": "string", "enum": ["inherit", "paused"]}}}}}},
+        "responses": {"204": {"description": "Local policy saved; instance or Team pauses still apply."}, "400": {"description": "Malformed request."}, "401": {"description": "Sign-in required."}, "403": {"description": "Repository administration required and read-only mode blocks changes."}, "404": {"description": "Repository not found."}, "409": {"description": "Repository is archived."}, "422": {"description": "Invalid policy."}}}
     },
     "/api/v1/repos/{repo_id}/mirrors/peers": {
       "post": {"tags": ["repositories"],"summary": "Add a mirror destination (repository administration required)","operationId": "createManagedMirrorPeer","parameters": [{"$ref": "#/components/parameters/RepoID"},{"$ref": "#/components/parameters/CSRFToken"}],"requestBody": {"required": true,"content": {"application/json": {"schema": {"type":"object","required":["label","kind","url","branch"],"properties":{"label":{"type":"string"},"kind":{"type":"string","enum":["git","lore"]},"url":{"type":"string"},"branch":{"type":"string"},"native_id":{"type":"string"},"username":{"type":"string"},"secret":{"type":"string","writeOnly":true},"lfs_allowed_origins":{"type":"array","items":{"type":"string"}}}}}}},"responses":{"201":{"description":"Destination metadata, without credentials."},"403":{"description":"Administrator permission required."},"409":{"description":"Repository is archived."},"422":{"description":"Invalid destination."}}}
@@ -5523,6 +5583,53 @@ const openAPISpecJSON = `{
           "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "404": { "description": "Milestone not found.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "422": { "description": "Invalid milestone ID.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
+    "/api/v1/repos/{repo_id}/issues/{issue_id}/sub-issues": {
+      "get": {
+        "tags": ["issues"],
+        "summary": "Read an issue's parent and immediate sub-issues",
+        "description": "Returns linked issues only from the same visible repository. Repository write permission is required for can_edit, which is false when archived or read-only.",
+        "operationId": "getIssueHierarchy",
+        "security": [],
+        "parameters": [{ "$ref": "#/components/parameters/RepoID" }, { "$ref": "#/components/parameters/IssueID" }],
+        "responses": {
+          "200": { "description": "Issue relationships.", "content": { "application/json": { "schema": { "type": "object", "required": ["parent", "children", "can_edit", "limit"], "properties": { "parent": { "type": ["object", "null"], "description": "ID, optional display number, title and state of the parent." }, "children": { "type": "array", "maxItems": 100, "items": { "type": "object", "required": ["id", "title", "state"], "properties": { "id": { "type": "string", "format": "uuid" }, "number": { "type": "integer" }, "title": { "type": "string" }, "state": { "type": "string", "enum": ["open", "closed"] } } } }, "can_edit": { "type": "boolean" }, "limit": { "type": "integer" } } } } } },
+          "404": { "description": "Repository or issue unavailable." },
+          "409": { "description": "Issues are disabled." },
+          "422": { "description": "Invalid repository or issue identifier." }
+        }
+      }
+    },
+    "/api/v1/repos/{repo_id}/issues/{issue_id}/sub-issues/{child_id}": {
+      "parameters": [{ "$ref": "#/components/parameters/RepoID" }, { "$ref": "#/components/parameters/IssueID" }, { "name": "child_id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }],
+      "put": {
+        "tags": ["issues"],
+        "summary": "Attach an existing issue as a sub-issue",
+        "operationId": "attachSubIssue",
+        "parameters": [{ "$ref": "#/components/parameters/CSRFToken" }],
+        "responses": {
+          "204": { "description": "Sub-issue linked; repeated requests for the same association are safe." },
+          "401": { "description": "Authentication required." },
+          "403": { "description": "Read-only, archived or insufficient repository permission." },
+          "404": { "description": "Repository or issue unavailable." },
+          "409": { "description": "Existing parent, cycle, sub-issue limit or issues disabled." },
+          "422": { "description": "Invalid repository or issue identifier." }
+        }
+      },
+      "delete": {
+        "tags": ["issues"],
+        "summary": "Detach a sub-issue without changing either issue",
+        "operationId": "detachSubIssue",
+        "parameters": [{ "$ref": "#/components/parameters/CSRFToken" }],
+        "responses": {
+          "204": { "description": "Relationship removed or already absent." },
+          "401": { "description": "Authentication required." },
+          "403": { "description": "Read-only, archived or insufficient repository permission." },
+          "404": { "description": "Repository or issue unavailable." },
+          "409": { "description": "Issues are disabled." },
+          "422": { "description": "Invalid repository or issue identifier." }
         }
       }
     },

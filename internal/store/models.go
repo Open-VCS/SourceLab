@@ -7,6 +7,7 @@ import (
 	"github.com/Open-VCS/SourceLab/internal/mirrorjob"
 	"github.com/Open-VCS/SourceLab/internal/ociregistry"
 	"github.com/Open-VCS/SourceLab/internal/overviewtraffic"
+	"github.com/Open-VCS/SourceLab/internal/personalapi"
 	"github.com/Open-VCS/SourceLab/internal/plugincatalog"
 	"github.com/Open-VCS/SourceLab/internal/pullversion"
 	"github.com/Open-VCS/SourceLab/internal/repositoryhook"
@@ -127,15 +128,16 @@ type repositoryModel struct {
 	TopicsData                string `gorm:"column:topics_data;type:varchar(700);not null;default:''"`
 	Visibility                string `gorm:"column:visibility;type:varchar(32);not null"`
 
-	Archived          bool    `gorm:"column:archived;type:boolean;not null;default:false"`
-	PauseNewIssues    bool    `gorm:"column:pause_new_issues;type:boolean;not null;default:false"`
-	IssuesEnabled     bool    `gorm:"column:issues_enabled;type:boolean;not null;default:true"`
-	PullsEnabled      bool    `gorm:"column:pulls_enabled;type:boolean;not null;default:true"`
-	LoreRepositoryID  *string `gorm:"column:lore_repository_id;type:text"`
-	LoreRemoteName    string  `gorm:"column:lore_remote_name;type:varchar(255);not null;uniqueIndex:idx_repositories_lore_remote_name"`
-	ProvisioningState string  `gorm:"column:provisioning_state;type:text;not null"`
-	IconVersion       string  `gorm:"column:icon_version;type:varchar(64);not null;default:''"`
-	CreatedAt         string  `gorm:"column:created_at;type:varchar(64);not null"`
+	Archived            bool    `gorm:"column:archived;type:boolean;not null;default:false"`
+	PauseManagedMirrors bool    `gorm:"column:pause_managed_mirrors;type:boolean;not null;default:false"`
+	PauseNewIssues      bool    `gorm:"column:pause_new_issues;type:boolean;not null;default:false"`
+	IssuesEnabled       bool    `gorm:"column:issues_enabled;type:boolean;not null;default:true"`
+	PullsEnabled        bool    `gorm:"column:pulls_enabled;type:boolean;not null;default:true"`
+	LoreRepositoryID    *string `gorm:"column:lore_repository_id;type:text"`
+	LoreRemoteName      string  `gorm:"column:lore_remote_name;type:varchar(255);not null;uniqueIndex:idx_repositories_lore_remote_name"`
+	ProvisioningState   string  `gorm:"column:provisioning_state;type:text;not null"`
+	IconVersion         string  `gorm:"column:icon_version;type:varchar(64);not null;default:''"`
+	CreatedAt           string  `gorm:"column:created_at;type:varchar(64);not null"`
 
 	// Logical tracked bytes of one exactly pinned native default-branch revision.
 	// Null means no verified, complete scan; zero is a measured empty tree.
@@ -447,6 +449,7 @@ func schemaModels() []any {
 		&InstanceAnnouncement{},
 		&appSchemaVersionModel{},
 		&userModel{},
+		&AccountEmailVerification{},
 		&UsernameAlias{},
 		&PersonalProfile{},
 		&sessionModel{},
@@ -473,6 +476,7 @@ func schemaModels() []any {
 		&overviewtraffic.WriteFence{},
 		revisionStatusCredentialModel(),
 		repositoryMetadataCredentialModel(),
+		&personalapi.Credential{},
 		revisionStatusReportModel(),
 		ciRunnerModel(),
 		ciJobModel(),
@@ -500,10 +504,14 @@ func schemaModels() []any {
 		&teamcreation.Lineage{},
 		&teamcreation.Audit{},
 		&issueModel{},
+		&IssueParent{},
+		&IssueDependency{},
 		&IssueBoard{},
 		&IssueBoardCard{},
 		&TeamProjectBoard{},
 		&TeamProjectBoardCard{},
+		&TeamMilestone{},
+		&TeamMilestoneIssue{},
 		&issueCommentModel{},
 		&labelModel{},
 		&DefaultLabel{},

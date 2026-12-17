@@ -2,6 +2,7 @@
 package workqueue
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"log"
@@ -39,6 +40,7 @@ type handler struct {
 	userID             func(*http.Request) (string, error)
 	writeAuthError     func(http.ResponseWriter, error)
 	managedMerge       bool
+	verifyMergedSource MergedSourceArchiveVerifier
 }
 
 type item struct {
@@ -94,7 +96,16 @@ func RegisterManaged(mux *http.ServeMux, db *sql.DB, userID func(*http.Request) 
 }
 
 func RegisterManagedWithConfiguration(mux *http.ServeMux, db *sql.DB, userID func(*http.Request) (string, error), managedMerge bool, instanceCodeOwners func() bool, writeAuthError ...func(http.ResponseWriter, error)) {
-	h := handler{db: db, userID: userID, managedMerge: managedMerge, instanceCodeOwners: instanceCodeOwners}
+	RegisterManagedWithSourceArchive(mux, db, userID, managedMerge, instanceCodeOwners, nil, writeAuthError...)
+}
+
+// MergedSourceArchiveVerifier checks the exact pinned source on the native
+// service. A missing verifier, stale source or uncertain observation must not
+// grant a destructive action from historical pull-request data.
+type MergedSourceArchiveVerifier func(ctx context.Context, actor, repositoryID, branchID, revision string) bool
+
+func RegisterManagedWithSourceArchive(mux *http.ServeMux, db *sql.DB, userID func(*http.Request) (string, error), managedMerge bool, instanceCodeOwners func() bool, verifyMergedSource MergedSourceArchiveVerifier, writeAuthError ...func(http.ResponseWriter, error)) {
+	h := handler{db: db, userID: userID, managedMerge: managedMerge, instanceCodeOwners: instanceCodeOwners, verifyMergedSource: verifyMergedSource}
 	if len(writeAuthError) > 0 {
 		h.writeAuthError = writeAuthError[0]
 	}
@@ -329,6 +340,10 @@ func (h handler) pull(w http.ResponseWriter, r *http.Request) {
 		result.RepositoryHref = result.setLink("pull", owner, slug)
 		result.CanMerge = result.CanMerge && h.managedMerge
 		result.CanDeleteSourceBranch = result.CanDeleteSourceBranch && h.managedMerge
+		if result.State == "merged" {
+			result.CanDeleteSourceBranch = result.CanDeleteSourceBranch && h.verifyMergedSource != nil &&
+				h.verifyMergedSource(r.Context(), id, result.RepositoryID, result.SourceBranchID, result.HeadRevision)
+		}
 		if result.CanDelete {
 			result.DeleteBlockedReason = pullDeleteBlockMessage(deleteBlock)
 			result.CanDelete = deleteBlock == ""

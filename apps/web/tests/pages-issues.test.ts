@@ -101,6 +101,8 @@ const gotoMock = vi.fn(async (href: string | URL) => {
 const fetchRepositoryMock = vi.fn();
 const listIssuesMock = vi.fn();
 const getIssueMock = vi.fn();
+const getIssueHierarchyMock = vi.fn();
+const getIssueDependenciesMock = vi.fn();
 const listCommentsMock = vi.fn();
 const createCommentMock = vi.fn();
 const closeIssueMock = vi.fn();
@@ -158,6 +160,14 @@ const installMocks = (): void => {
     createIssueComment: createCommentMock,
     closeRepositoryIssue: closeIssueMock,
     reopenRepositoryIssue: reopenIssueMock,
+  }));
+  vi.doMock('$lib/api/issue-dependencies', () => ({
+    getIssueDependencies: getIssueDependenciesMock,
+    changeIssueDependency: vi.fn(),
+  }));
+  vi.doMock('$lib/api/issue-hierarchy', () => ({
+    getIssueHierarchy: getIssueHierarchyMock,
+    changeSubIssue: vi.fn(),
   }));
   vi.doMock('$lib/api/labels', () => ({
     listRepositoryLabels: listRepositoryLabelsMock,
@@ -229,6 +239,18 @@ const renderDetailPage = async (
     ...permissionOverrides,
   });
   getIssueMock.mockResolvedValue(issue);
+  getIssueDependenciesMock.mockResolvedValue({
+    blocked_by: [],
+    blocks: [],
+    can_edit: mode === 'authenticated' && (permissionOverrides.can_write ?? canWrite),
+    limit: 100,
+  });
+  getIssueHierarchyMock.mockResolvedValue({
+    parent: null,
+    children: [],
+    can_edit: mode === 'authenticated' && (permissionOverrides.can_write ?? canWrite),
+    limit: 100,
+  });
   listCommentsMock.mockResolvedValue(pageComments([comment]));
   listRepositoryLabelsMock.mockResolvedValue([repositoryLabel]);
   listRepositoryMilestonesMock.mockResolvedValue([repositoryMilestone]);
@@ -493,6 +515,21 @@ describe('issues list page', () => {
 });
 
 describe('issue detail page', () => {
+  it('shows a hierarchy load failure and retries without hiding the issue or discussion', async () => {
+    getIssueHierarchyMock.mockRejectedValueOnce(new Error('Issue relationships API returned 503'));
+    const view = await renderDetailPage();
+    const relationships = within(await view.findByRole('region', { name: 'Issue relationships' }));
+    expect((await relationships.findByRole('alert')).textContent).toContain('Could not load issue relationships.');
+    expect(relationships.queryByText('No sub-issues yet.')).toBeNull();
+    expect(view.getByRole('heading', { name: openIssue.title })).toBeTruthy();
+    expect(view.getByRole('region', { name: 'Comments' }).textContent).toContain(comment.body);
+
+    await fireEvent.click(relationships.getByRole('button', { name: /^Retry$/ }));
+    expect(await relationships.findByText('No sub-issues yet.')).toBeTruthy();
+    expect(relationships.queryByRole('alert')).toBeNull();
+    expect(getIssueHierarchyMock).toHaveBeenCalledTimes(2);
+    expect(getIssueHierarchyMock).toHaveBeenLastCalledWith(repositoryId, issueId, expect.any(AbortSignal));
+  });
   it('respects comment access independently of intake and metadata controls', async () => {
     const view = await renderDetailPage(openIssue, 'authenticated', false, { can_comment_on_issue: true });
     await view.findByRole('heading', { name: openIssue.title });

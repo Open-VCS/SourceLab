@@ -80,3 +80,31 @@ repository with Issues enabled. Neither action is available on a read-only
 instance. Completed changes are recorded in the repository audit log; the
 operational log records the administrator, repository and issue IDs and action
 only.
+
+### Parent issues and sub-issues
+
+Open an issue and find **Issue relationships** below its description. With
+repository write access, use **Set parent issue** or **Add sub-issue** to
+search for an existing issue in the same repository. Links work in both
+directions and show the original issue number and state. **Remove** unlinks
+the relationship without deleting the issue or changing its state.
+
+An issue can have one parent and up to 100 immediate sub-issues. A link
+cannot create a cycle. To move an existing sub-issue, remove its current
+parent first. Closing either issue does not automatically close the other.
+Deleted issues are unlinked from their parent and children. Existing links remain visible to readers in archived repositories and on
+read-only instances. Neither allows link changes.
+
+### Blocking dependencies
+
+Use **Add blocking issue** when the current issue depends on another issue, or
+**Add blocked issue** when the current issue is the blocker. Both issues show
+the same relationship from opposite directions. You can remove it from either
+issue. This is separate from parent issues and sub-issues.
+
+Dependencies are informational: closing or reopening either issue does not
+change the other's status, and deleting an issue removes its blocking links.
+Both issues must belong to the same repository. A repository writer can edit
+these links; archived repositories and read-only instances show links without
+editing. Duplicate, self-blocking, and circular dependencies are rejected.
+Each issue supports up to 100 dependencies in each direction.

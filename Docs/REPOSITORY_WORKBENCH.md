@@ -24,6 +24,26 @@ for authoring README and other files. It also does not invent per-file
 last-commit information when a native tree listing has none. All operations
 use the unmodified official Lore tooling.
 
+## Repository activity
+
+Repository administrators can open **Activity** in the repository sidebar.
+It is separate from **Usage** (tracked storage), and opening Activity never
+scans Lore.
+
+The charts and **Exact daily counts** report the last 30 UTC dates, including
+today. They count issues opened, pull requests opened, and web commits
+SourceLab successfully recorded. Closing or merging an item does not remove
+its creation from the report. Deleted items are not counted; disabling Issues
+or Pull requests hides that category, rather than showing it as zero. The
+report is calculated from retained records, so counts can change if records
+are removed or features are enabled or disabled. Zero means no matching
+records, not proof that nothing happened on that date.
+
+The report is private, rechecks current repository permissions and is not
+cached. It adds no analytics collection, new retention or tracking of
+individuals. It does not include native Lore pushes, mirrors, browser
+visits, unique visitors or clones. This is not an audit or traffic report.
+
 ## Browser verification
 
 Browser verification covered the branch picker, nested file search, Markdown README, and the repository layout at mobile, desktop, and ultrawide sizes in both themes.
@@ -47,3 +67,20 @@ Deletion is unavailable in an archived repository or read-only instance,
 for mirror-managed reviews retained by synchronization, or while a merge or review suggestion has an unsettled native outcome. Cancel
 a queued merge or reconcile the native outcome before trying again. Close a mirror review rather than deleting
 it if you want to reject the proposed resolution.
+
+
+## Instance-wide search
+
+Use the Search box in the header, then choose **Repositories**, **Issues**, or
+**Pull requests**. The query stays in the URL when switching result types, so
+you can share the search or return to a numbered page with your browser's Back
+button. Issue search matches titles and descriptions. Pull request search also
+matches source and target branch names. Search terms are literal rather than
+SQL patterns.
+
+Only accessible repositories with the corresponding feature enabled contribute
+work results or totals. Signed-out visitors can search issues in public
+repositories; viewing and searching pull requests require a session. Private
+repositories appear only for users with the same grants needed to open each
+result. Repository-level searches remain available on each Issues and Pull
+requests list; source contents are searched separately in Code search.

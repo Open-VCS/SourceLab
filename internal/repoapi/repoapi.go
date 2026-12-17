@@ -240,7 +240,7 @@ func RegisterWithOptions(
 
 	if (opts.Mirrors != nil || opts.MirrorWorkspace != "") && opts.SetMirrorRunner != nil {
 		server.mirrorWake = make(chan struct{}, 1)
-		opts.SetMirrorRunner(mirrorjob.Runner{DB: server.orm, Open: server.openMirror, Wake: server.mirrorWake, Paused: server.mirrorPolicyPaused, RespectTeamPause: true})
+		opts.SetMirrorRunner(mirrorjob.Runner{DB: server.orm, Open: server.openMirror, Wake: server.mirrorWake, Paused: server.mirrorPolicyPaused, RespectScopedPause: true})
 	}
 	server.registerCodeSearch(mux)
 	server.registerMirrors(mux)
@@ -289,6 +289,7 @@ func RegisterWithOptions(
 	mux.HandleFunc("PUT /api/v1/repos/{repo_id}/icon", server.putRepositoryIcon)
 	mux.HandleFunc("DELETE /api/v1/repos/{repo_id}/icon", server.deleteRepositoryIcon)
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}/usage", server.getRepositoryUsage)
+	mux.HandleFunc("GET /api/v1/repos/{repo_id}/activity", server.getRepositoryActivity)
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}/languages", server.getRepositoryLanguages)
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}/pull-settings", server.getPullSettings)
 	mux.HandleFunc("PATCH /api/v1/repos/{repo_id}/pull-settings", server.patchPullSettings)
@@ -302,6 +303,7 @@ func RegisterWithOptions(
 	mux.HandleFunc("GET /api/v1/user/repos", server.listUserRepositories)
 	mux.HandleFunc("GET /api/v1/users/search", server.searchRegisteredUsers)
 	mux.HandleFunc("GET /api/v1/search/repositories", server.searchRepositories)
+	mux.HandleFunc("GET /api/v1/search/work", server.searchWork)
 
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}/collaborators", server.listCollaborators)
 	mux.HandleFunc("POST /api/v1/repos/{repo_id}/collaborators", server.addCollaborator)

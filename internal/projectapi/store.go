@@ -183,6 +183,12 @@ func (s *sqlStore) DeleteTeamNamespace(ctx context.Context, id string) error {
 		if err := teamcreation.BlockDeletion(tx, teamcreation.Scope{TeamID: id}, time.Now()); err != nil {
 			return teamDeletionError(err)
 		}
+		if err := tx.Exec("DELETE FROM team_milestone_issues WHERE milestone_id IN (SELECT id FROM team_milestones WHERE team_id=?)", id).Error; err != nil {
+			return err
+		}
+		if err := tx.Exec("DELETE FROM team_milestones WHERE team_id=?", id).Error; err != nil {
+			return err
+		}
 		if err := tx.Exec("DELETE FROM team_project_board_cards WHERE team_id=?", id).Error; err != nil {
 			return err
 		}

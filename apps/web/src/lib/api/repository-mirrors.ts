@@ -34,6 +34,8 @@ const listingSchema = z.object({
   available: z.boolean().default(true),
   instance_paused: z.boolean().default(false),
   team_paused: z.boolean().default(false),
+  repository_paused: z.boolean().default(false),
+  can_change_policy: z.boolean().optional(),
   can_manage_peers: z.boolean().default(false),
   can_add_lore_peer: z.boolean().default(false),
   commit_replay_allowed: z.boolean().default(false),
@@ -42,6 +44,7 @@ const listingSchema = z.object({
 });
 
 export type Mirror = z.infer<typeof mirrorSchema>;
+export type MirrorPolicy = 'inherit' | 'paused';
 export type MirrorDirection = z.infer<typeof directionSchema>;
 export type MirrorListing = z.infer<typeof listingSchema>;
 export type MirrorOptions = Pick<Mirror, 'direction' | 'overwrite' | 'interval_minutes' | 'enabled'> & { replay?: boolean };
@@ -52,6 +55,12 @@ const path = (repository: string, mirror?: string) =>
 
 export async function listMirrors(repository: string, signal?: AbortSignal) {
   return listingSchema.parse(await requestJson(path(repository), { cache: 'no-store', signal }));
+}
+
+export async function updateMirrorPolicy(repository: string, policy: MirrorPolicy) {
+  await requestJson(`${path(repository)}/policy`, {
+    method: 'PUT', headers: mutationHeaders(), body: JSON.stringify({ policy }),
+  });
 }
 
 export async function createMirror(repository: string, input: MirrorCreate) {

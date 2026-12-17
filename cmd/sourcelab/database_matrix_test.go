@@ -179,6 +179,39 @@ func TestDatabaseMatrix(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Run("repository activity counts", func(t *testing.T) {
+		activityPath := "/api/v1/repos/" + repositoryID + "/activity"
+		request(http.MethodGet, activityPath, "", member, http.StatusNotFound)
+		today := time.Now().UTC().Format(time.DateOnly)
+		const issueID = "574fcb58-4f81-42ca-ae58-f9e15b23d982"
+		if _, err := db.Exec(
+			`INSERT INTO issues (id,repository_id,author_id,title,body,state,created_at) VALUES (?,?,?,'Activity fixture','','open',?)`,
+			issueID, repositoryID, ownerID, today+"T00:00:00Z",
+		); err != nil {
+			t.Fatal(err)
+		}
+		defer func() {
+			if _, err := db.Exec("DELETE FROM issues WHERE id=?", issueID); err != nil {
+				t.Error(err)
+			}
+		}()
+		response := request(http.MethodGet, activityPath, "", admin, http.StatusOK)
+		var report struct {
+			Days []struct {
+				Date         string `json:"date"`
+				IssuesOpened *int64 `json:"issues_opened"`
+			} `json:"days"`
+		}
+		if err := json.Unmarshal(response.Body.Bytes(), &report); err != nil || len(report.Days) != 30 {
+			t.Fatalf("repository activity on %s: %s: %v", engine, response.Body, err)
+		}
+		for _, day := range report.Days {
+			if day.Date == today && day.IssuesOpened != nil && *day.IssuesOpened == 1 {
+				return
+			}
+		}
+		t.Fatalf("exact date and count absent on %s: %s", engine, response.Body)
+	})
 	expiredAttempt := cijob.PoolRun{
 		ID: "matrix-pipeline", RepositoryID: repositoryID, State: "running",
 		RunnerID: "former-runner", Created: sampled.Unix(), LeaseUntil: sampled.Unix(),
@@ -253,6 +286,91 @@ func TestDatabaseMatrix(t *testing.T) {
 		verifyRepositoryWorkPages(t, db, handler, admin, repositoryID, ownerID)
 	})
 
+	t.Run("same repository blocking dependencies", func(t *testing.T) {
+		issues := "/api/v1/repos/" + repositoryID + "/issues"
+		create := func(title string) string {
+			t.Helper()
+			result := request(http.MethodPost, issues, fmt.Sprintf(`{"title":%q,"body":""}`, title), admin, http.StatusCreated)
+			var item struct{ ID string }
+			if err := json.Unmarshal(result.Body.Bytes(), &item); err != nil || item.ID == "" {
+				t.Fatalf("create issue for dependency: %v: %s", err, result.Body)
+			}
+			return item.ID
+		}
+		a, b := create("Blocking fixture A"), create("Blocking fixture B")
+		outgoing, incoming := issues+"/"+a+"/dependencies", issues+"/"+b+"/dependencies"
+		request(http.MethodPost, outgoing+"/blocks/"+b, "{}", admin, http.StatusNoContent)
+		request(http.MethodPost, incoming+"/blocked_by/"+a, "{}", admin, http.StatusConflict)
+		request(http.MethodPost, incoming+"/blocks/"+a, "{}", admin, http.StatusConflict)
+		projection := request(http.MethodGet, incoming, "", member, http.StatusOK)
+		var view struct {
+			BlockedBy []struct{ ID, State string } `json:"blocked_by"`
+			CanEdit   bool                         `json:"can_edit"`
+		}
+		if err := json.Unmarshal(projection.Body.Bytes(), &view); err != nil || view.CanEdit ||
+			len(view.BlockedBy) != 1 || view.BlockedBy[0].ID != a || view.BlockedBy[0].State != "open" {
+			t.Fatalf("invalid dependency direction or reader view: %v: %s", err, projection.Body)
+		}
+		request(http.MethodDelete, issues+"/"+a, "{}", admin, http.StatusNoContent)
+		var orphan int64
+		if err := db.QueryRow("SELECT COUNT(*) FROM issue_dependencies").Scan(&orphan); err != nil || orphan != 0 {
+			t.Fatalf("issue deletion left %d dependency rows: %v", orphan, err)
+		}
+	})
+
+	t.Run("issue hierarchy write fence", func(t *testing.T) {
+		issueAPI := "/api/v1/repos/" + repositoryID + "/issues"
+		create := func(title string) string {
+			t.Helper()
+			created := request(http.MethodPost, issueAPI, fmt.Sprintf(`{"title":%q,"body":""}`, title), admin, http.StatusCreated)
+			var issue struct{ ID string }
+			if err := json.Unmarshal(created.Body.Bytes(), &issue); err != nil || issue.ID == "" {
+				t.Fatalf("issue fixture: %v %s", err, created.Body)
+			}
+			return issue.ID
+		}
+		left, right := create("Hierarchy left issue"), create("Hierarchy right issue")
+		path := func(parent, child string) string { return issueAPI + "/" + parent + "/sub-issues/" + child }
+		type outcome struct {
+			status  int
+			details string
+		}
+		results := make(chan outcome, 2)
+		begin := make(chan struct{})
+		for _, pair := range [][2]string{{left, right}, {right, left}} {
+			go func() {
+				<-begin
+				r := httptest.NewRequest(http.MethodPut, path(pair[0], pair[1]), nil)
+				r.Header.Set("Origin", "http://localhost:8080")
+				for _, cookie := range admin {
+					r.AddCookie(cookie)
+					if cookie.Name == "sourcelab_csrf" {
+						r.Header.Set("X-CSRF-Token", cookie.Value)
+					}
+				}
+				w := httptest.NewRecorder()
+				handler.ServeHTTP(w, r)
+				results <- outcome{w.Code, w.Body.String()}
+			}()
+		}
+		close(begin)
+		first, second := <-results, <-results
+		if first.status == http.StatusConflict {
+			first, second = second, first
+		}
+		if first.status != http.StatusNoContent || second.status != http.StatusConflict || !strings.Contains(second.details, "cycle") {
+			t.Fatalf("reciprocal writes on %s: expected one success and one cycle conflict, got %+v and %+v", engine, first, second)
+		}
+		var links int
+		if err := db.QueryRow("SELECT COUNT(*) FROM issue_parents WHERE repository_id=?", repositoryID).Scan(&links); err != nil || links != 1 {
+			t.Fatalf("issue relationships on %s: count=%d error=%v", engine, links, err)
+		}
+		request(http.MethodDelete, issueAPI+"/"+left, "{}", admin, http.StatusNoContent)
+		if err := db.QueryRow("SELECT COUNT(*) FROM issue_parents WHERE repository_id=?", repositoryID).Scan(&links); err != nil || links != 0 {
+			t.Fatalf("issue relationship cleanup on %s: count=%d error=%v", engine, links, err)
+		}
+	})
+
 	// Team grants must work both in the Go ACL preflight and in an atomic
 	// correlated write on this actual database engine.
 	const teamTeamNamespaceID = "00000000-0000-4000-8000-00000000b001"
@@ -263,6 +381,33 @@ func TestDatabaseMatrix(t *testing.T) {
 		teamCreatorMembership, teamTeamNamespaceID, ownerID, aclTime); err != nil {
 		t.Fatal(err)
 	}
+	t.Run("Team milestone membership and visible progress", func(t *testing.T) {
+		path := orgPath + "/milestones"
+		created := request(http.MethodPost, path, `{"title":"Database milestone"}`, admin, http.StatusCreated)
+		var result struct{ ID string }
+		if err := json.Unmarshal(created.Body.Bytes(), &result); err != nil || result.ID == "" {
+			t.Fatalf("bad milestone: %s", created.Body.String())
+		}
+		linked := path + "/" + result.ID + "/issues/" + boardIssueID
+		request(http.MethodPut, linked, "{}", admin, http.StatusOK)
+		request(http.MethodPut, linked, "{}", admin, http.StatusOK)
+		overview := request(http.MethodGet, path, "", admin, http.StatusOK)
+		var view struct {
+			Items []struct {
+				ID            string
+				Total, Closed int
+			}
+		}
+		if err := json.Unmarshal(overview.Body.Bytes(), &view); err != nil || len(view.Items) != 1 || view.Items[0].Total != 1 || view.Items[0].Closed != 0 {
+			t.Fatalf("wrong progress: %s", overview.Body.String())
+		}
+		request(http.MethodGet, path, "", member, http.StatusNotFound)
+		request(http.MethodDelete, linked, "{}", admin, http.StatusOK)
+		listed := request(http.MethodGet, path+"/"+result.ID+"/issues", "", admin, http.StatusOK)
+		if !strings.Contains(listed.Body.String(), `"items":[]`) {
+			t.Fatalf("unexpected placement after removal: %s", listed.Body.String())
+		}
+	})
 	var membership struct {
 		ID string `json:"id"`
 	}
