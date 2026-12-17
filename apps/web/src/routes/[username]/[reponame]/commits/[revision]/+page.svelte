@@ -16,6 +16,13 @@ const repoHref = $derived(`/${encodeURIComponent(owner)}/${encodeURIComponent(sl
 const historyHref = $derived(`${repoHref}/commits`);
 const treeHref = $derived(`${repoHref}?${new URLSearchParams({revision})}`);
 
+function initialFileHref(file: string) {
+  const query = new URLSearchParams({ revision, file });
+  const slash = file.lastIndexOf('/');
+  if (slash > 0) query.set('path', file.slice(0, slash));
+  return `${repoHref}?${query}`;
+}
+
 let detail = $state<CommitChanges>();
 let repoId = $state('');
 let error = $state('');
@@ -115,7 +122,7 @@ $effect(() => {
           <p class="change-count">{detail.initial_files.length} added {detail.initial_files.length === 1 ? 'file' : 'files'}. Open a file to view its contents.</p>
           <ul class="initial-files">
             {#each detail.initial_files as name (name)}
-              <li><span>Added</span> <a href={`${repoHref}?${new URLSearchParams({revision, file: name})}`}>{name}</a></li>
+              <li><span>Added</span> <a href={initialFileHref(name)}>{name}</a></li>
             {/each}
           </ul>
         {:else}<p>No regular files were added.</p>{/if}

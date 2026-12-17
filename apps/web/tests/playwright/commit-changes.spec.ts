@@ -10,6 +10,9 @@ const filePath = 'Engine/Plugins/GameTools/Source/LevelTools/Material/VehicleMat
 // A valid username at the maximum length, using wide glyphs.
 const author = 'w'.repeat(39);
 const now = '2026-12-01T00:00:00Z';
+const parentPath = 'art & guides';
+const nestedFile = `${parentPath}/tools & settings.txt`;
+const nestedContent = 'The original art tool settings';
 const api = `**/api/v1/repos/${repo}`;
 
 for (const sample of [
@@ -43,7 +46,7 @@ for (const sample of [
       const params = new URL(route.request().url()).searchParams;
       const revision = params.get('revision');
       if (revision === first) return route.fulfill({ json: {
-        revision, summary: 'Initial import', parents: [], selected_parent: 0, initial_files: ['art/tools & settings.txt'],
+        revision, summary: 'Initial import', parents: [], selected_parent: 0, initial_files: [nestedFile, 'root.txt'],
       } });
       if (revision !== head) return route.fulfill({ status: 404, json: { error: 'Commit not found' } });
       const chosen = params.get('parent') === '2' ? 2 : 1;
@@ -54,6 +57,25 @@ for (const sample of [
           repository_id: repo, base: chosen === 1 ? first : second, head, files_changed: 1, additions: 1, deletions: 0,
           files: [{ path: filePath, action: 'add', patch: `@@ -0,0 +1 @@\n+${change}`, binary: false, additions: 1, deletions: 0 }],
         },
+      } });
+    });
+
+    await page.route(`${api}/tree?*`, (route) => {
+      const params = new URL(route.request().url()).searchParams;
+      expect(params.get('revision')).toBe(first);
+      const folder = params.get('path') ?? '';
+      expect(['', parentPath]).toContain(folder);
+      return route.fulfill({ json: {
+        entries: folder ? [{ kind: 'file', path: nestedFile }] : [{ kind: 'dir', path: parentPath }],
+        revision: first, verified_revision: first,
+      } });
+    });
+    await page.route(`${api}/file?*`, (route) => {
+      const params = new URL(route.request().url()).searchParams;
+      expect(params.get('revision')).toBe(first);
+      expect(params.get('path')).toBe(nestedFile);
+      return route.fulfill({ json: {
+        path: nestedFile, content: nestedContent, is_binary: false, revision: first,
       } });
     });
 
@@ -87,9 +109,24 @@ for (const sample of [
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await page.getByRole('link', { name: 'Open parent commit bbbbbbbb' }).click();
     await expect(page.getByText('Initial commit. Files added to an empty tree.')).toBeVisible();
-    await expect(page.getByRole('link', { name: 'art/tools & settings.txt' })).toHaveAttribute(
-      'href', `${repoPath}?revision=${first}&file=art%2Ftools+%26+settings.txt`,
+    await expect(page.getByRole('link', { name: 'root.txt', exact: true })).toHaveAttribute(
+      'href', `${repoPath}?revision=${first}&file=root.txt`,
     );
+    const nested = page.getByRole('link', { name: nestedFile, exact: true });
+    if (sample.keyboard) await nested.press('Enter');
+    else await nested.click();
+    await expect(page.getByRole('heading', { name: 'tools & settings.txt', exact: true })).toBeVisible();
+    await expect(page.getByText(nestedContent, { exact: true })).toBeVisible();
+    const folder = page.getByRole('navigation', { name: 'Repository path' }).getByRole('link', { name: parentPath, exact: true });
+    await expect.soft(folder).toBeVisible({ timeout: 1500 });
+    const back = page.getByRole('link', { name: 'Back to directory', exact: true });
+    if (sample.keyboard) await back.press('Enter');
+    else await back.click();
+    await expect(page).toHaveURL(`${repoPath}?${new URLSearchParams({ revision: first, path: parentPath })}`, { timeout: 2000 });
+    await expect(page.getByRole('button', { name: 'tools & settings.txt', exact: true })).toBeVisible();
+    await page.goBack();
+    await expect(page.getByText(nestedContent, { exact: true })).toBeVisible();
+    await expect(folder).toBeVisible();
     await page.goto(`${repoPath}/commits/${'d'.repeat(64)}`);
     await expect(page.getByRole('heading', { name: 'Commit unavailable' })).toBeVisible();
     await expect(page.getByRole('link', { name: 'All commits' })).toHaveAttribute('href', `${repoPath}/commits`);
