@@ -74,6 +74,7 @@ func newTestDB(t *testing.T) *sql.DB {
 			provisioning_state TEXT NOT NULL, icon_version TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL,
 			UNIQUE(project_id, slug))`,
 		`ALTER TABLE teams ADD COLUMN repository_limit INTEGER NOT NULL DEFAULT 0`,
+		`CREATE TABLE team_read_grants (token_id TEXT NOT NULL, repository_id TEXT NOT NULL, project_id TEXT NOT NULL, native_id TEXT NOT NULL, PRIMARY KEY(token_id,repository_id))`,
 		`CREATE TABLE revision_status_reports (repository_id TEXT NOT NULL, revision TEXT, status_context TEXT, state TEXT)`,
 		`CREATE TABLE required_revision_checks (repository_id TEXT NOT NULL, status_context TEXT NOT NULL)`,
 		`CREATE TABLE revision_status_credentials (repository_id TEXT NOT NULL)`,

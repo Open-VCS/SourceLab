@@ -31,6 +31,7 @@ const openAPISpecJSON = `{
   ],
   "components": {
     "securitySchemes": {
+      "teamReportingBearer": { "type": "http", "scheme": "bearer", "description": "Read-only Team reporting token for an explicit set of existing repositories." },
       "personalAPIBearer": { "type": "http", "scheme": "bearer", "description": "A human-user token bound to one repository, with independently granted read scopes. Never creates a session or authenticates Lore." },
       "revisionStatusBearer": { "type": "http", "scheme": "bearer", "description": "One-time-issued SourceLab credential restricted to revision-status reporting for a repository and check context." },
       "sessionCookie": {

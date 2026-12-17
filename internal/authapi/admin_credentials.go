@@ -303,6 +303,9 @@ func (s *server) changeAdminCredentials(w http.ResponseWriter, r *http.Request) 
 		}
 		instant := time.Now().UTC()
 		now := instant.Format(time.RFC3339Nano)
+		if err := store.RevokeTeamReadTokensForUser(tx.orm, target.id, instant); err != nil {
+			return err
+		}
 		if err := personalapi.RevokeAccountCredentials(ctx, tx.orm, target.id, instant); err != nil {
 			return err
 		}
