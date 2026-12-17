@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fetchManualPipelineHistory, fetchProjectRunners, queueManualPipeline, registerProjectRunner } from '../src/lib/api/ci-pool';
+import { fetchManualPipelineHistory, fetchPipelineJobDetails, fetchProjectRunners, queueManualPipeline, registerProjectRunner } from '../src/lib/api/ci-pool';
 import { fetchPipelineSchedule, savePipelineSchedule } from '../src/lib/api/ci-schedule';
 
 const id = '00000000-0000-4000-8000-000000000051';
@@ -37,6 +37,15 @@ describe('repository CI pool API', () => {
     await expect(fetchPipelineSchedule(id, signal)).rejects.toThrow();
     mocked(schedule);
     await expect(savePipelineSchedule(id, run.branch_id, 15, { parallel: true, cache: true }, signal)).rejects.toThrow('did not match');
+  });
+
+  it('retains only the cache opt-in for each job and rejects malformed flags', async () => {
+    const plain = { name: 'Verify', stage: 0, state: 'queued', attempts: 0 };
+    const cached = { ...plain, name: 'Build', cache_enabled: true };
+    mocked({ id: rowId, jobs: [{ ...cached, cache_key: 'local-only', cache_key_digest: 'a'.repeat(64) }, plain] });
+    await expect(fetchPipelineJobDetails(id, rowId)).resolves.toEqual({ id: rowId, jobs: [cached, plain] });
+    mocked({ id: rowId, jobs: [{ ...cached, cache_enabled: 'false' }] });
+    await expect(fetchPipelineJobDetails(id, rowId)).rejects.toThrow();
   });
 
   it('keeps credentials out of list results and requires the scoped token on registration', async () => {
