@@ -122,6 +122,13 @@ func TestOfficialLoreReadOnlyDemoAfterRestart(t *testing.T) {
 	if readOnlySettings.ManagedDeletionAllowed == nil || *readOnlySettings.ManagedDeletionAllowed {
 		t.Fatal("repository settings advertised deletion on a read-only instance")
 	}
+	for _, policy := range []struct{ method, path string }{
+		{"PUT", "/api/v1/teams/" + team.ID + "/merge-governance"},
+		{"PATCH", "/api/v1/repos/" + repo.ID + "/pull-settings"},
+	} {
+		drillJSON(t, admin, "GET", policy.path, nil, nil, 200)
+		drillJSON(t, admin, policy.method, policy.path, map[string]int{"minimum_approvals": 3}, nil, 403)
+	}
 	drillJSON(t, guest, "POST", "/api/v1/auth/register", map[string]string{"username": "blocked", "email": "blocked@example.test", "password": password}, nil, 403)
 	reader := newSessionClient(t, site.webURL)
 	drillJSON(t, reader, "POST", "/api/v1/auth/login", map[string]string{"email": "reader-demo@example.test", "password": password}, nil, 200)
