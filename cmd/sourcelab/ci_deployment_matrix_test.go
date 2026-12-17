@@ -11,6 +11,7 @@ import (
 
 	"github.com/Open-VCS/SourceLab/internal/cijob"
 	"github.com/Open-VCS/SourceLab/internal/store"
+	"github.com/go-sql-driver/mysql"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
@@ -18,7 +19,7 @@ import (
 // Exercise first registration and freeze in the production schema using two
 // independently opened pools. SQLite is in WAL mode; deliberately take a
 // repeatable-read snapshot on the server databases to exercise locking reads.
-func databaseMatrixDeploymentPolicy(t *testing.T, db *sql.DB, dbURL string, dialect store.Dialect, repository string) {
+func databaseMatrixDeploymentPolicy(t *testing.T, db *sql.DB, dbURL, engine string, dialect store.Dialect, repository string) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
@@ -113,16 +114,45 @@ func databaseMatrixDeploymentPolicy(t *testing.T, db *sql.DB, dbURL string, dial
 		t.Fatal(err)
 	}
 	found, err := check(old)
-	if dialect == store.DialectMySQL {
+	assertFrozen := func(found *cijob.DeploymentTarget, err error) error {
 		if err != nil || found == nil || found.ID != row.ID || !found.Frozen || found.Generation != 2 || found.PermitsApproval(nil) {
-			t.Fatalf("locking read did not observe current InnoDB policy: %+v / %v", found, err)
+			return fmt.Errorf("expected the current freeze and no legacy authority: %+v / %v", found, err)
 		}
-	} else if !errors.Is(err, cijob.ErrDeploymentTargetBusy) || found != nil {
-		t.Fatalf("stale snapshot should fail closed on %s: %+v / %v", dialect, found, err)
+		return nil
+	}
+	switch engine {
+	case "mysql":
+		if err := assertFrozen(found, err); err != nil {
+			t.Fatal(err)
+		}
+	case "mariadb":
+		// The pinned MariaDB 11.8 default enables snapshot isolation.
+		// A conflicting locking read must deny authority and preserve the
+		// exact server error as the cause of a retryable domain conflict.
+		var cause *mysql.MySQLError
+		if found != nil || !errors.Is(err, cijob.ErrDeploymentTargetBusy) ||
+			!errors.As(err, &cause) || cause.Number != 1020 || string(cause.SQLState[:]) != "HY000" {
+			t.Fatalf("expected fail-closed MariaDB ER_CHECKREAD in the stale transaction: %+v / %v", found, err)
+		}
+	default:
+		if !errors.Is(err, cijob.ErrDeploymentTargetBusy) || found != nil {
+			t.Fatalf("stale snapshot should fail closed on %s: %+v / %v", dialect, found, err)
+		}
 	}
 	if err := old.Rollback().Error; err != nil {
 		t.Fatal(err)
 	}
+	// Both the default isolation used by native authorization and the
+	// production admission isolation must deny the conflicting old grant
+	// from a fresh independent transaction before we test unfreeze.
+	for _, options := range [][]*sql.TxOptions{nil, cijob.RepositoryAdmissionOptions(reader, true)} {
+		if err := reader.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+			return assertFrozen(check(tx))
+		}, options...); err != nil {
+			t.Fatal(err)
+		}
+	}
+
 	if err := change(2, false); err != nil {
 		t.Fatal(err)
 	}

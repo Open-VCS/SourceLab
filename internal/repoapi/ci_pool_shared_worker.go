@@ -396,8 +396,7 @@ func (s *Server) ciSharedWorker(w http.ResponseWriter, r *http.Request) {
 		}
 		return stale
 	}, cijob.RepositoryAdmissionOptions(db, in.Action == "claim" || verifiedApproval.ID != "")...)
-	if errors.Is(err, cijob.ErrDeploymentTargetBusy) {
-		fail(w, r, http.StatusServiceUnavailable, "deployment target changed while being checked; retry with current state")
+	if writeDeploymentTargetBusy(w, r, err) {
 		return
 	}
 	if errors.Is(err, errStatusScope) || errors.Is(err, gorm.ErrRecordNotFound) {
@@ -445,6 +444,9 @@ func (s *Server) ciSharedWorker(w http.ResponseWriter, r *http.Request) {
 		// The issuer independently resolves the live lease through the
 		// database. Never mint while a dispatch transaction is open.
 		token, err = s.issueRunnerCheckoutToken(ctx, run.Lease)
+		if writeDeploymentTargetBusy(w, r, err) {
+			return
+		}
 		if err != nil || token == "" {
 			deny()
 			return

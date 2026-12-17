@@ -231,7 +231,11 @@ func TestOfficialCIPoolDAGApprovalRequiresIndependentAdminAndProtectedPin(t *tes
 		t.Fatal(err)
 	}
 	minted := 0
+	var checkoutConflict bool
 	f.s.issueRunnerCheckoutToken = func(ctx context.Context, lease string) (string, error) {
+		if checkoutConflict {
+			return "", cijob.ErrDeploymentTargetBusy
+		}
 		checkout, found, err := f.s.FindRunnerCheckout(ctx, lease)
 		if err != nil {
 			return "", err
@@ -259,6 +263,10 @@ func TestOfficialCIPoolDAGApprovalRequiresIndependentAdminAndProtectedPin(t *tes
 		if reply.Code != want || reply.Header().Get("Cache-Control") != "private, no-store" {
 			t.Fatalf("%s: %d, want %d: %s", body["action"], reply.Code, want, reply.Body)
 		}
+		if want == http.StatusServiceUnavailable && (!strings.Contains(reply.Body.String(), "retry with current state") ||
+			strings.Contains(reply.Body.String(), "lore_token")) {
+			t.Fatalf("conflicting checkout did not return a retry without authority: %s", reply.Body)
+		}
 		if reply.Code != 200 {
 			return nil
 		}
@@ -285,6 +293,12 @@ func TestOfficialCIPoolDAGApprovalRequiresIndependentAdminAndProtectedPin(t *tes
 	checkout["variables_version"] = ciVariableProtocol
 	call(true, checkout, http.StatusConflict)
 	delete(checkout, "variables_version")
+	checkoutConflict = true
+	call(true, checkout, http.StatusServiceUnavailable)
+	if minted != 0 {
+		t.Fatal("snapshot conflict minted checkout authority")
+	}
+	checkoutConflict = false
 	if got := call(true, checkout, http.StatusOK); got["lore_token"] != "disposable-lease-token" || got["pipeline_approval"] != decision.ID || got["repository_path"] != "owner/native-merge" || minted != 1 {
 		t.Fatalf("checkout contract: %v / %d", got, minted)
 	}

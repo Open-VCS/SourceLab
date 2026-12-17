@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 
+	"github.com/go-sql-driver/mysql"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -83,13 +84,7 @@ func LockDeploymentPolicyRepository(ctx context.Context, tx *gorm.DB, repository
 	err := deploymentPolicyRepository(ctx, tx, repository, native).Select("id").
 		Where("archived=FALSE AND provisioning_state='active'").
 		Clauses(clause.Locking{Strength: "UPDATE"}).Take(&row).Error
-	// A PostgreSQL snapshot that predates first registration may be
-	// unable to lock the changed anchor. It is not a legacy decision.
-	var sqlState interface{ SQLState() string }
-	if errors.As(err, &sqlState) && sqlState.SQLState() == "40001" {
-		return ErrDeploymentTargetBusy
-	}
-	return err
+	return deploymentTargetDatabaseError(tx.Dialector.Name(), err)
 }
 
 func deploymentPolicyRepository(ctx context.Context, tx *gorm.DB, repository, native string) *gorm.DB {
@@ -100,7 +95,8 @@ func deploymentPolicyRepository(ctx context.Context, tx *gorm.DB, repository, na
 // row without changing its values. This is the SQLite write fence and also
 // prevents a PostgreSQL REPEATABLE READ snapshot established before target
 // registration from locking an unchanged anchor and observing stale absence.
-// MySQL and MariaDB use a current read for both explicit row locks.
+// MySQL locking reads observe current data; with snapshot isolation MariaDB
+// may instead fail closed with ER_CHECKREAD for an old view.
 func FenceDeploymentTargetRegistration(ctx context.Context, tx *gorm.DB, repository, native string) error {
 	switch tx.Dialector.Name() {
 	case "sqlite", "postgres":
@@ -112,21 +108,40 @@ func FenceDeploymentTargetRegistration(ctx context.Context, tx *gorm.DB, reposit
 func touchDeploymentPolicyRepository(ctx context.Context, tx *gorm.DB, repository, native string) error {
 	res := deploymentPolicyRepository(ctx, tx, repository, native).UpdateColumn("id", gorm.Expr("id"))
 	if res.Error != nil {
-		// SQLite extended codes retain their primary code in the lower
-		// byte; BUSY_SNAPSHOT likewise requires a new transaction.
-		var sqliteError interface{ Code() int }
-		if errors.As(res.Error, &sqliteError) {
-			switch sqliteError.Code() & 0xff {
-			case 5, 6:
-				return ErrDeploymentTargetBusy
-			}
-		}
-		return res.Error
+		return deploymentTargetDatabaseError(tx.Dialector.Name(), res.Error)
 	}
 	if res.RowsAffected != 1 {
 		return gorm.ErrRecordNotFound
 	}
 	return nil
+}
+
+// A conflict must abort the current authorization transaction rather than
+// permitting a legacy approval or retrying within the same stale snapshot.
+func deploymentTargetDatabaseError(dialect string, err error) error {
+	var stale bool
+	switch dialect {
+	case "sqlite":
+		// SQLite's BUSY or LOCKED primary cause is in the low byte,
+		// including extended SQLITE_BUSY_SNAPSHOT.
+		var cause interface{ Code() int }
+		if errors.As(err, &cause) {
+			code := cause.Code() & 0xff
+			stale = code == 5 || code == 6
+		}
+	case "postgres":
+		var cause interface{ SQLState() string }
+		stale = errors.As(err, &cause) && cause.SQLState() == "40001"
+	case "mysql":
+		// The MariaDB driver reports ER_CHECKREAD as MySQLError. Do not
+		// lump unrelated HY000 errors in with snapshot conflicts.
+		var cause *mysql.MySQLError
+		stale = errors.As(err, &cause) && cause.Number == 1020
+	}
+	if stale {
+		return errors.Join(ErrDeploymentTargetBusy, err)
+	}
+	return err
 }
 
 // FindDeploymentTarget resolves current DB policy. An authority lookup (lock
@@ -144,6 +159,9 @@ func FindDeploymentTarget(ctx context.Context, db *gorm.DB, repository string, p
 	err := q.Take(&row).Error
 	missing := errors.Is(err, gorm.ErrRecordNotFound)
 	if err != nil && !missing {
+		if lock {
+			err = deploymentTargetDatabaseError(db.Dialector.Name(), err)
+		}
 		return nil, err
 	}
 	if !missing && (row.Job != job || row.Generation < 1 || !approvalUUID(row.ID)) {

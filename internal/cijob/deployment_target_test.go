@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/glebarez/sqlite"
+	"github.com/go-sql-driver/mysql"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
@@ -225,5 +226,22 @@ func TestDeploymentTargetRejectsStaleSQLiteSnapshot(t *testing.T) {
 				t.Fatal(err)
 			}
 		})
+	}
+}
+
+func TestDeploymentTargetMariaDBReadConflictClassification(t *testing.T) {
+	unrelated := &mysql.MySQLError{Number: 1030, SQLState: [5]byte{'H', 'Y', '0', '0', '0'}}
+	if got := deploymentTargetDatabaseError("mysql", unrelated); got != unrelated {
+		t.Fatalf("unrelated HY000 was changed: %v", got)
+	}
+	conflict := &mysql.MySQLError{Number: 1020, SQLState: unrelated.SQLState}
+	wrapped := fmt.Errorf("check deployment target: %w", conflict)
+	got := deploymentTargetDatabaseError("mysql", wrapped)
+	var cause *mysql.MySQLError
+	if !errors.Is(got, ErrDeploymentTargetBusy) || !errors.As(got, &cause) || cause != conflict {
+		t.Fatalf("expected a retryable conflict preserving the cause: %v", got)
+	}
+	if got := deploymentTargetDatabaseError("postgres", wrapped); got != wrapped {
+		t.Fatalf("classification unexpectedly changed another dialect: %v", got)
 	}
 }

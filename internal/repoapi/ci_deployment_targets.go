@@ -237,9 +237,15 @@ func updateDeploymentTargetFreeze(tx *gorm.DB, repository, native, id string, ge
 }
 
 func writeDeploymentTargetMutationError(w http.ResponseWriter, r *http.Request, err error, fallback string) {
-	if errors.Is(err, cijob.ErrDeploymentTargetBusy) {
-		fail(w, r, http.StatusServiceUnavailable, "deployment target changed while being checked; retry with current state")
-		return
+	if !writeDeploymentTargetBusy(w, r, err) {
+		statusMutationError(w, r, err, fallback)
 	}
-	statusMutationError(w, r, err, fallback)
+}
+
+func writeDeploymentTargetBusy(w http.ResponseWriter, r *http.Request, err error) bool {
+	if !errors.Is(err, cijob.ErrDeploymentTargetBusy) {
+		return false
+	}
+	fail(w, r, http.StatusServiceUnavailable, "deployment target changed while being checked; retry with current state")
+	return true
 }

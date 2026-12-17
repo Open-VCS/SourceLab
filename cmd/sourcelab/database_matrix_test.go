@@ -180,7 +180,7 @@ func TestDatabaseMatrix(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Run("deployment authority across first target registration", func(t *testing.T) {
-		databaseMatrixDeploymentPolicy(t, db, dbURL, dialect, repositoryID)
+		databaseMatrixDeploymentPolicy(t, db, dbURL, engine, dialect, repositoryID)
 	})
 	t.Run("repository activity counts", func(t *testing.T) {
 		activityPath := "/api/v1/repos/" + repositoryID + "/activity"
