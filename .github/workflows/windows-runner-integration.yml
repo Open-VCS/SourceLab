@@ -5,6 +5,7 @@ on:
     paths:
       - '.github/workflows/windows-runner-integration.yml'
       - 'cmd/sourcelab/ci_windows_native_integration_test.go'
+      - 'cmd/sourcelab/integration_ports_test.go'
       - 'cmd/sourcelab/authenticated_lore_mirror_integration_test.go'
       - 'cmd/sourcelab/lore_e2e_test.go'
       - 'internal/instanceconfig/**'
@@ -77,6 +78,8 @@ jobs:
           $installed = (Get-Content -LiteralPath (Join-Path $root 'installed.txt') -Raw).Trim()
           $test = Join-Path $root 'sourcelab-windows-integration.test.exe'
           go test -c -o $test ./cmd/sourcelab
+          & $test '-test.count=1' '-test.v' '-test.run=^(TestIntegrationPorts(AreDistinctAndReleased|Windows.*|OtherPlatformsKeepOrdinaryCandidates)|TestIntegrationProbePortPortableAndCustomRanges)$'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & (Join-Path $root 'runner/scripts/test-windows-workload-identity.ps1') -TestBinary $test `
             -InstalledRunner (Join-Path $installed 'bin/sourcelab-runner.exe') `
             -Lore (Join-Path $installed 'bin/lore.exe') -LoreServer $loreServers[0].FullName
