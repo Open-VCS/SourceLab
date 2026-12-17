@@ -153,3 +153,59 @@ func testMirrorPolicyPause(t *testing.T, scope string) {
 	expect("GET", base, nil, 200, `"`+pausedField+`":false`)
 	expect("POST", base+"/peers", peerData, 201, "")
 }
+
+func TestRepositoryMirrorPolicyRestrictsChangesAndHonorsDeployment(t *testing.T) {
+	t.Setenv("SOURCELAB_MANAGED_MIRRORS_ENABLED", "false")
+	db := newPullSettingsDB(t)
+	seed := seedBase(t, db)
+	repo, _ := insertActiveRepository(t, db, seed, "public")
+	configPath := filepath.Join(t.TempDir(), "sourcelab.toml")
+	cfg, err := instanceconfig.Open(configPath, instanceconfig.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := "/api/v1/repos/" + repo + "/mirrors"
+	handler := func(cfg *instanceconfig.Manager) *http.ServeMux {
+		mux := http.NewServeMux()
+		RegisterWithOptions(mux, db, testUserID, nil, Options{
+			MirrorWorkspace: t.TempDir(), MirrorSecretKey: []byte("fixture key"), Configuration: cfg,
+		})
+		return mux
+	}
+	mux := handler(cfg)
+	check := func(method, suffix, actor, choice string, want int, content string) {
+		t.Helper()
+		var body any
+		if choice != "" {
+			body = map[string]string{"policy": choice}
+		}
+		got := request(t, mux, method, base+suffix, actor, body)
+		if got.Code != want || !strings.Contains(got.Body.String(), content) {
+			t.Fatalf("%s %s: got %d %s, want %d containing %q", method, suffix, got.Code, got.Body, want, content)
+		}
+	}
+	check("PUT", "/policy", seed.OutsiderID, "paused", 403, "")
+	check("GET", "", seed.OwnerID, "", 200, `"repository_paused":false`)
+	check("PUT", "/policy", seed.OwnerID, "paused", 204, "")
+	check("PUT", "/policy", seed.OwnerID, "inherit", 204, "")
+	check("GET", "", seed.OwnerID, "", 200, `"instance_paused":true`)
+	check("POST", "/peers", seed.OwnerID, "", 403, "paused by an instance administrator")
+
+	if _, err := db.Exec("UPDATE repositories SET archived = TRUE WHERE id = ?", repo); err != nil {
+		t.Fatal(err)
+	}
+	check("GET", "", seed.OwnerID, "", 200, `"can_change_policy":false`)
+	check("PUT", "/policy", seed.OwnerID, "paused", 409, "archived repository")
+	if _, err := db.Exec("UPDATE repositories SET archived = FALSE WHERE id = ?", repo); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("SOURCELAB_READ_ONLY", "true")
+	readOnly, err := instanceconfig.Open(configPath, instanceconfig.Options{ReadOnly: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mux = handler(readOnly)
+	check("GET", "", seed.OwnerID, "", 200, `"can_change_policy":false`)
+	check("PUT", "/policy", seed.OwnerID, "paused", 403, "read-only mode")
+	check("GET", "", seed.OwnerID, "", 200, `"repository_paused":false`)
+}
