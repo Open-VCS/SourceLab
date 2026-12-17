@@ -34,6 +34,8 @@ type SMTPMessage struct {
 type SMTPRelayOptions struct {
 	Implicit, STARTTLS bool
 	RejectAuth         bool
+	// StartTLSReply overrides the TLS upgrade reply without negotiating TLS.
+	StartTLSReply string
 	// DataReply selects the reply after the complete SMTP DATA terminator.
 	// An empty reply drops the connection instead of acknowledging it.
 	DataReply func(SMTPMessage) string
@@ -127,6 +129,10 @@ func serveSMTPFixture(original net.Conn, config *tls.Config, options SMTPRelayOp
 		case "STARTTLS":
 			if !options.STARTTLS || secure {
 				return
+			}
+			if options.StartTLSReply != "" {
+				err = reply(options.StartTLSReply)
+				break
 			}
 			if reply("220 upgrade to TLS") != nil {
 				return

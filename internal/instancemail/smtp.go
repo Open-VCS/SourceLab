@@ -12,6 +12,7 @@ import (
 	"net"
 	"net/mail"
 	"net/smtp"
+	"net/textproto"
 	"os"
 	"strings"
 	"time"
@@ -169,7 +170,12 @@ func sendMessage(ctx context.Context, settings Settings, recipient, subject, bod
 			return ErrTLS
 		}
 		if err := client.StartTLS(tlsConfig); err != nil {
-			// A certificate or protocol failure is not retried.
+			// An explicit SMTP refusal can be retried without downgrading.
+			// Certificate, handshake, and protocol failures remain terminal.
+			var status *textproto.Error
+			if errors.As(err, &status) && status.Code >= 400 && status.Code <= 599 {
+				return relayError(ErrTLS, err, false)
+			}
 			return ErrTLS
 		}
 	}

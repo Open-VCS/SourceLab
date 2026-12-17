@@ -212,6 +212,9 @@ func TestDatabaseMatrix(t *testing.T) {
 		}
 		t.Fatalf("exact date and count absent on %s: %s", engine, response.Body)
 	})
+	t.Run("watched issue email queue, claim and live delivery fence", func(t *testing.T) {
+		databaseMatrixIssueEmail(t, ctx, db, dbURL, repositoryID, ownerID, memberID, admin, member)
+	})
 	expiredAttempt := cijob.PoolRun{
 		ID: "matrix-pipeline", RepositoryID: repositoryID, State: "running",
 		RunnerID: "former-runner", Created: sampled.Unix(), LeaseUntil: sampled.Unix(),
