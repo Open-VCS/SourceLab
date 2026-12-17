@@ -16,6 +16,7 @@ export const repositorySections = [
   'wiki',
   'settings',
   'usage',
+  'activity',
 ] as const;
 
 export type RepositorySection = (typeof repositorySections)[number];
@@ -32,6 +33,7 @@ export const repositorySectionLabels: Record<RepositorySection, string> = {
   wiki: 'Wiki',
   settings: 'Settings',
   usage: 'Usage',
+  activity: 'Activity',
 };
 
 const sectionFromSegment = (segment: string | undefined): RepositorySection => {
@@ -56,6 +58,8 @@ const sectionFromSegment = (segment: string | undefined): RepositorySection => {
       return 'settings';
     case 'usage':
       return 'usage';
+    case 'activity':
+      return 'activity';
     default:
       return 'code';
   }

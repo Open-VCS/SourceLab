@@ -3633,6 +3633,35 @@ const openAPISpecJSON = `{
         }
       }
     },
+    "/api/v1/repos/{repo_id}/activity": {
+      "get": {
+        "tags": ["repositories"],
+        "summary": "Get recorded daily repository contributions",
+        "description": "Repository administrators only. Returns the last 30 UTC dates including today, oldest first. Includes retained opened issues, non-deleted pull requests and recorded web commits, not visits, native pushes or clone counts. Disabled feature counts are null. This request does not scan Lore.",
+        "operationId": "getRepositoryActivity",
+        "parameters": [{ "$ref": "#/components/parameters/RepoID" }],
+        "responses": {
+          "200": { "description": "Private, non-cacheable activity counts.", "content": { "application/json": { "schema": {
+            "type": "object", "required": ["observed_at", "days"], "properties": {
+              "observed_at": {"type": "string", "format": "date-time"},
+              "days": {"type": "array", "minItems": 30, "maxItems": 30, "items": {
+                "type": "object", "required": ["date", "web_commits", "issues_opened", "pulls_opened"], "properties": {
+                  "date": {"type": "string", "format": "date"},
+                  "web_commits": {"type": "integer", "minimum": 0},
+                  "issues_opened": {"type": "integer", "minimum": 0, "nullable": true},
+                  "pulls_opened": {"type": "integer", "minimum": 0, "nullable": true}
+                }
+              }}
+            }
+          } } } },
+          "401": { "description": "Authentication required." },
+          "403": { "description": "Repository administration required." },
+          "404": { "description": "Repository activity unavailable to this caller." },
+          "422": { "description": "Invalid repository ID." },
+          "503": { "description": "Temporary failure reading activity." }
+        }
+      }
+    },
     "/api/v1/repos/{repo_id}/archive": {
       "post": {
         "tags": ["repositories"],
