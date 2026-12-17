@@ -14,6 +14,9 @@
 
   const labels: Record<string, string> = {
     update_settings: 'Updated repository settings',
+    create_ci_deployment_target: 'Created a deployment target',
+    freeze_ci_deployment_target: 'Froze a deployment target',
+    unfreeze_ci_deployment_target: 'Unfroze a deployment target',
     archive: 'Archived the repository',
     unarchive: 'Unarchived the repository',
     transfer: 'Transferred repository ownership',

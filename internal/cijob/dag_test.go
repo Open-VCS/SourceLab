@@ -26,7 +26,7 @@ func dagFixture(t *testing.T) (*gorm.DB, string, DAGRun) {
 	}
 	conn.SetMaxOpenConns(1)
 	t.Cleanup(func() { _ = conn.Close() })
-	if err := db.AutoMigrate(&DAGRun{}); err != nil {
+	if err := db.AutoMigrate(&DAGRun{}, &DeploymentTarget{}); err != nil {
 		t.Fatal(err)
 	}
 	run, err := NewDAGRun(uuid.NewString(), uuid.NewString(), strings.Repeat("a", 32), strings.Repeat("b", 32), strings.Repeat("c", 64), strings.Repeat("d", 64),

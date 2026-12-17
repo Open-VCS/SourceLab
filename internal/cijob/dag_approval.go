@@ -27,9 +27,10 @@ func (p DAGApprovalPin) matches(run DAGRun) bool {
 }
 
 type dagApproval struct {
-	ID        string `json:"id"`
-	Actor     string `json:"actor"`
-	ExpiresAt int64  `json:"expires_at"`
+	ID        string                 `json:"id"`
+	Actor     string                 `json:"actor"`
+	ExpiresAt int64                  `json:"expires_at"`
+	Target    *DeploymentTargetStamp `json:"target,omitempty"`
 }
 
 func approvalUUID(value string) bool {
@@ -38,7 +39,7 @@ func approvalUUID(value string) bool {
 }
 
 func (a dagApproval) live(now int64) bool {
-	return a.ExpiresAt > now && approvalUUID(a.ID) && approvalUUID(a.Actor)
+	return a.ExpiresAt > now && approvalUUID(a.ID) && approvalUUID(a.Actor) && a.Target.valid()
 }
 
 // ApproveDAGJob records the already-authorized approver in the pinned graph.
@@ -60,10 +61,20 @@ func ApproveDAGJob(ctx context.Context, db *gorm.DB, repository, runID, job, act
 			if j.State == "running" && j.Until <= now && j.Attempts < maxDAGAttempts {
 				expireDAGAttempt(j)
 			}
-			if j.State != "queued" || (j.Approval != nil && j.Approval.live(now)) {
+			if j.State != "queued" {
 				break
 			}
-			j.Approval = &dagApproval{ID: id, Actor: actor, ExpiresAt: expires}
+			target, err := FindDeploymentTarget(ctx, db, repository, pin, job, true)
+			if err != nil {
+				return false, err
+			}
+			if target != nil && target.Frozen {
+				return false, ErrDeploymentTargetFrozen
+			}
+			if j.Approval != nil && j.Approval.live(now) && target.PermitsApproval(j.Approval.Target) {
+				break
+			}
+			j.Approval = &dagApproval{ID: id, Actor: actor, ExpiresAt: expires, Target: target.approvalStamp()}
 			return true, nil
 		}
 		return false, ErrDAGApproval
@@ -116,6 +127,7 @@ type DAGAttemptAuthority struct {
 	Approver          string
 	Until             int64
 	ApprovalExpiresAt int64
+	Target            *DeploymentTargetStamp
 }
 
 func (run DAGRun) FindApprovedDAGAttempt(pin DAGApprovalPin, job, worker, lease, approvalID string, now int64) (DAGAttemptAuthority, bool) {
@@ -137,7 +149,7 @@ func (run DAGRun) FindApprovedDAGAttempt(pin DAGApprovalPin, job, worker, lease,
 			if j.Approval == nil || !j.Approval.live(now) || j.Approval.ID != approvalID {
 				return DAGAttemptAuthority{}, false
 			}
-			result = DAGAttemptAuthority{Approver: j.Approval.Actor, Until: min(j.Until, j.Approval.ExpiresAt), ApprovalExpiresAt: j.Approval.ExpiresAt}
+			result = DAGAttemptAuthority{Approver: j.Approval.Actor, Until: min(j.Until, j.Approval.ExpiresAt), ApprovalExpiresAt: j.Approval.ExpiresAt, Target: j.Approval.Target}
 		} else if approvalID == "" && j.Approval == nil {
 			result = DAGAttemptAuthority{Until: j.Until}
 		}
@@ -158,8 +170,9 @@ func (run DAGRun) FindDAGApproval(pin DAGApprovalPin, job, worker, lease, approv
 // DAGApprovalReceipt is a display handle for an existing decision, not a
 // worker credential. Callers only expose it to repository administrators.
 type DAGApprovalReceipt struct {
-	ID        string `json:"id"`
-	ExpiresAt int64  `json:"expires_at"`
+	ID        string                 `json:"id"`
+	ExpiresAt int64                  `json:"expires_at"`
+	Target    *DeploymentTargetStamp `json:"-"`
 }
 
 func (run DAGRun) ActiveApprovalReceipts(now int64) (map[string]DAGApprovalReceipt, error) {
@@ -171,7 +184,7 @@ func (run DAGRun) ActiveApprovalReceipts(now int64) (map[string]DAGApprovalRecei
 	for _, job := range jobs {
 		if job.RequiresApproval && (job.State == "queued" || job.State == "running" && job.Until > now) &&
 			job.Approval != nil && job.Approval.live(now) {
-			receipts[job.Name] = DAGApprovalReceipt{ID: job.Approval.ID, ExpiresAt: job.Approval.ExpiresAt}
+			receipts[job.Name] = DAGApprovalReceipt{ID: job.Approval.ID, ExpiresAt: job.Approval.ExpiresAt, Target: job.Approval.Target}
 		}
 	}
 	return receipts, nil

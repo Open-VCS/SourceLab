@@ -35,13 +35,19 @@ func TestCIPoolDAGApprovalRevocationFencesExactDispatch(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = conn.Close() })
-	if err := db.AutoMigrate(&cijob.PoolRun{}, &cijob.DAGRun{}); err != nil {
+	if err := db.AutoMigrate(&cijob.PoolRun{}, &cijob.DAGRun{}, &cijob.DeploymentTarget{}); err != nil {
 		t.Fatal(err)
 	}
 	ctx := t.Context()
 	pin := cijob.DAGApprovalPin{NativeID: strings.Repeat("a", 32), Branch: strings.Repeat("b", 32), Revision: strings.Repeat("c", 64), PlanSHA256: strings.Repeat("d", 64)}
 	parent := cijob.PoolRun{ID: uuid.NewString(), RepositoryID: uuid.NewString(), ActorID: uuid.NewString(),
 		NativeID: pin.NativeID, Branch: pin.Branch, Revision: pin.Revision, DAGRole: ciDAGApprovalRoot, State: "running"}
+	if err := db.Exec("CREATE TABLE repositories (id TEXT PRIMARY KEY, lore_repository_id TEXT)").Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Exec("INSERT INTO repositories (id,lore_repository_id) VALUES (?,?)", parent.RepositoryID, parent.NativeID).Error; err != nil {
+		t.Fatal(err)
+	}
 	graph, err := cijob.NewDAGRun(parent.ID, parent.RepositoryID, pin.NativeID, pin.Branch, pin.Revision, pin.PlanSHA256,
 		[]cijob.DAGJobSpec{{Name: "deploy", RequiresApproval: true}, {Name: "tests"}})
 	if err != nil {
@@ -404,7 +410,7 @@ func TestCIPoolDAGApprovalClaimsBindSeparateAuthority(t *testing.T) {
 	}
 	authorize := func(child cijob.PoolRun, wantApprover string, at int64) {
 		t.Helper()
-		repo, who, proof, err := f.s.approvedCIPoolAttemptAuthority(ctx, f.orm, worker, child, at)
+		repo, who, proof, err := f.s.approvedCIPoolAttemptAuthority(ctx, f.orm, worker, child, at, false)
 		if err != nil || repo.ID != f.repoID || who != author || proof.Approver != wantApprover {
 			t.Fatalf("incorrect approval-aware authority: %s / %+v / %v", who, proof, err)
 		}
@@ -442,7 +448,7 @@ func TestCIPoolDAGApprovalClaimsBindSeparateAuthority(t *testing.T) {
 	}
 	assertDenied := func(child cijob.PoolRun, at int64) {
 		t.Helper()
-		if _, _, _, err := f.s.approvedCIPoolAttemptAuthority(ctx, f.orm, worker, child, at); !errors.Is(err, errStatusScope) {
+		if _, _, _, err := f.s.approvedCIPoolAttemptAuthority(ctx, f.orm, worker, child, at, false); !errors.Is(err, errStatusScope) {
 			t.Fatalf("invalid approval authority was not denied: %v", err)
 		}
 	}
