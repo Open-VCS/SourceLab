@@ -22,8 +22,11 @@ explicitly share an active public Lore repository as a template. Sharing is
 off by default. Making the source private, archiving it, changing its owner
 or turning off sharing invalidates prior template selections. Making it public again does not automatically enable sharing.
 
-A signed-in user who can create repositories can choose **Use template** on
-the source's Code page. The create form displays the exact default-branch
+A signed-in user who can create repositories can choose **Browse templates**
+under **Initialize repository** on the new repository page. Search by
+repository name or owner, or choose **Use template** directly from the
+source's Code page. If sharing is withdrawn, choose a different template or
+continue without one. The create form displays the exact default-branch
 revision it will use. It never silently follows later pushes. The new
 repository gets its own Lore identity and initial commit with the selected
 files, including an existing README or license. It does not inherit history,
