@@ -14,11 +14,12 @@ import (
 )
 
 func TestInstancePauseBlocksMirrorMutationAndDispatchButKeepsRecovery(t *testing.T) {
-	t.Run("instance", func(t *testing.T) { testMirrorPolicyPause(t, false) })
-	t.Run("owning Team", func(t *testing.T) { testMirrorPolicyPause(t, true) })
+	t.Run("instance", func(t *testing.T) { testMirrorPolicyPause(t, "instance") })
+	t.Run("owning Team", func(t *testing.T) { testMirrorPolicyPause(t, "team") })
+	t.Run("repository", func(t *testing.T) { testMirrorPolicyPause(t, "repository") })
 }
 
-func testMirrorPolicyPause(t *testing.T, team bool) {
+func testMirrorPolicyPause(t *testing.T, scope string) {
 	db := newPullSettingsDB(t)
 	seed := seedBase(t, db)
 	repo, _ := insertActiveRepository(t, db, seed, "private")
@@ -27,12 +28,15 @@ func testMirrorPolicyPause(t *testing.T, team bool) {
 		t.Fatal(err)
 	}
 	pausedField, reason := "instance_paused", "paused by an instance administrator"
-	if team {
+	if scope == "team" {
 		pausedField, reason = "team_paused", "paused by the owning Team"
+	}
+	if scope == "repository" {
+		pausedField, reason = "repository_paused", "paused for this repository"
 	}
 	enabled := func(value string) {
 		t.Helper()
-		if team {
+		if scope == "team" {
 			if _, err := db.Exec("UPDATE teams SET pause_managed_mirrors = ? WHERE id = ?", value == "false", seed.TeamNamespaceID); err != nil {
 				t.Fatal(err)
 			}
@@ -79,7 +83,12 @@ func testMirrorPolicyPause(t *testing.T, team bool) {
 		t.Fatal(err)
 	}
 	mapping := base + "/" + job.ID
-	enabled("false")
+	if scope == "repository" {
+		expect("PUT", base+"/policy", map[string]string{"policy": "paused"}, 204, "")
+		expect("PUT", base+"/policy", map[string]string{"policy": "paused"}, 204, "")
+	} else {
+		enabled("false")
+	}
 	payload := expect("GET", base, nil, 200, `"`+pausedField+`":true`)
 	if !strings.Contains(payload, job.ID) || !strings.Contains(payload, peer.ID) {
 		t.Fatal("paused listing hid stored recovery controls")
@@ -98,10 +107,49 @@ func testMirrorPolicyPause(t *testing.T, team bool) {
 	if err := worker.DB.First(&preserved, "id=?", job.ID).Error; err != nil || preserved != job {
 		t.Fatalf("paused dispatch changed saved job: %+v (%v)", preserved, err)
 	}
+	if scope == "repository" {
+		// A reset removes only this restriction. It cannot bypass either parent.
+		for _, parent := range []struct {
+			field, reason string
+			pause         func(bool)
+		}{
+			{"team_paused", "paused by the owning Team", func(paused bool) {
+				if _, err := db.Exec("UPDATE teams SET pause_managed_mirrors = ? WHERE id = ?", paused, seed.TeamNamespaceID); err != nil {
+					t.Fatal(err)
+				}
+			}},
+			{"instance_paused", "paused by an instance administrator", func(paused bool) {
+				enabled(map[bool]string{true: "false", false: "true"}[paused])
+			}},
+		} {
+			parent.pause(true)
+			expect("PUT", base+"/policy", map[string]string{"policy": "inherit"}, 204, "")
+			expect("GET", base, nil, 200, `"`+parent.field+`":true`)
+			expect("GET", base, nil, 200, `"repository_paused":false`)
+			expect("POST", mapping+"/run", nil, 403, parent.reason)
+			parent.pause(false)
+			expect("PUT", base+"/policy", map[string]string{"policy": "paused"}, 204, "")
+		}
+		expect("PUT", base+"/policy", map[string]string{"policy": "inherit"}, 204, "")
+		if err := worker.DB.First(&preserved, "id=?", job.ID).Error; err != nil || preserved != job {
+			t.Fatalf("reset changed mapping, lease or recovery state: %+v (%v)", preserved, err)
+		}
+		expect("POST", mapping+"/run", nil, 202, "")
+		expect("PUT", base+"/policy", map[string]string{"policy": "enabled"}, 422, "choose inherit or paused")
+		var count int
+		if err := db.QueryRow("SELECT COUNT(*) FROM repository_audit_events WHERE repository_id = ? AND action = 'pause_managed_mirrors'", repo).Scan(&count); err != nil || count != 3 {
+			t.Fatalf("expected 3 audited changes but no repeat events for a no-op: %d, %v", count, err)
+		}
+		expect("PUT", base+"/policy", map[string]string{"policy": "paused"}, 204, "")
+	}
 	expect("PATCH", mapping, map[string]any{"enabled": false}, 200, `"enabled":false`)
 	expect("DELETE", mapping, nil, 204, "")
 	expect("DELETE", base+"/peers/"+peer.ID, nil, 204, "")
-	enabled("true")
+	if scope == "repository" {
+		expect("PUT", base+"/policy", map[string]string{"policy": "inherit"}, 204, "")
+	} else {
+		enabled("true")
+	}
 	expect("GET", base, nil, 200, `"`+pausedField+`":false`)
 	expect("POST", base+"/peers", peerData, 201, "")
 }
