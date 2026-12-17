@@ -15,9 +15,9 @@
   const observed = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' });
   const number = new Intl.NumberFormat();
   const labels = {
-    web_commits: 'Recorded web commits',
-    issues_opened: 'Issues opened',
-    pulls_opened: 'Pull requests opened',
+    web_commits: { title: 'Recorded web commits', column: 'Web' },
+    issues_opened: { title: 'Issues opened', column: 'Issues' },
+    pulls_opened: { title: 'Pull requests opened', column: 'PRs' },
   } as const;
   const metrics = ['web_commits', 'issues_opened', 'pulls_opened'] as const;
 
@@ -84,14 +84,21 @@
     {:else}
       {#each available as metric (metric)}
         {@const points = report.days.map((day) => ({ sampled_at: day.date, count: day[metric] ?? 0 }))}
-        <UsageTrendChart label={labels[metric]} metric="count" {points} latestLabel="today (UTC)" />
+        <UsageTrendChart label={labels[metric].title} metric="count" {points} latestLabel="today (UTC)" />
       {/each}
     {/if}
     <details class="panel">
       <summary>Exact daily counts</summary>
       <table>
         <caption>Recorded contributions, newest first (UTC)</caption>
-        <thead><tr><th scope="col">Date</th>{#each available as metric (metric)}<th scope="col">{labels[metric]}</th>{/each}</tr></thead>
+        <thead>
+          <tr>
+            <th scope="col">Date</th>
+            {#each available as metric (metric)}
+              <th scope="col" title={labels[metric].title} aria-label={labels[metric].title}>{labels[metric].column}</th>
+            {/each}
+          </tr>
+        </thead>
         <tbody>
           {#each recent as day (day.date)}
             <tr>

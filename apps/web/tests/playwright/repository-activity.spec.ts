@@ -54,6 +54,9 @@ for (const width of [1440, 320]) {
     await exact.press('Enter');
     const table = page.getByRole('table', { name: 'Recorded contributions, newest first (UTC)' });
     const dates = table.locator('tbody > tr');
+    await expect(table.getByRole('columnheader', { name: 'Recorded web commits' })).toHaveText('Web');
+    await expect(table.getByRole('columnheader', { name: 'Issues opened' })).toHaveText('Issues');
+    await expect(table.getByRole('columnheader', { name: 'Pull requests opened' })).toHaveText('PRs');
     await expect(dates).toHaveCount(30);
     expect(await dates.first().getByRole('cell').allTextContents()).toEqual(['2', '0', '0']);
     expect(await dates.nth(5).getByRole('cell').allTextContents()).toEqual(['0', '1', '0']);
