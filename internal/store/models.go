@@ -497,6 +497,7 @@ func schemaModels() []any {
 		ciPoolShareGrantModel(),
 		ciPoolRunModel(),
 		ciDAGRunModel(),
+		ciDeploymentTargetModel(),
 		ciPipelineCacheModel(),
 		ciPipelineScheduleModel(),
 		&civariable.Record{},

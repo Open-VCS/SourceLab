@@ -23,6 +23,7 @@ func approvalDAGFixture(t *testing.T) (*gorm.DB, string, DAGRun, DAGApprovalPin)
 	if err := db.Create(&run).Error; err != nil {
 		t.Fatal(err)
 	}
+	createDeploymentPolicyRepositoryFixture(t, db, run.RepositoryID, run.NativeID)
 	return db, path, run, DAGApprovalPin{run.NativeID, run.Branch, run.Revision, run.PlanSHA256}
 }
 

@@ -85,6 +85,7 @@ func (s *Server) registerCIPool(mux *http.ServeMux) {
 		s.registerCISharedAdministration(mux)
 		s.registerCIVariables(mux)
 		s.registerCIPoolDAGApprovals(mux)
+		s.registerDeploymentTargets(mux)
 	}
 	const runner = "/api/v1/repos/{repo_id}/ci-pool-runners"
 	mux.HandleFunc("GET "+runner, s.listCIPoolRunners)

@@ -31,7 +31,14 @@
   }
 </script>
 
-{#if job.approval}
+{#if job.deployment_target}
+  <span class="pool-detail">Deployment target: {job.deployment_target.name}</span>
+{/if}
+{#if job.deployment_target?.frozen}
+  <span class="pool-detail">Deployment target frozen. Approval and new checkout are blocked.</span>
+{:else if job.deployment_target?.prior_approval_invalid && job.state === 'running'}
+  <span class="pool-detail">The previous approval is invalid. Wait for the old attempt’s lease to end before approving again.</span>
+{:else if job.approval}
   <span class="pool-detail">Approved until {date.format(job.approval.expires_at * 1000)} UTC</span>
   <div class="pool-actions">
     <button type="button" disabled={busy} onclick={() => { if (job.approval) void decide(job.approval.id); }}>Revoke approval for {job.name}</button>
