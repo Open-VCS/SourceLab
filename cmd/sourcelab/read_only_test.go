@@ -29,6 +29,7 @@ func TestReadOnlyWebMethodAndAuthExceptions(t *testing.T) {
 		{"POST", "/api/v1/auth/lore-tokens", 403},
 		{"PATCH", "/api/v1/admin/configuration/history", 403},
 		{"POST", "/api/v1/repos/example/commit", 403},
+		{"PATCH", "/api/v1/repos/example/ci-pipeline-schedule", 403},
 		{"POST", "/api/v1/repos/example/issues", 403},
 		{"POST", "/api/v1/repos/example/issues/example/close", 403},
 		{"POST", "/api/v1/repos/example/issues/example/reopen", 403},
