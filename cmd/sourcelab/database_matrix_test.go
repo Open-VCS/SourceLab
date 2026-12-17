@@ -286,6 +286,38 @@ func TestDatabaseMatrix(t *testing.T) {
 		verifyRepositoryWorkPages(t, db, handler, admin, repositoryID, ownerID)
 	})
 
+	t.Run("same repository blocking dependencies", func(t *testing.T) {
+		issues := "/api/v1/repos/" + repositoryID + "/issues"
+		create := func(title string) string {
+			t.Helper()
+			result := request(http.MethodPost, issues, fmt.Sprintf(`{"title":%q,"body":""}`, title), admin, http.StatusCreated)
+			var item struct{ ID string }
+			if err := json.Unmarshal(result.Body.Bytes(), &item); err != nil || item.ID == "" {
+				t.Fatalf("create issue for dependency: %v: %s", err, result.Body)
+			}
+			return item.ID
+		}
+		a, b := create("Blocking fixture A"), create("Blocking fixture B")
+		outgoing, incoming := issues+"/"+a+"/dependencies", issues+"/"+b+"/dependencies"
+		request(http.MethodPost, outgoing+"/blocks/"+b, "{}", admin, http.StatusNoContent)
+		request(http.MethodPost, incoming+"/blocked_by/"+a, "{}", admin, http.StatusConflict)
+		request(http.MethodPost, incoming+"/blocks/"+a, "{}", admin, http.StatusConflict)
+		projection := request(http.MethodGet, incoming, "", member, http.StatusOK)
+		var view struct {
+			BlockedBy []struct{ ID, State string } `json:"blocked_by"`
+			CanEdit   bool                         `json:"can_edit"`
+		}
+		if err := json.Unmarshal(projection.Body.Bytes(), &view); err != nil || view.CanEdit ||
+			len(view.BlockedBy) != 1 || view.BlockedBy[0].ID != a || view.BlockedBy[0].State != "open" {
+			t.Fatalf("invalid dependency direction or reader view: %v: %s", err, projection.Body)
+		}
+		request(http.MethodDelete, issues+"/"+a, "{}", admin, http.StatusNoContent)
+		var orphan int64
+		if err := db.QueryRow("SELECT COUNT(*) FROM issue_dependencies").Scan(&orphan); err != nil || orphan != 0 {
+			t.Fatalf("issue deletion left %d dependency rows: %v", orphan, err)
+		}
+	})
+
 	t.Run("issue hierarchy write fence", func(t *testing.T) {
 		issueAPI := "/api/v1/repos/" + repositoryID + "/issues"
 		create := func(title string) string {
