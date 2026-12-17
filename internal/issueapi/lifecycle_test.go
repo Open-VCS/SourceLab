@@ -33,6 +33,16 @@ func TestIssueLifecycleAuthorshipGrantsCloseButNotDelete(t *testing.T) {
 		}
 	}
 	check("open", false)
+	// Once the author has only read access, close/reopen comes from
+	// authorship alone. Neither this nor the original write grant permits deletion.
+	setRole := func(role string) {
+		t.Helper()
+		if _, err := st.db.ExecContext(t.Context(), "UPDATE repository_collaborators SET role = ? WHERE repository_id = ? AND user_id = ?", role, seed.repository, creator); err != nil {
+			t.Fatal(err)
+		}
+	}
+	setRole("read")
+	check("open", false)
 	if rec := requestWith(t, mux, http.MethodPost, path+"/close", ""); rec.Code != http.StatusOK {
 		t.Fatalf("creator close: %d: %s", rec.Code, rec.Body)
 	}
@@ -44,9 +54,7 @@ func TestIssueLifecycleAuthorshipGrantsCloseButNotDelete(t *testing.T) {
 		t.Fatalf("creator without administration grant: %d: %s", rec.Code, rec.Body)
 	}
 	check("open", false)
-	if _, err := st.db.ExecContext(t.Context(), "UPDATE repository_collaborators SET role = 'admin' WHERE repository_id = ? AND user_id = ?", seed.repository, creator); err != nil {
-		t.Fatal(err)
-	}
+	setRole("admin")
 	check("open", true)
 	if rec := requestWith(t, mux, http.MethodDelete, path, ""); rec.Code != http.StatusNoContent {
 		t.Fatalf("creator with independent administration grant: %d: %s", rec.Code, rec.Body)
