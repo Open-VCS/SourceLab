@@ -11,8 +11,10 @@ import {
   fetchTree,
   type HistoryEntry,
   type ReadmeResponse,
+  type TreeResponse,
 } from '$lib/api/lore';
 import { ReadTimeoutError } from '$lib/api/read-deadline';
+import { RequestStatusError } from '$lib/api/request';
 import type { Repository } from '$lib/api/repos';
 import { setWorkStar } from '$lib/api/work';
 import { authState, initialiseAuth } from '$lib/auth.svelte';
@@ -50,6 +52,8 @@ let latestCommit = $state<HistoryEntry | null>(null);
 let historyTotal = $state<number | null>(null);
 let recentContributors = $state<string[]>([]);
 let readme = $state<ReadmeResponse | null>(null);
+let directory = $state<{ scope: string; path: string; revision?: string } | null>(null);
+let folderReadme = $state<{ key: string; value?: ReadmeResponse; failed?: boolean } | null>(null);
 let license = $state<{ path: string; revision: string }>();
 let canEditAbout = $state(false);
 let canWrite = $state(false);
@@ -58,6 +62,11 @@ let languageSource = $state<{ key: string; revision: string | null } | null>(nul
 let branches = $state<Awaited<ReturnType<typeof fetchRepositoryBranches>>['branches']>([]);
 let branchStatus = $state<'loading' | 'ready' | 'error'>('loading');
 const codeViewKey = $derived(JSON.stringify([repository?.id, selectedBranch, revision, showingPulls]));
+const activeDirectory = $derived(directory?.scope === codeViewKey ? directory : null);
+const directoryReadmeKey = $derived(activeDirectory?.path && activeDirectory.revision
+  ? JSON.stringify([activeDirectory.scope, activeDirectory.path, activeDirectory.revision]) : null);
+const currentFolderReadme = $derived(folderReadme?.key === directoryReadmeKey ? folderReadme : null);
+const visibleReadme = $derived(activeDirectory?.path === '' ? readme : currentFolderReadme?.value);
 let defaultTip = $state<{ repositoryId: string; revision: string }>();
 const selectedTip = $derived(branches.find((branch) => branch.id === selectedBranch));
 const liveRevision = $derived(revision ? undefined : selectedBranch
@@ -75,7 +84,7 @@ let sidebarPending = false;
 let lastSidebarPin: string | undefined;
 const contentWarning = $derived([
   sidebarFailures.history ? 'Repository history could not be loaded.' : '',
-  sidebarFailures.readme ? 'README could not be loaded.' : '',
+  (activeDirectory?.path === '' && sidebarFailures.readme) || currentFolderReadme?.failed ? 'README could not be loaded.' : '',
 ].filter(Boolean).join(' '));
 let star = $state<Awaited<ReturnType<typeof fetchRepositoryStar>> | null>(null);
 let starPending = $state(false);
@@ -93,6 +102,50 @@ const branchLabel = $derived(
   (!revision ? selectedTip?.name : undefined) ?? branches.find((branch) => revision && branch.revision === revision && (!selectedBranch || branch.id === selectedBranch))?.name
     ?? (revision ? revision.slice(0, 8) : branches.find((branch) => branch.current || branch.revision === latestCommit?.revision)?.name ?? 'Current revision'),
 );
+
+type PendingRootTree = {
+  repository: Repository | null;
+  scope: string;
+  actor: string | undefined;
+  ref: string | undefined;
+  response: Promise<TreeResponse>;
+};
+let pendingRootTree: PendingRootTree | undefined;
+
+// The file list and About's license link consume the same root listing. Share
+// only the matching in-flight request, not a cached live tip or a failed read.
+function loadRootTree(repoId: string, ref: string | undefined): Promise<TreeResponse> {
+  const target = repository;
+  const scope = codeViewKey;
+  const actor = authState.user?.id;
+  const pending = pendingRootTree;
+  if (pending && pending.repository === target && pending.scope === scope &&
+      pending.actor === actor && pending.ref === ref) {
+    return pending.response;
+  }
+  const response = fetchTree(repoId, undefined, ref);
+  const request = { repository: target, scope, actor, ref, response };
+  pendingRootTree = request;
+  function complete(tree?: TreeResponse) {
+    if (pendingRootTree !== request) return;
+    pendingRootTree = undefined;
+    if (repository !== target || target?.id !== repoId || codeViewKey !== scope || authState.user?.id !== actor) return;
+    license = undefined;
+    if (!tree) return;
+    const order = ['license', 'licence', 'copying', 'unlicense'];
+    for (const name of order) {
+      const result = tree.entries.find((entry) => entry.kind === 'file'
+        && !entry.path.includes('/')
+        && [name, `${name}.md`, `${name}.txt`, `${name}.rst`].includes(entry.path.toLowerCase()));
+      if (result) {
+        license = { path: result.path, revision: tree.verified_revision ?? tree.revision };
+        break;
+      }
+    }
+  }
+  void response.then(complete, () => complete());
+  return response;
+}
 
 $effect(() => {
   if (authState.status === 'loading' || !username || !reponame) return;
@@ -171,20 +224,7 @@ $effect(() => {
     license = undefined;
     fileSelected = false;
   }
-  if (newPin) void fetchTree(repoId, undefined, ref).then((tree) => {
-    if (!current) return;
-    license = undefined;
-    const order = ['license', 'licence', 'copying', 'unlicense'];
-    for (const name of order) {
-      const result = tree.entries.find((entry) => entry.kind === 'file'
-        && !entry.path.includes('/')
-        && [name, `${name}.md`, `${name}.txt`, `${name}.rst`].includes(entry.path.toLowerCase()));
-      if (result) {
-        license = { path: result.path, revision: tree.revision };
-        break;
-      }
-    }
-  }).catch(() => { if (current) license = undefined; });
+  if (newPin) void loadRootTree(repoId, ref);
   const loadHistory = newPin || failures.history;
   const loadReadme = newPin || failures.readme;
   if (!loadHistory && !loadReadme) return;
@@ -214,6 +254,26 @@ $effect(() => {
     current = false;
     sidebarPending = false;
   };
+});
+
+// A folder README belongs to the exact revision of its displayed tree.
+$effect(() => {
+  const repoId = repository?.id;
+  const key = directoryReadmeKey;
+  const path = activeDirectory?.path;
+  const pin = activeDirectory?.revision;
+  if (!repoId || !key || !path || !pin) return;
+  const abort = new AbortController();
+  void fetchReadme(repoId, pin, { path, signal: abort.signal }).then((value) => {
+    if (abort.signal.aborted) return;
+    if (!value.path.startsWith(`${path}/`) || value.path.lastIndexOf('/') !== path.length || value.revision !== pin) {
+      throw new Error('README did not match the requested folder and revision.');
+    }
+    folderReadme = { key, value };
+  }).catch((cause: unknown) => {
+    if (!abort.signal.aborted) folderReadme = { key, failed: !isExpectedReadmeAbsence(cause) };
+  });
+  return () => abort.abort();
 });
 
 // Compare only native tips while a live directory is in view. Keep the
@@ -273,7 +333,7 @@ $effect(() => {
 });
 
 const isExpectedReadmeAbsence = (cause: unknown): boolean =>
-  cause instanceof Error && /\b404\b|not found/i.test(cause.message);
+  cause instanceof RequestStatusError && cause.status === 404;
 
 function dismissBranchMenu(event: PointerEvent): void {
   if (branchMenuOpen && event.target instanceof Node && !branchMenu?.contains(event.target))
@@ -292,6 +352,7 @@ function branchHref(branch: { id: string }): string {
 
 function fileHref(path: string, pinnedRevision = revision): string {
   const params = new URLSearchParams({ file: path });
+  if (path.includes('/')) params.set('path', path.slice(0, path.lastIndexOf('/')));
   if (pinnedRevision) params.set('revision', pinnedRevision);
   if (selectedBranch) params.set('branch', selectedBranch);
   return `${repositoryHref}?${params}`;
@@ -398,9 +459,11 @@ async function toggleStar(): Promise<void> {
                 {revision}
                 {liveRevision}
                 {directoryRefresh}
+                {loadRootTree}
                 branch={selectedBranch}
                 locationHref={`${page.url.pathname}${page.url.search}`}
                 onFileSelection={(selected) => fileSelected = selected}
+                onDirectorySelection={(path, revision) => directory = path === null ? null : { scope: codeViewKey, path, revision }}
                 onVerifiedRevision={(hash) => languageSource = { key: codeViewKey, revision: hash }}
               >
                 {#snippet reference()}
@@ -431,14 +494,14 @@ async function toggleStar(): Promise<void> {
               {/key}
             {/if}
 
-            {#if readme && !fileSelected && !branchUnavailable}
+            {#if visibleReadme && !fileSelected && !branchUnavailable}
               <section class="readme" aria-labelledby="readme-heading">
                 <header>
-                  <h2 id="readme-heading"><Icon name="file-text" /> {readme.path.split('/').at(-1) ?? readme.path}</h2>
-                  <a href={fileHref(readme.path, readme.revision || revision)} aria-label={`Open ${readme.path}`}>Open file</a>
+                  <h2 id="readme-heading"><Icon name="file-text" /> {visibleReadme.path.split('/').at(-1) ?? visibleReadme.path}</h2>
+                  <a href={fileHref(visibleReadme.path, visibleReadme.revision || revision)} aria-label={`Open ${visibleReadme.path}`}>Open file</a>
                 </header>
-                <div class="readme__content"><MarkdownView source={readme.content} repository={{
-                  repositoryHref, repositoryId: repository.id, path: readme.path, revision: readme.revision || revision, branch: selectedBranch,
+                <div class="readme__content"><MarkdownView source={visibleReadme.content} repository={{
+                  repositoryHref, repositoryId: repository.id, path: visibleReadme.path, revision: visibleReadme.revision || revision, branch: selectedBranch,
                 }} /></div>
               </section>
             {/if}
@@ -457,7 +520,7 @@ async function toggleStar(): Promise<void> {
           {historyTotal}
           {recentContributors}
           branchCount={branches.length}
-          readmeHref={readme && !showingPulls ? (fileSelected ? fileHref(readme.path, readme.revision || revision) : '#readme-heading') : undefined}
+          readmeHref={!showingPulls ? (visibleReadme ? '#readme-heading' : fileSelected && readme ? fileHref(readme.path, readme.revision || revision) : undefined) : undefined}
           licensePath={license && !showingPulls ? license.path : undefined}
           licenseHref={license && !showingPulls ? fileHref(license.path, license.revision) : undefined}
           canEdit={canEditAbout}

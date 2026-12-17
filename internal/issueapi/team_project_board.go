@@ -11,6 +11,7 @@ import (
 
 	slstore "github.com/Open-VCS/SourceLab/internal/store"
 	"github.com/Open-VCS/SourceLab/internal/teamcreation"
+	"github.com/Open-VCS/SourceLab/internal/worksearch"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -214,7 +215,7 @@ func (s *sqlStore) searchTeamProjectIssues(ctx context.Context, team, actor, que
 		return nil, errProjectBoardOwner
 	}
 	result := []teamProjectIssueCandidate{}
-	like := "%" + escapeLikePattern(strings.ToLower(query)) + "%"
+	like := worksearch.Pattern(query)
 	err := db.Table("issues i").Select("i.id AS issue_id,i.title, repo_owner.username AS repository_owner,r.slug AS repository_slug").
 		Joins("JOIN repositories r ON r.id=i.repository_id").
 		Joins("JOIN projects p ON p.id=r.project_id").
@@ -292,7 +293,7 @@ func registerTeamProjectBoard(mux *http.ServeMux, s *sqlStore, userID func(*http
 			return
 		}
 		query := strings.TrimSpace(r.URL.Query().Get("q"))
-		if query == "" || len(query) > maxIssueSearchLength {
+		if query == "" || len(query) > worksearch.MaxBytes {
 			writeError(w, http.StatusBadRequest, "enter an issue title within 256 bytes")
 			return
 		}

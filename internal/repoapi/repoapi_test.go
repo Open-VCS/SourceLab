@@ -63,6 +63,7 @@ func newTestDB(t *testing.T) *sql.DB {
 		`CREATE TABLE access_group_repositories (access_group_id TEXT, repository_id TEXT, generation INTEGER)`,
 		`CREATE TABLE projects (id TEXT PRIMARY KEY, team_id TEXT NOT NULL, slug TEXT NOT NULL, name TEXT NOT NULL, created_at TEXT NOT NULL)`,
 		`CREATE TABLE repositories (
+			last_issue_number INTEGER NOT NULL DEFAULT 0, last_pull_request_number INTEGER NOT NULL DEFAULT 0,
             pull_max_commits INTEGER NOT NULL DEFAULT 0,
 			require_code_owner_approval BOOLEAN NOT NULL DEFAULT FALSE,
 			id TEXT PRIMARY KEY, project_id TEXT NOT NULL, storage_id TEXT NOT NULL UNIQUE,
@@ -111,6 +112,7 @@ func newTestDB(t *testing.T) *sql.DB {
 			role TEXT NOT NULL, created_at TEXT NOT NULL,
 			UNIQUE(repository_id, user_id))`,
 		`CREATE TABLE issues (
+			work_number INTEGER,
 			id TEXT PRIMARY KEY, repository_id TEXT NOT NULL, author_id TEXT NOT NULL,
 			title TEXT NOT NULL, body TEXT NOT NULL, state TEXT NOT NULL,
 			created_at TEXT NOT NULL, closed_at TEXT NULL)`,
@@ -123,6 +125,7 @@ func newTestDB(t *testing.T) *sql.DB {
 			body TEXT NOT NULL, created_at TEXT NOT NULL)`,
 		`CREATE TABLE pull_comparison_versions (pull_id TEXT NOT NULL, version_number INTEGER NOT NULL, base_revision TEXT NOT NULL, head_revision TEXT NOT NULL, reason TEXT NOT NULL, recorded_at TEXT NOT NULL, PRIMARY KEY (pull_id,version_number))`,
 		`CREATE TABLE pull_requests (
+			work_number INTEGER,
 			id TEXT PRIMARY KEY, repository_id TEXT NOT NULL, author_id TEXT NOT NULL,
 			title TEXT NOT NULL, description TEXT NOT NULL, state TEXT NOT NULL,
 			source_branch TEXT NOT NULL, target_branch TEXT NOT NULL, base_revision TEXT, head_revision TEXT,
@@ -421,6 +424,14 @@ func TestBrowseAndCommitWithLoreEvents(t *testing.T) {
 				`{"tagName":"complete","data":{"status":0,"error":{"errorCode":0,"message":""}}}`,
 			}, "\n"), nil
 		case strings.Contains(joined, "file write"):
+			content := fileContent
+			switch argValue(args, "--path") {
+			case "README.md":
+			case "sub/nested/readme.md":
+				content = "only the requested folder\n"
+			default:
+				return "", errors.New("file not found")
+			}
 			output := ""
 			for i, arg := range args {
 				if arg == "--output" && i+1 < len(args) {
@@ -430,7 +441,7 @@ func TestBrowseAndCommitWithLoreEvents(t *testing.T) {
 			if output == "" {
 				return "", errors.New("missing output")
 			}
-			if err := os.WriteFile(output, []byte(fileContent), 0o600); err != nil {
+			if err := os.WriteFile(output, []byte(content), 0o600); err != nil {
 				return "", err
 			}
 			return `{"tagName":"complete","data":{"status":0,"error":{"errorCode":0,"message":""}}}`, nil
@@ -480,6 +491,22 @@ func TestBrowseAndCommitWithLoreEvents(t *testing.T) {
 		"/api/v1/repos/"+repoID+"/readme", seed.OwnerID, nil))
 	if readme.Content != fileContent || readme.Path != "README.md" || readme.Revision != history.Entries[0].Revision {
 		t.Fatalf("readme = %+v", readme)
+	}
+
+	pin := strings.Repeat("a", 64)
+	readmeRoute := "/api/v1/repos/" + repoID + "/readme"
+	folder := decode[readmeResponse](t, request(t, mux, http.MethodGet,
+		readmeRoute+"?path=sub%2Fnested&revision="+pin, seed.OwnerID, nil))
+	if folder.Path != "sub/nested/readme.md" || folder.Content != "only the requested folder\n" || folder.Revision != pin {
+		t.Fatalf("folder README = %+v", folder)
+	}
+	missing := request(t, mux, http.MethodGet, readmeRoute+"?path=sub", seed.OwnerID, nil)
+	if missing.Code != http.StatusNotFound {
+		t.Fatalf("folder without its own README = %d, %s", missing.Code, missing.Body)
+	}
+	invalid := request(t, mux, http.MethodGet, readmeRoute+"?path=sub%2F..", seed.OwnerID, nil)
+	if invalid.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("invalid README folder = %d, %s", invalid.Code, invalid.Body)
 	}
 
 	commit := decode[commitResponse](t, request(t, mux, http.MethodPost,

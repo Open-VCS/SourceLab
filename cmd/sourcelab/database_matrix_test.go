@@ -249,6 +249,10 @@ func TestDatabaseMatrix(t *testing.T) {
 	request(http.MethodGet, privatePath, "", member, http.StatusOK)
 	request(http.MethodPatch, boardPath, fmt.Sprintf(`{"revision":1,"operation":"remove","issue_id":%q}`, boardIssueID), member, http.StatusForbidden)
 
+	t.Run("repository issue and pull filtered numbered pages", func(t *testing.T) {
+		verifyRepositoryWorkPages(t, db, handler, admin, repositoryID, ownerID)
+	})
+
 	// Team grants must work both in the Go ACL preflight and in an atomic
 	// correlated write on this actual database engine.
 	const teamTeamNamespaceID = "00000000-0000-4000-8000-00000000b001"
@@ -377,6 +381,18 @@ func TestDatabaseMatrix(t *testing.T) {
 	if err := json.Unmarshal(stats.Body.Bytes(), &result); err != nil || result.Users != 2 || result.ActiveAdmins != 1 || result.Repositories < 1 || result.PackageSizeBytes < 0 || result.Database.Backend != string(dialect) {
 		t.Fatalf("post-restart stats: got %+v, want 2 users, 1 active admin, repository counts, and %s backend, error = %v", result, dialect, err)
 	}
+
+	t.Run("repository work number migration and concurrent reservations", func(t *testing.T) {
+		var otherDB *sql.DB
+		var otherHandler http.Handler
+		if dialect == store.DialectSQLite {
+			// SQLite's supported deployment uses a single pool/single writer.
+			otherDB, otherHandler = db, handler
+		} else {
+			otherDB, otherHandler = start()
+		}
+		databaseMatrixWorkNumbers(t, db, otherDB, [2]http.Handler{handler, otherHandler}, signIn.Result().Cookies(), repositoryID, ownerID)
+	})
 
 	// The same invariant must hold across independently opened database
 	// pools and handlers (not merely an in-process mutex or SQLite test).

@@ -22,6 +22,11 @@ boundary, including workers, not only in forms.
   add a stricter minimum or reset to inheritance. The page shows the
   instance and Team minimums and the effective total.
 
+In read-only mode, Team owners and repository administrators can still
+inspect saved, inherited and effective merge rules. Changes and resets are
+disabled at both scopes. If the browser cannot load the instance policy,
+use **Retry** to check it again without leaving the settings page.
+
 The greatest of the three minimums wins, not their sum. For example,
 instance 1, Team 2 and repository 3 requires three independent
 approvals; resetting the repository returns to two. All values allow

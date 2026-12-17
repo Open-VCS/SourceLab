@@ -29,7 +29,7 @@ async function mockItems(context: BrowserContext) {
   await context.route(`${api}/permissions`, route => route.fulfill({ json: {
     can_view: true, can_write: false, can_admin: false, can_create_issue: false, archived: false, issues_enabled: true, pulls_enabled: true,
   } }));
-  await context.route(`${api}/pulls?*`, route => route.fulfill({ json: { items: [pull, nextPull], next_offset: null } }));
+  await context.route(`${api}/pulls?*`, route => route.fulfill({ json: { items: [pull, nextPull], total: 2, page: 1, per_page: 20, total_pages: 1 } }));
   await context.route(work, route => route.fulfill({ json: {
     ...pull, kind: 'pull', description: 'PR details', repository: 'river/renderer', repository_id: repo, repository_href: path,
     occurred_at: now, can_manage_people: false, assignees: [], reviewers: [], base_revision: 'a'.repeat(64), head_revision: 'b'.repeat(64),

@@ -147,6 +147,10 @@ type repositoryModel struct {
 	// Bumped by repository archival and ownership transfer.
 	AccessGroupGrantGeneration int64 `gorm:"column:access_group_grant_generation;not null;default:0"`
 
+	// Independent high-water marks; deletion never makes a number reusable.
+	LastIssueNumber       int64 `gorm:"column:last_issue_number;not null;default:0"`
+	LastPullRequestNumber int64 `gorm:"column:last_pull_request_number;not null;default:0"`
+
 	PullMaxCommits int64 `gorm:"not null;default:0"`
 	// Web merge policy is optional and applies to this repository only.
 	RequireMergeHeadRevision    bool    `gorm:"not null;default:false"`
@@ -200,7 +204,8 @@ func (repositoryCreationModel) TableName() string { return "repository_creations
 
 type issueModel struct {
 	ID           string  `gorm:"column:id;type:varchar(36);not null;primaryKey"`
-	RepositoryID string  `gorm:"column:repository_id;type:varchar(36);not null;index:idx_issues_repository_state,priority:1"`
+	RepositoryID string  `gorm:"column:repository_id;type:varchar(36);not null;index:idx_issues_repository_state,priority:1;uniqueIndex:uq_issue_work_number,priority:1"`
+	WorkNumber   *int64  `gorm:"column:work_number;uniqueIndex:uq_issue_work_number,priority:2"`
 	AuthorID     string  `gorm:"column:author_id;type:varchar(36);not null"`
 	Title        string  `gorm:"column:title;type:varchar(1024);not null"`
 	Body         string  `gorm:"column:body;type:text;not null"`
@@ -274,7 +279,8 @@ func (issueAssigneeModel) TableName() string { return "issue_assignees" }
 
 type pullRequestModel struct {
 	ID             string  `gorm:"column:id;type:varchar(36);not null;primaryKey"`
-	RepositoryID   string  `gorm:"column:repository_id;type:varchar(36);not null;index:idx_pull_requests_repository_state,priority:1"`
+	RepositoryID   string  `gorm:"column:repository_id;type:varchar(36);not null;index:idx_pull_requests_repository_state,priority:1;uniqueIndex:uq_pull_request_work_number,priority:1"`
+	WorkNumber     *int64  `gorm:"column:work_number;uniqueIndex:uq_pull_request_work_number,priority:2"`
 	AuthorID       string  `gorm:"column:author_id;type:varchar(36);not null"`
 	Title          string  `gorm:"column:title;type:varchar(255);not null"`
 	Description    string  `gorm:"column:description;type:text;not null"`
@@ -296,6 +302,12 @@ type pullRequestModel struct {
 
 	// Legacy approvals may be unpinned until the first explicit source refresh.
 	SourceRefreshed bool `gorm:"column:source_refreshed;type:boolean;not null;default:false"`
+
+	// Tombstones preserve discussion, merge receipts and the exact actor and
+	// previous state while excluding the pull from ordinary application reads.
+	DeletedFromState *string `gorm:"column:deleted_from_state;type:varchar(20)"`
+	DeletedAt        *string `gorm:"column:deleted_at;type:varchar(64)"`
+	DeletedBy        *string `gorm:"column:deleted_by;type:varchar(36)"`
 }
 
 func (pullRequestModel) TableName() string { return "pull_requests" }

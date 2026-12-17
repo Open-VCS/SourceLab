@@ -1,7 +1,7 @@
 <script lang="ts">
 import { dismissOnBackdrop } from '$lib/components/dismiss-on-backdrop';
 import { onMount, type Snippet, tick, untrack } from 'svelte';
-import type { AssetMetadata, FileResponse, TreeEntry } from '$lib/api/lore';
+import type { AssetMetadata, FileResponse, TreeEntry, TreeResponse } from '$lib/api/lore';
 import { fetchLastChanges, type LastChange } from '$lib/api/last-changes';
 import { isRequestAccessDenied, RequestStatusError } from '$lib/api/request';
 import { formatDateTime, formatRelativeTime } from '$lib/format-date';
@@ -33,6 +33,7 @@ type Props = {
   readonly revision?: string;
   readonly liveRevision?: string;
   readonly directoryRefresh?: number;
+  readonly loadRootTree?: (repoId: string, ref: string | undefined) => Promise<TreeResponse>;
   readonly branch?: string | null;
   readonly locationHref?: string;
   readonly reference?: Snippet;
@@ -41,9 +42,10 @@ type Props = {
   readonly latestCommit: LatestCommit | null;
   readonly onVerifiedRevision?: (hash: string | null) => void;
   readonly onFileSelection?: (selected: boolean) => void;
+  readonly onDirectorySelection?: (path: string | null, revision?: string) => void;
 };
 
-let { repoId, repoSlug = 'Repository', repositoryHref, commitCount, commitsHref, latestCommit, onFileSelection, onVerifiedRevision, revision, liveRevision, directoryRefresh, branch, locationHref, reference, actions }: Props = $props();
+let { repoId, repoSlug = 'Repository', repositoryHref, commitCount, commitsHref, latestCommit, onFileSelection, onDirectorySelection, onVerifiedRevision, revision, liveRevision, directoryRefresh, loadRootTree, branch, locationHref, reference, actions }: Props = $props();
 let currentPath = $state('');
 let lastChangeSource = $state<{ path: string; revision: string } | null>(null);
 let lastChanges = $state.raw<ReadonlyMap<string, LastChange>>(new Map());
@@ -124,6 +126,7 @@ let status = $state<'loading' | 'ready' | 'error'>('loading');
 let error = $state<string | null>(null);
 let failedRead = $state<(() => Promise<void>) | null>(null);
 let fileBrowser = $state<HTMLElement>();
+let breadcrumbs = $state<HTMLElement>();
 let requestNumber = 0;
 let selectedLines = $state<SourceLineRange | null>(null);
 let codeLines = $state<ReturnType<typeof CodeLines>>();
@@ -180,14 +183,16 @@ const loadTree = async (path: string, background = false): Promise<void> => {
     selectedFile = null;
     assetMetadata = null;
     onFileSelection?.(false);
+    onDirectorySelection?.(path);
     error = null;
     failedRead = null;
     status = 'loading';
   }
   try {
     const ref = revision ?? new URLSearchParams(window.location.search).get('revision') ?? liveRevision;
-    const response = ref
-      ? await fetchTree(repoId, path || undefined, ref)
+    const response = !path && loadRootTree
+      ? await loadRootTree(repoId, ref)
+      : ref ? await fetchTree(repoId, path || undefined, ref)
       : await fetchTree(repoId, path || undefined);
     if (request !== requestNumber) return;
     clearLastChanges();
@@ -195,6 +200,7 @@ const loadTree = async (path: string, background = false): Promise<void> => {
     error = null;
     failedRead = null;
     onVerifiedRevision?.(response.verified_revision ?? null);
+    onDirectorySelection?.(path, response.verified_revision ?? (ref && /^[a-f0-9]{64}$/i.test(ref) ? ref.toLowerCase() : undefined));
     if (response.verified_revision && response.entries.length > 0) {
       lastChangeSource = { path, revision: response.verified_revision };
     }
@@ -210,6 +216,7 @@ const loadTree = async (path: string, background = false): Promise<void> => {
 
 const loadFile = async (path: string, treePin?: string, contentsOnly = false): Promise<void> => {
   const request = ++requestNumber;
+  onDirectorySelection?.(null);
   sourceRequested = contentsOnly;
   clearLastChanges();
   selectedFile = null;
@@ -293,16 +300,26 @@ const jumpToLine = (event: SubmitEvent): void => {
 
 const copyText = async (text: string): Promise<void> => { await navigator.clipboard.writeText(text); };
 
-const openDirectory = (path: string, event: MouseEvent): void => {
-  if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+function beginNavigation(event: MouseEvent): boolean {
+  if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return false;
   event.preventDefault();
+  // Rows and the file's Back link disappear during loading. Keep focus in
+  // Code and reveal the path before replacing them, not after a slow read.
+  if (event.currentTarget instanceof HTMLElement && fileBrowser?.contains(event.currentTarget)) {
+    if (document.activeElement === event.currentTarget) fileBrowser.focus({ preventScroll: true });
+    breadcrumbs?.scrollIntoView?.({ block: 'nearest' });
+  }
+  return true;
+}
+
+const openDirectory = (path: string, event: MouseEvent): void => {
+  if (!beginNavigation(event)) return;
   setLocation(path);
   void loadTree(path);
 };
 
 const openFile = (path: string, event: MouseEvent): void => {
-  if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
-  event.preventDefault();
+  if (!beginNavigation(event)) return;
   const dir = path.split('/').slice(0, -1).join('/') || currentPath;
   const explicitPin = revision ?? new URLSearchParams(window.location.search).get('revision');
   const treePin = !explicitPin && status === 'ready' && !currentFile && lastChangeSource?.path === dir &&
@@ -423,7 +440,7 @@ onMount(() => {
 <div class="browse-toolbar">
   <div class="browse-reference">
     {#if reference}{@render reference()}{/if}
-    <nav class="repo-breadcrumbs" aria-label="Repository path">
+    <nav class="repo-breadcrumbs" aria-label="Repository path" bind:this={breadcrumbs}>
       <a href={locationQuery('')} onclick={(event) => openDirectory('', event)}>{repoSlug}</a>
       {#each currentPath.split('/').filter(Boolean) as segment, index}
         <span aria-hidden="true">/</span>
@@ -706,9 +723,9 @@ onMount(() => {
   :global(.file-content pre) { margin: 0; padding: var(--space-6); overflow-x: auto; color: var(--color-ink-1); background: var(--color-surface-2); font: var(--type-code) var(--font-mono); white-space: pre-wrap; }
   :global(.file-content__toolbar) { display: flex; justify-content: flex-end; padding: var(--space-2) var(--space-4) 0; }
   :global(.file-content__toolbar) { align-items: center; flex-wrap: wrap; gap: var(--space-3); justify-content: flex-start; color: var(--color-ink-2); font: var(--type-caption) var(--font-ui); }
-  :global(.file-meta) { margin-right: auto; }
+  .file-meta { min-inline-size: 0; margin-right: auto; overflow-wrap: anywhere; }
   .asset-toolbar { row-gap: var(--space-2); }
-  .asset-toolbar .file-meta { margin-right: 0; overflow-wrap: anywhere; }
+  .asset-toolbar .file-meta { margin-right: 0; }
   .asset-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-width: 0; margin: 0; padding: 0; border: 0; }
   .asset-actions .browse-button { text-decoration: none; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
   :global(.image-preview) { padding: var(--space-6); text-align: center; background: var(--color-surface-2); }

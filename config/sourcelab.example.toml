@@ -463,6 +463,12 @@ allow_managed_deletion = true
 # Environment: SOURCELAB_ALLOW_USER_PUBLIC_VISIBILITY.
 allow_user_public_visibility = true
 
+# Default number of issues or pull requests on each page of a repository list. Comments, boards and the work dashboard keep their own page sizes.
+# Default: 20. Restart required: no (live).
+# Supported: 1–100 items per page.
+# Environment: SOURCELAB_REPOSITORY_WORK_ITEMS_PER_PAGE.
+work_items_per_page = 20
+
 # Initial visibility for newly created repositories; existing repositories are unchanged.
 # Default: 'private'. Restart required: no (live).
 # Supported: public or private.

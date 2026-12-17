@@ -30,6 +30,11 @@ func TestReadOnlyWebMethodAndAuthExceptions(t *testing.T) {
 		{"PATCH", "/api/v1/admin/configuration/history", 403},
 		{"POST", "/api/v1/repos/example/commit", 403},
 		{"POST", "/api/v1/repos/example/issues", 403},
+		{"POST", "/api/v1/repos/example/issues/example/close", 403},
+		{"POST", "/api/v1/repos/example/issues/example/reopen", 403},
+		{"DELETE", "/api/v1/repos/example/issues/example", 403},
+		{"POST", "/api/v1/admin/repositories/example/issues/example/close", 403},
+		{"DELETE", "/api/v1/admin/repositories/example/issues/example", 403},
 		{"DELETE", "/api/v1/repos/example", 403},
 		{"PUT", "/api/v1/ci/runner/output", 403},
 	} {
@@ -116,6 +121,13 @@ func TestOfficialLoreReadOnlyDemoAfterRestart(t *testing.T) {
 	drillJSON(t, admin, "GET", "/api/v1/repos/"+repo.ID+"/settings?include_storage=false", nil, &readOnlySettings, 200)
 	if readOnlySettings.ManagedDeletionAllowed == nil || *readOnlySettings.ManagedDeletionAllowed {
 		t.Fatal("repository settings advertised deletion on a read-only instance")
+	}
+	for _, policy := range []struct{ method, path string }{
+		{"PUT", "/api/v1/teams/" + team.ID + "/merge-governance"},
+		{"PATCH", "/api/v1/repos/" + repo.ID + "/pull-settings"},
+	} {
+		drillJSON(t, admin, "GET", policy.path, nil, nil, 200)
+		drillJSON(t, admin, policy.method, policy.path, map[string]int{"minimum_approvals": 3}, nil, 403)
 	}
 	drillJSON(t, guest, "POST", "/api/v1/auth/register", map[string]string{"username": "blocked", "email": "blocked@example.test", "password": password}, nil, 403)
 	reader := newSessionClient(t, site.webURL)

@@ -32,6 +32,20 @@ To exercise the composer in a browser, run
 `npx playwright test --project=preview tests/playwright/issue-composer.spec.ts`
 from `apps/web` after installing Playwright Chromium.
 
+### Repository work pages
+
+Repository **Issues** and **Pull requests** show 20 results per page by default.
+Use the numbered links to navigate while keeping the selected status and
+search. You can bookmark a page; filters apply to the whole repository list,
+not just the current page.
+
+Instance administrators can change **Work items per page** under
+**Administration → Repository policies** (1–100). It takes effect on the next
+request without a restart. The TOML setting is
+`[repositories] work_items_per_page`, and
+`SOURCELAB_REPOSITORY_WORK_ITEMS_PER_PAGE` overrides it when set. This does not
+affect comments, boards or the work dashboard.
+
 ### Team issue intake
 
 Team owners can pause new issues across the Team from **Issue board → New issue
@@ -51,3 +65,18 @@ does not change whether the repository's Issues feature is enabled.
 For API clients, set `pause_new_issues` through the existing repository PATCH
 endpoint. The repository settings response exposes the local choice and
 the inherited and effective restrictions in `issue_intake`.
+
+### Administrative moderation without repository access
+
+An instance administrator without repository access can still close or delete
+one exact issue. In **Administration → Repositories**, find the repository and
+choose **Manage issue**. Paste the UUID from the end of the issue link shared
+by someone who can access it, then choose and confirm the action. Closing
+preserves the discussion; deletion is permanent. This workflow doesn't list
+private issues or disclose their titles, discussions or repository contents.
+
+Both actions require the issue to belong to the selected, unarchived
+repository with Issues enabled. Neither action is available on a read-only
+instance. Completed changes are recorded in the repository audit log; the
+operational log records the administrator, repository and issue IDs and action
+only.

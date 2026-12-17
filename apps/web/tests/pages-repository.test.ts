@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, within } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { RequestStatusError } from '../src/lib/api/request';
 
 type Repository = {
   id: string;
@@ -71,7 +72,7 @@ const loadPage = async (
   currentUrl = new URL(`http://localhost/alice/demo-repository${query}`);
   fetchStar.mockResolvedValue({ starred: false, count: 2 });
   setWorkStar.mockResolvedValue(undefined);
-  fetchPulls.mockResolvedValue({ items: [], next_offset: null });
+  fetchPulls.mockResolvedValue({ items: [], total: 0, page: 1, per_page: 20, total_pages: 0 });
   fetchRepositoryMock.mockImplementation(fetchRepositoryByOwnerAndSlug);
   fetchHistoryMock.mockImplementation(fetchHistory);
   fetchReadmeMock.mockImplementation(fetchReadme);
@@ -383,23 +384,30 @@ describe('repository page', () => {
   it('suppresses expected README absence but warns for other README errors', async () => {
     const expectedAbsence = await loadPage(
       vi.fn().mockResolvedValue(repository('active')),
-      vi.fn().mockResolvedValue({ entries: [], revision: 'revision-1' }),
-      vi.fn().mockRejectedValue(new Error('README 404 not found')),
+      vi.fn().mockResolvedValue({
+        entries: [{ revision: 'abcdef1234567890', summary: 'Initial revision' }],
+      }),
+      vi.fn().mockRejectedValue(new RequestStatusError('No documentation', 404)),
       vi.fn().mockResolvedValue({ entries: [], revision: 'revision-1' }),
     );
-    await expectedAbsence.findByRole('heading', { name: 'demo-repository' });
+    await expectedAbsence.findByText('Initial revision', { exact: true });
     expect(expectedAbsence.queryByRole('alert')).toBeNull();
 
-    cleanup();
-    const unexpected = await loadPage(
-      vi.fn().mockResolvedValue(repository('active')),
-      vi.fn().mockResolvedValue({ entries: [], revision: 'revision-1' }),
-      vi.fn().mockRejectedValue(new Error('README server unavailable')),
-      vi.fn().mockResolvedValue({ entries: [], revision: 'revision-1' }),
-    );
-    expect((await unexpected.findByRole('alert')).textContent).toContain(
-      'README could not be loaded.',
-    );
+    for (const error of [
+      new Error('README not found'),
+      new RequestStatusError('README not found upstream', 503),
+    ]) {
+      cleanup();
+      const unexpected = await loadPage(
+        vi.fn().mockResolvedValue(repository('active')),
+        vi.fn().mockResolvedValue({ entries: [], revision: 'revision-1' }),
+        vi.fn().mockRejectedValue(error),
+        vi.fn().mockResolvedValue({ entries: [], revision: 'revision-1' }),
+      );
+      expect((await unexpected.findByRole('alert')).textContent).toContain(
+        'README could not be loaded.',
+      );
+    }
   });
   it('uses an actual branch revision for both history and README', async () => {
     const history = vi.fn().mockResolvedValue({ entries: [], total: 0 });
@@ -473,7 +481,7 @@ describe('repository page', () => {
     expect(
       await view.findByText('No open pull requests.'),
     ).toBeTruthy();
-    expect(fetchPulls).toHaveBeenCalledWith(repository('active').id, 0, 'open', expect.any(AbortSignal));
+    expect(fetchPulls).toHaveBeenCalledWith(repository('active').id, { page: 1, state: 'open', q: '' }, expect.any(AbortSignal));
     expect(history).not.toHaveBeenCalled();
     expect(
       view

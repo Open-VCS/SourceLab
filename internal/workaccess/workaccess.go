@@ -116,7 +116,7 @@ func targetRepository(w http.ResponseWriter, db *gorm.DB, user string, target wo
 	case "issue":
 		query = query.Joins("JOIN issues i ON i.repository_id = r.id").Where("r.issues_enabled = ? AND i.id = ?", true, target.ID)
 	case "pull":
-		query = query.Joins("JOIN pull_requests p ON p.repository_id = r.id").Where("r.pulls_enabled = ? AND p.id = ?", true, target.ID)
+		query = query.Joins("JOIN pull_requests p ON p.repository_id = r.id").Where("r.pulls_enabled = ? AND p.id = ? AND p.state <> 'deleted'", true, target.ID)
 	}
 	return accessibleRepository(w, query)
 }
@@ -272,7 +272,7 @@ const targetItemFields = `v.target_id AS id, v.kind,
 func joinWorkTargets(query *gorm.DB) *gorm.DB {
 	return query.
 		Joins("LEFT JOIN issues i ON v.kind = 'issue' AND i.id = v.target_id AND i.repository_id = r.id AND r.issues_enabled = ?", true).
-		Joins("LEFT JOIN pull_requests p ON v.kind = 'pull' AND p.id = v.target_id AND p.repository_id = r.id AND r.pulls_enabled = ?", true).
+		Joins("LEFT JOIN pull_requests p ON v.kind = 'pull' AND p.id = v.target_id AND p.repository_id = r.id AND r.pulls_enabled = ? AND p.state <> 'deleted'", true).
 		Where("((v.kind = 'repository' AND v.target_id = r.id) OR i.id IS NOT NULL OR p.id IS NOT NULL)")
 }
 
