@@ -53,6 +53,10 @@ async function stubRepository(page: Page) {
   await page.route(`${api}/open-counts`, (route) => route.fulfill({ json: { open_issues: 0, open_pull_requests: 0 } }));
 }
 
+function activityCheckStamp(request: number) {
+  return new Date(observed.valueOf() + request * 1_000).toISOString();
+}
+
 function exactCounts(page: Page) {
   return page.getByRole('table', { name: 'Recorded contributions, newest first (UTC)' });
 }
@@ -187,11 +191,10 @@ test('production surface: repository Activity bounds repeated collecting checks'
   await page.clock.pauseAt(observed.valueOf() + 3_600_000);
   await stubRepository(page);
   let requests = 0;
-  const checkStamp = (request: number) => new Date(observed.valueOf() + request * 1_000).toISOString();
   await page.route(`${api}/activity`, (route) => {
     requests++;
     const response = requests === 16 ? activity() : activity({ state: 'collecting' });
-    return route.fulfill({ json: { ...response, observed_at: checkStamp(requests) } });
+    return route.fulfill({ json: { ...response, observed_at: activityCheckStamp(requests) } });
   });
   await page.goto(`${root}/activity`);
   await expect(page.getByText(waitingForCollection)).toBeVisible();
@@ -199,7 +202,7 @@ test('production surface: repository Activity bounds repeated collecting checks'
   for (let poll = 1; poll <= 14; poll++) {
     await page.clock.runFor(pollInterval);
     // Wait for Svelte to apply each response before moving the paused clock again.
-    await expect(page.locator(`time[datetime="${checkStamp(poll + 1)}"]`)).toBeVisible();
+    await expect(page.locator(`time[datetime="${activityCheckStamp(poll + 1)}"]`)).toBeVisible();
     expect(requests).toBe(poll + 1);
   }
   await expect(page.getByText(collectionNeedsRefresh)).toBeVisible();
@@ -216,26 +219,36 @@ test('production surface: a delayed Activity response cannot extend the collecti
   await page.clock.install({ time: observed });
   await page.clock.pauseAt(observed.valueOf() + 3_600_000);
   await stubRepository(page);
+  const delayedRequest = 14; // The initial request plus the 13th automatic check at 52 seconds.
   let requests = 0;
   const outstanding = Promise.withResolvers<void>();
   await page.route(`${api}/activity`, async (route) => {
-    if (++requests === 2) await outstanding.promise;
-    await route.fulfill({ json: activity({ state: 'collecting' }) });
+    const request = ++requests;
+    if (request === delayedRequest) await outstanding.promise;
+    await route.fulfill({ json: { ...activity({ state: 'collecting' }), observed_at: activityCheckStamp(request) } });
   });
   try {
     await page.goto(`${root}/activity`);
     await expect(page.getByText(waitingForCollection)).toBeVisible();
+    for (let request = 2; request < delayedRequest; request++) {
+      await page.clock.runFor(pollInterval);
+      await expect(page.locator(`time[datetime="${activityCheckStamp(request)}"]`)).toBeVisible();
+    }
+
     await page.clock.runFor(pollInterval);
-    await expect.poll(() => requests).toBe(2);
-    await page.clock.runFor(60_000);
-    expect(requests).toBe(2);
+    await expect.poll(() => requests).toBe(delayedRequest);
+    // Pass the 60-second collection window without exceeding the separate 10-second read timeout.
+    await page.clock.runFor(9_000);
+    await expect(page.getByText(waitingForCollection)).toBeVisible();
+    expect(requests).toBe(delayedRequest);
   } finally {
     outstanding.resolve();
   }
 
+  await expect(page.locator(`time[datetime="${activityCheckStamp(delayedRequest)}"]`)).toBeVisible();
   await expect(page.getByText(collectionNeedsRefresh)).toBeVisible();
   await page.clock.runFor(pollInterval);
-  expect(requests).toBe(2);
+  expect(requests).toBe(delayedRequest);
 });
 
 test('production surface: a superseded Activity poll cannot restore private results after denial', async ({ page }, info) => {
