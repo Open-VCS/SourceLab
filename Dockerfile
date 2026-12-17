@@ -24,9 +24,7 @@ ARG SOURCELAB_BUILD_VERSION
 ARG SOURCELAB_BUILD_REVISION
 RUN arch="${TARGETARCH:-$(go env GOARCH)}"; \
     GOOS=linux GOARCH="$arch" \
-    go build -trimpath -ldflags="-s -w -X main.version=$SOURCELAB_BUILD_VERSION -X main.revision=$SOURCELAB_BUILD_REVISION" -o /out/sourcelab ./cmd/sourcelab && \
-    GOOS=linux GOARCH="$arch" \
-    go build -trimpath -ldflags='-s -w' -o /out/sourcelabctl ./cmd/sourcelabctl
+    go build -trimpath -tags=sourcelab_container -ldflags="-s -w -X main.version=$SOURCELAB_BUILD_VERSION -X main.revision=$SOURCELAB_BUILD_REVISION" -o /out/sourcelab ./cmd/sourcelab
 
 # ---- Optional Unreal metadata parser (build-time only) ------------------
 FROM --platform=$BUILDPLATFORM rust:1.91.1-bookworm AS unreal-preview-build
@@ -83,7 +81,6 @@ RUN apt-get update \
 
 WORKDIR /opt/sourcelab
 COPY --from=go-build /out/sourcelab /usr/local/bin/sourcelab
-COPY --from=go-build /out/sourcelabctl /usr/local/bin/sourcelabctl
 COPY --from=web-build /src/apps/web/build /opt/sourcelab/web
 COPY --from=lore-bin /out/lore /usr/local/bin/lore
 COPY --from=lore-bin /out/loreserver /usr/local/bin/loreserver
@@ -101,12 +98,14 @@ ENV SOURCELAB_CONTAINER_DEFAULTS=1 HOME=/home/sourcelab
 
 # Noble can ship an unused ubuntu account on UID/GID 1000. Replace it only
 # in the image build so SourceLab owns its stable runtime identity and HOME.
+# Preserve the operator command without copying a second Go executable.
 RUN if getent passwd ubuntu >/dev/null; then userdel --remove ubuntu; fi \
     && if getent group ubuntu >/dev/null; then groupdel ubuntu; fi \
     && groupadd --gid 1000 sourcelab \
     && useradd --uid 1000 --gid 1000 --create-home --no-log-init --shell /usr/sbin/nologin sourcelab \
     && chmod 0700 /home/sourcelab \
-    && install -d -m 0750 -o sourcelab -g sourcelab /data /data/repos /data/lore
+    && install -d -m 0750 -o sourcelab -g sourcelab /data /data/repos /data/lore \
+    && ln -s sourcelab /usr/local/bin/sourcelabctl
 COPY --chmod=0555 scripts/container-entrypoint.sh /usr/local/bin/sourcelab-entrypoint
 USER 1000:1000
 

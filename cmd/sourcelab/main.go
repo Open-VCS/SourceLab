@@ -313,6 +313,9 @@ func uiRedirectTarget(r *http.Request, managers ...*instanceconfig.Manager) stri
 }
 
 func main() {
+	if status, matched := runOperatorAlias(os.Args, os.Stdin, os.Stdout, os.Stderr); matched {
+		os.Exit(status)
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	if err := run(ctx, os.Args[1:], os.Stdout, os.Stderr); err != nil {
