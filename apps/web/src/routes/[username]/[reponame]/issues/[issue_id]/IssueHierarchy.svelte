@@ -1,28 +1,38 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import { changeSubIssue, getIssueHierarchy, type IssueHierarchy, type RelatedIssue } from '$lib/api/issue-hierarchy';
   import { changeIssueDependency, getIssueDependencies, type DependencyDirection, type IssueDependencies } from '$lib/api/issue-dependencies';
+  import { changeIssueDuplicate, getIssueDuplicates, type IssueDuplicates } from '$lib/api/issue-duplicates';
   import { listRepositoryIssues } from '$lib/api/issues';
   import { isRequestAccessDenied } from '$lib/api/request';
   import { dismissOnBackdrop } from '$lib/components/dismiss-on-backdrop';
   import { instanceInfo } from '$lib/instance-info.svelte';
 
-  let { repositoryId, issueId, issuesHref }: { repositoryId: string; issueId: string; issuesHref: string } = $props();
+  let { repositoryId, issueId, issuesHref, duplicateCount = $bindable(0) }: {
+    repositoryId: string; issueId: string; issuesHref: string; duplicateCount?: number;
+  } = $props();
   const id = $props.id();
-  type Relation = 'parent' | 'child' | DependencyDirection;
+  type PickerMode = 'parent' | 'child' | 'canonical' | DependencyDirection;
+  type Relation = PickerMode | 'duplicate';
   const dependencyGroups = [
     { direction: 'blocked_by', title: 'Blocked by', empty: 'No blocking issues.' },
     { direction: 'blocks', title: 'Blocks', empty: 'This issue does not block any issues.' },
   ] as const;
-  const pickerTitles: Record<Relation, string> = {
+  const pickerTitles: Record<PickerMode, string> = {
     parent: 'Set parent issue',
     child: 'Add sub-issue',
+    canonical: 'Mark as duplicate',
     blocked_by: 'Add blocking issue',
     blocks: 'Add blocked issue',
   };
   const isDependency = (relation: Relation): relation is DependencyDirection => relation === 'blocked_by' || relation === 'blocks';
   let hierarchy = $state<IssueHierarchy>();
   let dependencies = $state<IssueDependencies>();
+  let duplicates = $state<IssueDuplicates>();
+  let duplicatesLoading = $state(true);
+  let duplicatesError = $state('');
+  let duplicateHeading: HTMLHeadingElement;
+  let duplicatesRequest: AbortController | undefined;
   let dependenciesLoading = $state(true);
   let dependenciesError = $state('');
   let loading = $state(true);
@@ -32,13 +42,17 @@
   let saving = $state(false);
   const canEditHierarchy = $derived(hierarchy?.can_edit && instanceInfo.repositoryWritesEnabled);
   const canEditDependencies = $derived(dependencies?.can_edit && instanceInfo.repositoryWritesEnabled);
-  const canEdit = (relation: Relation) => isDependency(relation) ? canEditDependencies : canEditHierarchy;
+  const canEditDuplicates = $derived(duplicates?.can_edit && instanceInfo.repositoryWritesEnabled);
+  const isDuplicate = (relation: Relation) => relation === 'canonical' || relation === 'duplicate';
+  const canEdit = (relation: Relation) => isDuplicate(relation)
+    ? canEditDuplicates
+    : isDependency(relation) ? canEditDependencies : canEditHierarchy;
   const scope = new AbortController();
   let searchRequest: AbortController | undefined;
   let dialog = $state<HTMLDialogElement>();
   let dialogOpen = $state(false);
   let opener: HTMLButtonElement | undefined;
-  let mode = $state<Relation>('child');
+  let mode = $state<PickerMode>('child');
   let query = $state('');
   let appliedQuery = $state('');
   let searching = $state(false);
@@ -85,10 +99,36 @@
     }
   }
 
+  async function loadDuplicates(nextPage = duplicates?.duplicates.page ?? 1): Promise<boolean> {
+    duplicatesRequest?.abort();
+    const request = new AbortController();
+    duplicatesRequest = request;
+    duplicatesLoading = true;
+    duplicatesError = '';
+    try {
+      const result = await getIssueDuplicates(repositoryId, issueId, nextPage, request.signal);
+      if (request.signal.aborted) return false;
+      duplicateCount = result.duplicates.total;
+      duplicates = result;
+      return true;
+    } catch (cause) {
+      if (!request.signal.aborted) {
+        duplicates = undefined;
+        if (isRequestAccessDenied(cause)) duplicateCount = 0;
+        duplicatesError = isRequestAccessDenied(cause) ? 'Access to duplicate links was denied.' : 'Could not load duplicate links.';
+      }
+      return false;
+    } finally {
+      if (!request.signal.aborted) duplicatesLoading = false;
+    }
+  }
+
   onMount(() => {
+    duplicateCount = 0;
     void load();
     void loadDependencies();
-    return () => { scope.abort(); searchRequest?.abort(); };
+    void loadDuplicates();
+    return () => { scope.abort(); searchRequest?.abort(); duplicatesRequest?.abort(); };
   });
 
   async function search(nextPage: number) {
@@ -100,7 +140,10 @@
     candidates = [];
     selected = '';
     try {
-      const result = await listRepositoryIssues(repositoryId, { q: appliedQuery, page: nextPage, perPage: 15 }, request.signal);
+      const number = mode === 'canonical' ? /^#([1-9][0-9]*)$/.exec(appliedQuery)?.[1] : undefined;
+      const result = await listRepositoryIssues(repositoryId, {
+        number, q: number ? undefined : appliedQuery, page: nextPage, perPage: 15,
+      }, request.signal);
       if (!request.signal.aborted) {
         const attached = isDependency(mode) ? dependencies?.[mode] : mode === 'child' ? hierarchy?.children : undefined;
         const alreadyAttached = new Set(attached?.map(({ id }) => id));
@@ -115,7 +158,7 @@
     }
   }
 
-  function open(next: Relation, event: MouseEvent) {
+  function open(next: PickerMode, event: MouseEvent) {
     if (!canEdit(next) || !dialog || dialog.open || !(event.currentTarget instanceof HTMLButtonElement)) return;
     opener = event.currentTarget;
     mode = next;
@@ -139,9 +182,13 @@
     saving = true;
     changeError = '';
     notice = '';
+    const relatedDuplicates = isDuplicate(relation);
     const reload = isDependency(relation) ? loadDependencies : load;
     try {
-      if (isDependency(relation)) {
+      if (relatedDuplicates) {
+        const [duplicate, canonical] = relation === 'duplicate' ? [related, issueId] : [issueId, related];
+        await changeIssueDuplicate(repositoryId, duplicate, canonical, attach, scope.signal);
+      } else if (isDependency(relation)) {
         await changeIssueDependency(repositoryId, issueId, relation, related, attach, scope.signal);
       } else {
         const [parent, child] = relation === 'parent' ? [related, issueId] : [issueId, related];
@@ -149,6 +196,15 @@
       }
       if (scope.signal.aborted) return;
       dialog?.close();
+      if (relatedDuplicates) {
+        const refreshed = await loadDuplicates();
+        if (scope.signal.aborted) return;
+        if (refreshed) notice = attach ? 'Issue marked as duplicate.' : 'Duplicate link removed.';
+        else changeError = 'The link was updated, but the current duplicate links could not be reloaded. Retry to see the latest links.';
+        await tick();
+        duplicateHeading?.focus();
+        return;
+      }
       await reload();
       notice = isDependency(relation)
         ? attach ? 'Blocking dependency added.' : 'Blocking dependency removed.'
@@ -158,7 +214,8 @@
       changeError = cause instanceof Error ? cause.message : 'Could not update issue relationships.';
       if (isRequestAccessDenied(cause)) {
         dialog?.close();
-        await reload();
+        if (relatedDuplicates) await loadDuplicates();
+        else await reload();
       }
     } finally {
       if (!scope.signal.aborted) saving = false;
@@ -167,6 +224,8 @@
 
   function removeLabel(issue: RelatedIssue, relation: Relation) {
     if (relation === 'parent') return 'Remove parent issue';
+    if (relation === 'canonical') return 'Remove duplicate link';
+    if (relation === 'duplicate') return `Remove duplicate link for ${issueLabel(issue)}`;
     const type = relation === 'child' ? 'sub-issue' : relation === 'blocked_by' ? 'blocking issue' : 'blocked issue';
     return `Remove ${type} ${issueLabel(issue)}`;
   }
@@ -220,7 +279,7 @@
     {/if}
     {#if canEditHierarchy && hierarchy.children.length >= hierarchy.limit}<p>This issue has reached the limit of {hierarchy.limit} sub-issues.</p>{/if}
   {/if}
-  <section class="blocking-dependencies" aria-labelledby={id + '-dependencies'}>
+  <section class="relationship-group" aria-labelledby={id + '-dependencies'}>
     <h3 id={id + '-dependencies'}>Blocking dependencies</h3>
     {#if dependenciesError}
       <p role="alert">{dependenciesError}</p>
@@ -250,6 +309,45 @@
       {/each}
     {/if}
   </section>
+  <section id="issue-duplicates" class="relationship-group" aria-labelledby={id + '-duplicates'}>
+    <div class="relation-header">
+      <h3 id={id + '-duplicates'} bind:this={duplicateHeading} tabindex="-1">Duplicates</h3>
+      {#if canEditDuplicates && !duplicates?.canonical && !duplicateCount}
+        <button type="button" disabled={saving || duplicatesLoading} onclick={(event) => open('canonical', event)}>Mark as duplicate</button>
+      {/if}
+    </div>
+    {#if duplicatesError}
+      <p role="alert">{duplicatesError}</p>
+      <button type="button" onclick={() => void loadDuplicates()}>Retry duplicate links</button>
+    {:else if duplicatesLoading && !duplicates}
+      <p role="status">Loading duplicate links…</p>
+    {:else if duplicates}
+      {#if duplicates.canonical}
+        <div class="linked-issue">
+          <strong>Duplicate of</strong>
+          {@render linkRow(duplicates.canonical, 'canonical')}
+        </div>
+      {:else if duplicateCount}
+        <p>{duplicateCount} {duplicateCount === 1 ? 'issue marks this as its canonical issue.' : 'issues mark this as their canonical issue.'}</p>
+        <ul aria-label="Issues marked as duplicates" aria-busy={duplicatesLoading}>
+          {#each duplicates.duplicates.items as duplicate (duplicate.id)}
+            <li class="linked-issue">{@render linkRow(duplicate, 'duplicate')}</li>
+          {/each}
+        </ul>
+        {#if duplicates.duplicates.total_pages > 1}
+          <nav class="actions" aria-label="Duplicate links pages">
+            <button type="button" disabled={saving || duplicatesLoading || duplicates.duplicates.page <= 1}
+              onclick={() => void loadDuplicates((duplicates?.duplicates.page ?? 1) - 1)}>Previous duplicate links</button>
+            <span>Page {duplicates.duplicates.page} of {duplicates.duplicates.total_pages}</span>
+            <button type="button" disabled={saving || duplicatesLoading || duplicates.duplicates.page >= duplicates.duplicates.total_pages}
+              onclick={() => void loadDuplicates((duplicates?.duplicates.page ?? 1) + 1)}>Next duplicate links</button>
+          </nav>
+        {/if}
+      {:else}
+        <p>No duplicate links.</p>
+      {/if}
+    {/if}
+  </section>
   {#if changeError && !dialogOpen}<p role="alert">{changeError}</p>{/if}
   {#if notice}<p role="status">{notice}</p>{/if}
 </section>
@@ -259,7 +357,7 @@
   <h2 id={id + '-picker'}>{pickerTitle}</h2>
   <p>Choose an existing issue in this repository. Linking it does not change its open or closed status.</p>
   <form class="issue-search" onsubmit={(event) => { event.preventDefault(); appliedQuery = query.trim(); void search(1); }}>
-    <label for={id + '-search'}>Find an issue by title or description</label>
+    <label for={id + '-search'}>{mode === 'canonical' ? 'Find an issue by #number, title or description' : 'Find an issue by title or description'}</label>
     <div class="actions">
       <input id={id + '-search'} type="search" maxlength="255" bind:value={query} disabled={saving} />
       <button type="submit" disabled={saving}>Search</button>
@@ -302,7 +400,7 @@
   .issue-hierarchy :is(h2, h3, h4, p), dialog :is(h2, p), ul { margin: 0; }
   h2 { font: 650 var(--type-subheading) var(--font-ui); }
   h3, h4 { font: 650 var(--type-body) var(--font-ui); }
-  .blocking-dependencies { display: grid; gap: var(--space-3); border-block-start: var(--border-width) solid var(--color-line-1); padding-block-start: var(--space-3); min-width: 0; }
+  .relationship-group { display: grid; gap: var(--space-3); border-block-start: var(--border-width) solid var(--color-line-1); padding-block-start: var(--space-3); min-width: 0; }
   ul { list-style: none; display: grid; gap: var(--space-2); padding: 0; }
   a, p, .candidate span { overflow-wrap: anywhere; }
   a { color: var(--color-signal-1); min-width: 0; }

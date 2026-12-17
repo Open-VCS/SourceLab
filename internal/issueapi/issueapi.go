@@ -16,6 +16,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -43,6 +44,7 @@ func RegisterWithConfiguration(mux *http.ServeMux, db *sql.DB, userID func(*http
 	registerIssueBoard(mux, st, userID)
 	registerIssueHierarchy(mux, st, userID, config)
 	registerIssueDependencies(mux, st, userID, config)
+	registerIssueDuplicates(mux, st, userID, config)
 	registerTeamIssueBoard(mux, st, userID)
 	registerTeamProjectBoard(mux, st, userID)
 	registerTeamMilestones(mux, st, userID)
@@ -590,6 +592,14 @@ func parseIssueFilter(r *http.Request, defaultSize int) (issueFilter, listpage.R
 
 	if raw := query.Get("q"); raw != "" {
 		filter.Query = clampString(raw, worksearch.MaxBytes)
+	}
+
+	if raw := query.Get("number"); raw != "" {
+		number, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil || number < 1 {
+			return issueFilter{}, listpage.Request{}, fmt.Errorf("invalid issue number")
+		}
+		filter.Number = number
 	}
 
 	if raw := query.Get("labels"); raw != "" {

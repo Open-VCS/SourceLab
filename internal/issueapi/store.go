@@ -90,6 +90,7 @@ type issueDTO struct {
 type issueFilter struct {
 	State     string
 	Query     string
+	Number    int64
 	LabelIDs  []string
 	Milestone *string
 	Assignee  *string
@@ -376,6 +377,9 @@ func (s *sqlStore) listRepositoryIssues(ctx context.Context, repositoryID string
 		if filter.Query != "" {
 			pattern := worksearch.Pattern(filter.Query)
 			q = q.Where(`(LOWER(issues.title) LIKE ? ESCAPE '!' OR LOWER(issues.body) LIKE ? ESCAPE '!')`, pattern, pattern)
+		}
+		if filter.Number > 0 {
+			q = q.Where("issues.work_number = ?", filter.Number)
 		}
 		for _, labelID := range filter.LabelIDs {
 			q = q.Where("EXISTS (SELECT 1 FROM issue_labels il WHERE il.issue_id = issues.id AND il.label_id = ?)", labelID)
@@ -695,6 +699,13 @@ func deleteIssueAndBoardCards(tx *gorm.DB, repo, issueID string) error {
 	if err := lockIssueRelationships(tx, repo); err != nil {
 		return err
 	}
+	hasDuplicates, err := issueHasDuplicates(tx, repo, issueID)
+	if err != nil {
+		return err
+	}
+	if hasDuplicates {
+		return ErrIssueHasDuplicates
+	}
 	// Serialize deletion with card placement. A changed board revision
 	// stops a second client reordering against a vanished neighbor.
 	if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&slstore.IssueBoard{RepositoryID: repo}).Error; err != nil {
@@ -722,6 +733,10 @@ func deleteIssueAndBoardCards(tx *gorm.DB, repo, issueID string) error {
 		return err
 	}
 	if err := tx.Where("repository_id=? AND (blocker_id=? OR blocked_id=?)", repo, issueID, issueID).Delete(&slstore.IssueDependency{}).Error; err != nil {
+		return err
+	}
+
+	if err := tx.Where("repository_id=? AND duplicate_id=?", repo, issueID).Delete(&slstore.IssueDuplicate{}).Error; err != nil {
 		return err
 	}
 
