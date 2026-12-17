@@ -494,3 +494,64 @@ test('unknown provisioning states stay neutral and make no Lore content requests
   await expect(page.getByText(/provisioned|connected/i)).toHaveCount(0);
   expect(contentRequests).toEqual([]);
 });
+
+test('opened Markdown displays its full path and keeps file actions inside Code', async ({ page }) => {
+  const filename = `VehicleMaterialInterfaceOverrideParameters${'ProgrammaticSurfaceVariant'.repeat(5)}.md`;
+  const filePath = `docs/${filename}`;
+  const pin = 'a'.repeat(64);
+  const content = '# Vehicle material guide\n\nA short description.';
+  const api = `**/api/v1/repos/${repositoryId}`;
+  await page.route(`${api}/tree**`, (route) => {
+    const directory = new URL(route.request().url()).searchParams.get('path');
+    return fulfillJson(route, {
+      entries: directory === 'docs' ? [{ path: filePath, kind: 'file' }] : rootEntries,
+      revision: pin, verified_revision: pin,
+    });
+  });
+  await page.route(`${api}/last-changes**`, route =>
+    fulfillJson(route, { revision: pin, changes: [], complete: true }),
+  );
+  await page.route(`${api}/readme**`, route =>
+    fulfillJson(route, { error: 'README not found' }, 404),
+  );
+  await page.route(`${api}/file**`, route => {
+    const params = new URL(route.request().url()).searchParams;
+    expect(params.get('path')).toBe(filePath);
+    expect(params.get('revision')).toBe(pin);
+    return fulfillJson(route, { path: filePath, revision: pin, content, is_binary: false });
+  });
+
+  await openRepository(page, 320);
+  await page.getByRole('button', { name: 'docs', exact: true }).press('Enter');
+  await page.getByRole('button', { name: filename, exact: true }).press('Enter');
+  await expect(page.getByRole('heading', { name: 'Vehicle material guide', exact: true })).toBeVisible();
+  const metadata = page.getByText(`${filePath} ·`, { exact: false });
+  const panel = page.getByRole('region', { name: 'docs', exact: true });
+  const source = page.getByRole('button', { name: 'Source', exact: true });
+  const raw = page.getByRole('link', { name: 'Raw', exact: true });
+  const download = page.getByRole('link', { name: 'Download', exact: true });
+  const fileQuery = new URLSearchParams({ path: filePath, revision: pin });
+  await expect(raw).toHaveAttribute('href', `/api/v1/repos/${repositoryId}/raw?${fileQuery}`);
+  fileQuery.set('download', '1');
+  await expect(download).toHaveAttribute('href', `/api/v1/repos/${repositoryId}/raw?${fileQuery}`);
+  await page.evaluate(() => document.fonts.ready);
+
+  for (const width of [320, 390, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    const boundary = await panel.boundingBox();
+    if (!boundary) throw new Error('Missing file browser bounds');
+    for (const control of [metadata, source, raw, download]) {
+      const box = await control.boundingBox();
+      if (!box) throw new Error('Missing file toolbar control');
+      expect(box.x, `left edge at ${width}px`).toBeGreaterThanOrEqual(boundary.x);
+      expect(box.x + box.width, `right edge at ${width}px`).toBeLessThanOrEqual(boundary.x + boundary.width + 1);
+    }
+    expect(await metadata.evaluate(node => node.scrollWidth - node.clientWidth), `visible full path at ${width}px`).toBeLessThanOrEqual(1);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+  }
+  await source.press('Enter');
+  await expect(source).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('textbox', { name: 'Go to line' })).toBeVisible();
+  await page.getByRole('link', { name: 'Back to directory' }).press('Enter');
+  await expect(page.getByRole('button', { name: filename, exact: true })).toBeVisible();
+});
