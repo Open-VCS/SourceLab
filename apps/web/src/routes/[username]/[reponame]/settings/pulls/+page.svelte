@@ -10,6 +10,7 @@
   } from '$lib/api/pull-settings';
   import type { Repository } from '$lib/api/repos';
   import { authState } from '$lib/auth.svelte';
+  import MergePolicyForm from '$lib/repositories/MergePolicyForm.svelte';
   import PullCommitLimitField from '$lib/repositories/PullCommitLimitField.svelte';
   import { readCheckContexts, validCheckContexts } from '$lib/repositories/required-check-contexts';
   import { useRepositoryWorkspace } from '$lib/repositories/workspace.svelte';
@@ -77,8 +78,7 @@
     return () => { current = false; };
   });
 
-  const save = async (event: SubmitEvent): Promise<void> => {
-    event.preventDefault();
+  const save = async (): Promise<void> => {
     const id = repositoryId;
     if (!repository || !original || minimumApprovals === undefined || commitLimit === undefined || !valid || saving || !changed) return;
     const previous = original;
@@ -137,8 +137,7 @@
   {:else if !repositoryId}
     <p role="status">Loading pull request settings…</p>
   {:else}
-    <form onsubmit={save}>
-      <fieldset disabled={saving}>
+    <MergePolicyForm {saving} onsave={save}>
         <div class="panel">
           <h2>Availability</h2>
           <label class="toggle">
@@ -229,24 +228,22 @@
           </div>
         </div>
         <div class="actions">
-          <button type="submit" disabled={!changed || !valid || saving}>{saving ? 'Saving…' : 'Save changes'}</button>
+          <button type="submit" disabled={!changed || !valid}>{saving ? 'Saving…' : 'Save changes'}</button>
           {#if saved}<p role="status">Pull request settings saved.</p>{/if}
           {#if saveError}<p class="error" role="alert">{saveError}</p>{/if}
         </div>
-      </fieldset>
-    </form>
+    </MergePolicyForm>
   {/if}
 </div>
 
 <style>
-  .pull-settings { min-width: 0; padding: var(--space-4); color: var(--color-ink-2); font: var(--type-body) var(--font-ui); }
+  .pull-settings { --merge-policy-gap: var(--space-4); min-width: 0; padding: var(--space-4); color: var(--color-ink-2); font: var(--type-body) var(--font-ui); }
   header { margin-bottom: var(--space-5); }
   header a { color: var(--color-signal-1); }
   h1, h2, label { color: var(--color-ink-1); }
   h1 { margin: var(--space-2) 0; font: 600 var(--type-display) var(--font-ui); }
   h2 { margin: 0; font: 600 var(--type-heading) var(--font-ui); }
   p { margin: 0; }
-  fieldset { display: grid; min-width: 0; gap: var(--space-4); margin: 0; padding: 0; border: 0; }
   .panel { display: grid; gap: var(--space-3); min-width: 0; padding: var(--space-5); border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-panel); background: var(--color-surface-2); }
   label { font-weight: 600; }
   input:not([type='checkbox']), textarea { box-sizing: border-box; min-width: 0; max-width: 100%; padding: var(--space-2) var(--space-3); color: var(--color-ink-1); background: var(--color-surface-2); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); font: var(--type-body) var(--font-ui); }
