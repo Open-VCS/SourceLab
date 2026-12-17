@@ -1155,6 +1155,11 @@ password_file = ''
 # Environment: SOURCELAB_SMTP_EMAIL_VERIFICATION_ENABLED.
 email_verification_enabled = false
 
+# Allow verified accounts to opt in to email about new issues on watched repositories. Enable separately from mailbox verification. No accounts subscribe automatically.
+# Default: false. Restart required: no (live).
+# Environment: SOURCELAB_SMTP_EMAIL_NOTIFICATIONS_ENABLED.
+email_notifications_enabled = false
+
 # Optional PEM trust bundle for the relay only, replacing system trust for SMTP. Empty uses the system's certificate authorities. SourceLab still checks the relay's hostname.
 # Default: ''. Restart required: no (live).
 # Sensitive: prefer an environment variable or a mounted secret file.

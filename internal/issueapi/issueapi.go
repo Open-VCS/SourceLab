@@ -38,6 +38,7 @@ func Register(mux *http.ServeMux, db *sql.DB, userID func(*http.Request) (string
 func RegisterWithConfiguration(mux *http.ServeMux, db *sql.DB, userID func(*http.Request) (string, error), config *instanceconfig.Manager) {
 	st := newSQLStore(db)
 	st.newIssueRestriction = config.NewIssueRestriction
+	st.configuration = config
 	register(mux, st, userID, config)
 	registerIssueBoard(mux, st, userID)
 	registerIssueHierarchy(mux, st, userID, config)

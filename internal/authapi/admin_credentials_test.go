@@ -60,7 +60,7 @@ func TestAdminSecurityActionsRequireFreshFactorAndRevokeTargetSessions(t *testin
 	targetID, member := signup("fixturemember", memberEmail, memberPass)
 	_, _ = signup("conflicting@example.test", "other@fixture.example", "private-other-passphrase")
 	verified := store.AccountEmailVerification{
-		UserID: targetID, Generation: 3, AddressDigest: verificationAddressDigest(memberEmail),
+		UserID: targetID, Generation: 3, AddressDigest: store.EmailVerificationAddressDigest(memberEmail),
 		VerifiedUnix: time.Now().Unix(), RequestedUnix: time.Now().Unix() - 25,
 	}
 	if err := s.orm.Create(&verified).Error; err != nil {

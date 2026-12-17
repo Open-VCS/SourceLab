@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { readJsonWithDeadline } from './read-deadline';
 import { requestErrorWithStatus } from './request';
 
-export type BackgroundQueue = 'ci' | 'pipeline_schedules' | 'revision_checks' | 'merges' | 'mirrors' | 'webhooks';
+export type BackgroundQueue = 'ci' | 'pipeline_schedules' | 'revision_checks' | 'merges' | 'mirrors' | 'webhooks' | 'issue_email';
 
 const snapshotSchema = z.object({
   jobs: z.array(z.object({
@@ -19,6 +19,11 @@ const snapshotSchema = z.object({
   has_more: z.boolean(),
   instance_read_only: z.boolean().optional(),
   scheduling_paused: z.boolean().optional(),
+  email_summary: z.object({
+    counts: z.record(z.string(), z.int().nonnegative()),
+    oldest_pending_unix: z.int().nonnegative(),
+    paused_reason: z.string().optional(),
+  }).optional(),
   next_after: z.string().min(1).max(256).nullish(),
 });
 
