@@ -15,6 +15,7 @@
   let input = $state('');
   let number = $state<number>();
   let busy = $state(false);
+  let loading = $state(false);
   let reloadNeeded = $state(false);
   let status = $state('');
   let error = $state('');
@@ -27,6 +28,7 @@
 
   async function load(request: AbortController) {
     const current = ++generation;
+    loading = true;
     error = '';
     reloadNeeded = false;
     status = '';
@@ -42,6 +44,8 @@
         reloadNeeded = true;
         error = message(cause);
       }
+    } finally {
+      if (!request.signal.aborted && current === generation) loading = false;
     }
   }
 
@@ -53,7 +57,7 @@
   });
 
   async function edit(field: IssueFieldValue) {
-    if (!view?.can_edit || visibleRestriction || field.definition.archived || busy || reloadNeeded) return;
+    if (!view?.can_edit || visibleRestriction || field.definition.archived || busy || loading || reloadNeeded) return;
     editing = field.definition.id;
     number = typeof field.value === 'number' ? field.value : undefined;
     input = field.value === null ? '' : String(field.value);
@@ -73,7 +77,7 @@
   }
 
   async function save(field: IssueFieldValue, clear: boolean) {
-    if (!scope || !view?.can_edit || visibleRestriction || field.definition.archived || busy || reloadNeeded) return;
+    if (!scope || !view?.can_edit || visibleRestriction || field.definition.archived || busy || loading || reloadNeeded) return;
     const current = generation;
     const request = scope;
     let value: IssueFieldValue['value'] = null;
@@ -123,6 +127,7 @@
   <section bind:this={section} tabindex="-1" aria-labelledby="issue-fields-heading">
     <h2 id="issue-fields-heading">Issue fields</h2>
     {#if visibleRestriction && view?.fields.length}<p class="hint">{visibleRestriction}</p>{/if}
+    {#if loading && view}<p class="hint" role="status">Reloading issue fields…</p>{/if}
     {#if error}<p class="hint" role="status">{error}</p>{/if}
     {#if status}<p class="hint" role="status">{status}</p>{/if}
     {#if reloadNeeded}
@@ -135,11 +140,11 @@
         {#if editing === definition.id}
           <form onsubmit={(event) => { event.preventDefault(); void save(field, false); }}>
             {#if definition.kind === 'boolean'}
-              <select aria-label={definition.name} bind:this={fieldInput} bind:value={input} required disabled={busy || reloadNeeded}>
+              <select aria-label={definition.name} bind:this={fieldInput} bind:value={input} required disabled={busy || loading || reloadNeeded}>
                 <option value="">Select a value</option><option value="true">Yes</option><option value="false">No</option>
               </select>
             {:else if definition.kind === 'select'}
-              <select aria-label={definition.name} bind:this={fieldInput} bind:value={input} required disabled={busy || reloadNeeded}>
+              <select aria-label={definition.name} bind:this={fieldInput} bind:value={input} required disabled={busy || loading || reloadNeeded}>
                 <option value="">Select a choice</option>
                 {#each definition.choices as choice (choice.id)}
                   {#if !choice.archived || choice.id === field.value}
@@ -149,18 +154,18 @@
               </select>
             {:else if definition.kind === 'integer'}
               <input aria-label={definition.name} bind:this={fieldInput} type="number" step="1"
-                min={-issueFieldIntegerLimit} max={issueFieldIntegerLimit} bind:value={number} required disabled={busy || reloadNeeded} />
+                min={-issueFieldIntegerLimit} max={issueFieldIntegerLimit} bind:value={number} required disabled={busy || loading || reloadNeeded} />
             {:else if definition.kind === 'date'}
               <input aria-label={definition.name} bind:this={fieldInput} type="date" min="0001-01-01" max="9999-12-31"
-                bind:value={input} required disabled={busy || reloadNeeded} />
+                bind:value={input} required disabled={busy || loading || reloadNeeded} />
             {:else}
               <input aria-label={definition.name} bind:this={fieldInput} type="text" maxlength="240" bind:value={input}
-                required disabled={busy || reloadNeeded} />
+                required disabled={busy || loading || reloadNeeded} />
             {/if}
             <div class="actions">
-              <button type="submit" disabled={busy || reloadNeeded || (definition.kind === 'select' && !definition.choices.some((choice) => choice.id === input && !choice.archived))}>Save field</button>
+              <button type="submit" disabled={busy || loading || reloadNeeded || (definition.kind === 'select' && !definition.choices.some((choice) => choice.id === input && !choice.archived))}>Save field</button>
               {#if field.value !== null}
-                <button type="button" disabled={busy || reloadNeeded} onclick={() => void save(field, true)}>Clear field</button>
+                <button type="button" disabled={busy || loading || reloadNeeded} onclick={() => void save(field, true)}>Clear field</button>
               {/if}
               <button type="button" disabled={busy} onclick={() => void endEdit()}>Cancel</button>
             </div>
@@ -169,7 +174,7 @@
           <div class="value">
             <p>{displayedIssueField(field)}</p>
             {#if view?.can_edit && !visibleRestriction && !definition.archived}
-              <button type="button" aria-label={`Edit ${definition.name}`} data-field={definition.id} disabled={busy || reloadNeeded} onclick={() => void edit(field)}>Edit</button>
+              <button type="button" aria-label={`Edit ${definition.name}`} data-field={definition.id} disabled={busy || loading || reloadNeeded} onclick={() => void edit(field)}>Edit</button>
             {/if}
           </div>
         {/if}

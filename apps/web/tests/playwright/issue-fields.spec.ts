@@ -40,7 +40,7 @@ for (const [width, colorScheme] of [[1440, 'light'], [390, 'dark']] as const) {
       await settings.getByRole('button', { name: 'Add field', exact: true }).click();
       const form = settings.getByRole('form', { name: 'New issue field', exact: true });
       await form.getByLabel('Field name', { exact: true }).fill(name);
-      await form.getByLabel('Field type', { exact: true }).selectOption(kind);
+      await form.getByRole('combobox', { name: 'Field type', exact: true }).selectOption(kind);
       if (kind === 'select') {
         await form.getByRole('button', { name: 'Add choice', exact: true }).click();
         await form.getByLabel('Choice 1 label', { exact: true }).fill('Windows');

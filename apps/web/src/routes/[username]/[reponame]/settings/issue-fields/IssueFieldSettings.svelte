@@ -59,7 +59,7 @@
   });
 
   async function edit(event: MouseEvent, field?: IssueFieldDefinition) {
-    if (!view?.can_edit || stale || busy || (!field && atLimit)) return;
+    if (!view?.can_edit || loading || stale || busy || (!field && atLimit)) return;
     opener = event.currentTarget instanceof HTMLButtonElement ? event.currentTarget : undefined;
     error = '';
     message = '';
@@ -96,7 +96,7 @@
     event.preventDefault();
     const scope = controller;
     const record = draft;
-    if (!scope || !record || !view?.can_edit || stale || busy) return;
+    if (!scope || !record || !view?.can_edit || loading || stale || busy) return;
     const input: IssueFieldDefinitionInput = {
       name: record.name,
       ...(record.id ? { archived: record.archived, revision: record.revision } : { kind: record.kind }),
@@ -148,7 +148,7 @@
           <li>
             <span><strong>{field.name}</strong> · {issueFieldKindLabels[field.kind]}{field.archived ? ' · Archived' : ''}</span>
             {#if view.can_edit}
-              <button type="button" class="button" data-field={field.id} aria-label={`Edit ${field.name}`} disabled={busy || stale || Boolean(draft)} onclick={(event) => void edit(event, field)}>Edit</button>
+              <button type="button" class="button" data-field={field.id} aria-label={`Edit ${field.name}`} disabled={busy || loading || stale || Boolean(draft)} onclick={(event) => void edit(event, field)}>Edit</button>
             {/if}
           </li>
         {/each}
@@ -157,7 +157,7 @@
       <p class="section-intro">No custom issue fields have been defined.</p>
     {/if}
     {#if view.can_edit && !draft}
-      <button type="button" class="button button--primary" bind:this={addButton} disabled={busy || stale || atLimit} onclick={(event) => void edit(event)}>Add field</button>
+      <button type="button" class="button button--primary" bind:this={addButton} disabled={busy || loading || stale || atLimit} onclick={(event) => void edit(event)}>Add field</button>
       {#if atLimit}<p class="section-intro">This repository has reached the limit of {view.limit} issue fields, including archived fields.</p>{/if}
     {/if}
   {/if}
@@ -165,21 +165,21 @@
     <form aria-label={draft.id ? 'Edit issue field' : 'New issue field'} class="settings-form" onsubmit={save}>
       <label class="field">
         <span>Field name</span>
-        <input type="text" bind:this={nameInput} bind:value={draft.name} maxlength="80" required disabled={busy || stale} />
+        <input type="text" bind:this={nameInput} bind:value={draft.name} maxlength="80" required disabled={busy || loading || stale} />
       </label>
       {#if draft.id}
         <p class="section-intro">Field type: {issueFieldKindLabels[draft.kind]} (cannot be changed).</p>
-        <label class="check"><input type="checkbox" bind:this={archiveInput} bind:checked={draft.archived} disabled={busy || stale} /> Archive this field</label>
+        <label class="check"><input type="checkbox" bind:this={archiveInput} bind:checked={draft.archived} disabled={busy || loading || stale} /> Archive this field</label>
       {:else}
         <label class="field">
           <span>Field type</span>
-          <select bind:value={draft.kind} disabled={busy || stale}>
+          <select bind:value={draft.kind} disabled={busy || loading || stale}>
             {#each fieldTypes as [value, label] (value)}<option {value}>{label}</option>{/each}
           </select>
         </label>
       {/if}
       {#if draft.kind === 'select'}
-        <fieldset class="choice-fields" disabled={busy || stale}>
+        <fieldset class="choice-fields" disabled={busy || loading || stale}>
           <legend>Single-select choices</legend>
           <p class="section-intro">Archived choices remain visible on issues where they were already selected.</p>
           {#each draft.choices as choice, index (choice.key)}
@@ -197,7 +197,7 @@
       {/if}
       <div class="actions">
         <button type="button" class="button" disabled={busy} onclick={() => void endEdit()}>Cancel</button>
-        <button type="submit" class="button button--primary" disabled={busy || stale || (draft.kind === 'select' && !draft.archived && !draft.choices.some(({ archived }) => !archived))}>{busy ? 'Saving…' : 'Save field definition'}</button>
+        <button type="submit" class="button button--primary" disabled={busy || loading || stale || (draft.kind === 'select' && !draft.archived && !draft.choices.some(({ archived }) => !archived))}>{busy ? 'Saving…' : 'Save field definition'}</button>
       </div>
     </form>
   {/if}
