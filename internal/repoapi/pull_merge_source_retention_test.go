@@ -99,4 +99,21 @@ func TestMergeSourceRetentionLiveAPI(t *testing.T) {
 	if res.Code != http.StatusConflict || !strings.Contains(res.Body.String(), "Use the background merge job") {
 		t.Fatalf("direct ordinary request hit the wrong fence: %d %s", res.Code, res.Body)
 	}
+	revision := strings.Repeat("e", 64)
+	if _, err := db.Exec("UPDATE pull_requests SET state='merged', merged_revision=? WHERE id=?", revision, id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec("UPDATE web_merge_jobs SET state='merged', revision=? WHERE pull_id=?", revision, id); err != nil {
+		t.Fatal(err)
+	}
+	payload := map[string]any{"head_revision": head, "delete_source_branch": true}
+	res = request(t, mux, http.MethodPost, mergePath, seed.OwnerID, payload)
+	if res.Code != http.StatusOK {
+		t.Fatalf("retry lost the recorded merge: %d %s", res.Code, res.Body)
+	}
+	record := decode[pullMergeResponse](t, res)
+	if record.State != "merged" || record.Revision != revision || record.SourceBranchDeleted ||
+		!strings.Contains(record.SourceBranchDeleteError, "merge policy keeps the source branch") {
+		t.Fatalf("retry's archive request must not change the existing outcome: %s", res.Body)
+	}
 }

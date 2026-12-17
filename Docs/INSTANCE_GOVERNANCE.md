@@ -171,3 +171,22 @@ an older comparison. Unpublished review drafts and general comments do not count
 The merge checklist reports the rule. If the policy tightens after a merge is
 prepared, existing discussions may still be resolved so the same candidate can
 be retried. Native Lore pushes and already-accepted merges are unchanged.
+
+### Source branch retention on merge
+
+Under **Administration → Repository policies**, enable **Keep source branches
+after pull request merges** to disallow the optional branch archive attached
+to a SourceLab merge. Set `repositories.retain_merge_source_branch` in
+`sourcelab.toml`, or override it with `SOURCELAB_RETAIN_MERGE_SOURCE_BRANCH`.
+The setting takes effect live and defaults to off. Team owners and repository
+administrators can require retention in **Merge policies** and **Pull request
+settings** respectively. The settings show the inherited and effective rules.
+Unchecking a local requirement restores inheritance; any enabled scope wins.
+
+The merge dialog explains when retention applies. Direct and background
+requests cannot request archival when the effective rule requires retention.
+If the setting changes before publication, resubmit without requesting
+deletion. If a merge was already published and the rule takes effect before
+archival, SourceLab records the successful merge and keeps the branch. The
+policy does not change separate manual branch administration or native Lore
+commands, and cannot recall an archive already sent to Lore.

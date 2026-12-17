@@ -269,6 +269,69 @@ test('production surface sends source branch deletion with a direct merge', asyn
   expect(mergeBody).toEqual({ head_revision: source, delete_source_branch: true });
 });
 
+for (const width of [1440, 390]) {
+  test(`production surface: effective merge retention keeps the source without blocking the merge at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    const runtime = await workspace(page, true, true);
+    let mergeBody: unknown;
+    await page.route(mergeURL, async (route) => {
+      if (route.request().method() === 'GET') return route.fulfill({ json: { state: 'ready', retain_source_branch: true } });
+      mergeBody = route.request().postDataJSON();
+      runtime.confirm();
+      return route.fulfill({ json: { state: 'merged', revision } });
+    });
+    await page.goto(location);
+    const merge = page.getByRole('region', { name: 'Merge', exact: true });
+    await merge.getByRole('button', { name: 'Merge pull request' }).click();
+    const confirmation = page.getByRole('dialog', { name: 'Merge this pull request?' });
+    await expect(confirmation.getByText('This repository’s merge policy keeps the source branch.')).toBeVisible();
+    await expect(confirmation.getByRole('checkbox', { name: 'Delete the source branch after merging' })).toHaveCount(0);
+    await confirmation.getByRole('button', { name: 'Confirm merge' }).click();
+    await expect(merge.getByText('This pull request was merged')).toBeVisible();
+    expect(mergeBody).toEqual({ head_revision: source });
+    await expect(merge.getByRole('button', { name: 'Delete source branch', exact: true })).toBeVisible();
+  });
+}
+
+test('production surface: a stale deletion choice is denied and can be retried with the branch kept', async ({ page }) => {
+  const runtime = await workspace(page, true, true);
+  const allowRecheck = Promise.withResolvers<void>();
+  const writes: unknown[] = [];
+  await page.route(mergeURL, async (route) => {
+    if (route.request().method() === 'GET') {
+      if (writes.length > 0) await allowRecheck.promise;
+      return route.fulfill({ json: { state: 'ready', retain_source_branch: writes.length > 0 } });
+    }
+    writes.push(route.request().postDataJSON());
+    if (writes.length === 1) {
+      return route.fulfill({ status: 403, json: { error: 'This repository’s merge policy keeps the source branch.' } });
+    }
+    runtime.confirm();
+    return route.fulfill({ json: { state: 'merged', revision } });
+  });
+  await page.goto(location);
+  const merge = page.getByRole('region', { name: 'Merge', exact: true });
+  const mergeButton = merge.getByRole('button', { name: 'Merge pull request' });
+  const confirmation = page.getByRole('dialog', { name: 'Merge this pull request?' });
+  const deletion = confirmation.getByRole('checkbox', { name: 'Delete the source branch after merging' });
+  await mergeButton.click();
+  await deletion.check();
+  await confirmation.getByRole('button', { name: 'Confirm merge' }).click();
+  try {
+    await expect(merge.getByRole('alert')).toContainText('This repository’s merge policy keeps the source branch.');
+    await expect(merge.getByText('This pull request was merged')).toHaveCount(0);
+    expect(writes).toEqual([{ head_revision: source, delete_source_branch: true }]);
+  } finally {
+    allowRecheck.resolve();
+  }
+  await mergeButton.click();
+  await expect(confirmation.getByText('This repository’s merge policy keeps the source branch.')).toBeVisible();
+  await expect(deletion).toHaveCount(0);
+  await confirmation.getByRole('button', { name: 'Confirm merge' }).click();
+  await expect(merge.getByText('This pull request was merged')).toBeVisible();
+  expect(writes).toEqual([{ head_revision: source, delete_source_branch: true }, { head_revision: source }]);
+});
+
 test('production surface can delete the source branch after merging', async ({ page, context, baseURL }) => {
   if (!baseURL) throw new Error('Preview URL required');
   await context.addCookies([{ name: 'sourcelab_csrf', value: 'fixture-csrf', url: baseURL }]);

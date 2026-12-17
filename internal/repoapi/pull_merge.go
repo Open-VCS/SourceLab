@@ -412,7 +412,10 @@ func (s *Server) mergePull(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	expected, deleteSourceBranch := options.HeadRevision, options.DeleteSourceBranch
-	if deleteSourceBranch {
+	// If a candidate may already have landed, establish its result before
+	// checking the optional archive. Unconfirmed candidates still pass
+	// the full publication gate below; confirmed merges remain successful.
+	if deleteSourceBranch && pull.State != "merged" && pull.MergeRevision == "" {
 		if failure := s.checkMergeSourceDeletion(r.Context(), user, repo); failure != nil {
 			fail(w, r, failure.status, failure.message)
 			return
@@ -455,7 +458,7 @@ func (s *Server) mergePull(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, http.StatusConflict, "the reviewed source revision changed; reload the pull request and review its current changes")
 		return
 	}
-	if s.mergeQueueWorker && !isMirror {
+	if s.mergeQueueWorker && !isMirror && pull.State != "merged" {
 		j, err := s.fetchMergeJob(ctx, repo.ID, pull.ID)
 		if err != nil {
 			fail(w, r, 503, "merge job status unavailable")

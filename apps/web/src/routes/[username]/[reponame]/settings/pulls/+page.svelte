@@ -11,6 +11,7 @@
   import type { Repository } from '$lib/api/repos';
   import { authState } from '$lib/auth.svelte';
   import MergePolicyForm from '$lib/repositories/MergePolicyForm.svelte';
+  import MergeSourceRetentionField from '$lib/repositories/MergeSourceRetentionField.svelte';
   import PullCommitLimitField from '$lib/repositories/PullCommitLimitField.svelte';
   import { readCheckContexts, validCheckContexts } from '$lib/repositories/required-check-contexts';
   import { useRepositoryWorkspace } from '$lib/repositories/workspace.svelte';
@@ -23,6 +24,7 @@
   let original = $state<PullSettings>();
   const repositoryId = $derived(repository?.id ?? '');
   let pullsEnabled = $state(true);
+  let retainMergeSource = $state(false);
   let requireResolvedDiscussions = $state(false);
   let requireCodeOwners = $state(false);
   let requireHeadRevision = $state(false);
@@ -40,7 +42,7 @@
   const valid = $derived(minimumApprovals !== undefined && Number.isInteger(minimumApprovals) && minimumApprovals >= 0 && minimumApprovals <= 20 && checksValid && validPullCommitLimit(commitLimit));
 
   const changed = $derived(original !== undefined && (
-    commitLimit !== original.pull_max_commits || requireHeadRevision !== original.require_merge_head_revision || requireResolvedDiscussions !== original.require_resolved_merge_threads || requireCodeOwners !== (original.require_code_owner_approval ?? false) || pullsEnabled !== original.pulls_enabled || minimumApprovals !== original.minimum_approvals ||
+    retainMergeSource !== original.retain_merge_source_branch || commitLimit !== original.pull_max_commits || requireHeadRevision !== original.require_merge_head_revision || requireResolvedDiscussions !== original.require_resolved_merge_threads || requireCodeOwners !== (original.require_code_owner_approval ?? false) || pullsEnabled !== original.pulls_enabled || minimumApprovals !== original.minimum_approvals ||
     invalidateApprovals !== original.invalidate_approvals_on_source_refresh || template !== original.merge_message_template || checkNames.join('\n') !== original.required_check_contexts.join('\n')
   ));
 
@@ -64,6 +66,7 @@
       minimumApprovals = settings.minimum_approvals;
       commitLimit = settings.pull_max_commits;
       requireHeadRevision = settings.require_merge_head_revision;
+      retainMergeSource = settings.retain_merge_source_branch;
       requireResolvedDiscussions = settings.require_resolved_merge_threads;
       requireCodeOwners = settings.require_code_owner_approval ?? false;
       invalidateApprovals = settings.invalidate_approvals_on_source_refresh;
@@ -89,6 +92,7 @@
       const changes: PullSettingsChanges = {};
       if (commitLimit !== previous.pull_max_commits) changes.pull_max_commits = commitLimit;
       if (pullsEnabled !== previous.pulls_enabled) changes.pulls_enabled = pullsEnabled;
+      if (retainMergeSource !== previous.retain_merge_source_branch) changes.retain_merge_source_branch = retainMergeSource;
       if (requireResolvedDiscussions !== previous.require_resolved_merge_threads) changes.require_resolved_merge_threads = requireResolvedDiscussions;
       if (requireCodeOwners !== (previous.require_code_owner_approval ?? false)) changes.require_code_owner_approval = requireCodeOwners;
       if (requireHeadRevision !== previous.require_merge_head_revision) changes.require_merge_head_revision = requireHeadRevision;
@@ -107,6 +111,7 @@
       minimumApprovals = settings.minimum_approvals;
       commitLimit = settings.pull_max_commits;
       requireHeadRevision = settings.require_merge_head_revision;
+      retainMergeSource = settings.retain_merge_source_branch;
       requireResolvedDiscussions = settings.require_resolved_merge_threads;
       requireCodeOwners = settings.require_code_owner_approval ?? false;
       invalidateApprovals = settings.invalidate_approvals_on_source_refresh;
@@ -185,6 +190,10 @@
               Require resolved review discussions for this repository
             </label>
             <p id="merge-discussion-help">Uncheck to inherit. Instance: {original.merge_discussion_policy.instance ? 'required' : 'optional'}; team: {original.merge_discussion_policy.team ? 'required' : 'optional'}. <strong>Saved effective discussion rule: {original.merge_discussion_policy.effective ? 'required' : 'optional'}.</strong> A parent requirement cannot be turned off here.</p>
+          {/if}
+          {#if original?.merge_source_branch_policy}
+            <MergeSourceRetentionField bind:retain={retainMergeSource} instance={original.merge_source_branch_policy.instance}
+              team={original.merge_source_branch_policy.team} effective={original.merge_source_branch_policy.effective} onedit={() => { saved = false; }} />
           {/if}
           {#if original?.require_code_owner_approval !== undefined}
             <label class="toggle">

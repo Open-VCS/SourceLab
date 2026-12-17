@@ -44,6 +44,7 @@ for (const [name, width, colorScheme] of [
       await page.getByLabel('Require resolved review discussions for this team').check();
       await page.getByLabel('Require fresh approvals after source refresh for this team').check();
       await page.getByLabel('Require Code Owner approvals for this team').check();
+      await page.getByLabel('Keep source branches after pull request merges').check();
       await expect(page.getByText('Unsaved changes')).toBeVisible();
       await page.getByRole('button', { name: 'Save policy' }).click();
       await expect(page.getByText('Effective team minimum: 2.')).toBeVisible();
@@ -52,6 +53,7 @@ for (const [name, width, colorScheme] of [
       await expect(page.getByText('Saved effective Team rule: required.')).toBeVisible();
       await expect(page.getByText('Saved effective rule: required.')).toBeVisible();
       await expect(page.getByText('Saved effective Code Owner rule: required.')).toBeVisible();
+      await expect(page.getByText('Saved effective source branch rule: keep.')).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
       const denied = await outsider.request.put(`${orgPath}/merge-governance`, { headers: outsiderHeaders, data: { minimum_approvals: 0 } });
       expect(denied.status()).toBe(403);
@@ -64,6 +66,10 @@ for (const [name, width, colorScheme] of [
       const freshApproval = page.getByLabel('Require fresh approvals when the source revision is refreshed');
       await expect(freshApproval).toBeChecked();
       await freshApproval.uncheck();
+      const retain = page.getByLabel('Keep source branches after pull request merges');
+      await expect(retain).not.toBeChecked();
+      await expect(page.getByText('Saved effective source branch rule: keep.')).toBeVisible();
+      await retain.check();
       const repoDiscussions = page.getByLabel('Require resolved review discussions for this repository');
       await expect(repoDiscussions).not.toBeChecked();
       await repoDiscussions.check();
@@ -87,6 +93,8 @@ for (const [name, width, colorScheme] of [
       await expect(page.getByText('Saved effective fresh approval rule: required.')).toBeVisible();
       await expect(codeOwner).toBeChecked();
       await codeOwner.uncheck();
+      await expect(retain).toBeChecked();
+      await retain.uncheck();
       const effectiveChecks = page.getByRole('region', { name: 'Effective external check policy' });
       await expect(effectiveChecks.getByText('Saved effective checks: ci/repo, ci/team.')).toBeVisible();
       await repoChecks.fill('');
@@ -101,6 +109,8 @@ for (const [name, width, colorScheme] of [
       await expect(effectiveChecks.getByText('Saved effective checks: ci/team.')).toBeVisible();
       await expect(page.getByText('Saved effective discussion rule: required.')).toBeVisible();
       await expect(repoDiscussions).not.toBeChecked();
+      await expect(retain).not.toBeChecked();
+      await expect(page.getByText('Saved effective source branch rule: keep.')).toBeVisible();
       await expect(codeOwner).not.toBeChecked();
       await expect(page.getByText('Saved effective Code Owner rule: required.')).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
