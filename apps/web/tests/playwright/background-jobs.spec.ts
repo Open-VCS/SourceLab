@@ -14,6 +14,9 @@ for (const width of [1440, 390]) {
     let readOnly = false;
     let webhookPaused = false;
     let responseStatus = 200;
+    const sampledAt = '2026-12-12T03:00:00Z';
+    const observationSecond = Date.parse(sampledAt) / 1000;
+    const nextRetry = '2026-12-12T05:00:00.000Z';
     await page.route('**/api/v1/admin/background-jobs?*', (route) => {
       const params = new URL(route.request().url()).searchParams;
       requests.push(params.toString());
@@ -24,10 +27,15 @@ for (const width of [1440, 390]) {
       const hasNext = !pageTwo && params.get('queue') === 'ci' && !params.has('q');
       const isSchedule = params.get('queue') === 'pipeline_schedules';
       const id = pageTwo ? 'older-ci-job' : 'first-page-job';
+      const job = { id, repository_id: isSchedule ? id : '', repository: isSchedule ? 'schedule-fixture' : '', runner_id: '', state: params.get('state') ?? (isSchedule ? 'not_run' : 'queued'), time_unix: 1700000000, ...(isSchedule && params.has('state') ? { last_decision_unix: 1699998200 } : {}) };
       return route.fulfill({ json: {
-        jobs: [{ id, repository_id: isSchedule ? id : '', repository: isSchedule ? 'schedule-fixture' : '', runner_id: '', state: params.get('state') ?? (isSchedule ? 'not_run' : 'queued'), time_unix: 1700000000, ...(isSchedule && params.has('state') ? { last_decision_unix: 1699998200 } : {}) }],
+        jobs: params.get('queue') === 'webhooks' ? [
+          { ...job, id: 'scheduled-retry', next_attempt_unix: Date.parse(nextRetry) / 1000 },
+          { ...job, id: 'eligible-retry', next_attempt_unix: observationSecond },
+          { ...job, id: 'delivered-webhook', state: 'delivered' },
+        ] : [job],
         ...(readOnly ? { instance_read_only: true } : {}),
-        sampled_at: '2026-12-12T03:00:00Z', has_more: hasNext, next_after: hasNext ? 'second-ci-page' : null,
+        sampled_at: sampledAt, has_more: hasNext, next_after: hasNext ? 'second-ci-page' : null,
         ...((params.get('queue') === 'mirrors' && schedulingPaused ||
            params.get('queue') === 'webhooks' && webhookPaused ||
            (params.get('queue') === 'ci' || params.get('queue') === 'revision_checks' || isSchedule) && dispatchPaused) ? { scheduling_paused: true } : {}),
@@ -109,18 +117,25 @@ for (const width of [1440, 390]) {
     await expect(diagnostic).toBeVisible();
     await page.getByLabel('Queue', { exact: true }).selectOption('webhooks');
     await expect(readOnlyNotice).toBeVisible();
-    await expect(page.getByRole('list', { name: 'Webhook deliveries' })).toBeVisible();
+    const webhooks = page.getByRole('list', { name: 'Webhook deliveries' });
+    const nextAttempts = webhooks.locator('dt').filter({ hasText: 'Next attempt' }).locator('xpath=following-sibling::dd');
+    await expect(webhooks).toBeVisible();
+    await expect(nextAttempts).toHaveText(['Paused', 'Paused']);
+    await expect(webhooks.getByRole('listitem').filter({ hasText: 'delivered-webhook' }).getByText('Next attempt', { exact: true })).toHaveCount(0);
     await expect(dispatchNotice).toHaveCount(0);
     readOnly = false;
     webhookPaused = true;
     await refreshJobs.click();
     const webhookNotice = page.getByText('Outbound webhook delivery is paused by instance policy.', { exact: false });
     await expect(webhookNotice).toBeVisible();
-    await expect(page.getByRole('list', { name: 'Webhook deliveries' })).toBeVisible();
+    await expect(webhooks).toBeVisible();
+    await expect(nextAttempts).toHaveText(['Paused', 'Paused']);
     await expect(dispatchNotice).toHaveCount(0);
     webhookPaused = false;
     await refreshJobs.click();
     await expect(webhookNotice).toHaveCount(0);
+    await expect(nextAttempts.nth(0).locator('time')).toHaveAttribute('datetime', nextRetry);
+    await expect(nextAttempts.nth(1)).toHaveText('Eligible for delivery');
     await page.getByLabel('Queue', { exact: true }).selectOption('mirrors');
     await expect(readOnlyNotice).toHaveCount(0);
 

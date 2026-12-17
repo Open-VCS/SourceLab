@@ -305,6 +305,7 @@ func TestBackgroundWebhookFiltersRespectLeaseExpiry(t *testing.T) {
 		{ID: "active", EndpointID: "hook", State: "sending", LeaseUntil: now + 3600, CreatedAt: 2},
 		{ID: "scheduled", EndpointID: "hook", State: "queued", DueAt: now + 3600, CreatedAt: 3},
 		{ID: "delivered", EndpointID: "hook", State: "delivered", LeaseUntil: now - 3600, CreatedAt: 4},
+		{ID: "ready", EndpointID: "hook", State: "queued", DueAt: now - 3600, CreatedAt: 6},
 		{ID: "failed", EndpointID: "hook", State: "failed", LeaseUntil: now - 3600, CreatedAt: 5},
 	}
 	if err := orm.Create(&rows).Error; err != nil {
@@ -314,13 +315,20 @@ func TestBackgroundWebhookFiltersRespectLeaseExpiry(t *testing.T) {
 		state string
 		ids   []string
 	}{
-		{"queued", []string{"scheduled", "expired"}},
+		{"queued", []string{"ready", "scheduled", "expired"}},
 		{"sending", []string{"active"}},
 		{"delivered", []string{"delivered"}},
 		{"failed", []string{"failed"}},
 	} {
 		got := e.request(http.MethodGet, "/api/v1/admin/background-jobs?queue=webhooks&state="+want.state, admin, nil)
-		var queue backgroundQueue
+		var queue struct {
+			Jobs []struct {
+				ID          string `json:"id"`
+				State       string `json:"state"`
+				NextAttempt *int64 `json:"next_attempt_unix"`
+			}
+			SampledAt time.Time `json:"sampled_at"`
+		}
 		if got.Code != http.StatusOK || json.Unmarshal(got.Body.Bytes(), &queue) != nil || len(queue.Jobs) != len(want.ids) ||
 			strings.Contains(got.Body.String(), "private-lease") {
 			t.Fatalf("%s: unexpected queue response: %d %s", want.state, got.Code, got.Body)
@@ -328,6 +336,17 @@ func TestBackgroundWebhookFiltersRespectLeaseExpiry(t *testing.T) {
 		for i, job := range queue.Jobs {
 			if job.ID != want.ids[i] || job.State != want.state {
 				t.Errorf("%s: unexpected job: %+v", want.state, job)
+			}
+			if want.state == "queued" {
+				expectedAt := queue.SampledAt.Unix()
+				if job.ID == "scheduled" {
+					expectedAt = now + 3600
+				}
+				if job.NextAttempt == nil || *job.NextAttempt != expectedAt {
+					t.Errorf("%s: next attempt should be %d, got: %s", job.ID, expectedAt, got.Body)
+				}
+			} else if job.NextAttempt != nil {
+				t.Errorf("next attempt should be omitted for %s: %s", want.state, got.Body)
 			}
 		}
 	}
