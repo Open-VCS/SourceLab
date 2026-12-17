@@ -46,6 +46,27 @@ assert_build_identity() {
             jq -e --arg version "$version" --arg revision "$revision" '.version == $version and .revision == $revision' >/dev/null
     done
 }
+assert_operator_cli() {
+    local stdout="$work/operator-stdout" stderr="$work/operator-stderr" help_text status=0
+    if ! timeout 25 "$@" help >"$stdout" 2>"$stderr" ||
+        test -s "$stderr" ||
+        ! grep -Fxq '  sourcelabctl passwd <username>' "$stdout" ||
+        ! grep -Fxq '  sourcelabctl metadata <https-origin> <repository-id>' "$stdout"; then
+        echo 'Expected sourcelabctl help to succeed with operator usage on stdout only.' >&2
+        cat "$stdout" "$stderr" >&2
+        return 1
+    fi
+    help_text=$(<"$stdout")
+
+    timeout 25 "$@" no-such-operator-command >"$stdout" 2>"$stderr" || status=$?
+    # Existing CLI usage adds a trailing newline on error. Compare the
+    # same usage text without treating that newline as a behavior change.
+    if [[ "$status" != 2 || -s "$stdout" || "$(<"$stderr")" != "$help_text" ]]; then
+        printf 'Expected sourcelabctl to exit 2 with usage on stderr only; got %s.\n' "$status" >&2
+        cat "$stdout" "$stderr" >&2
+        return 1
+    fi
+}
 assert_runtime() {
     # This script is evaluated inside the container, not by the host shell.
     # shellcheck disable=SC2016
@@ -81,6 +102,10 @@ sign_in() {
 start --mount "$volume"
 assert_runtime 1000 1000 /home/sourcelab
 assert_build_identity
+# Exercise the operator command through the image entrypoint and through
+# the legacy docker exec invocation without making a maintenance change.
+assert_operator_cli "$engine" run --rm --network none --security-opt no-new-privileges --cap-drop ALL "$image" sourcelabctl
+assert_operator_cli "$engine" exec "$name" sourcelabctl
 sign_in register '{"email":"runtime@example.test","username":"runtime","password":"fixture-password-only"}'
 cert=$("$engine" exec "$name" sha256sum /data/lore/tls/ca.crt)
 stop
