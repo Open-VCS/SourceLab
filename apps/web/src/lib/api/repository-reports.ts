@@ -16,7 +16,7 @@ const reportFields = {
   resolved_by_username: z.string().min(1).optional(),
 };
 const reportSchema = z.union([
-  z.object({ ...reportFields, repository_id: z.uuid(), repository_path: z.string().min(1), profile_username: z.undefined() }),
+  z.object({ ...reportFields, repository_id: z.uuid(), repository_path: z.string().min(1), profile_username: z.undefined().optional() }),
   z.object({ ...reportFields, profile_username: z.string().min(1) }),
 ]);
 const pageSchema = z.object({

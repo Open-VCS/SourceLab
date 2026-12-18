@@ -101,6 +101,11 @@ try {
     await moderator.getByRole('button', { name: 'Resolved', exact: true }).click();
     await expect(moderator.getByRole('heading', { name: 'example/historical', exact: true })).toBeVisible();
     await expect(moderator.getByText('Reviewer unavailable', { exact: true })).toBeVisible();
+    await moderator.getByLabel('Report target').selectOption('all');
+    await expect(moderator.getByRole('heading', { name: '@target', exact: true })).toBeVisible();
+    await expect(moderator.getByRole('heading', { name: 'example/historical', exact: true })).toBeVisible();
+    await expect(moderator.getByText('Reviewed by @moderator', { exact: true })).toBeVisible();
+    await expect(moderator.getByText('Reviewer unavailable', { exact: true })).toBeVisible();
     console.log(`Public profile report submission and private triage passed at ${width}px ${colorScheme}.`);
     await member.close();
     await moderator.close();
