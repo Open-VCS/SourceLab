@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -70,6 +71,24 @@ func TestOfficialLoreReadOnlyDemoAfterRestart(t *testing.T) {
 	drillJSON(t, admin, "POST", "/api/v1/projects/"+project.ID+"/repos", map[string]any{
 		"slug": "demo", "visibility": "public", "initialize_readme": true,
 	}, &repo, 201)
+	// Establish real owner overrides before restart; read-only inspection must
+	// return the saved values and must not accept any reset to inheritance.
+	type policy = map[string]any
+	teamPolicyPath := "/api/v1/teams/" + team.ID + "/"
+	teamPolicies := []struct {
+		path         string
+		saved, reset policy
+		expected     policy // local and effective projection in read-only mode
+	}{
+		{"issue-defaults", policy{"default": "disabled"}, policy{"default": "inherit"}, policy{"default": "disabled", "effective_enabled": false}},
+		{"visibility-defaults", policy{"default": "private", "require_private": true}, policy{"default": "inherit", "require_private": false}, policy{"default": "private", "require_private": true, "effective_visibility": "private"}},
+		{"repository-quota", policy{"limit": 3}, policy{"limit": 0}, policy{"local": float64(3), "effective": float64(3)}},
+		{"issue-intake", policy{"policy": "paused"}, policy{"policy": "inherit"}, policy{"policy": "paused", "effective_intake": "paused"}},
+		{"mirroring-policy", policy{"policy": "paused"}, policy{"policy": "inherit"}, policy{"policy": "paused", "instance_mirroring": "paused", "effective_mirroring": "paused"}},
+	}
+	for _, tc := range teamPolicies {
+		drillJSON(t, admin, "PUT", teamPolicyPath+tc.path, tc.saved, nil, 200)
+	}
 	token := admin.createManagedToken(t, "token-issued-before-readonly")
 	stop()
 
@@ -97,6 +116,23 @@ func TestOfficialLoreReadOnlyDemoAfterRestart(t *testing.T) {
 		}
 	}
 	assertQueueMode(true)
+	for _, tc := range teamPolicies {
+		t.Run("read-only-"+tc.path, func(t *testing.T) {
+			path := teamPolicyPath + tc.path
+			var before, after policy
+			drillJSON(t, admin, "GET", path, nil, &before, 200)
+			for key, want := range tc.expected {
+				if before[key] != want {
+					t.Fatalf("%s = %v, want %v", key, before[key], want)
+				}
+			}
+			drillJSON(t, admin, "PUT", path, tc.reset, nil, 403)
+			drillJSON(t, admin, "GET", path, nil, &after, 200)
+			if !reflect.DeepEqual(after, before) {
+				t.Fatalf("blocked reset changed policy: %v => %v", before, after)
+			}
+		})
+	}
 	var profile struct {
 		ReadOnly     bool `json:"read_only"`
 		Registration bool `json:"allow_public_registration"`

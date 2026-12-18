@@ -1,4 +1,6 @@
 <script lang="ts" generics="Snapshot extends { default: string }">
+  import GovernancePolicyForm from '$lib/components/GovernancePolicyForm.svelte';
+
   let {
     teamId, title, description, label, noun, options, fetchDefault, updateDefault, formatPolicy,
     setting = "default", restriction,
@@ -52,8 +54,7 @@
     return () => { generation++; };
   });
 
-  async function save(event: SubmitEvent) {
-    event.preventDefault();
+  async function save() {
     if (!snapshot || choice === undefined || !dirty || saving) return;
     const epoch = generation;
     saving = true;
@@ -83,7 +84,7 @@
   {#if !loading && !snapshot && error}<button type="button" onclick={() => void load(teamId)}>Retry</button>{/if}
   {#if snapshot}
     {@const policy = formatPolicy(snapshot)}
-    <form onsubmit={save}>
+    <GovernancePolicyForm {saving} onsave={save}>
       <label for={`${id}-choice`}>{label}</label>
       <select id={`${id}-choice`} bind:value={choice} disabled={saving} onchange={() => { saved = false; }}>
         {#each options as option (option.value)}
@@ -95,12 +96,12 @@
       <button type="submit" disabled={saving || !dirty}>Save {noun} {setting}</button>
       {#if saved}<p role="status">Team {noun} {setting} saved.</p>{/if}
       {#if dirty && !saving}<p role="status">Unsaved {noun} {setting}</p>{/if}
-    </form>
+    </GovernancePolicyForm>
   {/if}
 </section>
 
 <style>
-  section, form { display: grid; gap: var(--space-3); min-width: 0; }
+  section { display: grid; gap: var(--space-3); min-width: 0; }
   section { margin-bottom: var(--space-5); }
   h2, p { margin: 0; }
   select, button { width: fit-content; max-width: 100%; padding: var(--space-2) var(--space-3); }

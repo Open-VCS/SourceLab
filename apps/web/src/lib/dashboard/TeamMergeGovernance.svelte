@@ -1,7 +1,7 @@
 <script lang="ts">
   import { fetchTeamMergeGovernance, type TeamMergeGovernance, saveTeamMergeGovernance, validPullCommitLimit } from '$lib/api/pull-settings';
 
-  import MergePolicyForm from '$lib/repositories/MergePolicyForm.svelte';
+  import GovernancePolicyForm from '$lib/components/GovernancePolicyForm.svelte';
   import MergeSourceRetentionField from '$lib/repositories/MergeSourceRetentionField.svelte';
   import PullCommitLimitField from '$lib/repositories/PullCommitLimitField.svelte';
   import { readCheckContexts, validCheckContexts } from '$lib/repositories/required-check-contexts';
@@ -86,7 +86,7 @@
   {#if loading}<p role="status">Loading merge policies…</p>{/if}
   {#if error}<p role="alert">{error}</p>{/if}
   {#if policy}
-    <MergePolicyForm {saving} onsave={save}>
+    <GovernancePolicyForm {saving} onsave={save}>
       {#if policy.instance_pull_max_commits !== undefined && policy.effective_pull_max_commits !== undefined}
         <PullCommitLimitField bind:value={commitLimit} instance={policy.instance_pull_max_commits} effective={policy.effective_pull_max_commits}
           onedit={() => { saved = false; }} />
@@ -134,7 +134,7 @@
       </div>
       {#if changed && !saving}<p role="status">Unsaved changes</p>{/if}
       {#if saved}<p role="status">Merge policy saved.</p>{/if}
-    </MergePolicyForm>
+    </GovernancePolicyForm>
   {/if}
 </section>
 

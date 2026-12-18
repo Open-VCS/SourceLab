@@ -48,6 +48,11 @@ include `minimum_approvals`, `instance_minimum_approvals` and
 existing `minimum_approvals` field and add `approval_policy` with the
 instance, team and effective values.
 
+Team owners can also inspect issue and visibility defaults, issue intake, managed
+mirroring, and the repository quota while read-only. The saved local value and
+effective policy stay visible; controls for changing or resetting them stay
+disabled. A pending read-only configuration change takes effect after restart.
+
 ## Required external revision checks
 
 The instance, owning Team and repository can each add check contexts. The

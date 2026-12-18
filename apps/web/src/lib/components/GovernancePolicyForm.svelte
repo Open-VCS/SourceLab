@@ -46,7 +46,7 @@
 </form>
 
 <style>
-  form, fieldset { display: grid; gap: var(--merge-policy-gap, var(--space-3)); min-width: 0; }
+  form, fieldset { display: grid; gap: var(--governance-policy-gap, var(--space-3)); min-width: 0; }
   fieldset { margin: 0; padding: 0; border: 0; }
   p { margin: 0; overflow-wrap: anywhere; }
   button { padding: var(--space-2) var(--space-3); }
