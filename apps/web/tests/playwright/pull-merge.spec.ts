@@ -1073,7 +1073,7 @@ const resolverURL = mergeURL.replace(/\/merge$/, '/resolve-conflicts');
 const files = [
   { path: 'internal/jobs.go', source: 'if guard {\r\n  log()\r\n}\r\n', target: 'log()\n' },
   { path: 'README.md', source: 'Hello\n', target: '# Hello\n' },
-];
+] as const;
 async function resolutionWorkspace(page: Page, eligible = true) {
   const runtime = await workspace(page);
   let pinned = source;
@@ -1102,7 +1102,7 @@ for (const width of [390, 1440]) {
       expect(route.request().headers()['x-csrf-token']).toBe('fixture-csrf');
       expect(route.request().postDataJSON()).toEqual({
         base_revision: target, head_revision: source, resolutions: [
-          { path: files[0]!.path, content: files[0]!.source }, { path: files[1]!.path, content: '# Hello, source and target\n' },
+          { path: files[0].path, content: files[0].source }, { path: files[1].path, content: '# Hello, source and target\n' },
         ],
       });
       writes++;
@@ -1117,7 +1117,7 @@ for (const width of [390, 1440]) {
     await expect(editor.getByLabel('Source text')).toHaveValue(/if guard/);
     await editor.getByRole('button', { name: 'Use source' }).click();
     await expect(save).toBeDisabled();
-    await editor.getByLabel('Conflicted file').selectOption({ label: files[1]!.path });
+    await editor.getByLabel('Conflicted file').selectOption({ label: files[1].path });
     await editor.getByRole('button', { name: 'Use target' }).click();
     const content = editor.getByRole('textbox', { name: /Resolved content/ });
     await expect(content).toHaveValue('# Hello\n');
@@ -1146,7 +1146,7 @@ test('stale conflict resolution keeps typed edits but disallows resubmission', a
   await page.getByRole('button', { name: 'Resolve conflicts' }).click();
   const dialog = page.getByRole('dialog');
   await dialog.getByRole('button', { name: 'Use empty file' }).click();
-  await dialog.getByLabel('Conflicted file').selectOption({ label: files[1]!.path });
+  await dialog.getByLabel('Conflicted file').selectOption({ label: files[1].path });
   await dialog.getByRole('textbox', { name: /Resolved content/ }).fill('my edit');
   const save = dialog.getByRole('button', { name: 'Save resolutions' });
   await save.click();
