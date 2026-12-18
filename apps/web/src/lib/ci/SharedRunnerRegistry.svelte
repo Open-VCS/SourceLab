@@ -170,11 +170,14 @@
   {#if loading}
     <p role="status">Loading runner registrations…</p>
   {:else if rows.length}
-    <ul aria-label="Active runner registrations">
+    <ul aria-label="Runner registrations">
       {#each rows as item (item.id)}
         <li class="pool-row">
           <div class="pool-stack">
             <strong>{item.name}</strong>
+            {#if item.registration_blocked}
+              <span>Registration blocked: its original authorisation is no longer valid. Revoke it and register a replacement if needed.</span>
+            {/if}
             <span class="pool-detail">Linux / {item.arch} · {executorLabels[item.executor]} · Expires {date.format(new Date(item.expires_at * 1000))}</span>
             <span class="pool-detail">Tags: {item.tags.join(', ') || 'None'} · {item.run_untagged ? 'Accepts untagged jobs' : 'Tagged jobs only'}</span>
           </div>
