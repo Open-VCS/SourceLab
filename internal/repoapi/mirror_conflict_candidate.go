@@ -13,7 +13,7 @@ import (
 
 // Both input trees must be portable regular-file trees. Reject unsupported
 // repository links, symlinks and object types before materializing the clone.
-func (s *Server) prepareMirrorResolution(ctx context.Context, workspace, scratch, token string, repo *repository, pull mergePullRecord, paths []string, resolved map[string]string) (string, string, error) {
+func (s *Server) prepareMirrorResolution(ctx context.Context, workspace, scratch, token string, repo *repository, pull mergePullRecord, paths []string, resolved map[string]string, sizes []mirrorbridge.LoreMergeTreeUsage) (string, string, error) {
 	cli, ok := s.lore.(interface {
 		BinaryPath() string
 		MirrorReadEnvironment(string, string) []string
@@ -21,15 +21,6 @@ func (s *Server) prepareMirrorResolution(ctx context.Context, workspace, scratch
 	})
 	if !ok {
 		return "", "", &apiError{503, "Native Lore resolution is unavailable."}
-	}
-	env := cli.MirrorReadEnvironment(scratch, token)
-	var sizes []mirrorbridge.LoreMergeTreeUsage
-	for _, pin := range []string{pull.HeadRevision, pull.BaseRevision} {
-		tree, err := mirrorbridge.InspectRemoteLoreMergeTree(ctx, cli.BinaryPath(), workspace, pin, env)
-		if err != nil {
-			return "", "", &apiError{422, "The pinned tree cannot safely be edited in the browser. Use native Lore."}
-		}
-		sizes = append(sizes, tree)
 	}
 	need, err := mergeDiskBudget(sizes)
 	if err != nil {

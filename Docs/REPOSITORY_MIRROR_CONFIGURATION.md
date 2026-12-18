@@ -237,11 +237,18 @@ requirements still apply.
 
 The browser supports up to eight existing ordinary UTF-8 text files modified
 on both branches (256 KiB per file). It does not guess at binary, renamed,
-deleted, or linked files. For unsupported conflicts, resolve them on the
+deleted, linked, or permission-changing files. For unsupported conflicts, resolve them on the
 temporary branch with stock Lore, push there, then refresh the PR's source
 pin. If either reviewed branch moves while the editor is open, reload before
-submitting. A protected or default source branch cannot be edited this way. A sync also closes
-an open mirror PR if both tracked file snapshots already match after a direct
+submitting. A protected or default source branch cannot be edited this way.
+
+The save rechecks both tips and never forces a push. The native source push
+and the database review refresh are separate operations: if publication
+succeeds but refresh fails, check the source and use **Refresh source
+revision** rather than applying the edits again. A target change is never
+overwritten; it requires a new review of the current pins.
+
+A sync also closes an open mirror PR if both tracked file snapshots already match after a direct
 push. Pull-only jobs can also recognise a native merge of the reviewed Lore
 branch. A native merge
 does not use SourceLab's web review policy. Neither resolution writes back to

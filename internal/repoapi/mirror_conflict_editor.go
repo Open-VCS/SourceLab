@@ -8,8 +8,11 @@ import (
 	"net/http"
 	"os"
 	"regexp"
+	"slices"
 	"time"
 	"unicode/utf8"
+
+	"github.com/Open-VCS/SourceLab/internal/mirrorbridge"
 )
 
 const maxEditorFiles = 8
@@ -98,16 +101,7 @@ func (s *Server) editorAdmission(ctx context.Context, user string, repo *reposit
 	if err != nil || !found || latest != pull {
 		return &apiError{409, "This pull request changed. Reload before resolving conflicts."}
 	}
-	events, err := s.runMirrorLore(ctx, workspace, token, false, "--remote", "branch", "info", pull.SourceBranchID)
-	row, found := branchFromInfo(events, pull.SourceBranchID)
-	if err != nil || !found || row.Name != pull.SourceBranch || row.Category != "" || row.Revision != pull.HeadRevision {
-		return &apiError{409, "The temporary source branch changed. Refresh the reviewed revisions."}
-	}
-	target, err := s.mirrorBranchTip(ctx, workspace, token, pull.TargetBranchID)
-	if err != nil || target != pull.BaseRevision {
-		return &apiError{409, "The target branch changed. Refresh the reviewed revisions."}
-	}
-	events, err = s.runMirrorLore(ctx, workspace, token, false, "--remote", "repository", "info")
+	events, err := s.runMirrorLore(ctx, workspace, token, false, "--remote", "repository", "info")
 	current := verifiedArchiveDefault(events, *repo.LoreRepositoryID)
 	if err != nil || current == "" || current == pull.SourceBranchID {
 		return &apiError{409, "The source must be a verified, non-default branch."}
@@ -115,6 +109,15 @@ func (s *Server) editorAdmission(ctx context.Context, user string, repo *reposit
 	protection := s.branchProtection(ctx, workspace, user, pull.SourceBranchID)
 	if protection == nil || *protection {
 		return &apiError{409, "The source is protected, or its protection could not be verified."}
+	}
+	events, err = s.runMirrorLore(ctx, workspace, token, false, "--remote", "branch", "info", pull.SourceBranchID)
+	row, found := branchFromInfo(events, pull.SourceBranchID)
+	if err != nil || !found || row.Name != pull.SourceBranch || row.Category != "" || row.Revision != pull.HeadRevision {
+		return &apiError{409, "The temporary source branch changed. Refresh the reviewed revisions."}
+	}
+	target, err := s.mirrorBranchTip(ctx, workspace, token, pull.TargetBranchID)
+	if err != nil || target != pull.BaseRevision {
+		return &apiError{409, "The target branch changed. Refresh the reviewed revisions."}
 	}
 	return nil
 }
@@ -189,7 +192,7 @@ func (s *Server) mirrorConflictEditor(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, 422, "This editor supports up to eight existing text files modified on both branches. Binary, renamed, deleted, linked or larger conflicts require the native Lore client.")
 		return
 	}
-	files, err := s.readMirrorEditorFiles(ctx, workspace, scratch, token, pull, paths)
+	files, sizes, err := s.readMirrorEditorFiles(ctx, workspace, scratch, token, pull, paths)
 	if err != nil {
 		reject(err)
 		return
@@ -227,7 +230,7 @@ func (s *Server) mirrorConflictEditor(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	candidate, dir, err := s.prepareMirrorResolution(ctx, workspace, scratch, token, repo, pull, paths, contents)
+	candidate, dir, err := s.prepareMirrorResolution(ctx, workspace, scratch, token, repo, pull, paths, contents, sizes)
 	if err != nil {
 		reject(err)
 		return
@@ -254,29 +257,45 @@ func (s *Server) mirrorConflictEditor(w http.ResponseWriter, r *http.Request) {
 	}
 	s.refreshMirrorResolutionAt(w, r, candidate, pull)
 }
-func (s *Server) readMirrorEditorFiles(ctx context.Context, workspace, scratch, token string, pull mergePullRecord, paths []string) ([]mirrorEditorFile, error) {
-	files := make([]mirrorEditorFile, 0, len(paths))
-	for _, path := range paths {
-		f := mirrorEditorFile{Path: path}
-		for i, pin := range []string{pull.HeadRevision, pull.BaseRevision} {
-			if err := s.verifySuggestionFile(ctx, workspace, scratch, token, suggestionThread{Path: path, Head: pin}); err != nil {
-				return nil, &apiError{422, "The comparison contains a linked, non-regular, unavailable or oversized file. Use native Lore."}
-			}
+func (s *Server) readMirrorEditorFiles(ctx context.Context, workspace, scratch, token string, pull mergePullRecord, paths []string) ([]mirrorEditorFile, []mirrorbridge.LoreMergeTreeUsage, error) {
+	cli, ok := s.lore.(interface {
+		BinaryPath() string
+		MirrorReadEnvironment(string, string) []string
+	})
+	if !ok {
+		return nil, nil, &apiError{503, "Native Lore conflict inspection is unavailable."}
+	}
+	env := cli.MirrorReadEnvironment(scratch, token)
+	var sizes []mirrorbridge.LoreMergeTreeUsage
+	var sourceModes []uint32
+	files := make([]mirrorEditorFile, len(paths))
+	for side, pin := range []string{pull.HeadRevision, pull.BaseRevision} {
+		tree, modes, err := mirrorbridge.InspectConflictEditorTree(ctx, cli.BinaryPath(), workspace, pin, env, paths, maxEditorBytes)
+		if err != nil {
+			return nil, nil, &apiError{422, "The pinned tree contains a linked, unsupported or oversized file. Use native Lore."}
+		}
+		if side == 0 {
+			sourceModes = modes
+		} else if !slices.Equal(modes, sourceModes) {
+			return nil, nil, &apiError{422, "This conflict also changes file permissions. Use native Lore."}
+		}
+		sizes = append(sizes, tree)
+		for i, path := range paths {
 			data, err := s.readEditorPin(ctx, workspace, token, scratch, pin, path, false)
 			if err != nil {
-				return nil, &apiError{503, "Could not read the complete pinned file. No branch was changed."}
+				return nil, nil, &apiError{503, "Could not read the complete pinned file. No branch was changed."}
 			}
 			text := string(data)
 			if !validConflictText(text) {
-				return nil, &apiError{422, "The comparison contains a binary or oversized file. Use native Lore."}
+				return nil, nil, &apiError{422, "The comparison contains a binary or oversized file. Use native Lore."}
 			}
-			if i == 0 {
-				f.Source = text
+			files[i].Path = path
+			if side == 0 {
+				files[i].Source = text
 			} else {
-				f.Target = text
+				files[i].Target = text
 			}
 		}
-		files = append(files, f)
 	}
-	return files, nil
+	return files, sizes, nil
 }
