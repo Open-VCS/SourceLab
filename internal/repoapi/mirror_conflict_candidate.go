@@ -69,8 +69,10 @@ func (s *Server) prepareMirrorResolution(ctx context.Context, workspace, scratch
 			return "", "", &apiError{409, "Lore could not resolve the expected file locally. No push was attempted."}
 		}
 	}
-	events, err := s.mergeLore(ctx, dir, "", true, "commit", "Resolve conflicts on "+pull.SourceBranch)
-	candidate := editorCandidate(events, *repo.LoreRepositoryID, pull)
+	// Some valid parents keep immutable fragments on the remote; stock Lore
+	// can hydrate them while committing locally. This is not a push.
+	raw, err = cli.RunMirrorMerge(ctx, dir, token, "--cache", "commit", "Resolve conflicts on "+pull.SourceBranch)
+	candidate := editorCandidate(parseLoreEvents(raw), *repo.LoreRepositoryID, pull)
 	if err != nil || candidate == "" {
 		return "", "", &apiError{409, "Lore did not commit both reviewed parents on the temporary branch. No push was attempted."}
 	}
