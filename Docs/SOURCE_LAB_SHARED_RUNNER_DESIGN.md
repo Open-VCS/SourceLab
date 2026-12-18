@@ -4,6 +4,12 @@ The repository pool remains compatible with existing workers. The shared
 worker protocol uses a different credential. A runner registration is not a
 repository read credential and cannot select a checkout URL.
 
+The registry lists unexpired, non-revoked registrations. **Registration
+blocked** means the original authorisation no longer matches the current
+scope. A current administrator can still revoke that registration and create
+a replacement. This is not a runner heartbeat or a guarantee that a job will
+be assigned: repository consent, tags and dispatch policy are checked separately.
+
 | Scope | Who registers | What may be assigned |
 | --- | --- | --- |
 | Repository | Active repository administrator | The one native repository identity on the registration |
