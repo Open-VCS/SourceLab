@@ -14,6 +14,9 @@
 
   const labels: Record<string, string> = {
     update_settings: 'Updated repository settings',
+    create_ci_deployment_target: 'Created a deployment target',
+    freeze_ci_deployment_target: 'Froze a deployment target',
+    unfreeze_ci_deployment_target: 'Unfroze a deployment target',
     create_label_bot: 'Created a label bot',
     revoke_label_bot: 'Revoked a label bot',
     apply_bot_issue_label: 'Added an issue label by automation',

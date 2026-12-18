@@ -22,6 +22,15 @@ const activeRow = (page) => page.getByRole('list', { name: 'Recent pipelines' })
 try {
   for (const [width, colorScheme] of [[1440, 'light'], [390, 'dark']]) {
     const owner = await session(width, colorScheme, 'mirrorowner@example.test', 'disposable-strong-password');
+    await owner.goto(`${origin}/mirrorowner/approval-pipeline/settings/deployment-targets`);
+    await expect(owner.getByRole('heading', { name: 'Deployment targets', exact: true })).toBeVisible();
+    const freeze = owner.getByRole('button', { name: 'Freeze Staging', exact: true });
+    await expect(freeze).toBeVisible();
+    await freeze.click();
+    await expect(owner.getByText('Staging frozen. New approvals, claims and checkout are blocked.', { exact: true })).toBeVisible();
+    await owner.getByRole('button', { name: 'Unfreeze Staging', exact: true }).click();
+    await expect(owner.getByText('Staging unfrozen. The job needs a fresh independent approval.', { exact: true })).toBeVisible();
+    await owner.goto(url);
     await owner.getByRole('button', { name: 'Preview pipeline plan' }).click();
     await expect(owner.getByText('Requires deployment approval', { exact: false })).toBeVisible();
     const submit = owner.getByRole('button', { name: 'Run pipeline', exact: true });
@@ -37,6 +46,7 @@ try {
     const run = await queued.json();
     await activeRow(owner).getByRole('button', { name: 'View jobs' }).click();
     await expect(owner.getByText('Another repository administrator must approve this job.')).toBeVisible();
+    await expect(owner.getByText('Deployment target: Staging', { exact: true })).toBeVisible();
     await expect(owner.getByRole('button', { name: 'Approve Deploy' })).toHaveCount(0);
 
     const reviewer = await session(width, colorScheme, 'approver@example.test', 'disposable-approver-password');

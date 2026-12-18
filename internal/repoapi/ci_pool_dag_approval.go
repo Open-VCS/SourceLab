@@ -57,7 +57,7 @@ func currentCIPoolDAGApprovalParent(parent cijob.PoolRun, pin cijob.DAGApprovalP
 // graph lease. The actor is resolved from the live parent, never from the
 // approval receipt or the child row. Network verification of the protected
 // native tip must be performed by the caller outside the SQL transaction.
-func (s *Server) approvedCIPoolAttemptAuthority(ctx context.Context, tx *gorm.DB, worker cijob.SharedPoolRunner, child cijob.PoolRun, now int64) (*repository, string, cijob.DAGAttemptAuthority, error) {
+func (s *Server) approvedCIPoolAttemptAuthority(ctx context.Context, tx *gorm.DB, worker cijob.SharedPoolRunner, child cijob.PoolRun, now int64, lockTarget bool) (*repository, string, cijob.DAGAttemptAuthority, error) {
 	var none cijob.DAGAttemptAuthority
 	if !child.DAGApprovalProtocol || child.DAGRole != ciDAGJob || child.Finished != 0 || child.State != "running" ||
 		child.ActorID != "" || child.DAGOutputCapability != "" || child.VariableProtocol != 0 ||
@@ -97,6 +97,13 @@ func (s *Server) approvedCIPoolAttemptAuthority(ctx context.Context, tx *gorm.DB
 		return nil, "", none, errStatusScope
 	}
 	if proof.Approver != "" {
+		target, err := cijob.FindDeploymentTarget(ctx, tx, parent.RepositoryID, pin, child.DAGJob, lockTarget)
+		if err != nil {
+			return nil, "", none, err
+		}
+		if !target.PermitsApproval(proof.Target) {
+			return nil, "", none, errStatusScope
+		}
 		if err := s.ciPoolScope(ctx, tx, parent.RepositoryID, parent.NativeID, proof.Approver, false); err != nil {
 			return nil, "", none, err
 		}
@@ -109,7 +116,7 @@ func (s *Server) approvedCIPoolAttemptAuthority(ctx context.Context, tx *gorm.DB
 // outside the lease update transaction and re-read the exact decision in SQL
 // afterwards. Lore does not offer a lock spanning these two systems.
 func (s *Server) verifyApprovedCIPoolAttemptTip(ctx context.Context, db *gorm.DB, worker cijob.SharedPoolRunner, child cijob.PoolRun, now int64) error {
-	repo, actor, _, err := s.approvedCIPoolAttemptAuthority(ctx, db, worker, child, now)
+	repo, actor, _, err := s.approvedCIPoolAttemptAuthority(ctx, db, worker, child, now, false)
 	if err != nil {
 		return err
 	}
@@ -147,7 +154,7 @@ func (s *Server) applyApprovedCIPoolLifecycle(ctx context.Context, tx *gorm.DB, 
 	if err != nil {
 		return nil, err
 	}
-	repo, _, proof, err := s.approvedCIPoolAttemptAuthority(ctx, tx, worker, run, now)
+	repo, _, proof, err := s.approvedCIPoolAttemptAuthority(ctx, tx, worker, run, now, true)
 	if errors.Is(err, errStatusScope) || errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, stale
 	}

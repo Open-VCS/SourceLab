@@ -558,6 +558,7 @@ func (s *Server) deleteRepositoryMetadataAfter(ctx context.Context, id string, a
 			`DELETE FROM revision_status_reports WHERE repository_id = ?`,
 			`DELETE FROM ci_repository_variables WHERE repository_id = ?`,
 			`DELETE FROM ci_pipeline_cache_entries WHERE repository_id = ?`,
+			`DELETE FROM ci_deployment_targets WHERE repository_id = ?`,
 			`DELETE FROM revision_status_credentials WHERE repository_id = ?`,
 			`DELETE FROM repository_metadata_tokens WHERE repository_id = ?`,
 			`DELETE FROM issue_label_bots WHERE repository_id = ?`,

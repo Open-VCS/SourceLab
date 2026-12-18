@@ -115,12 +115,17 @@ func (s *Server) FindRunnerCheckout(ctx context.Context, lease string) (loreauth
 		if err := tx.Where("lease=? AND state='running' AND finished=0 AND lease_until>?", lease, now).Take(&run).Error; err != nil {
 			return err
 		}
+		if run.DAGApprovalProtocol && run.DAGApprovalID != "" {
+			if err := cijob.LockDeploymentPolicyRepository(ctx, tx, run.RepositoryID, run.NativeID); err != nil {
+				return err
+			}
+		}
 		var worker cijob.SharedPoolRunner
 		if err := tx.Where("id=? AND revoked_at=0 AND expires_at>?", run.RunnerID, now).Take(&worker).Error; err != nil {
 			return err
 		}
 		if run.DAGApprovalProtocol {
-			_, actor, proof, err := s.approvedCIPoolAttemptAuthority(ctx, tx, worker, run, now)
+			_, actor, proof, err := s.approvedCIPoolAttemptAuthority(ctx, tx, worker, run, now, true)
 			if err != nil {
 				return err
 			}
@@ -256,15 +261,31 @@ func (s *Server) ciSharedWorker(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	var policyRepo, policyNative string
+	if in.Action == "claim" && approvalAware && in.PipelineProtocol == ciDAGProtocol &&
+		worker.Scope == ciSharedRepository && worker.Executor == "docker" && worker.OS == "linux" &&
+		in.Executor == worker.Executor && in.OS == worker.OS && in.Arch == worker.Arch {
+		policyRepo, policyNative = worker.ScopeID, worker.NativeID
+	} else if verifiedApproval.DAGApprovalID != "" {
+		policyRepo, policyNative = verifiedApproval.RepositoryID, verifiedApproval.NativeID
+	}
 	var run cijob.PoolRun
 	var path string
 	var checkoutRepo *repository
 	err = db.Transaction(func(tx *gorm.DB) error {
 		now := time.Now().Unix()
+		// The target policy guard comes before worker or DAG-parent locks.
+		// Repository administration and runner revocation take the same order.
+		if policyRepo != "" {
+			if err := cijob.LockDeploymentPolicyRepository(ctx, tx, policyRepo, policyNative); err != nil {
+				return err
+			}
+		}
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id=? AND revoked_at=0 AND expires_at>?", id, now).Take(&worker).Error; err != nil {
 			return err
 		}
-		if !revisionstatus.Matches(secret, worker.Digest) {
+		if !revisionstatus.Matches(secret, worker.Digest) || policyRepo != "" &&
+			(worker.Scope != ciSharedRepository || worker.ScopeID != policyRepo || worker.NativeID != policyNative) {
 			return errStatusScope
 		}
 		if err := s.ciSharedAuthority(ctx, tx, worker); err != nil {
@@ -279,7 +300,7 @@ func (s *Server) ciSharedWorker(w http.ResponseWriter, r *http.Request) {
 			}
 			var err error
 			if in.PipelineProtocol == ciDAGProtocol && worker.Scope == ciSharedRepository {
-				if approvalAware {
+				if approvalAware && policyRepo != "" {
 					run, err = s.claimApprovedCIPoolDAG(ctx, tx, worker, now)
 					if err != nil || run.ID != "" {
 						return err
@@ -375,6 +396,9 @@ func (s *Server) ciSharedWorker(w http.ResponseWriter, r *http.Request) {
 		}
 		return stale
 	}, cijob.RepositoryAdmissionOptions(db, in.Action == "claim" || verifiedApproval.ID != "")...)
+	if writeDeploymentTargetBusy(w, r, err) {
+		return
+	}
 	if errors.Is(err, errStatusScope) || errors.Is(err, gorm.ErrRecordNotFound) {
 		deny()
 		return
@@ -420,6 +444,9 @@ func (s *Server) ciSharedWorker(w http.ResponseWriter, r *http.Request) {
 		// The issuer independently resolves the live lease through the
 		// database. Never mint while a dispatch transaction is open.
 		token, err = s.issueRunnerCheckoutToken(ctx, run.Lease)
+		if writeDeploymentTargetBusy(w, r, err) {
+			return
+		}
 		if err != nil || token == "" {
 			deny()
 			return

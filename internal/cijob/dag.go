@@ -193,6 +193,14 @@ func claimDAGJob(ctx context.Context, db *gorm.DB, repository, runID, worker str
 				if j.Approval == nil || !j.Approval.live(now) {
 					continue
 				}
+				pin := DAGApprovalPin{NativeID: run.NativeID, Branch: run.Branch, Revision: run.Revision, PlanSHA256: run.PlanSHA256}
+				target, err := FindDeploymentTarget(ctx, db, repository, pin, j.Name, true)
+				if err != nil {
+					return false, err
+				}
+				if !target.PermitsApproval(j.Approval.Target) {
+					continue
+				}
 				expiry, approvalID = min(expiry, j.Approval.ExpiresAt), j.Approval.ID
 			}
 			j.State, j.Worker, j.Lease, j.Until = "running", worker, uuid.NewString(), expiry

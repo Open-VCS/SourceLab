@@ -146,7 +146,9 @@ SourceLab does not queue or assign these runs while the repository has any
 reference them. It rechecks this policy at checkout and heartbeat. Managed log
 and artifact upload is not available for these runs; local Runner logs remain subject
 to its normal retention. This is an approval gate for a job, not a managed
-deployment environment or an issuer of deployment credentials.
+external deployment environment or an issuer of deployment credentials.
+For a narrow freeze control, [name an existing gated job on one protected
+branch](CI_DEPLOYMENT_TARGETS.md).
 
 ### Optional managed output
 
