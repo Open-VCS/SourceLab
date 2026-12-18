@@ -27,6 +27,9 @@ func TestOfficialBrowserMirrorConflictResolution(t *testing.T) {
 	outsider := newSessionClient(t, d.webURL)
 	outsider.register(t, "notamember", "notamember@example.test", "disposable-outsider-password")
 	repo := d.create(t, "browser-conflicts")
+	writer := newSessionClient(t, d.webURL)
+	writerID := writer.register(t, "conflictwriter", "conflictwriter@example.test", "disposable-writer-password")
+	drillJSON(t, d.owner, http.MethodPost, "/api/v1/repos/"+repo.ID+"/collaborators", map[string]string{"user_id": writerID, "role": "write"}, nil, 201)
 	d.seed(t, repo, "conflict.txt", []byte("common ancestor\n"))
 	local := t.TempDir()
 	home := filepath.Join(local, "home")
@@ -98,7 +101,7 @@ func TestOfficialBrowserMirrorConflictResolution(t *testing.T) {
 		Head  string `json:"head_revision"`
 		Files []file `json:"files"`
 	}
-	drillJSON(t, d.owner, http.MethodGet, path, nil, &view, 200)
+	drillJSON(t, writer, http.MethodGet, path, nil, &view, 200)
 	if view.Head != src.head || view.Base != base || !slices.Equal(view.Files, []file{{"conflict.txt", "source version\n", "target version\n"}}) {
 		t.Fatalf("editor pins or exact sides incorrect: %+v", view)
 	}
@@ -146,7 +149,13 @@ func TestOfficialBrowserMirrorConflictResolution(t *testing.T) {
 	var result struct {
 		Head string `json:"head_revision"`
 	}
-	drillJSON(t, d.owner, http.MethodPost, path, payload(base, src.head), &result, 200)
+	cli(work, "--remote", "branch", "protect", src.id)
+	drillJSON(t, writer, http.MethodPost, path, payload(base, src.head), nil, 409)
+	if info(src.id, "latestRemote") != src.head || info(target, "latestRemote") != base {
+		t.Fatal("protected branch changed")
+	}
+	cli(work, "--remote", "branch", "unprotect", src.id)
+	drillJSON(t, writer, http.MethodPost, path, payload(base, src.head), &result, 200)
 	if result.Head == "" || result.Head == src.head || info(src.id, "latestRemote") != result.Head || info(target, "latestRemote") != base {
 		t.Fatalf("expected only source to advance to HTTP response pin %q", result.Head)
 	}
