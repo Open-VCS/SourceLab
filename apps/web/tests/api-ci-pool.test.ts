@@ -22,10 +22,10 @@ afterEach(() => {
 describe('repository CI pool API', () => {
   it('keeps scheduled caches explicit, validates protected parallel mode and rejects a silently downgraded save', async () => {
     const schedule = { branch_id: run.branch_id, interval_minutes: 15, parallel: true, next_at: 1800000000, last_at: 0 };
-    const cached = { ...schedule, cache: true, last_result: 'cache_variables' };
+    const cached = { ...schedule, cache: true, last_result: 'cache_variables', instance_paused: true };
     const signal = new AbortController().signal;
     mocked(schedule);
-    await expect(fetchPipelineSchedule(id, signal)).resolves.toEqual(schedule);
+    await expect(fetchPipelineSchedule(id, signal)).resolves.toEqual({ ...schedule, instance_paused: false });
     document.cookie = 'sourcelab_csrf=pool-test';
     const send = mocked(cached);
     await expect(savePipelineSchedule(id, run.branch_id, 15, { parallel: true, cache: true }, signal)).resolves.toEqual(cached);
@@ -33,26 +33,29 @@ describe('repository CI pool API', () => {
       method: 'PUT', headers: expect.objectContaining({ 'X-CSRF-Token': 'pool-test' }),
       body: JSON.stringify({ branch_id: run.branch_id, interval_minutes: 15, parallel: true, cache: true }),
     }));
+    mocked({ ...cached, instance_paused: 'true' });
+    await expect(fetchPipelineSchedule(id, signal)).rejects.toThrow();
     mocked({ ...cached, parallel: false });
     await expect(fetchPipelineSchedule(id, signal)).rejects.toThrow();
     mocked(schedule);
     await expect(savePipelineSchedule(id, run.branch_id, 15, { parallel: true, cache: true }, signal)).rejects.toThrow('did not match');
   });
 
-  it('pauses or resumes only the saved schedule and requires an explicit matching state', async () => {
+  it('pauses or resumes only the saved schedule and keeps instance policy separate', async () => {
     const schedule = { branch_id: run.branch_id, interval_minutes: 30, next_at: 1800000000, last_at: 0 };
     const signal = new AbortController().signal;
     document.cookie = 'sourcelab_csrf=pool-test';
     const send = mocked({ ...schedule, paused: true });
-    await expect(setPipelineSchedulePaused(id, true, signal)).resolves.toEqual({ ...schedule, paused: true });
+    await expect(setPipelineSchedulePaused(id, true, signal)).resolves.toEqual({ ...schedule, paused: true, instance_paused: false });
     expect(send).toHaveBeenCalledWith(`/api/v1/repos/${id}/ci-pipeline-schedule`, expect.objectContaining({
       method: 'PATCH', cache: 'no-store', credentials: 'same-origin', signal,
       headers: expect.objectContaining({ 'X-CSRF-Token': 'pool-test' }),
       body: JSON.stringify({ paused: true }),
     }));
-    mocked({ ...schedule, paused: false });
-    await expect(setPipelineSchedulePaused(id, false, signal)).resolves.toEqual({ ...schedule, paused: false });
-    mocked(schedule);
+    const resumed = { ...schedule, paused: false, instance_paused: true };
+    mocked(resumed);
+    await expect(setPipelineSchedulePaused(id, false, signal)).resolves.toEqual(resumed);
+    mocked({ ...schedule, instance_paused: true });
     await expect(setPipelineSchedulePaused(id, false, signal)).rejects.toThrow('did not match');
     mocked({ ...schedule, paused: false });
     await expect(setPipelineSchedulePaused(id, true, signal)).rejects.toThrow('did not match');
