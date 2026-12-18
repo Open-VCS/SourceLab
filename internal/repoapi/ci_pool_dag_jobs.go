@@ -76,6 +76,7 @@ func (s *Server) listCIPoolDAGJobs(w http.ResponseWriter, r *http.Request) {
 		Joins("JOIN ci_shared_pool_runners w ON w.id=j.runner_id").
 		Where("j.repository_id=? AND j.dag_parent=? AND j.dag_role=? AND j.dag_output_capability=? AND o.expires_at>? AND w.revoked_at=0 AND w.expires_at>?", repo.ID, id, ciDAGJob, ciDAGOutputCapability, now, now).
 		Where("((o.kind<>? AND j.finished>0 AND j.state IN ?) OR (o.kind=? AND j.finished=0 AND j.state=? AND j.lease_until>?))", ciDAGLiveLogKind, []string{"success", "failure"}, ciDAGLiveLogKind, "running", now).
+		Where("(o.kind<>? OR "+ciDAGNoRepositoryVariablesSQL+")", ciDAGLiveLogKind, repo.ID).
 		Where("NOT EXISTS (SELECT 1 FROM ci_pool_runs n WHERE n.dag_parent=j.dag_parent AND n.repository_id=j.repository_id AND n.dag_job=j.dag_job AND (n.created>j.created OR (n.created=j.created AND n.id>j.id)))").
 		Scan(&outputs).Error
 	if err != nil {

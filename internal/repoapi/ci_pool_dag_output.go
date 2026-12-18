@@ -22,6 +22,10 @@ const ciDAGLiveLogKind = "live-log"
 const ciDAGLiveLogTTL = 30
 const ciDAGLogOffsetHeader = "X-SourceLab-CI-Log-Offset"
 
+// Both the job list and final live snapshot read use the current repository
+// policy. Retained output from completed jobs does not use this restriction.
+const ciDAGNoRepositoryVariablesSQL = "NOT EXISTS (SELECT 1 FROM ci_repository_variables WHERE repository_id=?)"
+
 func dagOutputLimit(kind string) int64 {
 	if kind == ciDAGLiveLogKind {
 		return ciOutputLimit("log")
@@ -252,7 +256,7 @@ func (s *Server) ciReadDAGOutput(w http.ResponseWriter, r *http.Request) {
 			WHERE j.id=ci_job_outputs.job_id AND j.repository_id=ci_job_outputs.repository_id
 			AND j.lease=ci_job_outputs.lease AND j.finished=0 AND j.state='running' AND j.lease_until>?
 			AND r.revoked_at=0 AND r.expires_at>?)`, now, now).
-			Where("NOT EXISTS (SELECT 1 FROM ci_repository_variables v WHERE v.repository_id=ci_job_outputs.repository_id)")
+			Where(ciDAGNoRepositoryVariablesSQL, repo.ID)
 	}
 	err = q.Take(&output).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {

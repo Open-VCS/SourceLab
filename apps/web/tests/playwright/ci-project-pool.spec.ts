@@ -114,13 +114,14 @@ for (const { width, theme, cache } of [{ width: 390, theme: 'dark', cache: false
       return route.fulfill({ status: 201, json: { ...run, ...(parallelRequested ? { executor: 'docker', parallel: true, ...(cache ? { cache: true } : {}) } : {}) } });
     });
     let jobStatusFailure = 0;
+    let liveLogAvailable = true;
     await page.route(`${api}/ci-pipelines/${run.id}/jobs`, (route) => {
       expect(route.request().method()).toBe('GET');
       if (jobStatusFailure) return route.fulfill({ status: jobStatusFailure, json: { error: 'Job status request rejected.' } });
       return route.fulfill({ json: { id: run.id, jobs: [
         { name: 'Build', stage: 0, stage_name: 'build', state: 'passed', attempts: 1, log_available: true, artifact_available: true, ...(cache ? { cache_enabled: true } : {}) },
         { name: 'Assets', stage: 0, stage_name: 'build', state: 'passed', attempts: 1 },
-        { name: 'Verify', stage: 1, stage_name: 'test', needs: ['Build'], state: 'running', attempts: 1, live_log_available: true },
+        { name: 'Verify', stage: 1, stage_name: 'test', needs: ['Build'], state: 'running', attempts: 1, ...(liveLogAvailable ? { live_log_available: true } : {}) },
         { name: 'Package', stage: 1, stage_name: 'test', needs: ['Verify'], state: 'queued', attempts: 0 },
       ] } });
     });
@@ -354,6 +355,13 @@ for (const { width, theme, cache } of [{ width: 390, theme: 'dark', cache: false
     await expect(jobStates.getByText('Could not read the live job log.')).toBeVisible({ timeout: 10_000 });
     await expect(liveLog).toHaveCount(0);
     await jobStates.getByRole('button', { name: 'Hide live log' }).click();
+    liveLogAvailable = false;
+    await jobStates.getByRole('button', { name: 'Refresh job status' }).click();
+    await expect(jobStates.getByText('Verify · Running')).toBeVisible();
+    await expect(jobStates.getByRole('button', { name: 'View live log' })).toHaveCount(0);
+    await expect(jobStates.getByRole('link', { name: 'Open log' })).toBeVisible();
+    await expect(jobStates.getByRole('link', { name: 'Download artifacts' })).toBeVisible();
+    liveLogAvailable = true;
     jobStatusFailure = 503;
     await jobStates.getByRole('button', { name: 'Refresh job status' }).click();
     await expect(jobStates.getByRole('alert')).toContainText('Job status request rejected.');
