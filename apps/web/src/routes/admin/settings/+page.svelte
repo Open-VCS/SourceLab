@@ -5,7 +5,7 @@
   import BackupStatusPanel from './BackupStatusPanel.svelte';
   import SMTPTestPanel from './SMTPTestPanel.svelte';
   import ConfigurationHistoryPanel from './ConfigurationHistoryPanel.svelte';
-  import { goto } from '$app/navigation';
+  import { beforeNavigate, goto } from '$app/navigation';
   import { resolve } from '$app/paths';
   import {
     fetchInstanceConfiguration,
@@ -141,6 +141,18 @@
   const changed = $derived(configuration?.settings.filter((setting) =>
     Object.hasOwn(drafts, setting.key) && drafts[setting.key] !== asDraft(setting.value),
   ) ?? []);
+
+  beforeNavigate((navigation) => {
+    if (!authState.isAdmin || (!iconPending && changed.length === 0)) return;
+    // The editor stays mounted for section, search and history changes within it.
+    if (navigation.shallow || (!navigation.willUnload && navigation.to?.route.id === navigation.from?.route.id)) return;
+    // Never hold an administrator in the editor when reauthentication or terms acceptance is required.
+    if (navigation.type === 'goto' && (navigation.to?.route.id === '/sign-in' || navigation.to?.route.id === '/terms')) return;
+    // On reload/tab close, cancel asks the browser to show its native leave dialog.
+    if (navigation.type === 'leave' || !window.confirm('Leave server settings without saving your changes?')) {
+      navigation.cancel();
+    }
+  });
 
   function matches(setting: ConfigurationSetting): boolean {
     const dayKey = setting.key === `${setting.section}.weekday` ? 'weekly'
