@@ -13,6 +13,7 @@ import (
 
 	"github.com/Open-VCS/SourceLab/internal/cijob"
 	"github.com/Open-VCS/SourceLab/internal/revisionstatus"
+	"github.com/Open-VCS/SourceLab/internal/store"
 	"github.com/google/uuid"
 )
 
@@ -37,7 +38,18 @@ func TestRepositoryCIConcurrencyAcrossWorkerProtocols(t *testing.T) {
 	if data := f.request(t, "GET", limit, owner, nil, 200); !strings.Contains(data, `"max_active":0`) {
 		t.Fatalf("existing work should be unlimited by default: %s", data)
 	}
-	f.request(t, "PUT", limit, owner, input(1), 200)
+	conditional := func(max, expected int) map[string]int {
+		return map[string]int{"max_active": max, "expected_max_active": expected}
+	}
+	f.request(t, "PUT", limit, owner, conditional(1, -1), 422)
+	f.request(t, "PUT", limit, owner, conditional(1, 65), 422)
+	// Both administrators open the same unlimited policy.
+	second := f.seed.OutsiderID
+	f.exec(t, "INSERT INTO memberships(id,team_id,user_id,role,created_at) VALUES (?,?,?,'owner',?)", uuid.NewString(), f.seed.TeamNamespaceID, second, nowTimestamp())
+	f.request(t, "GET", limit, second, nil, 200)
+	f.request(t, "PUT", limit, owner, conditional(1, 0), 200)
+	f.request(t, "PUT", limit, second, conditional(1, 0), 409) // stale even if the requested value matches
+	f.request(t, "PUT", limit, owner, conditional(1, 1), 200)  // matching no-op is idempotent
 
 	now := time.Now().Unix()
 	pin := strings.Repeat("b", 64)
@@ -140,6 +152,16 @@ func TestRepositoryCIConcurrencyAcrossWorkerProtocols(t *testing.T) {
 	}
 	if occupied != 1 {
 		t.Fatalf("one cap allowed %d simultaneous cross-protocol claims", occupied)
+	}
+	// The second administrator cannot accidentally widen the first one's cap:
+	// no policy change or audit entry, and the next job still cannot claim.
+	f.request(t, "PUT", limit, second, conditional(8, 0), 409)
+	if data := f.request(t, "GET", limit, second, nil, 200); !strings.Contains(data, `"max_active":1`) {
+		t.Fatalf("stale edit changed the committed cap: %s", data)
+	}
+	var events int64
+	if err := f.orm.Model(&store.RepositoryAuditEvent{}).Where("repository_id=? AND action=?", f.repoID, "save_ci_repository_concurrency").Count(&events).Error; err != nil || events != 1 {
+		t.Fatalf("stale or no-op edit was audited: count=%d, err=%v", events, err)
 	}
 	if reply := send(CIPoolWorkerPath, serialToken, shared); reply.Code != 204 {
 		t.Fatalf("shared serial bypassed cap: %d", reply.Code)

@@ -168,8 +168,10 @@ for (const { width, theme, cache } of [{ width: 390, theme: 'dark', cache: false
       expect(request.method()).toBe('PUT');
       expect(request.headers()['x-csrf-token']).toBe(csrf);
       if (denyCapacitySave) return route.fulfill({ status: 403, json: { error: 'Repository administration required.' } });
-      expect(request.postDataJSON()).toEqual({ max_active: 2 });
-      capacity = 2;
+      const change = request.postDataJSON();
+      if (change.expected_max_active !== capacity) return route.fulfill({ status: 409, json: { error: 'The CI concurrency limit changed since you loaded it. Reload the current limit before saving.' } });
+      expect(change).toEqual({ max_active: 2, expected_max_active: 1 });
+      capacity = change.max_active;
       return route.fulfill({ json: { max_active: capacity } });
     });
     await page.goto(`${repoHref}/settings/runners`);
@@ -186,6 +188,15 @@ for (const { width, theme, cache } of [{ width: 390, theme: 'dark', cache: false
     const concurrency = page.getByRole('region', { name: 'Repository CI concurrency' });
     const limit = concurrency.getByLabel('Maximum active jobs');
     await expect(limit).toHaveValue('0');
+    capacity = 1; // A second administrator lowered the limit after this page loaded.
+    await limit.fill('2');
+    await concurrency.getByRole('button', { name: 'Save concurrency limit' }).click();
+    await expect(concurrency.getByRole('alert')).toContainText('changed since you loaded it');
+    await expect(limit).toHaveValue('2');
+    await expect(concurrency.getByRole('button', { name: 'Save concurrency limit' })).toBeDisabled();
+    expect(capacity).toBe(1);
+    await concurrency.getByRole('button', { name: 'Discard edit and reload current limit' }).click();
+    await expect(limit).toHaveValue('1');
     await limit.fill('2');
     await concurrency.getByRole('button', { name: 'Save concurrency limit' }).click();
     await expect(concurrency.getByRole('status')).toHaveText('Repository CI concurrency saved.');

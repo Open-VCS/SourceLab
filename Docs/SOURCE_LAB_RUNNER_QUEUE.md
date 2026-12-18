@@ -103,6 +103,15 @@ parallel pipeline jobs. A full repository leaves other work queued; it does
 not revoke existing leases. Lowering the cap waits for active jobs to finish,
 be cancelled, or expire. The cap governs admission, not runner CPU or RAM.
 
+Settings saves compare the displayed limit with the current value. If another
+administrator changes it first, your draft stays visible, and the saved limit
+continues to govern new claims. Select **Discard edit and reload current limit**
+to review the current value before editing again. API clients can include
+`expected_max_active` in a PUT to `/api/v1/repos/{repo_id}/ci-concurrency`:
+a mismatch returns HTTP 409 with no change. It compares the value, not edit
+history. An expected value of 0 means unlimited; omitting the field retains
+the original unconditional update behaviour.
+
 
 ### Require approval for an individual deployment job
 

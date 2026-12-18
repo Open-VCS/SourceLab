@@ -44,13 +44,18 @@ func (s *Server) saveCIRepositoryConcurrency(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	var body struct {
-		MaxActive *int `json:"max_active"`
+		MaxActive         *int `json:"max_active"`
+		ExpectedMaxActive *int `json:"expected_max_active"`
 	}
 	if !decodeStatusRequest(w, r, &body) {
 		return
 	}
 	if body.MaxActive == nil || *body.MaxActive < 0 || *body.MaxActive > cijob.MaxRepositoryCILimit {
 		fail(w, r, http.StatusUnprocessableEntity, "choose 0 (no repository limit) or a maximum of 1 to 64 active jobs")
+		return
+	}
+	if body.ExpectedMaxActive != nil && (*body.ExpectedMaxActive < 0 || *body.ExpectedMaxActive > cijob.MaxRepositoryCILimit) {
+		fail(w, r, http.StatusUnprocessableEntity, "expected_max_active must be the previously read limit from 0 to 64")
 		return
 	}
 	var row cijob.RepositoryConcurrency
@@ -62,6 +67,9 @@ func (s *Server) saveCIRepositoryConcurrency(w http.ResponseWriter, r *http.Requ
 		row, err = cijob.LockRepositoryConcurrency(tx.orm, repo.ID)
 		if err != nil {
 			return err
+		}
+		if body.ExpectedMaxActive != nil && row.MaxActive != *body.ExpectedMaxActive {
+			return &apiError{http.StatusConflict, "The CI concurrency limit changed since you loaded it. Reload the current limit before saving."}
 		}
 		if row.MaxActive == *body.MaxActive {
 			return errAuditNoChange
