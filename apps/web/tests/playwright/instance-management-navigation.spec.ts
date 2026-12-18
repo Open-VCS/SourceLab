@@ -314,3 +314,41 @@ test('mobile Administration navigation dismisses without losing keyboard focus',
   await expect(page.getByRole('contentinfo')).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
 });
+
+for (const width of [1440, 390]) {
+  test(`overview checks readiness on demand without conflating an unavailable probe with an unhealthy component at ${width}px`, async ({ page }) => {
+    await fixture(page, true);
+    await page.setViewportSize({ width, height: 850 });
+    await page.route('**/api/v1/admin/stats', route => route.fulfill({ status: 503, json: { error: 'unavailable' } }));
+    let probes = 0;
+    await page.route('**/ready', route => {
+      probes += 1;
+      if (probes === 2) return route.fulfill({ status: 502, contentType: 'text/html', body: '<h1>Proxy unavailable</h1>' });
+      const ok = probes > 2;
+      return route.fulfill({ status: ok ? 200 : 503, json: { status: ok ? 'healthy' : 'unhealthy', version: 'test', components: [
+        { name: 'database', status: 'ready' }, { name: 'lore', status: ok ? 'ready' : 'not_ready', message: 'private probe diagnostic' },
+      ] } });
+    });
+    await page.goto('/admin');
+    await expect(page.getByRole('alert')).toHaveText('Unable to load the instance overview.');
+    const panel = page.getByRole('region', { name: 'Service readiness' });
+    await expect(panel.getByText('Not checked yet.')).toBeVisible();
+    expect(probes).toBe(0);
+    await panel.getByRole('button', { name: 'Check readiness' }).click();
+    await expect(panel.getByText('Not ready at last check')).toBeVisible();
+    await expect(panel.locator('dl > div').filter({ hasText: 'Native Lore server' }).locator('dd')).toHaveText('Not ready');
+    await expect(panel.locator('dl > div').filter({ hasText: 'Database' }).locator('dd')).toHaveText('Ready');
+    await expect(panel).not.toContainText('private probe diagnostic');
+    await panel.getByRole('button', { name: 'Check again' }).click();
+    await expect(panel).toContainText('Could not verify readiness.');
+    await expect(panel.locator('dl')).toHaveCount(0);
+    await panel.getByRole('button', { name: 'Check again' }).click();
+    await expect(panel.getByText('Ready at last check')).toBeVisible();
+    await expect(panel.locator('time')).toBeVisible();
+    expect(probes).toBe(3);
+    await page.route('**/api/v1/admin/stats', route => route.fulfill({ status: 403, json: { error: 'Forbidden' } }));
+    await page.getByRole('button', { name: 'Try again' }).click();
+    await expect(page.getByRole('alert')).toContainText('was denied');
+    await expect(panel).toHaveCount(0);
+  });
+}

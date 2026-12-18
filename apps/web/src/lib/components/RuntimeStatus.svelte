@@ -1,55 +1,66 @@
 <script lang="ts">
-  import { fetchHealth, fetchReadiness } from '$lib/api/client';
+  import { fetchReadiness } from '$lib/api/client';
+  import type { ReadinessResponse } from '$lib/api/health';
+  import { onDestroy } from 'svelte';
 
-  type RuntimeState = 'loading' | 'healthy' | 'degraded' | 'unavailable';
+  let result = $state<ReadinessResponse>();
+  let phase = $state<'idle' | 'checking' | 'checked' | 'unavailable'>('idle');
+  let checkedAt = $state<Date>();
+  let request: AbortController | undefined;
+  const clock = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'medium' });
+  const components = [{ name: 'database', label: 'Database' }, { name: 'lore', label: 'Native Lore server' }] as const;
 
-  let runtimeState: RuntimeState = $state('loading');
-  let message = $state('Contacting the SourceLab runtime.');
-  let started = false;
-
-  const refresh = async (): Promise<void> => {
-    runtimeState = 'loading';
-    message = 'Contacting the SourceLab runtime.';
+  async function check() {
+    if (phase === 'checking') return;
+    const controller = new AbortController();
+    request = controller;
+    phase = 'checking';
+    result = undefined;
+    checkedAt = undefined;
     try {
-      const [, readiness] = await Promise.all([fetchHealth(), fetchReadiness()]);
-      runtimeState = readiness.status === 'healthy' ? 'healthy' : 'degraded';
-      message = readiness.status === 'healthy' ? 'All systems operational.' : 'Some dependencies need attention.';
-    } catch (error: unknown) {
-      runtimeState = 'unavailable';
-      message = error instanceof Error ? error.message : 'The runtime returned an invalid response.';
+      const response = await fetchReadiness(controller.signal);
+      if (controller.signal.aborted) return;
+      result = response;
+      checkedAt = new Date();
+      phase = 'checked';
+    } catch {
+      if (!controller.signal.aborted) phase = 'unavailable';
     }
-  };
-
-  $effect(() => {
-    if (!started) {
-      started = true;
-      void refresh();
-    }
-  });
+  }
+  onDestroy(() => request?.abort());
 </script>
 
-<section class="runtime-status" aria-labelledby="runtime-status-title">
-  <div class="runtime-status__heading">
-    <span class:healthy={runtimeState === 'healthy'} class:degraded={runtimeState === 'degraded'} class:unavailable={runtimeState === 'unavailable'} class="runtime-status__indicator" aria-hidden="true"></span>
-    <h2 id="runtime-status-title">Runtime status</h2>
+<section class="readiness" aria-labelledby="readiness-heading">
+  <h2 id="readiness-heading">Service readiness</h2>
+  <p>Check whether SourceLab can accept traffic now. This does not test runners, mirrors or backups.</p>
+  <div role="status">
+    {#if phase === 'idle'}
+      Not checked yet.
+    {:else if phase === 'checking'}
+      Checking readiness…
+    {:else if phase === 'unavailable'}
+      Could not verify readiness. Try again.
+    {:else if result && checkedAt}
+      <strong>{result.status === 'healthy' ? 'Ready at last check' : 'Not ready at last check'}</strong>
+      <span>Result received <time datetime={checkedAt.toISOString()}>{clock.format(checkedAt)}</time>.</span>
+      <dl>
+        {#each components as component (component.name)}
+          {@const status = result.components.find((entry) => entry.name === component.name)?.status}
+          <div><dt>{component.label}</dt><dd>{status === 'ready' ? 'Ready' : status === 'not_ready' ? 'Not ready' : 'Not reported'}</dd></div>
+        {/each}
+      </dl>
+    {/if}
   </div>
-  <div class="runtime-status__body" role="status" aria-live="polite">
-    <strong>{runtimeState === 'loading' ? 'Checking runtime' : runtimeState === 'healthy' ? 'Runtime ready' : runtimeState === 'degraded' ? 'Runtime degraded' : 'Runtime unavailable'}</strong>
-    <span>{message}</span>
-  </div>
-  <button type="button" onclick={() => void refresh()} disabled={runtimeState === 'loading'}>{runtimeState === 'loading' ? 'Checking…' : 'Retry'}</button>
+  <button type="button" aria-disabled={phase === 'checking' || undefined} onclick={() => void check()}>{phase === 'idle' ? 'Check readiness' : 'Check again'}</button>
 </section>
 
 <style>
-  .runtime-status { display: grid; gap: var(--space-3); padding: var(--space-5); border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-panel); background: var(--color-surface-1); }
-  .runtime-status__heading, .runtime-status__body { display: flex; align-items: center; gap: var(--space-2); }
-  .runtime-status__heading h2 { margin: 0; font: 600 var(--type-body) var(--font-ui); }
-  .runtime-status__indicator { width: var(--space-2); height: var(--space-2); border-radius: var(--radius-pill); background: var(--color-status-attention); }
-  .runtime-status__indicator.healthy { background: var(--color-signal-1); }
-  .runtime-status__indicator.degraded { background: var(--color-status-attention); }
-  .runtime-status__indicator.unavailable { background: var(--color-status-error); }
-  .runtime-status__body { align-items: baseline; flex-wrap: wrap; color: var(--color-ink-2); font: var(--type-meta) var(--font-ui); }
-  .runtime-status__body strong { color: var(--color-ink-1); }
-  button { justify-self: start; min-height: 40px; padding: var(--space-2) var(--space-3); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); background: transparent; cursor: pointer; }
-  button:disabled { color: var(--color-ink-disabled); cursor: wait; }
+  .readiness { display: grid; gap: var(--space-3); padding: var(--space-4); border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-control); background: var(--color-surface-1); }
+  h2, p, dl, dd { margin: 0; }
+  h2 { font-size: 1.08rem; }
+  p, span, dt { color: var(--color-ink-2); }
+  [role='status'], dl { display: grid; gap: var(--space-2); }
+  dl > div { display: flex; gap: var(--space-3); align-items: baseline; }
+  button { justify-self: start; min-height: 44px; padding-inline: var(--space-3); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-2); cursor: pointer; }
+  button[aria-disabled='true'] { cursor: wait; }
 </style>

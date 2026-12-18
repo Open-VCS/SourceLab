@@ -165,9 +165,6 @@ describe('authenticated shell components', () => {
 
   it('shows the fallback message when runtime rejects with a non-Error value', async () => {
     vi.doMock('$lib/api/client', () => ({
-      fetchHealth: vi
-        .fn()
-        .mockResolvedValue({ status: 'healthy', version: '0.1.0' }),
       fetchReadiness: vi.fn().mockRejectedValue('offline'),
     }));
 
@@ -175,14 +172,15 @@ describe('authenticated shell components', () => {
       '../src/lib/components/RuntimeStatus.svelte'
     );
     const view = render(RuntimeStatus);
+    await fireEvent.click(view.getByRole('button', { name: 'Check readiness' }));
 
     await waitFor(() =>
       expect(
-        view.getByText('The runtime returned an invalid response.'),
+        view.getByText('Could not verify readiness. Try again.'),
       ).toBeTruthy(),
     );
     expect(
-      view.getByRole('button', { name: 'Retry' }).hasAttribute('disabled'),
+      view.getByRole('button', { name: 'Check again' }).hasAttribute('aria-disabled'),
     ).toBe(false);
   });
 });

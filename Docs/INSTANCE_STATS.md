@@ -43,6 +43,15 @@ the latest values. The page is not a replacement for continuous monitoring.
 - **System:** The database engine and version of the available Lore CLI are
   informational. The CLI version probe does not check native server health.
 
+Under **Administration → Instance overview**, choose **Check readiness** for a
+one-time check of the existing `/ready` endpoint. It makes no request until
+selected and does not poll. The result is independent of the counts snapshot:
+the database and native Lore server show their reported states (or **Not
+reported** when absent). The timestamp is when the browser received the
+result, not a heartbeat. A failed request means readiness could not be
+verified, not that either dependency is down. This check says nothing about
+runners, mirrors, backup integrity, or a particular repository.
+
 The read-only `GET /api/v1/admin/stats` requires a live instance-admin session
 and cannot be cached. It returns no repository contents or filesystem paths.
 Resource sampling is separate from the request; loading this page does not scan
