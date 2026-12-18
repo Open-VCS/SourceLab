@@ -13,6 +13,7 @@ const reportFields = {
   status: z.enum(['open', 'resolved', 'dismissed']),
   created_at: z.string(),
   resolved_at: z.string().nullable(),
+  resolved_by_username: z.string().min(1).optional(),
 };
 const reportSchema = z.union([
   z.object({ ...reportFields, repository_id: z.uuid(), repository_path: z.string().min(1), profile_username: z.undefined() }),

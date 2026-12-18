@@ -32,6 +32,16 @@ func TestProfileReportsBrowser(t *testing.T) {
 	if err := store.Migrate(ctx, db); err != nil {
 		t.Fatal(err)
 	}
+	// Represents a pre-existing decision whose reviewing account is no longer
+	// available. It must remain listed without attributing it to the reporter.
+	_, err = db.ExecContext(ctx, `INSERT INTO repository_reports
+		(id, repository_id, repository_path, reporter_id, category, reason, status, created_at, resolved_at)
+		VALUES (?, ?, ?, ?, 'other', 'Previously reviewed report', 'resolved', ?, ?)`,
+		"80c08cf7-4a48-44cb-82de-6798c9045052", "3004b432-d3b7-49ae-bc26-6c20130f30ed",
+		"example/historical", "901c4bdc-204d-49b3-ab39-56b2504739e1", "2025-01-01T00:00:00Z", "2025-01-02T00:00:00Z")
+	if err != nil {
+		t.Fatal(err)
+	}
 	server := httptest.NewUnstartedServer(nil)
 	origin := "http://" + server.Listener.Addr().String()
 	t.Setenv("SOURCELAB_PUBLIC_URL", origin)

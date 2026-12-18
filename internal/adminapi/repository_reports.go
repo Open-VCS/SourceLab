@@ -14,29 +14,31 @@ import (
 const reportPageSize = 30
 
 type repositoryReportSummary struct {
-	ID              string  `json:"id"`
-	RepositoryID    string  `json:"repository_id,omitempty"`
-	RepositoryPath  string  `json:"repository_path,omitempty"`
-	Category        string  `json:"category"`
-	Reason          string  `json:"reason"`
-	Status          string  `json:"status"`
-	CreatedAt       string  `json:"created_at"`
-	ResolvedAt      *string `json:"resolved_at"`
-	ProfileUsername *string `json:"profile_username,omitempty"`
+	ID                 string  `json:"id"`
+	RepositoryID       string  `json:"repository_id,omitempty"`
+	RepositoryPath     string  `json:"repository_path,omitempty"`
+	Category           string  `json:"category"`
+	Reason             string  `json:"reason"`
+	Status             string  `json:"status"`
+	CreatedAt          string  `json:"created_at"`
+	ResolvedAt         *string `json:"resolved_at"`
+	ProfileUsername    *string `json:"profile_username,omitempty"`
+	ResolvedByUsername *string `json:"resolved_by_username,omitempty"`
 }
 
 // repositoryReportRow mirrors the repository_reports projection. It is a
 // persistence type and never crosses the HTTP boundary directly.
 type repositoryReportRow struct {
-	ID              string  `gorm:"column:id"`
-	RepositoryID    string  `gorm:"column:repository_id"`
-	RepositoryPath  string  `gorm:"column:repository_path"`
-	Category        string  `gorm:"column:category"`
-	Reason          string  `gorm:"column:reason"`
-	Status          string  `gorm:"column:status"`
-	CreatedAt       string  `gorm:"column:created_at"`
-	ResolvedAt      *string `gorm:"column:resolved_at"`
-	ProfileUsername *string `gorm:"column:profile_username"`
+	ID                 string  `gorm:"column:id"`
+	RepositoryID       string  `gorm:"column:repository_id"`
+	RepositoryPath     string  `gorm:"column:repository_path"`
+	Category           string  `gorm:"column:category"`
+	Reason             string  `gorm:"column:reason"`
+	Status             string  `gorm:"column:status"`
+	CreatedAt          string  `gorm:"column:created_at"`
+	ResolvedAt         *string `gorm:"column:resolved_at"`
+	ProfileUsername    *string `gorm:"column:profile_username"`
+	ResolvedByUsername *string `gorm:"column:resolved_by_username"`
 }
 
 func (s *server) listRepositoryReports(w http.ResponseWriter, r *http.Request) {
@@ -83,7 +85,13 @@ func (s *server) listRepositoryReports(w http.ResponseWriter, r *http.Request) {
 		query = query.Where("(created_at > ? OR (created_at = ? AND id > ?))", anchor.CreatedAt, anchor.CreatedAt, cursor)
 	}
 	rows := make([]repositoryReportRow, 0, reportPageSize+1)
-	err := query.Select("id, repository_id, repository_path, category, reason, status, created_at, resolved_at, profile_username").
+	columns := "id, repository_id, repository_path, category, reason, status, created_at, resolved_at, profile_username"
+	if status != "open" {
+		// Resolve only the deciding account by its immutable ID. Missing accounts
+		// must not hide historical reports or fall back to the reporter.
+		columns += ", (SELECT username FROM users WHERE users.id = repository_reports.resolved_by) AS resolved_by_username"
+	}
+	err := query.Select(columns).
 		Order("created_at ASC, id ASC").Limit(reportPageSize + 1).Scan(&rows).Error
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "could not load reports")
@@ -97,15 +105,16 @@ func (s *server) listRepositoryReports(w http.ResponseWriter, r *http.Request) {
 	items := make([]repositoryReportSummary, 0, len(rows))
 	for _, row := range rows {
 		items = append(items, repositoryReportSummary{
-			ID:              row.ID,
-			RepositoryID:    row.RepositoryID,
-			RepositoryPath:  row.RepositoryPath,
-			Category:        row.Category,
-			Reason:          row.Reason,
-			Status:          row.Status,
-			CreatedAt:       row.CreatedAt,
-			ResolvedAt:      row.ResolvedAt,
-			ProfileUsername: row.ProfileUsername,
+			ID:                 row.ID,
+			RepositoryID:       row.RepositoryID,
+			RepositoryPath:     row.RepositoryPath,
+			Category:           row.Category,
+			Reason:             row.Reason,
+			Status:             row.Status,
+			CreatedAt:          row.CreatedAt,
+			ResolvedAt:         row.ResolvedAt,
+			ProfileUsername:    row.ProfileUsername,
+			ResolvedByUsername: row.ResolvedByUsername,
 		})
 	}
 	writeJSON(w, http.StatusOK, struct {
