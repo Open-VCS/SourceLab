@@ -192,7 +192,10 @@ retention. Output from an expired, cancelled, or superseded lease is not
 published to the view. On a compatible runner, `publish_live_logs = true`
 together with `publish_logs = true` adds a periodically refreshed plain-text
 tail while the job executes. It is off by default and is not retained after
-a job stops. It is not available to jobs using managed CI/CD variables.
+a job stops. Configuring a repository CI/CD variable while a job is running
+makes its live log unreadable immediately; **View live log** disappears on
+the next job-status refresh. This does not remove retained output from
+completed jobs that ran without managed variables.
 
 **Preview pipeline plan** on the Pipelines page checks the repository’s
 `.sourcelab-ci.yml` at the selected exact Lore revision. It shows the stages,

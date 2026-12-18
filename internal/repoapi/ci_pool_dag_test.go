@@ -267,14 +267,52 @@ func checkCIPoolDAGHTTP(t *testing.T, artifactS3 *packageblob.S3Store) {
 
 	f.request(t, "GET", jobPath, f.seed.OutsiderID, nil, 403)
 	f.request(t, "GET", "/api/v1/repos/"+f.siblingID+"/ci-pipelines/"+parent.ID+"/jobs", f.seed.OwnerID, nil, 404)
+	// The repository owner can configure a variable between a runner's live
+	// upload and the next browser refresh. The list and download must agree.
+	integrationLive := outpath + "Integration/output/live-log"
+	live(first, deploy, "last log before cancellation", "111", 204)
+	assertIntegrationLive := func(want bool) {
+		t.Helper()
+		body := f.request(t, "GET", jobPath, f.seed.OwnerID, nil, 200)
+		if strings.Contains(body, "OUTPUT_RESTRICTION_FIXTURE") || strings.Contains(body, "disposable-output-variable") {
+			t.Fatal("job metadata contains CI variable details")
+		}
+		var listing struct {
+			Jobs []struct {
+				Name  string
+				State string
+				Live  bool `json:"live_log_available"`
+			}
+		}
+		if err := json.Unmarshal([]byte(body), &listing); err != nil {
+			t.Fatal(err)
+		}
+		for _, job := range listing.Jobs {
+			if job.Name == "Integration" {
+				if job.State != "running" || job.Live != want {
+					t.Fatalf("Integration state=%s live_log_available=%t, want running/%t", job.State, job.Live, want)
+				}
+				return
+			}
+		}
+		t.Fatal("missing Integration job")
+	}
+	f.request(t, "GET", integrationLive, f.seed.OwnerID, nil, 200)
+	assertIntegrationLive(true)
 	varPath := "/api/v1/repos/" + f.repoID + "/ci-variables/OUTPUT_RESTRICTION_FIXTURE"
 	f.request(t, "PUT", varPath, f.seed.OwnerID, map[string]any{
 		"visibility": "masked_and_hidden", "kind": "variable", "protected": true, "expand": false, "value": "disposable-output-variable",
 	}, 200)
+	f.request(t, "GET", integrationLive, f.seed.OwnerID, nil, 404)
+	assertIntegrationLive(false)
+	if got := f.request(t, "GET", outpath+"Lint/output/log", f.seed.OwnerID, nil, 200); got != "safe logged output\n" {
+		t.Fatal("adding a variable changed a completed job's retained log")
+	}
 	upload(first, deploy, "log", "with injected variables", 409)
 	live(first, deploy, "variables also prohibit live logs", "110", 409)
 	action(first, "checkout", deploy, "", 409)
 	f.request(t, "DELETE", varPath, f.seed.OwnerID, nil, 204)
+	assertIntegrationLive(true)
 	upload(first, deploy, "log", "cancelled log", 204)
 	live(first, deploy, "last log before cancellation", "111", 204)
 	f.request(t, "GET", outpath+"Integration/output/live-log", f.seed.OwnerID, nil, 200)
