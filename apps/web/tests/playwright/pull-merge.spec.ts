@@ -1156,27 +1156,29 @@ test('stale conflict resolution keeps typed edits but disallows resubmission', a
   expect(writes).toBe(1);
 });
 
-test('only eligible conflicts offer the editor; unsupported previews cannot save', async ({ page }) => {
-  await resolutionWorkspace(page, false);
-  await page.goto(location);
-  const panel = page.getByRole('region', { name: 'Lore merge conflicts' });
-  await expect(panel).toContainText('2 conflicted files');
-  const resolve = panel.getByRole('button', { name: 'Resolve conflicts' });
-  await expect(resolve).toHaveCount(0);
-  await resolutionWorkspace(page);
-  await page.route('**/api/v1/instance', route => route.fulfill({ json: {
-    name: 'SourceLab', default_repository_visibility: 'private', allow_public_registration: true, read_only: true,
-  } }));
-  await page.reload();
-  await expect(panel).toContainText('2 conflicted files');
-  await expect(resolve).toHaveCount(0);
+for (const policy of ['ineligible', 'read-only'] as const) {
+  test(`no conflict editor is offered for ${policy} conflicts`, async ({ page }) => {
+    await resolutionWorkspace(page, policy !== 'ineligible');
+    if (policy === 'read-only') {
+      await page.route('**/api/v1/instance', route => route.fulfill({ json: {
+        name: 'SourceLab', default_repository_visibility: 'private', allow_public_registration: true, read_only: true,
+      } }));
+    }
+    await page.goto(location);
+    const panel = page.getByRole('region', { name: 'Lore merge conflicts' });
+    await expect(panel).toContainText('2 conflicted files');
+    await expect(panel.getByRole('button', { name: 'Resolve conflicts' })).toHaveCount(0);
+  });
+}
+
+test('unsupported conflict previews show the server error and cannot save', async ({ page }) => {
   await resolutionWorkspace(page);
   await page.route(resolverURL, route => {
     expect(route.request().method()).toBe('GET');
     return route.fulfill({ status: 422, json: { error: 'The conflict contains a binary file.' } });
   });
-  await page.reload();
-  await resolve.click();
+  await page.goto(location);
+  await page.getByRole('button', { name: 'Resolve conflicts' }).click();
   const editor = page.getByRole('dialog');
   await expect(editor.getByRole('alert')).toContainText('binary file');
   await expect(editor.getByRole('button', { name: 'Save resolutions' })).toHaveCount(0);
