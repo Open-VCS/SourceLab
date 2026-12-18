@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -23,7 +24,11 @@ func TestOfficialBrowserMirrorConflictResolution(t *testing.T) {
 		t.Skip("set SOURCELAB_TEST_LORE and SOURCELAB_TEST_LORESERVER to the official binaries")
 	}
 	requirePinnedLoreTools(t, bin, daemon)
-	d := startMirrorInstance(t, bin, daemon)
+	web, browser := os.Getenv("SOURCELAB_TEST_MIRROR_RESOLUTION_WEB"), os.Getenv("SOURCELAB_TEST_MIRROR_RESOLUTION_BROWSER")
+	if (web == "") != (browser == "") {
+		t.Fatal("supply both the built UI and the browser script")
+	}
+	d := startMirrorInstanceWithAuthAndWeb(t, bin, daemon, false, web)
 	outsider := newSessionClient(t, d.webURL)
 	outsider.register(t, "notamember", "notamember@example.test", "disposable-outsider-password")
 	repo := d.create(t, "browser-conflicts")
@@ -68,6 +73,11 @@ func TestOfficialBrowserMirrorConflictResolution(t *testing.T) {
 	src := makeBranch("mirror-sync-0a0b0c0d0e0f")
 	movedSource := makeBranch("mirror-sync-0a0b0c0d0e10")
 	movedTarget := makeBranch("mirror-sync-0a0b0c0d0e11")
+	var desktop, mobile branch
+	if browser != "" {
+		desktop = makeBranch("mirror-sync-0a0b0c0d0e12")
+		mobile = makeBranch("mirror-sync-0a0b0c0d0e13")
+	}
 	change("target work", map[string]string{"conflict.txt": "target version\n", "target-only.txt": "target addition\n"})
 	base := info(target, "latestRemote")
 	db, err := store.OpenGORM(t.Context(), "sqlite://"+d.dbPath)
@@ -202,6 +212,43 @@ func TestOfficialBrowserMirrorConflictResolution(t *testing.T) {
 		t.Fatalf("same review was not refreshed: %+v", versions)
 	}
 
+	var conflicts struct {
+		State string
+		Count int
+	}
+	drillJSON(t, writer, http.MethodGet, strings.TrimSuffix(path, "/resolve-conflicts")+"/conflicts", nil, &conflicts, 200)
+	if conflicts.State != "clean" || conflicts.Count != 0 {
+		t.Fatalf("refreshed pull still reports a conflict: %+v", conflicts)
+	}
+	t.Run("chromium", func(t *testing.T) {
+		if browser == "" {
+			t.Skip("set SOURCELAB_TEST_MIRROR_RESOLUTION_WEB and SOURCELAB_TEST_MIRROR_RESOLUTION_BROWSER")
+		}
+		desktopID, mobileID := newReview(desktop), newReview(mobile)
+		cmd := exec.CommandContext(t.Context(), "node", browser, d.webURL, repo.Native, desktopID, mobileID)
+		output, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("Chromium: %v\n%s", err, output)
+		}
+		t.Log(string(output))
+		for _, tc := range []struct {
+			b    branch
+			want string
+		}{{desktop, "source version\n"}, {mobile, "Custom mobile resolution\n"}} {
+			latest := info(tc.b.id, "latestRemote")
+			if latest == tc.b.head || info(target, "latestRemote") != base {
+				t.Fatal("browser save must advance only its review branch")
+			}
+			dir := filepath.Join(local, "verified-"+tc.b.name)
+			cli(local, "clone", "--revision", tc.b.id+"@"+latest, remote, dir)
+			for name, want := range map[string]string{"conflict.txt": tc.want, "source-only.txt": "source addition\n", "target-only.txt": "target addition\n"} {
+				got, err := os.ReadFile(filepath.Join(dir, name))
+				if err != nil || string(got) != want {
+					t.Fatalf("browser-written native file %s = %q, %v; want %q", name, got, err, want)
+				}
+			}
+		}
+	})
 	// The browser may have genuinely stale pins, not just a forged request pin.
 	cli(work, "branch", "switch", movedSource.name)
 	change("independent newer source", map[string]string{"later-source.txt": "later source"})
