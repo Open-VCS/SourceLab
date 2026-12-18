@@ -110,16 +110,33 @@ func (s *Server) editorAdmission(ctx context.Context, user string, repo *reposit
 	if protection == nil || *protection {
 		return &apiError{409, "The source is protected, or its protection could not be verified."}
 	}
-	events, err = s.runMirrorLore(ctx, workspace, token, false, "--remote", "branch", "info", pull.SourceBranchID)
-	row, found := branchFromInfo(events, pull.SourceBranchID)
-	if err != nil || !found || row.Name != pull.SourceBranch || row.Category != "" || row.Revision != pull.HeadRevision {
+	source, err := s.editorBranchInfo(ctx, workspace, token, pull.SourceBranchID)
+	if err != nil {
+		return err
+	}
+	if source.Name != pull.SourceBranch || source.Category != "" || source.Revision != pull.HeadRevision {
 		return &apiError{409, "The temporary source branch changed. Refresh the reviewed revisions."}
 	}
-	target, err := s.mirrorBranchTip(ctx, workspace, token, pull.TargetBranchID)
-	if err != nil || target != pull.BaseRevision {
+	target, err := s.editorBranchInfo(ctx, workspace, token, pull.TargetBranchID)
+	if err != nil {
+		return err
+	}
+	if target.Revision != pull.BaseRevision {
 		return &apiError{409, "The target branch changed. Refresh the reviewed revisions."}
 	}
 	return nil
+}
+
+// A transient metadata failure is not evidence that a pin moved. Retry only
+// the idempotent lookup, never the push, and distinguish unavailable from stale.
+func (s *Server) editorBranchInfo(ctx context.Context, dir, token, id string) (workbenchBranch, error) {
+	for i := 0; i < 2 && ctx.Err() == nil; i++ {
+		events, err := s.runMirrorLore(ctx, dir, token, false, "--no-gc", "--remote", "branch", "info", id)
+		if row, found := branchFromInfo(events, id); err == nil && found {
+			return row, nil
+		}
+	}
+	return workbenchBranch{}, &apiError{503, "Lore could not verify the live branch revisions. Retry shortly; no push was attempted."}
 }
 func (s *Server) mirrorConflictEditor(w http.ResponseWriter, r *http.Request) {
 	user, repo, pull, ok := s.pullForMerge(w, r)
