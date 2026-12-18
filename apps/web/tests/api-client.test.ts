@@ -62,4 +62,18 @@ describe('fetchReadiness', () => {
     expect(result.status).toBe('degraded');
     expect(result.components[0]?.status).toBe('not_ready');
   });
+
+  it.each([
+    [502, 'healthy', [{ name: 'database', status: 'ready' }]],
+    [503, 'healthy', [{ name: 'database', status: 'ready' }]],
+    [200, 'unhealthy', [{ name: 'database', status: 'not_ready' }]],
+    [200, 'healthy', [{ name: 'database', status: 'not_ready' }]],
+    [200, 'healthy', []],
+    [503, 'unhealthy', [{ name: 'database', status: 'ready' }]],
+    [200, 'healthy', [{ name: 'other', status: 'ready' }]],
+    [200, 'healthy', [{ name: 'database', status: 'ready' }, { name: 'database', status: 'ready' }]],
+  ])('rejects inconsistent readiness evidence (%s, %s, %j)', async (http, status, components) => {
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ status, version: 'test', components }, { status: Number(http) })));
+    await expect(fetchReadiness()).rejects.toThrow();
+  });
 });
