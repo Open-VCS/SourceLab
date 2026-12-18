@@ -136,6 +136,9 @@ func TestOfficialPipelineAbsenceIsVerified(t *testing.T) {
 		t.Fatalf("existing DAG protocol must not admit the gated graph: %v", err)
 	}
 
+	f.commit(workspace, pipeline.Filename, "version: 3\nstages: [build]\njobs: [{name: Compile, stage: build, cache_key: build-v1, steps: [[echo, cache]]}]\n")
+	cached := f.get(workspace, "main", false).Latest
+
 	fixture.exec(t, "UPDATE repositories SET storage_id=?, lore_repository_id=?, lore_remote_name='owner/native-merge' WHERE id=?", root, native, fixture.repoID)
 	tip := f.get(workspace, "main", true)
 	now := time.Now().Unix()
@@ -153,6 +156,14 @@ func TestOfficialPipelineAbsenceIsVerified(t *testing.T) {
 	forbidden := queue(gated, actor, 1)
 	projectOK := queue(empty, actor, 2)
 	sharedOK := queue(configured, actor, 3)
+	// Old releases recorded successful approval checks on both ordinary and
+	// cached serial requests. Only an exact pinned recheck can distinguish them.
+	cachedV1 := queue(cached, actor, 4)
+	for _, id := range []string{sharedOK, cachedV1} {
+		if err := fixture.orm.Model(&cijob.PoolRun{}).Where("id=?", id).Update("serial_approval_policy", ciSerialApprovalOnlyPolicy).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
 	base := "/api/v1/repos/" + fixture.repoID
 	reg := func(path string, body any) string {
 		t.Helper()
@@ -190,12 +201,17 @@ func TestOfficialPipelineAbsenceIsVerified(t *testing.T) {
 			t.Fatalf("wrong recovered assignment: %s (%v)", r.Body, err)
 		}
 		if mode.token == sharedToken {
+			// Simulate an already-issued ordinary pre-upgrade lease. It
+			// must retain checkout/finish without creating another claim.
+			if err := fixture.orm.Model(&cijob.PoolRun{}).Where("id=?", assignment.ID).Update("serial_approval_policy", ciSerialApprovalOnlyPolicy).Error; err != nil {
+				t.Fatal(err)
+			}
 			send(mode.token, map[string]string{"action": "checkout", "id": assignment.ID, "lease": assignment.Lease}, 200)
 		}
 		send(mode.token, map[string]string{"action": "finish", "id": assignment.ID, "lease": assignment.Lease, "result": "success"}, 204)
 	}
 	send(projectToken, map[string]string{"action": "claim"}, 204)
-	for id, decision := range map[string]int{unattributed: 0, forbidden: ciSerialApprovalBlocked} {
+	for id, decision := range map[string]int{unattributed: 0, forbidden: ciSerialApprovalBlocked, cachedV1: ciSerialCacheBlocked} {
 		var row cijob.PoolRun
 		if err := fixture.orm.Where("id=?", id).Take(&row).Error; err != nil || row.Attempts != 0 || row.SerialApprovalPolicy != decision {
 			t.Fatalf("unverified run admitted or misclassified: %v %+v", err, row)

@@ -340,6 +340,13 @@ assumed compatible solely because it offers the S3 API.
 Repository admins can preview and queue a version 3 plan in parallel mode
 with a compatible repository-scoped shared Docker runner. In the Runner
 configuration enable `repository_pipeline = true` and `pipeline_cache = true`.
+For a manual run, select **Preview pipeline plan**, enable **Run jobs in parallel**,
+then select **Run pipeline**. If the pinned plan uses version 3, SourceLab rejects
+serial or non-cache submissions without queuing a run. The API equivalent is
+`"parallel": true, "cache": true`. Retrying does not change the original mode.
+Pending serial runs admitted by an older server are rechecked before a new
+claim; if a run needs caches, cancel it and queue it in the correct mode.
+
 Do not configure managed CI/CD variables or managed job output on these runs.
 Deployment approval remains a separate version 2 mode. One worker can
 accept both kinds of run, but a single run cannot combine them.

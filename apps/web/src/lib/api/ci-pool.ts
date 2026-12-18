@@ -29,7 +29,7 @@ const pipeline = z.object({
   executor: runnerExecutor.optional(),
   parallel: z.boolean().optional(),
   approval_required: z.boolean().optional(),
-  admission_hold: z.enum(['approval_required', 'missing_queue_actor', 'verification_pending']).optional(),
+  admission_hold: z.enum(['approval_required', 'cache_required', 'missing_queue_actor', 'verification_pending']).optional(),
   cache: z.boolean().optional(),
 });
 export type ProjectRunner = z.infer<typeof runner>;

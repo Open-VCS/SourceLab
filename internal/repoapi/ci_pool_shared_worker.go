@@ -142,7 +142,7 @@ func (s *Server) FindRunnerCheckout(ctx context.Context, lease string) (loreauth
 		} else if currentID != run.GrantID {
 			return errStatusScope
 		}
-		if run.DAGRole == "" && run.SerialApprovalPolicy != ciSerialApprovalPolicy {
+		if run.DAGRole == "" && !permitsExistingSerialLease(run.SerialApprovalPolicy) {
 			return errStatusScope
 		}
 		grant = loreauth.RunnerCheckoutGrant{
@@ -366,7 +366,7 @@ func (s *Server) ciSharedWorker(w http.ResponseWriter, r *http.Request) {
 			Where("id=? AND runner_id=? AND lease=? AND finished=0 AND lease_until>?", in.ID, worker.ID, in.Lease, now)
 		switch in.Action {
 		case "checkout":
-			if run.DAGRole == "" && run.SerialApprovalPolicy != ciSerialApprovalPolicy {
+			if run.DAGRole == "" && !permitsExistingSerialLease(run.SerialApprovalPolicy) {
 				return stale
 			}
 			if run.VariableProtocol != in.VariablesVersion {

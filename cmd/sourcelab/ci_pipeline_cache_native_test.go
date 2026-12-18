@@ -110,6 +110,24 @@ func TestOfficialLoreSharedPipelineCacheTransfer(t *testing.T) {
 		body, _ := json.Marshal(map[string]string{"action": "finish", "id": id, "lease": lease, "result": "success"})
 		request(http.MethodPost, "", "", body, false, false, 204)
 	}
+	// The default manual Run action does not open the plan preview first.
+	// An explicit cache plan must not silently queue an ordinary serial job.
+	queueURL := base + "/ci-pipelines"
+	var rejected struct{ Error string }
+	code, body := d.owner.request(t, http.MethodPost, queueURL, map[string]any{"branch_id": branch, "revision": pin})
+	if code != http.StatusUnprocessableEntity {
+		t.Fatalf("manual serial submission of a pinned version 3 plan = %d, want 422", code)
+	}
+	if err := json.Unmarshal(body, &rejected); err != nil || !strings.Contains(rejected.Error, "parallel") || !strings.Contains(rejected.Error, "cache") {
+		t.Fatalf("rejection did not explain how to queue the cache plan: %s", body)
+	}
+	// Selecting parallel without preview is still missing the cache opt-in.
+	drillJSON(t, d.owner, http.MethodPost, queueURL, map[string]any{"branch_id": branch, "revision": pin, "parallel": true}, nil, 422)
+	var queued []struct{ ID string }
+	drillJSON(t, d.owner, http.MethodGet, queueURL, nil, &queued, 200)
+	if len(queued) != 0 {
+		t.Fatalf("rejected cache plan left %d manual runs", len(queued))
+	}
 	// Asking for two incompatible modes must not silently select either.
 	drillJSON(t, d.owner, http.MethodPost, base+"/ci-pipelines", map[string]any{
 		"branch_id": branch, "revision": pin, "parallel": true, "cache": true, "approval_plan_sha256": pipeline.CacheKeyDigest("different-plan"),
@@ -234,6 +252,31 @@ func TestOfficialLoreSharedPipelineCacheTransfer(t *testing.T) {
 	}
 	if got := driveParallelScheduleFixture(t, d, repo, "cache_required"); got.LastRun != second {
 		t.Fatal("disabled cache schedule created a replacement run")
+	}
+	// Retry keeps the original opt-in and revision; it must not switch mode.
+	var retried struct {
+		Parallel, Cache bool
+		Revision        string
+		RetryOf         string `json:"retry_of"`
+	}
+	drillJSON(t, d.owner, http.MethodPost, queueURL+"/"+second+"/retry", nil, &retried, 201)
+	if !retried.Parallel || !retried.Cache || retried.Revision != pin || retried.RetryOf != second {
+		t.Fatal("retry lost the original cache protocol or exact pin")
+	}
+	// The ordinary manual action remains usable for normal serial plans.
+	for _, plan := range []string{
+		"version: 1\nsteps: [[echo, serial]]\n",
+		"version: 2\nstages: [build]\njobs: [{name: Build, stage: build, steps: [[echo, ordinary]]}]\n",
+	} {
+		rev := d.seed(t, repo, pipeline.Filename, []byte(plan))
+		var accepted struct {
+			Parallel, Cache bool
+			ID, Revision    string
+		}
+		drillJSON(t, d.owner, http.MethodPost, queueURL, map[string]any{"branch_id": branch, "revision": rev}, &accepted, 201)
+		if accepted.ID == "" || accepted.Revision != rev || accepted.Parallel || accepted.Cache {
+			t.Fatal("ordinary serial run was not admitted at its requested revision")
+		}
 	}
 }
 

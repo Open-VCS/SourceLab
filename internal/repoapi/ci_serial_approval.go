@@ -11,9 +11,19 @@ import (
 
 // Zero denotes a historical serial row with no pinned policy evidence.
 const (
-	ciSerialApprovalPolicy  = 1
-	ciSerialApprovalBlocked = -1
+	// The previous policy only checked deployment approvals. It did not
+	// establish that a version 3 cache plan is compatible with serial mode.
+	ciSerialApprovalOnlyPolicy = 1
+	ciSerialApprovalPolicy     = 2
+	ciSerialCacheBlocked       = -2
+	ciSerialApprovalBlocked    = -1
 )
+
+// A pre-upgrade lease may finish or check out normally until it expires.
+// New claims always require current evidence, even when reclaiming old rows.
+func permitsExistingSerialLease(policy int) bool {
+	return policy == ciSerialApprovalPolicy || policy == ciSerialApprovalOnlyPolicy
+}
 
 // Keep the admission decision separate from run state: the administrator
 // can still cancel a queued run through the existing lifecycle.
@@ -23,6 +33,8 @@ func serialApprovalHold(run cijob.PoolRun, now int64) string {
 		return ""
 	}
 	switch {
+	case run.SerialApprovalPolicy == ciSerialCacheBlocked:
+		return "cache_required"
 	case run.SerialApprovalPolicy == ciSerialApprovalBlocked:
 		return "approval_required"
 	case run.ActorID == "":
@@ -64,7 +76,7 @@ func (s *Server) prepareHistoricalSerialRuns(ctx context.Context, db *gorm.DB, c
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	var pending []cijob.PoolRun
-	if err := candidates.WithContext(ctx).Where("actor_id<>'' AND serial_approval_policy=0").
+	if err := candidates.WithContext(ctx).Where("actor_id<>'' AND serial_approval_policy IN ?", []int{0, ciSerialApprovalOnlyPolicy}).
 		Order("created,id").Limit(8).Find(&pending).Error; err != nil {
 		return
 	}
@@ -89,6 +101,8 @@ func (s *Server) prepareHistoricalSerialRuns(ctx context.Context, db *gorm.DB, c
 		decision := ciSerialApprovalPolicy
 		if errors.Is(err, errCIPipelineApprovalRequired) {
 			decision = ciSerialApprovalBlocked
+		} else if errors.Is(err, errCIPipelineCacheRequired) {
+			decision = ciSerialCacheBlocked
 		} else if err != nil {
 			continue
 		}
@@ -115,14 +129,14 @@ func (s *Server) historicalSerialRepository(ctx context.Context, db *gorm.DB, ro
 // A cancellation, replacement, lease, or other verifier can invalidate the
 // historical snapshot while Lore is being read.
 func saveCISerialApprovalEvidence(tx *gorm.DB, verified cijob.PoolRun, now int64, decision int) (bool, error) {
-	if (decision != ciSerialApprovalPolicy && decision != ciSerialApprovalBlocked) || verified.ActorID == "" || verified.DAGRole != "" || verified.SerialApprovalPolicy != 0 {
+	if (decision != ciSerialApprovalPolicy && decision != ciSerialApprovalBlocked && decision != ciSerialCacheBlocked) || verified.ActorID == "" || verified.DAGRole != "" || (verified.SerialApprovalPolicy != 0 && verified.SerialApprovalPolicy != ciSerialApprovalOnlyPolicy) {
 		return false, nil
 	}
 	result := tx.Model(&cijob.PoolRun{}).
 		Where("id=? AND repository_id=? AND native_id=? AND branch=? AND revision=? AND actor_id=?",
 			verified.ID, verified.RepositoryID, verified.NativeID, verified.Branch, verified.Revision, verified.ActorID).
-		Where("state=? AND state IN ? AND finished=0 AND dag_role='' AND serial_approval_policy=0",
-			verified.State, []string{"queued", "running"}).
+		Where("state=? AND state IN ? AND finished=0 AND dag_role='' AND serial_approval_policy=?",
+			verified.State, []string{"queued", "running"}, verified.SerialApprovalPolicy).
 		Where("lease=? AND lease_until=? AND lease_until<=? AND attempts=?",
 			verified.Lease, verified.LeaseUntil, now, verified.Attempts).
 		Update("serial_approval_policy", decision)
