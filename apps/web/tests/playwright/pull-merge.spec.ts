@@ -1090,7 +1090,7 @@ async function resolutionWorkspace(page: Page, eligible = true) {
 }
 
 for (const width of [390, 1440]) {
-  test(`resolve text conflicts on the source branch without merging at ${width}px`, async ({ page, baseURL, context }) => {
+  test(`production surface: resolve text conflicts on the source branch without merging at ${width}px`, async ({ page, baseURL, context }) => {
     await page.setViewportSize({ width, height: 900 });
     if (!baseURL) throw new Error('Preview URL required');
     await context.addCookies([{ name: 'sourcelab_csrf', value: 'fixture-csrf', url: baseURL }]);
@@ -1134,7 +1134,7 @@ for (const width of [390, 1440]) {
   });
 }
 
-test('stale conflict resolution keeps typed edits but disallows resubmission', async ({ page }) => {
+test('production surface: stale conflict resolution keeps typed edits but disallows resubmission', async ({ page }) => {
   await resolutionWorkspace(page);
   let writes = 0;
   await page.route(resolverURL, route => {
@@ -1157,7 +1157,7 @@ test('stale conflict resolution keeps typed edits but disallows resubmission', a
 });
 
 for (const policy of ['ineligible', 'read-only'] as const) {
-  test(`no conflict editor is offered for ${policy} conflicts`, async ({ page }) => {
+  test(`production surface: no conflict editor is offered for ${policy} conflicts`, async ({ page }) => {
     await resolutionWorkspace(page, policy !== 'ineligible');
     if (policy === 'read-only') {
       await page.route('**/api/v1/instance', route => route.fulfill({ json: {
@@ -1171,7 +1171,7 @@ for (const policy of ['ineligible', 'read-only'] as const) {
   });
 }
 
-test('unsupported conflict previews show the server error and cannot save', async ({ page }) => {
+test('production surface: unsupported conflict previews show the server error and cannot save', async ({ page }) => {
   await resolutionWorkspace(page);
   await page.route(resolverURL, route => {
     expect(route.request().method()).toBe('GET');
