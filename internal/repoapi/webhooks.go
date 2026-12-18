@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 
+	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
 	"github.com/Open-VCS/SourceLab/internal/repositoryhook"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -148,11 +149,15 @@ func (s *Server) listWebhooks(w http.ResponseWriter, r *http.Request) {
 		webhookFailure(w, r, err)
 		return
 	}
+	s.writeWebhookEndpoints(w, items, s.hooks.AvailableEvents())
+}
+
+func (s *Server) writeWebhookEndpoints(w http.ResponseWriter, items []repositoryhook.Endpoint, events []string) {
 	views := make([]webhookEndpointView, len(items))
 	for i, item := range items {
 		views[i] = webhookEndpointFrom(item)
 	}
-	writeJSON(w, 200, map[string]any{"items": views, "events": s.hooks.AvailableEvents()})
+	writeJSON(w, 200, map[string]any{"items": views, "events": events, "delivery_pause_reason": instanceconfig.WebhookDeliveryPauseReason(s.configuration)})
 }
 
 type createWebhookInput struct {
@@ -285,11 +290,15 @@ func (s *Server) listWebhookDeliveries(w http.ResponseWriter, r *http.Request) {
 	if !repo.Archived {
 		s.hooks.MarkRetryable(r.Context(), hook, items)
 	}
+	s.writeWebhookDeliveries(w, items)
+}
+
+func (s *Server) writeWebhookDeliveries(w http.ResponseWriter, items []repositoryhook.Delivery) {
 	views := make([]webhookDeliveryView, len(items))
 	for i, item := range items {
 		views[i] = webhookDeliveryFrom(item)
 	}
-	writeJSON(w, 200, map[string]any{"items": views})
+	writeJSON(w, 200, map[string]any{"items": views, "delivery_pause_reason": instanceconfig.WebhookDeliveryPauseReason(s.configuration)})
 }
 
 func (s *Server) pingWebhook(w http.ResponseWriter, r *http.Request) {
