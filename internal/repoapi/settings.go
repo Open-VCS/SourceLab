@@ -150,12 +150,16 @@ func (s *Server) getRepositoryPermissions(w http.ResponseWriter, r *http.Request
 		if allowed, err := s.hasRepositoryPermission(r.Context(), repo, callerID, permPushRepository); err == nil {
 			permissions.CanWrite = allowed && !repo.Archived
 		}
-		if allowed, err := s.hasRepositoryPermission(r.Context(), repo, callerID, repositoryacl.CreateIssue); err == nil {
-			permissions.CanCreateIssue = allowed && !repo.Archived && permissions.IssueCreationRestriction == ""
-		}
 		if repo.IssuesEnabled && !repo.Archived {
-			// Pausing intake doesn't close discussions. Match the issue API's
-			// legacy role aliases without expanding any repository privileges.
+			// Match the issue handlers' interpretation of historical roles,
+			// not the stricter role set used for repository writes and admin.
+			if permissions.IssueCreationRestriction == "" {
+				if allowed, err := s.hasRepositoryPermissionWithPolicy(r.Context(), repo, callerID,
+					repositoryacl.CreateIssue, repositoryacl.IssueCompatibility); err == nil {
+					permissions.CanCreateIssue = allowed
+				}
+			}
+			// Pausing intake doesn't close discussions.
 			if allowed, err := s.hasRepositoryPermissionWithPolicy(r.Context(), repo, callerID,
 				repositoryacl.CommentOnIssue, repositoryacl.IssueCompatibility); err == nil {
 				permissions.CanCommentOnIssue = allowed

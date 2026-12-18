@@ -153,6 +153,47 @@ func TestOfficialInstanceIssueIntake(t *testing.T) {
 		checkIntake(false, "", "")
 		drillJSON(t, d.owner, http.MethodPost, base+"/issues", issue, nil, http.StatusCreated)
 	})
+	t.Run("IssueCollaboratorCapability", func(t *testing.T) {
+		var public mirrorRepo
+		drillJSON(t, d.owner, http.MethodPost, "/api/v1/projects/"+mirrorProjectID+"/repos",
+			map[string]string{"slug": "legacy-issues", "visibility": "public"}, &public, http.StatusCreated)
+		publicPath := "/api/v1/repos/" + public.ID
+		var actions struct {
+			Create  bool `json:"can_create_issue"`
+			Comment bool `json:"can_comment_on_issue"`
+			Write   bool `json:"can_write"`
+			Admin   bool `json:"can_admin"`
+		}
+		drillJSON(t, outsider, http.MethodGet, publicPath+"/permissions", nil, &actions, http.StatusOK)
+		if actions.Create || actions.Comment || actions.Write || actions.Admin {
+			t.Fatalf("unrelated public reader received actions: %+v", actions)
+		}
+		drillJSON(t, outsider, http.MethodPost, publicPath+"/issues", issue, nil, http.StatusForbidden)
+		writer := newSessionClient(t, d.webURL)
+		writerID := writer.register(t, "issue-writer", "issue-writer@example.test", "disposable-strong-password")
+		// This spelling exists in older databases but cannot be assigned by today's web API.
+		insertRepositoryCollaborator(t, d.dbPath, public.ID, writerID, "developer")
+		drillJSON(t, writer, http.MethodGet, publicPath+"/permissions", nil, &actions, http.StatusOK)
+		if !actions.Create || !actions.Comment || actions.Write || actions.Admin {
+			t.Fatalf("legacy issue-only actions: %+v", actions)
+		}
+		drillJSON(t, writer, http.MethodPost, publicPath+"/issues", issue, nil, http.StatusCreated)
+		t.Run("DesktopAndMobileBrowser", func(t *testing.T) {
+			if web == "" || script == "" {
+				t.Skip("built frontend and issue intake browser script required")
+			}
+			for _, mode := range []string{"legacy", "reader"} {
+				t.Run(mode, func(t *testing.T) {
+					if out, err := exec.CommandContext(t.Context(), "node", script, d.webURL, mode).CombinedOutput(); err != nil {
+						t.Fatalf("%s issue capability UI: %v\n%s", mode, err, out)
+					}
+				})
+			}
+		})
+		// Visibility remains a separate canonical decision, not an issue role alias.
+		drillJSON(t, d.owner, http.MethodPatch, publicPath, map[string]string{"visibility": "private"}, nil, http.StatusOK)
+		drillJSON(t, writer, http.MethodGet, publicPath+"/permissions", nil, nil, http.StatusNotFound)
+	})
 	t.Run("RepositoryAdminBrowser", func(t *testing.T) {
 		if web == "" || script == "" {
 			t.Skip("built frontend and issue intake browser script required")

@@ -28,7 +28,16 @@ func TestOfficialNewRepositoryIssueDefault(t *testing.T) {
 		if repo.ID == "" || repo.IssuesEnabled == nil || *repo.IssuesEnabled != issues || !repo.PullsEnabled {
 			t.Fatalf("unexpected feature flags for %s: %+v", slug, repo)
 		}
-		return "/api/v1/repos/" + repo.ID
+		path := "/api/v1/repos/" + repo.ID
+		var capabilities struct {
+			CanCreate bool   `json:"can_create_issue"`
+			Reason    string `json:"issue_creation_restriction"`
+		}
+		drillJSON(t, d.owner, http.MethodGet, path+"/permissions", nil, &capabilities, http.StatusOK)
+		if capabilities.CanCreate != issues || capabilities.Reason != "" {
+			t.Fatalf("owner capabilities must reflect the new repository's issue default, not a policy pause: %+v", capabilities)
+		}
+		return path
 	}
 
 	old := create("issues-before-policy", true)
