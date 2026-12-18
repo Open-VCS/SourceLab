@@ -374,6 +374,12 @@
                       <code>{setting.key}</code>
                       <span>{setting.source === 'environment' ? 'Environment override' : setting.source === 'toml' ? 'TOML value' : 'Built-in default'}</span>
                     </div>
+                    {#if setting.restart_pending && !setting.sensitive && setting.running_value !== undefined}
+                      <div class="limits">
+                        <span>Currently running: {display(setting, setting.running_value)}</span>
+                        <span>After restart: {display(setting, setting.value)}</span>
+                      </div>
+                    {/if}
                     {#if readOnly}
                       <p class="read-only-note">
                         <strong>Why it’s read-only:</strong>

@@ -20,6 +20,7 @@ const configurationSettingSchema = z
     description: z.string().min(1),
     type: z.enum(['string', 'boolean', 'integer', 'list']),
     value: configurationValueSchema.optional(),
+    running_value: configurationValueSchema.optional(),
     default: configurationValueSchema.optional(),
     constraints: z.string().optional(),
     choices: z.array(z.string().min(1)).optional(),
@@ -35,6 +36,7 @@ const configurationSettingSchema = z
     (setting) =>
       !setting.sensitive ||
       (setting.value === undefined &&
+        setting.running_value === undefined &&
         setting.default === undefined &&
         !setting.editable),
     { message: 'Sensitive configuration must be redacted' },

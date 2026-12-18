@@ -313,16 +313,10 @@ async function mockSignedInInstance(page: Page, admin = true, lockVisibility = f
       revision: 'rev-2',
       settings: config.settings.map((setting) => {
         const value = patch.changes[setting.key];
-        return value === undefined
-          ? setting
-          : {
-              ...setting,
-              value,
-              restart_pending:
-                setting.restart_required &&
-                value !==
-                  exampleSettings.find(({ key }) => key === setting.key)?.value,
-            };
+        if (value === undefined) return setting;
+        const initial = exampleSettings.find(({ key }) => key === setting.key)?.value;
+        const pending = setting.restart_required && value !== initial;
+        return { ...setting, value, restart_pending: pending, running_value: pending ? initial : undefined };
       }),
     };
     return route.fulfill({ json: config });
@@ -597,6 +591,8 @@ test('production surface submits live and restart changes, safely handles confli
     page.getByText('Restart pending', { exact: true }),
   ).toBeVisible();
   await expect(page.getByText('1 pending restart')).toBeVisible();
+  await expect(page.getByText('Currently running: https://forge.example.test', { exact: true })).toBeVisible();
+  await expect(page.getByText('After restart: https://new.example.test', { exact: true })).toBeVisible();
   await expect(restartBanner).toBeVisible();
   await page.reload();
   await expect(restartBanner).toBeVisible();
@@ -657,9 +653,12 @@ test('production surface saves a restart-only setting on mobile and clears the b
   await save.click();
   await expect(banner).toBeVisible();
   await expect(port).toHaveValue('41340');
+  await expect(page.getByText('Currently running: 41337', { exact: true })).toBeVisible();
+  await expect(page.getByText('After restart: 41340', { exact: true })).toBeVisible();
   expect(instance.patches[0]?.changes).toEqual({ 'lore.port': 41340 });
   await port.fill('41337');
   await save.click();
+  await expect(page.getByText(/^Currently running:/)).toHaveCount(0);
   await expect(
     page.getByText('Configuration saved and applied.'),
   ).toBeVisible();
