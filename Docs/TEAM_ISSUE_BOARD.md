@@ -20,6 +20,10 @@ Team members can read only cards whose issues they can currently access.
 If a card becomes unavailable, owners can explicitly remove unavailable placements
 to free up space. This never removes the original issue or its repository card.
 
+On a read-only instance, members can still browse permitted cards and open
+their issues. Owners can inspect capacity and unavailable placements, but
+cannot add, move, remove, or clear cards until the instance accepts writes.
+
 ## Team milestones
 
 In the team's **Member** view, open **Milestones**. A Team owner can create a
