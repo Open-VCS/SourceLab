@@ -157,6 +157,11 @@ they were. Version checks prevent an outdated panel from overwriting another
 save or an operator edit. Authentication policy applies to the next request;
 the repository default only affects newly created repositories.
 
+Edits stay in the form while you switch settings categories or search. If
+you leave the editor with unsaved changes, you can stay and save them or
+leave without saving. Use **Discard and reload** to load the server’s current
+settings instead. Draft values are not stored in the browser between visits.
+
 A **Requires restart** badge is not a lock. Save those changes normally;
 **Instance restart required** appears at the top of Server settings until
 the saved values become active or are changed back to their active values.

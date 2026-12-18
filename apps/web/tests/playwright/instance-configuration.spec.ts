@@ -287,6 +287,8 @@ async function mockSignedInInstance(page: Page, admin = true, lockVisibility = f
     }),
   );
 
+  await page.route('**/api/v1/admin/announcements?*', route => route.fulfill({ json: { items: [], next_offset: null } }));
+
   await page.route(endpoint, (route) => {
     requests++;
     const request = route.request();
@@ -550,6 +552,60 @@ for (const colorScheme of ['dark', 'light'] as const) {
     });
   }
 }
+
+test('unsaved server settings survive cancelled departures, not explicit discard', async ({ page }) => {
+  const instance = await mockSignedInInstance(page);
+  await page.goto('/admin/settings');
+  const name = page.getByRole('textbox', { name: 'Instance name', exact: true });
+  await name.fill('Unsaved title');
+
+  // In-page category changes and searches keep the same draft with no prompt.
+  await openSection(page, 'Network and Lore', 'Server');
+  await page.goBack();
+  await expect(name).toHaveValue('Unsaved title');
+  await page.goForward();
+  await page.getByLabel('Find a setting').fill('instance.name');
+  await expect(name).toHaveValue('Unsaved title');
+  const away = page.locator('.summary').getByRole('link', { name: 'Announcements', exact: true });
+  const observed: string[] = [];
+  page.on('dialog', async dialog => { observed.push(dialog.type()); await dialog.dismiss(); });
+  await away.click();
+  await expect(name).toHaveValue('Unsaved title', { timeout: 3000 });
+  await expect.poll(() => observed).toEqual(['confirm']);
+  await page.evaluate(() => { setTimeout(() => location.reload(), 0); });
+  await expect.poll(() => observed).toEqual(['confirm', 'beforeunload']);
+  await expect(name).toHaveValue('Unsaved title');
+  await page.getByRole('button', { name: 'Discard and reload' }).click();
+  await expect(name).toHaveValue('Northstar Forge');
+  await away.click();
+  await expect(page).toHaveURL(/\/admin\/announcements$/);
+  expect(observed).toEqual(['confirm', 'beforeunload']);
+  expect(instance.patches).toEqual([]);
+});
+
+test('leaving server settings can discard a draft; saved settings leave without prompting', async ({ page, context, baseURL }) => {
+  const instance = await mockSignedInInstance(page);
+  if (!baseURL) throw new Error('Preview server URL is required');
+  await context.addCookies([{ name: 'sourcelab_csrf', value: 'example-csrf', url: baseURL }]);
+  await page.goto('/admin/settings');
+  const name = page.getByRole('textbox', { name: 'Instance name', exact: true });
+  const away = page.locator('.summary').getByRole('link', { name: 'Announcements', exact: true });
+  const observed: string[] = [];
+  page.on('dialog', async dialog => { observed.push(dialog.type()); await dialog.accept(); });
+  await name.fill('Temporary');
+  await away.click();
+  await expect(page).toHaveURL(/\/admin\/announcements$/);
+  await expect.poll(() => observed).toEqual(['confirm']);
+  await page.goBack();
+  await expect(name).toHaveValue('Northstar Forge');
+  await name.fill('Saved title');
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await expect(page.getByText('Configuration saved and applied.')).toBeVisible();
+  await away.click();
+  await expect(page).toHaveURL(/\/admin\/announcements$/);
+  await expect.poll(() => observed).toEqual(['confirm']);
+  expect(instance.patches).toEqual([{ revision: 'rev-1', changes: { 'instance.name': 'Saved title' } }]);
+});
 
 test('production surface submits live and restart changes, safely handles conflicts and hides secrets', async ({
   page,
