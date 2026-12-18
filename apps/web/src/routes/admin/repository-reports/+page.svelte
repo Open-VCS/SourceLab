@@ -138,6 +138,9 @@
             {#if report.resolved_at}
               <p class="closed">Closed <time datetime={report.resolved_at}>{formatDate(report.resolved_at)}</time></p>
             {/if}
+            {#if report.status !== 'open'}
+              <p class="closed">{report.resolved_by_username ? `Reviewed by @${report.resolved_by_username}` : 'Reviewer unavailable'}</p>
+            {/if}
             {#if selectedStatus === 'open'}
               {#if draft?.report.id === report.id}
                 <div class="actions confirmation">

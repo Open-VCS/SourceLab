@@ -37,12 +37,15 @@ async function publish(target, published) {
 
 try {
   const target = await browser.newPage();
+  const admin = await browser.newPage();
+  await register(admin, 'moderator');
+  await admin.close();
   await register(target, 'target');
   for (const [width, colorScheme, outcome] of [[1440, 'light', 'Resolved'], [390, 'dark', 'Dismissed']]) {
     const member = await browser.newPage({ viewport: { width, height: 850 }, colorScheme });
     const moderator = await browser.newPage({ viewport: { width, height: 850 }, colorScheme });
     const login = await moderator.request.post(`${origin}/api/v1/auth/login`, {
-      headers, data: { email: 'target@fixture.test', password },
+      headers, data: { email: 'moderator@fixture.test', password },
     });
     assert.equal(login.status(), 200, await login.text());
     const reporter = `reporter-${width}`;
@@ -83,13 +86,26 @@ try {
     assert.equal(listing.status(), 200);
     assert.ok(!listingText.includes(reporter));
     assert.ok(!listingText.includes('reporter_id'));
+    assert.ok(!listingText.includes('resolved_by_username'));
     await moderator.getByRole('button', { name: outcome === 'Resolved' ? 'Mark resolved' : 'Dismiss', exact: true }).click();
     await moderator.getByRole('button', { name: outcome === 'Resolved' ? 'Confirm resolution' : 'Confirm dismissal' }).click();
     await expect(moderator.getByText('No open reports.')).toBeVisible();
     await moderator.getByRole('button', { name: outcome, exact: true }).click();
     await expect(moderator.getByRole('heading', { name: '@target', exact: true })).toBeVisible();
+    await expect(moderator.getByText('Reviewed by @moderator', { exact: true })).toBeVisible();
+    await expect(moderator.getByText(reporter, { exact: false })).toHaveCount(0);
+    assert.equal((await member.request.get(`${origin}${adminAPI}?target=profile&status=${outcome.toLowerCase()}`)).status(), 403);
     assert.equal(await moderator.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
     assert.equal((await moderator.request.get(`${origin}/api/v1/users/target/profile`)).status(), 200);
+    await moderator.getByLabel('Report target').selectOption('repository');
+    await moderator.getByRole('button', { name: 'Resolved', exact: true }).click();
+    await expect(moderator.getByRole('heading', { name: 'example/historical', exact: true })).toBeVisible();
+    await expect(moderator.getByText('Reviewer unavailable', { exact: true })).toBeVisible();
+    await moderator.getByLabel('Report target').selectOption('all');
+    await expect(moderator.getByRole('heading', { name: '@target', exact: true })).toBeVisible();
+    await expect(moderator.getByRole('heading', { name: 'example/historical', exact: true })).toBeVisible();
+    await expect(moderator.getByText('Reviewed by @moderator', { exact: true })).toBeVisible();
+    await expect(moderator.getByText('Reviewer unavailable', { exact: true })).toBeVisible();
     console.log(`Public profile report submission and private triage passed at ${width}px ${colorScheme}.`);
     await member.close();
     await moderator.close();

@@ -275,6 +275,7 @@ const openAPISpecJSON = `{
         ],
         "properties": {
           "profile_username": {"type": "string", "description": "Public username at report time, only for profile reports; repository fields are absent in this case."},
+          "resolved_by_username": {"type": "string", "description": "Current username of the reviewing account. Omitted for open reports and when the recorded reviewer is unavailable."},
           "id": {
             "type": "string",
             "format": "uuid"
