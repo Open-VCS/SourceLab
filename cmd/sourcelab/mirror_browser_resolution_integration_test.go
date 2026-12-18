@@ -101,7 +101,19 @@ func TestOfficialBrowserMirrorConflictResolution(t *testing.T) {
 		Head  string `json:"head_revision"`
 		Files []file `json:"files"`
 	}
-	drillJSON(t, writer, http.MethodGet, path, nil, &view, 200)
+	requestEditor := func(client *sessionClient, method, path string, body, out any, want int) {
+		t.Helper()
+		code, raw := client.request(t, method, path, body)
+		if code != want {
+			t.Fatalf("%s editor: got %d, want %d: %.600s", method, code, want, raw)
+		}
+		if out != nil {
+			if err := json.Unmarshal(raw, out); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	requestEditor(writer, http.MethodGet, path, nil, &view, 200)
 	if view.Head != src.head || view.Base != base || !slices.Equal(view.Files, []file{{"conflict.txt", "source version\n", "target version\n"}}) {
 		t.Fatalf("editor pins or exact sides incorrect: %+v", view)
 	}
@@ -155,7 +167,7 @@ func TestOfficialBrowserMirrorConflictResolution(t *testing.T) {
 		t.Fatal("protected branch changed")
 	}
 	cli(work, "--remote", "branch", "unprotect", src.id)
-	drillJSON(t, writer, http.MethodPost, path, payload(base, src.head), &result, 200)
+	requestEditor(writer, http.MethodPost, path, payload(base, src.head), &result, 200)
 	if result.Head == "" || result.Head == src.head || info(src.id, "latestRemote") != result.Head || info(target, "latestRemote") != base {
 		t.Fatalf("expected only source to advance to HTTP response pin %q", result.Head)
 	}
