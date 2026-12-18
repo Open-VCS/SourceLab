@@ -27,6 +27,7 @@
   let error = $state('');
   let request: AbortController | undefined;
   const file = $derived(preview?.files[index]);
+  const draft = $derived(drafts[index]);
   const edited = $derived(drafts.filter((draft) => draft.reviewing).length);
   const ready = $derived(preview && edited === preview.files.length && !saving && !blocked);
   const staleMessage = 'The reviewed revisions have changed. Close this editor and refresh the pull request before resolving conflicts.';
@@ -120,13 +121,13 @@
     {#if error}<p role="alert">{error}</p>{/if}
     {#if loading}<p role="status">Loading conflicted files…</p>{/if}
     <form onsubmit={(event) => { event.preventDefault(); void save(); }}>
-      {#if preview && file && drafts[index]}
+      {#if preview && file && draft}
         <label for="{uid}-file">Conflicted file</label>
         <select id="{uid}-file" bind:value={index} disabled={saving}>
           {#each preview.files as item, i (item.path)}<option value={i}>{item.path}</option>{/each}
         </select>
         {#key file.path}
-          <ConflictFileEditor {file} draft={drafts[index]} source={pull.source_branch} target={pull.target_branch}
+          <ConflictFileEditor {file} {draft} source={pull.source_branch} target={pull.target_branch}
             locked={saving || blocked} update={(next) => drafts[index] = next} />
         {/key}
 
