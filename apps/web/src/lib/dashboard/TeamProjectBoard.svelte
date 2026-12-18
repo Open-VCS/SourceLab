@@ -2,6 +2,7 @@
   import { untrack } from 'svelte';
   import IssueBoardColumns from '$lib/components/IssueBoardColumns.svelte';
   import { authState } from '$lib/auth.svelte';
+  import { instanceInfo, refreshInstanceInfo } from '$lib/instance-info.svelte';
   import { boardLanes, editTeamProjectBoard, getTeamProjectBoard, searchTeamProjectIssues, type BoardLane, type TeamProjectBoard, type TeamProjectIssue } from '$lib/api/issue-board';
 
   let { teamId }: { teamId: string } = $props();
@@ -15,6 +16,7 @@
   let selected = $state('');
   let destination = $state<BoardLane>('todo');
   let epoch = 0;
+  const canEdit = $derived(Boolean(board?.can_edit && instanceInfo.receivedPolicy && instanceInfo.repositoryWritesEnabled));
 
   async function load() {
     const ticket = ++epoch;
@@ -47,7 +49,7 @@
 
   async function find(event: SubmitEvent) {
     event.preventDefault();
-    if (!board?.can_edit || busy || !query.trim()) return;
+    if (!canEdit || busy || !query.trim()) return;
     const ticket = epoch;
     busy = true;
     selected = '';
@@ -67,7 +69,7 @@
   }
 
   async function edit(operation: 'add' | 'move' | 'remove' | 'remove_unavailable', issue?: string, lane?: BoardLane) {
-    if (!board?.can_edit || busy || (!issue && operation !== 'remove_unavailable')) return;
+    if (!board || !canEdit || busy || (!issue && operation !== 'remove_unavailable')) return;
     const ticket = epoch;
     busy = true;
     error = '';
@@ -105,7 +107,22 @@
     {#if board.can_edit}
       <p>{board.cards.length + board.unavailable} of {board.limit} cards used.</p>
       {#if board.unavailable > 0}
-        <p>Unavailable cards still count toward the limit. Removing them won't delete their issues.</p>
+        <p>Unavailable cards still count toward the limit.</p>
+      {/if}
+      {#if !canEdit}
+        {#if instanceInfo.readOnly}
+          <p>This instance is read-only. You can browse project cards, but cannot change them.</p>
+        {:else if !instanceInfo.ready}
+          <p role="status">Checking instance policy…</p>
+        {:else}
+          <p>Could not verify whether this instance allows changes.</p>
+          <button type="button" onclick={() => void refreshInstanceInfo()}>Retry instance policy</button>
+        {/if}
+      {/if}
+    {/if}
+    {#if canEdit}
+      {#if board.unavailable > 0}
+        <p>Removing unavailable cards won't delete their issues.</p>
         <button type="button" disabled={busy} onclick={() => void edit('remove_unavailable')}>Remove unavailable cards</button>
       {/if}
       <form class="actions" onsubmit={find}>
@@ -135,7 +152,7 @@
       issueHref={(card) => `/${encodeURIComponent(card.repository_owner)}/${encodeURIComponent(card.repository_slug)}/issues/${card.issue_id}`}
       repositoryLabel={(card) => `${card.repository_owner}/${card.repository_slug}`}>
       {#snippet actions(card)}
-        {#if board?.can_edit}
+        {#if canEdit}
           <div class="actions">
             <label>Move to
               <select value={card.lane} aria-label={`Move ${card.title} to column`} disabled={busy}
