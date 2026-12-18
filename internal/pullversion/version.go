@@ -66,17 +66,9 @@ func Advance(tx *gorm.DB, pull, base, oldHead, newHead, reason, now string, limi
 	if strings.EqualFold(oldHead, newHead) {
 		return nil
 	}
-	var number int64
-	if err := tx.Model(&Version{}).Select("COALESCE(MAX(version_number), 0)").Where("pull_id = ?", pull).Scan(&number).Error; err != nil {
+	number, retainBaseline, err := advanceState(tx, pull, base, oldHead, limit)
+	if err != nil {
 		return err
-	}
-	retainBaseline := number == 0 && ValidPins(base, oldHead)
-	used := number
-	if retainBaseline {
-		used++
-	}
-	if limit > 0 && used >= limit {
-		return &LimitError{Limit: limit}
 	}
 	if retainBaseline {
 		if err := save(tx, Version{PullID: pull, Number: 1, Base: base, Head: oldHead, Reason: Baseline, RecordedAt: now}); err != nil {
@@ -85,6 +77,28 @@ func Advance(tx *gorm.DB, pull, base, oldHead, newHead, reason, now string, limi
 		number++
 	}
 	return save(tx, Version{PullID: pull, Number: number + 1, Base: base, Head: newHead, Reason: reason, RecordedAt: now})
+}
+
+// CheckAdvance performs non-mutating admission before an external native push.
+// Advance rechecks the same limit inside the pin update transaction.
+func CheckAdvance(db *gorm.DB, pull, base, oldHead string, limit int64) error {
+	_, _, err := advanceState(db, pull, base, oldHead, limit)
+	return err
+}
+func advanceState(db *gorm.DB, pull, base, oldHead string, limit int64) (int64, bool, error) {
+	var number int64
+	if err := db.Model(&Version{}).Select("COALESCE(MAX(version_number), 0)").Where("pull_id = ?", pull).Scan(&number).Error; err != nil {
+		return 0, false, err
+	}
+	retain := number == 0 && ValidPins(base, oldHead)
+	used := number
+	if retain {
+		used++
+	}
+	if limit > 0 && used >= limit {
+		return 0, false, &LimitError{Limit: limit}
+	}
+	return number, retain, nil
 }
 
 func save(tx *gorm.DB, version Version) error {
