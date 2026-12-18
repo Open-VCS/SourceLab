@@ -600,9 +600,9 @@ const openAPISpecJSON = `{
           "can_view": { "type": "boolean" },
           "can_write": { "type": "boolean" },
           "can_admin": { "type": "boolean" },
-          "can_create_issue": { "type": "boolean" },
+          "can_create_issue": { "type": "boolean", "description": "The caller has an issue creation grant, issues are enabled, the repository is not archived, and issue intake is not paused. Instance-wide read-only mode still applies." },
           "can_comment_on_issue": { "type": "boolean", "description": "Can comment on and close or reopen existing issues, independently of the new issue intake policy." },
-          "issue_creation_restriction": { "type": "string", "description": "Optional reason an instance or Team policy prevents new issue submissions." },
+          "issue_creation_restriction": { "type": "string", "description": "Optional reason an instance, Team, or repository intake policy pauses new issue submissions. A disabled issue feature is reported separately by issues_enabled." },
           "archived": { "type": "boolean" },
           "issues_enabled": { "type": "boolean" },
           "pulls_enabled": { "type": "boolean" }

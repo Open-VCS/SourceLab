@@ -116,8 +116,8 @@ func TestRepositorySettingsGeneralUpdateAndPermissions(t *testing.T) {
 	if !permissions.CanView || !permissions.CanWrite || !permissions.CanAdmin {
 		t.Fatalf("owner permissions = %+v", permissions)
 	}
-	if !permissions.CanCreateIssue {
-		t.Fatalf("owner create-issue permission = %+v", permissions)
+	if permissions.CanCreateIssue || permissions.CanCommentOnIssue {
+		t.Fatalf("disabled issues should not advertise create or comment: %+v", permissions)
 	}
 }
 
@@ -183,7 +183,15 @@ func TestRepositoryPermissionsCanCreateIssueMatchesIssueAuthorization(t *testing
 	}
 	permissions = decode[repositoryPermissionsResponse](t, request(t, mux, http.MethodGet,
 		"/api/v1/repos/"+repoID+"/permissions", writeID, nil))
-	if !permissions.CanCommentOnIssue || permissions.CanWrite || permissions.CanAdmin {
+	if permissions.CanCreateIssue || !permissions.CanCommentOnIssue || permissions.CanWrite || permissions.CanAdmin {
+		t.Fatalf("paused intake must not advertise creation to a legacy issue collaborator: %+v", permissions)
+	}
+	if _, err := db.Exec("UPDATE repositories SET pause_new_issues = FALSE WHERE id = ?", repoID); err != nil {
+		t.Fatal(err)
+	}
+	permissions = decode[repositoryPermissionsResponse](t, request(t, mux, http.MethodGet,
+		"/api/v1/repos/"+repoID+"/permissions", writeID, nil))
+	if !permissions.CanCreateIssue || !permissions.CanCommentOnIssue || permissions.CanWrite || permissions.CanAdmin {
 		t.Fatalf("legacy issue grant must not convey repository privileges: %+v", permissions)
 	}
 	if _, err := db.Exec("UPDATE repositories SET archived = TRUE WHERE id = ?", repoID); err != nil {
@@ -191,7 +199,7 @@ func TestRepositoryPermissionsCanCreateIssueMatchesIssueAuthorization(t *testing
 	}
 	permissions = decode[repositoryPermissionsResponse](t, request(t, mux, http.MethodGet,
 		"/api/v1/repos/"+repoID+"/permissions", seed.OwnerID, nil))
-	if !permissions.Archived || permissions.CanCommentOnIssue {
+	if !permissions.Archived || permissions.CanCreateIssue || permissions.CanCommentOnIssue {
 		t.Fatalf("archived repositories must not offer mutations: %+v", permissions)
 	}
 }
