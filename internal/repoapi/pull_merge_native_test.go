@@ -4,12 +4,14 @@ import (
 	"context"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -183,7 +185,13 @@ func TestOfficialRemoteWebMergeRecordsNativeResult(t *testing.T) {
 	srv := RegisterWithOptions(mux, db, testUserID, probe, Options{Configuration: manager, Root: f.root, RemoteBaseURL: strings.TrimSuffix(f.remoteURL, "/owner/native-merge")})
 	projectapi.Register(mux, db, testUserID, manager)
 	instanceOwnerPolicy := func() bool { return instanceconfig.RequireCodeOwnerApproval(manager) }
-	workqueue.RegisterManagedWithConfiguration(mux, db, testUserID, true, instanceOwnerPolicy)
+	var transientOwnerRead atomic.Bool
+	workqueue.RegisterManagedWithMergeActions(mux, db, testUserID, true, instanceOwnerPolicy, nil, func(ctx context.Context, actor, repo, base, head, source, target string) ([]string, bool, error) {
+		if transientOwnerRead.Swap(false) {
+			return nil, false, errors.New("simulated transient read failure for prepared owner display")
+		}
+		return srv.PreparedCodeOwnerUsernames(ctx, actor, repo, base, head, source, target)
+	})
 	workqueue.RegisterReviewThreads(mux, db, testUserID, nil, nil)
 	var afterOwnerEvidence func()
 	workqueue.RegisterCodeOwnerSuggestionsWithConfiguration(mux, db, testUserID, srv.CodeOwnerUsernames, nil, instanceOwnerPolicy,
@@ -648,6 +656,31 @@ VALUES (?,?,?,'Unresolved discussion',?,?,'src.txt','head',1,1,?)`, thread, id, 
 	if _, err := db.Exec("INSERT INTO repository_collaborators(id,repository_id,user_id,role,created_at) VALUES(?,?,?,'write',?)", uuid.NewString(), repoID, codeOwner, nowTimestamp()); err != nil {
 		t.Fatal(err)
 	}
+	otherReviewer := uuid.NewString()
+	if _, err := db.Exec("INSERT INTO users(id,username,email,password_hash,created_at) VALUES(?,'other-reviewer','other@fixture.test','hash',?)", otherReviewer, nowTimestamp()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec("INSERT INTO repository_collaborators(id,repository_id,user_id,role,created_at) VALUES(?,?,?,'write',?)", uuid.NewString(), repoID, otherReviewer, nowTimestamp()); err != nil {
+		t.Fatal(err)
+	}
+	for _, actor := range []string{otherReviewer, codeOwner} {
+		rec := request(t, mux, http.MethodGet, "/api/v1/user/work/pulls/"+id+"/discussion", actor, nil)
+		view := decode[struct {
+			Offer       map[string]string `json:"prepared_owner_approval"`
+			Unavailable bool              `json:"prepared_owner_unavailable"`
+		}](t, rec)
+		if rec.Code != http.StatusOK || view.Unavailable || (view.Offer != nil) != (actor == codeOwner) {
+			t.Fatalf("prepared owner action offered to wrong reviewer: %d %s", rec.Code, rec.Body)
+		}
+		if actor == codeOwner && (view.Offer["head_revision"] != source.Latest || view.Offer["base_revision"] != target.Latest || view.Offer["merge_revision"] != candidate) {
+			t.Fatal("prepared action returned mismatched revision pins")
+		}
+	}
+	if rec := request(t, mux, http.MethodPost, recoverURL, otherReviewer, approval); rec.Code != http.StatusForbidden {
+		t.Fatalf("non-owner approval: %d %s", rec.Code, rec.Body)
+	}
+	runOwnerBrowser(t, mux, otherReviewer, "other-reviewer", id, os.Getenv("SOURCELAB_TEST_PREPARED_OWNER_BROWSER"), "non-owner")
+	transientOwnerRead.Store(true)
 	if !runOwnerBrowser(t, mux, codeOwner, "docs-owner", id, os.Getenv("SOURCELAB_TEST_PREPARED_OWNER_BROWSER")) {
 		if rec := request(t, mux, http.MethodPost, recoverURL, codeOwner, approval); rec.Code != http.StatusNoContent {
 			t.Fatalf("pinned recovery: %d %s", rec.Code, rec.Body)

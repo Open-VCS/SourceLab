@@ -18,6 +18,7 @@
     pullId: string; pullState?: string; headRevision?: string; externalBusy?: boolean; refreshToken?: number; onReviewSubmitted?: () => void;
   } = $props();
 
+  let preparedOwnerUnavailable = $state(false);
   let preparedApproval = $state<PreparedOwnerPin>();
   let events = $state<PullDiscussionEvent[]>([]);
   let submitted = $state<PullDiscussionEvent[]>([]);
@@ -26,6 +27,7 @@
   let summary = $state<PullDiscussionPage['summary']>();
   let body = $state('');
   let loading = $state(true);
+  let checkingPreparedOwner = $state(false);
   let submitting = $state(false);
   let loadError = $state('');
   let mutationError = $state('');
@@ -40,6 +42,7 @@
   function applyMetadata(page: PullDiscussionPage): void {
     summary = page.summary;
     preparedApproval = page.prepared_owner_approval;
+    preparedOwnerUnavailable = page.prepared_owner_unavailable === true;
     permissions = { comment: page.can_comment, review: page.can_review };
     staleSummary = false;
   }
@@ -69,12 +72,14 @@
     nextOffset = null;
     summary = undefined;
     preparedApproval = undefined;
+    preparedOwnerUnavailable = false;
     if (currentPull !== id) {
       permissions = undefined;
       body = '';
       currentPull = id;
     }
     submitting = false;
+    checkingPreparedOwner = false;
     mutationError = '';
     status = '';
     staleSummary = false;
@@ -88,6 +93,17 @@
       if (epoch === generation) applyMetadata(latest);
     } catch {
       if (epoch === generation) staleSummary = true;
+    }
+  }
+
+  async function retryPreparedOwner(): Promise<void> {
+    if (!preparedOwnerUnavailable || checkingPreparedOwner || submitting || loading || externalBusy) return;
+    const epoch = generation;
+    checkingPreparedOwner = true;
+    try {
+      await refreshSummary(pullId, epoch);
+    } finally {
+      if (generation === epoch) checkingPreparedOwner = false;
     }
   }
 
@@ -188,6 +204,10 @@
     <button type="button" disabled={submitting || loading || externalBusy} onclick={() => void approvePrepared()}>
       Approve prepared merge as Code Owner
     </button>
+  {:else if preparedOwnerUnavailable}
+    <p class="notice" role="status">Code Owner eligibility could not be verified for this prepared merge.
+      <button type="button" disabled={checkingPreparedOwner || submitting || loading || externalBusy} onclick={() => void retryPreparedOwner()}>Check again</button>
+    </p>
   {/if}
 
   {#if staleSummary}

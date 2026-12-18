@@ -57,3 +57,4 @@ prepared merge as Code Owner**. This checks live source and target revisions
 and records only an approval for the exact candidate and source pin, without
 editing the candidate, changing a branch, publishing drafts or reopening a
 discussion.
+The action is shown only after SourceLab verifies the signed-in reviewer against the pinned rules and both live branch tips. If that verification is unavailable, the discussion remains readable and **Check again** retries the read without submitting an approval.

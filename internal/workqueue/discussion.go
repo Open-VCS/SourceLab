@@ -51,12 +51,13 @@ type reviewSummary struct {
 }
 
 type discussionPage struct {
-	PreparedOwnerApproval *preparedOwnerPin `json:"prepared_owner_approval,omitempty"`
-	Items                 []discussionEvent `json:"items"`
-	NextOffset            *int              `json:"next_offset"`
-	CanComment            bool              `json:"can_comment"`
-	CanReview             bool              `json:"can_review"`
-	Summary               reviewSummary     `json:"summary"`
+	PreparedOwnerUnavailable bool              `json:"prepared_owner_unavailable,omitempty"`
+	PreparedOwnerApproval    *preparedOwnerPin `json:"prepared_owner_approval,omitempty"`
+	Items                    []discussionEvent `json:"items"`
+	NextOffset               *int              `json:"next_offset"`
+	CanComment               bool              `json:"can_comment"`
+	CanReview                bool              `json:"can_review"`
+	Summary                  reviewSummary     `json:"summary"`
 }
 
 type discussionAccess struct {
@@ -121,14 +122,33 @@ func (h handler) discussion(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	result := discussionPage{Items: events, CanComment: access.canComment, CanReview: access.canReview}
-	if !access.canReview {
+	if !access.canReview && h.preparedOwner != nil {
 		scope, err := h.readPreparedOwnerScope(r.Context(), h.db, userID, pullID)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			internalError(w, err)
 			return
 		}
 		if err == nil && !scope.AlreadyApproved && validReviewRevision(scope.Base) && validReviewRevision(scope.Head) && validReviewRevision(scope.Candidate) {
-			result.PreparedOwnerApproval = &scope.preparedOwnerPin
+			// A repository writer or assigned reviewer is not necessarily a Code
+			// Owner. Match only this prepared comparison, and recheck its SQL scope
+			// after the native read just as we do for pinned reviewer suggestions.
+			checkCtx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+			eligible, matchErr := scope.matches(checkCtx, userID, h.preparedOwner)
+			if checkCtx.Err() != nil {
+				matchErr = checkCtx.Err()
+			}
+			cancel()
+			current, err := h.readPreparedOwnerScope(r.Context(), h.db, userID, pullID)
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				internalError(w, err)
+				return
+			}
+			if err == nil && current == scope {
+				result.PreparedOwnerUnavailable = matchErr != nil
+				if eligible && matchErr == nil {
+					result.PreparedOwnerApproval = &scope.preparedOwnerPin
+				}
+			}
 		}
 	}
 

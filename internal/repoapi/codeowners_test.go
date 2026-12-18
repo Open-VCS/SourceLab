@@ -185,31 +185,36 @@ func checkCodeOwnersBrowser(t *testing.T, mux *http.ServeMux, actor, pull string
 	return runOwnerBrowser(t, mux, actor, "owner", pull, os.Getenv("SOURCELAB_TEST_CODEOWNERS_BROWSER"))
 }
 
-func runOwnerBrowser(t *testing.T, mux *http.ServeMux, actor, username, pull, script string) bool {
+func runOwnerBrowser(t *testing.T, mux *http.ServeMux, actor, username, pull, script string, args ...string) bool {
 	t.Helper()
 	root := os.Getenv("SOURCELAB_TEST_CODEOWNERS_WEB_ROOT")
 	if script == "" || root == "" {
 		return false
 	}
 	t.Run("DesktopAndMobileBrowser", func(t *testing.T) {
-		mux.Handle("GET /_app/", http.FileServer(http.Dir(root)))
-		mux.HandleFunc("GET /api/v1/auth/me", func(w http.ResponseWriter, r *http.Request) {
+		shell := http.NewServeMux()
+		shell.Handle("GET /_app/", http.FileServer(http.Dir(root)))
+		shell.HandleFunc("GET /api/v1/auth/me", func(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusOK, map[string]any{"user": map[string]string{
 				"id": actor, "username": username, "email": "owner@example.test",
 			}})
 		})
-		mux.HandleFunc("GET /api/v1/instance", func(w http.ResponseWriter, _ *http.Request) {
+		shell.HandleFunc("GET /api/v1/instance", func(w http.ResponseWriter, _ *http.Request) {
 			writeJSON(w, http.StatusOK, map[string]any{"name": "SourceLab", "default_repository_visibility": "private"})
 		})
-		mux.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
+		shell.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
 			http.ServeFile(w, r, filepath.Join(root, "index.html"))
 		})
 		app := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			r.Header.Set("X-Test-User", actor)
-			mux.ServeHTTP(w, r)
+			if _, pattern := mux.Handler(r); pattern != "" {
+				mux.ServeHTTP(w, r)
+			} else {
+				shell.ServeHTTP(w, r)
+			}
 		}))
 		defer app.Close()
-		cmd := exec.CommandContext(t.Context(), "node", script, app.URL, pull)
+		cmd := exec.CommandContext(t.Context(), "node", append([]string{script, app.URL, pull}, args...)...)
 		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 		if err := cmd.Run(); err != nil {
 			t.Fatal(err)
@@ -229,5 +234,25 @@ func TestMatchedCodeOwnerGroupsKeepIndependentOwnershipCoverage(t *testing.T) {
 	union, err := matchedCodeOwnerUsernames(rules, paths)
 	if err != nil || !slices.Equal(union, []string{"alice", "bob", "carol"}) {
 		t.Fatalf("existing advisory union changed: %#v: %v", union, err)
+	}
+}
+
+// The prepared-owner display may wait for a read lock, but must not turn
+// publication and other merge actions into blocking operations.
+func TestPreparedOwnerReadDoesNotChangeMergeLockPolicy(t *testing.T) {
+	fake := &fakeCLI{}
+	s := &Server{lore: fake}
+	for _, row := range []struct {
+		name string
+		read mergeRemoteReader
+		fast bool
+	}{{"prepared-owner read", s.readMergeLore, false}, {"merge action", s.mergeLore, true}} {
+		if _, err := row.read(t.Context(), t.TempDir(), "fixture-token", false, "--remote", "branch", "info", "branch-id"); err != nil {
+			t.Fatal(err)
+		}
+		got := strings.Fields(fake.calls[len(fake.calls)-1])
+		if slices.Contains(got, "--no-block") != row.fast || !slices.Contains(got, "fixture-token") || strings.Join(got[len(got)-4:], " ") != "--remote branch info branch-id" {
+			t.Fatalf("%s did not preserve expected native read semantics", row.name)
+		}
 	}
 }

@@ -57,6 +57,16 @@ func (h handler) readPreparedOwnerScope(ctx context.Context, q queryer, actor, p
 
 type PreparedCodeOwnerMatcher func(context.Context, string, string, string, string, string, string) ([]string, bool, error)
 
+// matches verifies the actual live branch pins and target CODEOWNERS as the
+// current viewer. The list of names is never exposed to the caller.
+func (s preparedOwnerScope) matches(ctx context.Context, actor string, match PreparedCodeOwnerMatcher) (bool, error) {
+	names, present, err := match(ctx, actor, s.Repository, s.Base, s.Head, s.SourceBranch, s.TargetBranch)
+	if err != nil || !present {
+		return false, errors.New("could not verify the pinned CODEOWNERS rules")
+	}
+	return slices.Contains(names, strings.ToLower(s.Username)), nil
+}
+
 func registerPreparedOwnerApproval(mux *http.ServeMux, h handler, match PreparedCodeOwnerMatcher) {
 	const route = "/api/v1/user/work/pulls/{id}/prepared-code-owner-approval"
 	mux.HandleFunc("POST "+route, func(w http.ResponseWriter, r *http.Request) {
@@ -82,12 +92,12 @@ func registerPreparedOwnerApproval(mux *http.ServeMux, h handler, match Prepared
 			writeError(w, http.StatusConflict, "prepared merge changed; reload before approving")
 			return
 		}
-		names, present, err := match(ctx, actor, scope.Repository, input.Base, input.Head, scope.SourceBranch, scope.TargetBranch)
-		if err != nil || !present {
+		eligible, err := scope.matches(ctx, actor, match)
+		if err != nil {
 			writeError(w, http.StatusServiceUnavailable, "could not verify the pinned CODEOWNERS rules")
 			return
 		}
-		if !slices.Contains(names, strings.ToLower(scope.Username)) {
+		if !eligible {
 			writeError(w, http.StatusForbidden, "you are not an applicable Code Owner")
 			return
 		}

@@ -1217,7 +1217,11 @@ func applicationWithRepoOptions(
 	issueReads := issueapi.RegisterWithConfiguration(issues, db, userID, manager)
 	markdownembed.Register(mux, manager)
 	repositories := repoapi.RegisterWithOptions(mux, db, userID, cli, repoOptions)
-	workqueue.RegisterManagedWithSourceArchive(mux, db, userID, repoOptions.RemoteBaseURL != "" && repoOptions.Tokens != nil, instanceCodeOwners, repositories.VerifyMergedSourceArchive, authapi.WriteError)
+	var preparedOwner workqueue.PreparedCodeOwnerMatcher
+	if !manager.ReadOnlyMode() {
+		preparedOwner = repositories.PreparedCodeOwnerUsernames
+	}
+	workqueue.RegisterManagedWithMergeActions(mux, db, userID, repoOptions.RemoteBaseURL != "" && repoOptions.Tokens != nil, instanceCodeOwners, repositories.VerifyMergedSourceArchive, preparedOwner, authapi.WriteError)
 	workqueue.RegisterReviewThreads(mux, db, userID, repositories.VerifyReviewAnchor, authapi.WriteError)
 	workqueue.RegisterReviewedFiles(mux, db, userID, repositories.VerifyReviewFile, authapi.WriteError)
 	workqueue.RegisterCodeOwnerSuggestionsWithConfiguration(mux, db, userID, repositories.CodeOwnerUsernames, authapi.WriteError, instanceCodeOwners, repositories.PreparedCodeOwnerUsernames)

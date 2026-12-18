@@ -23,11 +23,17 @@ func fullMergeHash(value string, length int) bool {
 }
 
 func (s *Server) mergeLore(ctx context.Context, dir, token string, offline bool, args ...string) ([]loreEvent, error) {
-	flags := []string{"--no-block"}
+	return s.readMergeLore(ctx, dir, token, offline, append([]string{"--no-block"}, args...)...)
+}
+
+// readMergeLore uses the calling context and native CLI deadline, allowing a
+// read to wait for another command using the managed workspace. Merge actions
+// use mergeLore above to keep their existing fail-fast lock semantics.
+func (s *Server) readMergeLore(ctx context.Context, dir, token string, offline bool, args ...string) ([]loreEvent, error) {
 	if token != "" && !offline {
-		flags = append(flags, "--access-token", token)
+		args = append([]string{"--access-token", token}, args...)
 	}
-	return s.runLore(ctx, dir, offline, append(flags, args...)...)
+	return s.runLore(ctx, dir, offline, args...)
 }
 
 func (s *Server) actualMergeBranch(ctx context.Context, dir, token, id string) (string, error) {
