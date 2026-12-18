@@ -3,6 +3,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/hex"
 	"encoding/json"
@@ -19,12 +20,22 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/Open-VCS/SourceLab/internal/cijob"
+	"github.com/Open-VCS/SourceLab/internal/civariable"
+	"github.com/Open-VCS/SourceLab/internal/repoapi"
 	"golang.org/x/sys/windows"
 )
+
+// Disposable inputs deliberately apply to unprotected branches, so a denial
+// cannot be attributed to branch protection instead of the executor boundary.
+var windowsManagedInputs = []civariable.Definition{
+	{Key: "WINDOWS_TEST_VALUE", Kind: civariable.KindVariable, Value: "dummy-windows-variable-canary"},
+	{Key: "WINDOWS_TEST_FILE", Kind: civariable.KindFile, Value: "dummy-windows-file-canary"},
+}
 
 // TestOfficialLoreDedicatedWindowsRunner uses a real local batch account, stock
 // Lore and the standalone Runner, not a replacement executor or fake lease.
@@ -121,6 +132,15 @@ func TestOfficialLoreDedicatedWindowsRunner(t *testing.T) {
 		return mirrorCLI(t, lore, dir, home, trust, "--remote", "branch", "info", "windows-proof")
 	}
 	api := "/api/v1/repos/" + repo.ID
+	for _, input := range windowsManagedInputs {
+		var view civariable.View
+		drillJSON(t, d.owner, http.MethodPut, api+"/ci-variables/"+input.Key, map[string]any{
+			"kind": input.Kind, "value": input.Value, "visibility": civariable.Hidden, "protected": false, "expand": false,
+		}, &view, http.StatusOK)
+		if view.Key != input.Key || view.Kind != input.Kind || view.Visibility != civariable.Hidden || view.Value != nil || view.Protected {
+			t.Fatal("Windows managed-variable fixture was not configured as requested")
+		}
+	}
 	code, body := d.owner.request(t, http.MethodPost, api+"/ci-runners", map[string]any{
 		"context": "ci/windows", "branch_id": target, "expires_in_days": 1, "pull_requests": true,
 	})
@@ -146,7 +166,35 @@ func TestOfficialLoreDedicatedWindowsRunner(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	proxy := httptest.NewTLSServer(httputil.NewSingleHostReverseProxy(site))
+	upstream := httputil.NewSingleHostReverseProxy(site)
+	var witnessed sync.Map // exact IDs of real assignments delivered to the installed Runner
+	upstream.ModifyResponse = func(resp *http.Response) error {
+		if resp.Request.URL.Path != repoapi.CIWorkerPath || resp.StatusCode != http.StatusOK {
+			return nil
+		}
+		raw, err := io.ReadAll(io.LimitReader(resp.Body, 4097)) // Runner caps ordinary assignments at 4 KiB
+		if err != nil || len(raw) > 4096 {
+			return errors.New("could not inspect bounded dedicated assignment")
+		}
+		var fields map[string]json.RawMessage
+		var id string
+		if json.Unmarshal(raw, &fields) != nil || json.Unmarshal(fields["id"], &id) != nil || id == "" {
+			return errors.New("expected dedicated job assignment")
+		}
+		if _, ok := fields["variables"]; ok {
+			return errors.New("managed inputs included in dedicated assignment")
+		}
+		for _, input := range windowsManagedInputs {
+			if bytes.Contains(raw, []byte(input.Key)) || bytes.Contains(raw, []byte(input.Value)) {
+				return errors.New("managed input material sent to dedicated worker")
+			}
+		}
+		witnessed.Store(id, true)
+		resp.Body.Close()
+		resp.Body = io.NopCloser(bytes.NewReader(raw))
+		return nil
+	}
+	proxy := httptest.NewTLSServer(upstream)
 	defer proxy.Close()
 	root := t.TempDir()
 	dirPrivate := "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;" + owner.User.Sid.String() + ")"
@@ -267,7 +315,11 @@ checkout_mib = 16
 			default:
 			}
 			code, body := d.owner.request(t, http.MethodGet, jobPath, nil)
-			var jobs []cijob.Job
+			var jobs []struct {
+				cijob.Job
+				Log      *bool `json:"log_available"`
+				Artifact *bool `json:"artifact_available"`
+			}
 			if code != 200 || json.Unmarshal(body, &jobs) != nil {
 				t.Fatalf("list fixture jobs: HTTP %d", code)
 			}
@@ -285,6 +337,20 @@ checkout_mib = 16
 				case "success":
 					if job.PullID != pullID || job.Branch != branch {
 						t.Fatal("successful job was associated with the wrong branch or PR")
+					}
+					if _, seen := witnessed.Load(job.ID); !seen || job.Log == nil || *job.Log || job.Artifact == nil || *job.Artifact {
+						t.Fatal("missing dedicated assignment or unexpected published job output")
+					}
+					// The same authenticated owner just read this exact completed
+					// job. Require the output handler's JSON, not a routing 404.
+					for _, kind := range []string{"log", "artifact"} {
+						var reply struct {
+							Error string `json:"error"`
+						}
+						drillJSON(t, d.owner, http.MethodGet, jobPath+"/"+job.ID+"/output/"+kind, nil, &reply, http.StatusNotFound)
+						if reply.Error != "job output not found" {
+							t.Fatalf("unexpected missing %s response for completed Windows job", kind)
+						}
 					}
 					ok = true
 				}
@@ -361,6 +427,11 @@ func TestDedicatedWindowsRunnerWorkload(t *testing.T) {
 	for _, name := range []string{"LORE_TOKEN", "LORE_ACCESS_TOKEN", "SOURCELAB_RUNNER_TOKEN", "SOURCELAB_TEST_WINDOWS_WORKER_PASSWORD_FILE"} {
 		if _, present := os.LookupEnv(name); present {
 			t.Fatal("workload inherited a Runner credential environment variable")
+		}
+	}
+	for _, input := range windowsManagedInputs {
+		if _, present := os.LookupEnv(input.Key); present {
+			t.Fatal("dedicated workload received a managed variable or file path")
 		}
 	}
 	if _, err := os.Lstat(".lore"); !os.IsNotExist(err) {
