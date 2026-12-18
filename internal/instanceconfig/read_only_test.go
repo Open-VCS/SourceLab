@@ -16,7 +16,7 @@ func TestReadOnlyEnvironmentOverridesFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !m.ReadOnlyMode() || !CIRunnerClaimsPaused(m) || !ManagedMirrorsPaused(m) {
+	if !m.ReadOnlyMode() || !CIRunnerClaimsPaused(m) || !ManagedMirrorsPaused(m) || !WebhookDeliveryPaused(m) || WebhookDeliveryPauseReason(m) != "instance_read_only" {
 		t.Fatal("environment override did not freeze the instance and its repository workers")
 	}
 }

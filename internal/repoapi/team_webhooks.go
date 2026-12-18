@@ -91,7 +91,7 @@ func (s *Server) teamNamespaceWebhooks(w http.ResponseWriter, r *http.Request) {
 		webhookFailure(w, r, err)
 		return
 	}
-	writeJSON(w, 200, map[string]any{"items": items, "events": []string{repositoryhook.ReleasePublished}})
+	s.writeWebhookEndpoints(w, items, []string{repositoryhook.ReleasePublished})
 }
 
 func (s *Server) createTeamNamespaceWebhook(w http.ResponseWriter, r *http.Request) {
@@ -136,7 +136,7 @@ func (s *Server) teamNamespaceWebhookDeliveries(w http.ResponseWriter, r *http.R
 		return
 	}
 	s.hooks.MarkRetryable(r.Context(), hook, items)
-	writeJSON(w, 200, map[string]any{"items": items})
+	s.writeWebhookDeliveries(w, items)
 }
 
 func (s *Server) mutateTeamNamespaceWebhook(w http.ResponseWriter, r *http.Request, action string) {

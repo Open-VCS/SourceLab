@@ -135,7 +135,15 @@ Instance administrators can turn off **Allow outbound webhook delivery** in
 **Administration → Server settings → Webhooks**. The authoritative setting is
 `webhooks.delivery_enabled`, with deployment override
 `SOURCELAB_WEBHOOK_DELIVERY_ENABLED`. The change is live. The Webhooks queue in
-Background jobs displays when instance policy pauses deliveries.
+Background jobs displays when instance policy pauses deliveries. The Webhooks
+settings page also shows the running policy to each authorised repository
+administrator, Team owner or system-hook administrator. Reload the page or
+refresh delivery history to see an updated policy. Paused delivery is not a
+receiver failure. In instance read-only mode, history remains readable but
+changes, test pings and retries are unavailable. The endpoint and delivery list
+responses include `delivery_pause_reason`: `instance_read_only`, `instance_policy`
+or the empty string for no instance pause. An endpoint can still be paused
+independently when its configuring owner loses access.
 
 The pause applies to SourceLab's repository, Team and system webhooks. It does
 not remove destinations or consume attempts. Events and manual retries can

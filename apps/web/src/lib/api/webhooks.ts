@@ -2,6 +2,8 @@ import { z } from 'zod';
 import { mutationHeaders } from './csrf';
 import { requestJson } from './request';
 
+const pauseReason = z.enum(['', 'instance_policy', 'instance_read_only']).default('');
+export type WebhookPauseReason = z.infer<typeof pauseReason>;
 const endpoint = z.object({ id: z.string(), url: z.string(), dropped: z.number(), events: z.array(z.string()).default(["release.published"]), paused: z.boolean().default(false) });
 const delivery = z.object({
   id: z.string(), event: z.string(), state: z.enum(['queued', 'sending', 'delivered', 'failed']),
@@ -23,7 +25,7 @@ const route = (scope: WebhookScope, hook = '') => {
 };
 
 export async function listWebhooks(scope: WebhookScope) {
-  return z.object({ items: z.array(endpoint), events: z.array(z.string()) }).parse(await requestJson(route(scope), { cache: 'no-store' }));
+  return z.object({ items: z.array(endpoint), events: z.array(z.string()), delivery_pause_reason: pauseReason }).parse(await requestJson(route(scope), { cache: 'no-store' }));
 }
 
 export async function addWebhook(scope: WebhookScope, url: string, secret: string, events: string[]) {
@@ -33,7 +35,7 @@ export async function addWebhook(scope: WebhookScope, url: string, secret: strin
 }
 
 export async function listWebhookDeliveries(scope: WebhookScope, hook: string) {
-  return z.object({ items: z.array(delivery) }).parse(await requestJson(`${route(scope, hook)}/deliveries`, { cache: 'no-store' }));
+  return z.object({ items: z.array(delivery), delivery_pause_reason: pauseReason }).parse(await requestJson(`${route(scope, hook)}/deliveries`, { cache: 'no-store' }));
 }
 
 export async function pingWebhook(scope: WebhookScope, hook: string) {
