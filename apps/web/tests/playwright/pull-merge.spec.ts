@@ -1067,3 +1067,119 @@ for (const [width, theme] of [[390, 'dark'], [1440, 'light']] as const) {
     expect(mergeReads).toBe(1);
   });
 }
+
+const conflictsURL = mergeURL.replace(/\/merge$/, '/conflicts');
+const resolverURL = mergeURL.replace(/\/merge$/, '/resolve-conflicts');
+const files = [
+  { path: 'internal/jobs.go', source: 'if guard {\r\n  log()\r\n}\r\n', target: 'log()\n' },
+  { path: 'README.md', source: 'Hello\n', target: '# Hello\n' },
+] as const;
+async function resolutionWorkspace(page: Page, eligible = true) {
+  const runtime = await workspace(page);
+  let pinned = source;
+  await page.route(mergeURL, async route => {
+    expect(route.request().method()).toBe('GET'); // The editor never merges.
+    return route.fulfill({ json: { state: 'blocked', reason: 'Review required.' } });
+  });
+  await page.route(conflictsURL, route => route.fulfill({ json: {
+    state: pinned === source ? 'conflicting' : 'clean', base_revision: target, head_revision: pinned,
+    count: pinned === source ? files.length : 0, paths: pinned === source ? files.map(f => f.path) : [],
+    detail: 'Result for the reviewed revisions.', can_resolve: eligible && pinned === source,
+  } }));
+  return { repin() { runtime.repin(); pinned = revision; } };
+}
+
+for (const width of [390, 1440]) {
+  test(`production surface: resolve text conflicts on the source branch without merging at ${width}px`, async ({ page, baseURL, context }) => {
+    await page.setViewportSize({ width, height: 900 });
+    if (!baseURL) throw new Error('Preview URL required');
+    await context.addCookies([{ name: 'sourcelab_csrf', value: 'fixture-csrf', url: baseURL }]);
+    const runtime = await resolutionWorkspace(page);
+    let writes = 0;
+    await page.route(resolverURL, async route => {
+      if (route.request().method() === 'GET') return route.fulfill({ json: { base_revision: target, head_revision: source, files } });
+      expect(route.request().method()).toBe('POST');
+      expect(route.request().headers()['x-csrf-token']).toBe('fixture-csrf');
+      expect(route.request().postDataJSON()).toEqual({
+        base_revision: target, head_revision: source, resolutions: [
+          { path: files[0].path, content: files[0].source }, { path: files[1].path, content: '# Hello, source and target\n' },
+        ],
+      });
+      writes++;
+      runtime.repin();
+      return route.fulfill({ json: { state: 'refreshed', head_revision: revision } });
+    });
+    await page.goto(location);
+    await page.getByRole('button', { name: 'Resolve conflicts' }).click();
+    const editor = page.getByRole('dialog', { name: 'Resolve conflicts' });
+    const save = editor.getByRole('button', { name: 'Save resolutions' });
+    await expect(save).toBeDisabled();
+    await expect(editor.getByLabel('Source text')).toHaveValue(/if guard/);
+    await editor.getByRole('button', { name: 'Use source' }).click();
+    await expect(save).toBeDisabled();
+    await editor.getByLabel('Conflicted file').selectOption({ label: files[1].path });
+    await editor.getByRole('button', { name: 'Use target' }).click();
+    const content = editor.getByRole('textbox', { name: /Resolved content/ });
+    await expect(content).toHaveValue('# Hello\n');
+    await content.fill('# Hello, source and target\n');
+    await page.keyboard.press('Escape');
+    await editor.getByRole('button', { name: 'Keep editing' }).click();
+    await expect(content).toHaveValue('# Hello, source and target\n');
+    expect(await editor.evaluate(e => e.scrollWidth <= e.clientWidth)).toBe(true);
+    await save.click();
+    await expect(editor).toHaveCount(0);
+    await expect(page.getByRole('region', { name: 'Lore merge conflicts' })).toContainText('No file conflicts found');
+    await expect(page.getByText('Resolution saved to the source branch. The pull request is still open.')).toBeVisible();
+    expect(writes).toBe(1);
+  });
+}
+
+test('production surface: stale conflict resolution keeps typed edits but disallows resubmission', async ({ page }) => {
+  await resolutionWorkspace(page);
+  let writes = 0;
+  await page.route(resolverURL, route => {
+    if (route.request().method() === 'GET') return route.fulfill({ json: { base_revision: target, head_revision: source, files } });
+    writes++;
+    return route.fulfill({ status: 409, json: { error: 'The source branch moved.' } });
+  });
+  await page.goto(location);
+  await page.getByRole('button', { name: 'Resolve conflicts' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('button', { name: 'Use empty file' }).click();
+  await dialog.getByLabel('Conflicted file').selectOption({ label: files[1].path });
+  await dialog.getByRole('textbox', { name: /Resolved content/ }).fill('my edit');
+  const save = dialog.getByRole('button', { name: 'Save resolutions' });
+  await save.click();
+  await expect(dialog.getByRole('alert')).toContainText('The source branch moved.');
+  await expect(dialog.getByRole('textbox', { name: /Resolved content/ })).toHaveValue('my edit');
+  await expect(save).toBeDisabled();
+  expect(writes).toBe(1);
+});
+
+for (const policy of ['ineligible', 'read-only'] as const) {
+  test(`production surface: no conflict editor is offered for ${policy} conflicts`, async ({ page }) => {
+    await resolutionWorkspace(page, policy !== 'ineligible');
+    if (policy === 'read-only') {
+      await page.route('**/api/v1/instance', route => route.fulfill({ json: {
+        name: 'SourceLab', default_repository_visibility: 'private', allow_public_registration: true, read_only: true,
+      } }));
+    }
+    await page.goto(location);
+    const panel = page.getByRole('region', { name: 'Lore merge conflicts' });
+    await expect(panel).toContainText('2 conflicted files');
+    await expect(panel.getByRole('button', { name: 'Resolve conflicts' })).toHaveCount(0);
+  });
+}
+
+test('production surface: unsupported conflict previews show the server error and cannot save', async ({ page }) => {
+  await resolutionWorkspace(page);
+  await page.route(resolverURL, route => {
+    expect(route.request().method()).toBe('GET');
+    return route.fulfill({ status: 422, json: { error: 'The conflict contains a binary file.' } });
+  });
+  await page.goto(location);
+  await page.getByRole('button', { name: 'Resolve conflicts' }).click();
+  const editor = page.getByRole('dialog');
+  await expect(editor.getByRole('alert')).toContainText('binary file');
+  await expect(editor.getByRole('button', { name: 'Save resolutions' })).toHaveCount(0);
+});

@@ -366,6 +366,8 @@ func RegisterWithOptions(
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}/pulls/{id}/merge", server.pullMergeStatus)
 	mux.HandleFunc("POST /api/v1/repos/{repo_id}/pulls/{id}/merge", server.mergePull)
 	mux.HandleFunc("POST /api/v1/repos/{repo_id}/pulls/{id}/refresh-mirror", server.refreshMirrorResolution)
+	mux.HandleFunc("GET /api/v1/repos/{repo_id}/pulls/{id}/resolve-conflicts", server.mirrorConflictEditor)
+	mux.HandleFunc("POST /api/v1/repos/{repo_id}/pulls/{id}/resolve-conflicts", server.mirrorConflictEditor)
 	mux.HandleFunc("POST /api/v1/repos/{repo_id}/pulls/{id}/refresh-source", server.refreshPullSource)
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}/pulls/{id}/source-status", server.pullSourceStatus)
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}/readme", server.getReadme)

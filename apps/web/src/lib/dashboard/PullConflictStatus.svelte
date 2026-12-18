@@ -2,11 +2,29 @@
   import { fetchPullConflictReport, type PullConflictReport } from '$lib/api/pull-conflicts';
   import { pullNativeCheckKey, type WorkPullDetail } from '$lib/api/work';
 
-  let { pull, result = $bindable(), settledKey = $bindable() }: {
-    pull: Pick<WorkPullDetail, 'id' | 'repository_id' | 'state' | 'base_revision' | 'head_revision'>;
+  import { instanceInfo } from '$lib/instance-info.svelte';
+  import PullConflictResolver from './PullConflictResolver.svelte';
+
+  let { pull, refresh, result = $bindable(), settledKey = $bindable() }: {
+    pull: WorkPullDetail;
+    refresh: () => Promise<void>;
     result?: PullConflictReport;
     settledKey?: string;
   } = $props();
+  let notice = $state('');
+  let refreshFailed = $state(false);
+
+  async function reloadResolvedPull() {
+    try {
+      await refresh();
+      refreshFailed = false;
+      notice = 'Resolution saved to the source branch. The pull request is still open.';
+    } catch {
+      refreshFailed = true;
+      notice = 'Resolution saved, but the updated pull request could not be loaded.';
+    }
+  }
+
   let checking = $state(false);
   let failed = $state(false);
   let attempt = $state(0);
@@ -83,6 +101,13 @@
       </ul>
       {#if result.count > result.paths.length}<p>Showing {result.paths.length} of {result.count} conflicted files.</p>{/if}
     {/if}
+    {#if instanceInfo.repositoryWritesEnabled && result?.state === 'conflicting' && result.can_resolve && !refreshFailed}
+      {#key nativeCheckKey}
+        <PullConflictResolver {pull} report={result} onSaved={reloadResolvedPull} />
+      {/key}
+    {/if}
+    {#if notice}<p role="status">{notice}</p>{/if}
+    {#if refreshFailed}<button type="button" onclick={reloadResolvedPull}>Reload pull request</button>{/if}
   </section>
 {/if}
 

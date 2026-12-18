@@ -228,9 +228,27 @@ overwrite the local branch, including on the first run if the trees differ.
 Without pull requests enabled, clean pulls still work and conflicts pause.
 Two-way mirrors open a resolution PR rather than overwriting either side.
 
-Resolve conflicting files on the temporary branch with stock Lore, then push
-and refresh the pin on the PR before approving and merging. A sync also closes
-an open mirror PR if both tracked file snapshots already match after a direct
+For an open mirror-resolution PR, a contributor with repository **Write** access
+can use **Resolve conflicts** to compare the two versions, choose either one,
+or edit the result. Saving commits to the original temporary source branch
+and updates the PR to review that new revision. It does not update the target,
+approve the PR, merge it, or contact the Git peer. The normal review and merge
+requirements still apply.
+
+The browser supports up to eight existing ordinary UTF-8 text files modified
+on both branches (256 KiB per file). It does not guess at binary, renamed,
+deleted, linked, or permission-changing files. For unsupported conflicts, resolve them on the
+temporary branch with stock Lore, push there, then refresh the PR's source
+pin. If either reviewed branch moves while the editor is open, reload before
+submitting. A protected or default source branch cannot be edited this way.
+
+The save rechecks both tips and never forces a push. The native source push
+and the database review refresh are separate operations: if publication
+succeeds but refresh fails, check the source and use
+**Refresh resolution branch** rather than applying the edits again. A target
+change is never overwritten; it requires a new review of the current pins.
+
+A sync also closes an open mirror PR if both tracked file snapshots already match after a direct
 push. Pull-only jobs can also recognise a native merge of the reviewed Lore
 branch. A native merge
 does not use SourceLab's web review policy. Neither resolution writes back to

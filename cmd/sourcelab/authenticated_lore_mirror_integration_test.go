@@ -182,7 +182,7 @@ func startMirrorProcess(t *testing.T, root, webURL, configPath string, listeners
 	child := exec.Command(os.Args[0], "-test.run=^TestAuthenticatedMirrorServerHelper$")
 	child.Dir = root
 	child.Env = []string{
-		"PATH=" + os.Getenv("PATH"), "HOME=" + filepath.Join(root, "home"),
+		"PATH=" + os.Getenv("PATH"), "HOME=" + filepath.Join(root, "home"), "TMPDIR=" + root,
 		"XDG_CONFIG_HOME=" + filepath.Join(root, "home", "config"), "XDG_DATA_HOME=" + filepath.Join(root, "home", "data"),
 		"SOURCELAB_CONFIG_FILE=" + configPath, "SOURCELAB_TEST_MIRROR_CHILD=1",
 		"NO_PROXY=localhost,127.0.0.1,::1", "no_proxy=localhost,127.0.0.1,::1",
