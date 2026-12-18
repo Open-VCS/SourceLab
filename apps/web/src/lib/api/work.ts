@@ -435,6 +435,7 @@ const discussionPage = z.object({
   can_comment: z.boolean(),
   can_review: z.boolean(),
   prepared_owner_approval: preparedOwnerPin.optional(),
+  prepared_owner_unavailable: z.boolean().optional(),
   summary: z.object({ approved: z.int().nonnegative(), changes_requested: z.int().nonnegative() }),
 });
 export type PullDiscussionEvent = z.infer<typeof discussionEvent>;

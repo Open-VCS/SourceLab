@@ -238,7 +238,7 @@ func TestWorkQueuePullExposesSourceBranchDeletionCapability(t *testing.T) {
 	mux := http.NewServeMux()
 	calls := 0
 	verified := true
-	workqueue.RegisterManagedWithSourceArchive(mux, db, func(r *http.Request) (string, error) {
+	workqueue.RegisterManagedWithMergeActions(mux, db, func(r *http.Request) (string, error) {
 		return r.Header.Get("X-Test-User"), nil
 	}, true, nil, func(_ context.Context, actor, repo, branch, revision string) bool {
 		if actor != "owner" || repo != "repo" || branch != branchID || revision != head {
@@ -246,7 +246,7 @@ func TestWorkQueuePullExposesSourceBranchDeletionCapability(t *testing.T) {
 		}
 		calls++
 		return verified
-	})
+	}, nil)
 	for actor, want := range map[string]bool{"owner": true, "viewer": false} {
 		w := request(mux, actor, "pulls/pr")
 		var detail pullDetail

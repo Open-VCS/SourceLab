@@ -150,8 +150,11 @@ func (s *Server) PreparedCodeOwnerUsernames(ctx context.Context, actor, reposito
 		return nil, false, err
 	}
 	verify := func() bool {
-		src, e := s.actualMergeBranch(ctx, dir, token, sourceBranch)
-		tgt, f := s.actualMergeBranch(ctx, dir, token, targetBranch)
+		// PR pages also read the native workspace for the merge checklist.
+		// A concurrent read is not changed ownership: wait within the deadline
+		// rather than using merge publication's immediate busy exit (Lore 55).
+		src, e := s.mergeBranchTip(ctx, dir, token, sourceBranch, s.readMergeLore)
+		tgt, f := s.mergeBranchTip(ctx, dir, token, targetBranch, s.readMergeLore)
 		return e == nil && f == nil && strings.EqualFold(src, head) && strings.EqualFold(tgt, base)
 	}
 	if !verify() {

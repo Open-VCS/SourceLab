@@ -41,6 +41,7 @@ type handler struct {
 	writeAuthError     func(http.ResponseWriter, error)
 	managedMerge       bool
 	verifyMergedSource MergedSourceArchiveVerifier
+	preparedOwner      PreparedCodeOwnerMatcher
 }
 
 type item struct {
@@ -96,7 +97,7 @@ func RegisterManaged(mux *http.ServeMux, db *sql.DB, userID func(*http.Request) 
 }
 
 func RegisterManagedWithConfiguration(mux *http.ServeMux, db *sql.DB, userID func(*http.Request) (string, error), managedMerge bool, instanceCodeOwners func() bool, writeAuthError ...func(http.ResponseWriter, error)) {
-	RegisterManagedWithSourceArchive(mux, db, userID, managedMerge, instanceCodeOwners, nil, writeAuthError...)
+	RegisterManagedWithMergeActions(mux, db, userID, managedMerge, instanceCodeOwners, nil, nil, writeAuthError...)
 }
 
 // MergedSourceArchiveVerifier checks the exact pinned source on the native
@@ -104,8 +105,8 @@ func RegisterManagedWithConfiguration(mux *http.ServeMux, db *sql.DB, userID fun
 // grant a destructive action from historical pull-request data.
 type MergedSourceArchiveVerifier func(ctx context.Context, actor, repositoryID, branchID, revision string) bool
 
-func RegisterManagedWithSourceArchive(mux *http.ServeMux, db *sql.DB, userID func(*http.Request) (string, error), managedMerge bool, instanceCodeOwners func() bool, verifyMergedSource MergedSourceArchiveVerifier, writeAuthError ...func(http.ResponseWriter, error)) {
-	h := handler{db: db, userID: userID, managedMerge: managedMerge, instanceCodeOwners: instanceCodeOwners, verifyMergedSource: verifyMergedSource}
+func RegisterManagedWithMergeActions(mux *http.ServeMux, db *sql.DB, userID func(*http.Request) (string, error), managedMerge bool, instanceCodeOwners func() bool, verifyMergedSource MergedSourceArchiveVerifier, preparedOwner PreparedCodeOwnerMatcher, writeAuthError ...func(http.ResponseWriter, error)) {
+	h := handler{db: db, userID: userID, managedMerge: managedMerge, instanceCodeOwners: instanceCodeOwners, verifyMergedSource: verifyMergedSource, preparedOwner: preparedOwner}
 	if len(writeAuthError) > 0 {
 		h.writeAuthError = writeAuthError[0]
 	}

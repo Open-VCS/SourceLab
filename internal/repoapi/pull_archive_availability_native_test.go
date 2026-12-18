@@ -36,7 +36,7 @@ func TestOfficialMergedPullSourceArchiveAvailability(t *testing.T) {
 	}
 	mux := http.NewServeMux()
 	server := RegisterWithOptions(mux, db, testUserID, cli, Options{Root: f.root, RemoteBaseURL: strings.TrimSuffix(f.remoteURL, "/owner/native-merge")})
-	workqueue.RegisterManagedWithSourceArchive(mux, db, testUserID, true, nil, server.VerifyMergedSourceArchive)
+	workqueue.RegisterManagedWithMergeActions(mux, db, testUserID, true, nil, server.VerifyMergedSourceArchive, nil)
 	repo, storage := uuid.NewString(), uuid.NewString()
 	work := filepath.Join(f.root, storage)
 	if err := os.Mkdir(work, 0o700); err != nil {
