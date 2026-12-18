@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { ReadTimeoutError } from '$lib/api/read-deadline';
   import { fetchAdminBackupStatus, type BackupStatus } from '$lib/api/admin-backups';
 
   let { revision, schedule = 'optional' }: { revision: string; schedule?: 'database' | 'optional' } = $props();
@@ -6,7 +7,7 @@
   const title = $derived(schedule === 'database' ? 'Database backup status' : 'Backup status');
   let status = $state<BackupStatus>();
   let loading = $state(true);
-  let error = $state(false);
+  let error = $state<string>();
   let refresh = $state(0);
 
   const outcomes: Record<BackupStatus['result'], string> = {
@@ -46,10 +47,14 @@
     void refresh;
     const controller = new AbortController();
     loading = true;
-    error = false;
+    error = undefined;
     void fetchAdminBackupStatus(controller.signal, schedule)
       .then((result) => { if (!controller.signal.aborted) status = result; })
-      .catch(() => { if (!controller.signal.aborted) error = true; })
+      .catch((cause: unknown) => {
+        if (controller.signal.aborted) return;
+        status = undefined;
+        error = cause instanceof ReadTimeoutError ? cause.message : 'SourceLab couldn’t check backup status. Refresh to try again.';
+      })
       .finally(() => { if (!controller.signal.aborted) loading = false; });
     return () => controller.abort();
   });
@@ -61,7 +66,7 @@
     <button type="button" disabled={loading} onclick={() => { refresh += 1; }}>Refresh status</button>
   </div>
   {#if error}
-    <p role="status">SourceLab couldn’t check backup status. Refresh to try again.</p>
+    <p role="status">{error}</p>
   {:else if loading || !status}
     <p role="status">Checking backup status…</p>
   {:else}

@@ -155,3 +155,48 @@ test('database backup status and monthly settings are separate from additional b
   await page.getByRole('button', { name: 'Save changes' }).click();
   await expect(page.getByLabel('Monthly backup day (UTC)')).toHaveValue('31');
 });
+
+for (const [section, suffix, region] of [
+  ['backups', '', 'Backup status'],
+  ['database_backups', '/database', 'Database backup status'],
+] as const) {
+  test(`production surface recovers a stalled ${section} status read without retrying automatically`, async ({ page }) => {
+    await page.clock.install();
+    await page.route('**/api/v1/auth/me', (route) => route.fulfill({ json: { user } }));
+    await page.route('**/api/v1/instance', (route) => route.fulfill({
+      json: { name: 'SourceLab', allow_public_registration: false, default_repository_visibility: 'private' },
+    }));
+    await page.route('**/api/v1/admin/configuration', (route) => route.fulfill({
+      json: { revision: 'initial', settings: [{ key: `${section}.enabled`, section, label: 'Enable backups',
+        description: 'Enable backups', type: 'boolean', value: true, source: 'toml',
+        editable: true, sensitive: false, restart_required: false, restart_pending: false }] },
+    }));
+    let reads = 0;
+    const endpoint = `/api/v1/admin/backups${suffix}`;
+    await page.route(`**${endpoint}`, (route) => {
+      reads += 1;
+      if (reads === 1) return; // The original GET never sends a response.
+      if (reads === 3) return route.fulfill({ status: 403 });
+      return route.fulfill({ json: { enabled: true, scope: 'database', mode: 'full', runner: 'online',
+        result: 'verified', archive: 'recovered-backup.tar.gz' } });
+    });
+    const requested = page.waitForRequest((req) => new URL(req.url()).pathname === endpoint);
+    await page.goto(`/admin/settings?section=${section}`);
+    await requested;
+    const status = page.getByRole('region', { name: region, exact: true });
+    const refresh = status.getByRole('button', { name: 'Refresh status' });
+    await expect(refresh).toBeDisabled();
+    await page.clock.fastForward(10_001);
+    await expect(status).toHaveAttribute('aria-busy', 'false');
+    await expect(status.getByRole('status')).toContainText('timed out');
+    await expect(refresh).toBeEnabled();
+    await page.clock.fastForward(30_000);
+    expect(reads).toBe(1);
+    await refresh.click();
+    await expect(status.getByText('recovered-backup.tar.gz')).toBeVisible();
+    await refresh.click();
+    await expect(status.getByRole('status')).toContainText('couldn’t check backup status');
+    await expect(status.getByText('recovered-backup.tar.gz')).toHaveCount(0);
+    expect(reads).toBe(3);
+  });
+}
