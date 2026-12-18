@@ -238,6 +238,7 @@
 
   const admissionHolds: Record<NonNullable<ManualPipeline['admission_hold']>, string> = {
     approval_required: 'This revision requires deployment approval and cannot run as a serial pipeline. Cancel this run and select a compatible revision or execution mode.',
+    cache_required: 'This revision uses job caches and cannot run as a serial pipeline. Cancel this run, preview the plan, and select parallel jobs with a cache-enabled repository Docker runner.',
     missing_queue_actor: 'This older run has no recorded queueing administrator. Cancel it and queue a new run to verify the revision.',
     verification_pending: 'The runner must verify this older run’s exact Lore revision before starting. If it stays blocked, cancel it and queue a new run.',
   };

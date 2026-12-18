@@ -57,6 +57,9 @@ func TestSerialApprovalHoldDoesNotMislabelActiveOrCompletedRuns(t *testing.T) {
 	}{
 		{"unknown actor", cijob.PoolRun{State: "queued"}, "missing_queue_actor"},
 		{"waiting for evidence", cijob.PoolRun{State: "queued", ActorID: "owner"}, "verification_pending"},
+		{"cache revision", cijob.PoolRun{State: "queued", SerialApprovalPolicy: ciSerialCacheBlocked}, "cache_required"},
+		{"v1 evidence waits for recheck", cijob.PoolRun{State: "queued", ActorID: "owner", SerialApprovalPolicy: ciSerialApprovalOnlyPolicy}, "verification_pending"},
+		{"active v1 lease", cijob.PoolRun{State: "running", ActorID: "owner", SerialApprovalPolicy: ciSerialApprovalOnlyPolicy, LeaseUntil: 11}, ""},
 		{"gated revision", cijob.PoolRun{State: "queued", SerialApprovalPolicy: ciSerialApprovalBlocked}, "approval_required"},
 		{"verified revision", cijob.PoolRun{State: "queued", SerialApprovalPolicy: ciSerialApprovalPolicy}, ""},
 		{"named pipeline", cijob.PoolRun{State: "queued", DAGRole: ciDAGRoot}, ""},
@@ -88,6 +91,7 @@ func TestSerialApprovalHoldsAppearInPipelineHistory(t *testing.T) {
 		{f.seed.OwnerID, 0, 0, "verification_pending"},
 		{"", 0, 0, "missing_queue_actor"},
 		{f.seed.OwnerID, ciSerialApprovalBlocked, 0, "approval_required"},
+		{f.seed.OwnerID, ciSerialCacheBlocked, 0, "cache_required"},
 		{"", 0, now + 60, ""},
 	} {
 		state := "queued"
