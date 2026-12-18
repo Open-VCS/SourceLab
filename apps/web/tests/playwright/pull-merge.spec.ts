@@ -1131,7 +1131,14 @@ for (const width of [390, 1440]) {
     const editor = page.getByRole('dialog', { name: 'Resolve conflicts' });
     const save = editor.getByRole('button', { name: 'Save resolutions' });
     await expect(save).toBeDisabled();
-    const result = editor.getByRole('textbox', { name: /Resolved content/ });
+    const result = editor.getByRole('textbox', { name: /(?:Result preview|Resolved content)/ });
+    await expect(result).toHaveAccessibleName(/Result preview/);
+    if (width === 390) {
+      await expect(save).toBeInViewport();
+      await editor.evaluate(el => el.scrollTop = el.scrollHeight);
+      await expect(save).toBeInViewport();
+      await editor.evaluate(el => el.scrollTop = 0);
+    }
     await expect(result).toHaveValue(/<<<<<<< Source .*\nif guard/);
     await expect(result).toHaveValue(/enableTracing/);
     await expect(editor.getByRole('heading', {name: 'Conflict 1 of 2'})).toBeVisible();
@@ -1150,7 +1157,7 @@ for (const width of [390, 1440]) {
     await editor.getByLabel('Conflicted file').selectOption({ label: files[1].path });
     await editor.getByRole('button', { name: 'Accept target for conflict 1' }).click();
     await editor.getByRole('button', { name: 'Edit entire result' }).click();
-    const content = editor.getByRole('textbox', { name: /Resolved content/ });
+    const content = editor.getByRole('textbox', { name: /(?:Result preview|Resolved content)/ });
     await expect(content).toHaveValue('# Hello\n');
     await content.fill('# Hello, source and target\n');
     await page.keyboard.press('Escape');
@@ -1178,16 +1185,16 @@ test('production surface: stale conflict resolution keeps typed edits but disall
   await page.getByRole('button', { name: 'Resolve conflicts' }).click();
   const dialog = page.getByRole('dialog');
   await dialog.getByRole('button', { name: 'Edit entire result' }).click();
-  await dialog.getByRole('textbox', { name: /Resolved content/ }).fill('');
+  await dialog.getByRole('textbox', { name: /(?:Result preview|Resolved content)/ }).fill('');
   await dialog.getByRole('button', { name: 'Mark empty file resolved' }).click();
   await dialog.getByLabel('Conflicted file').selectOption({ label: files[1].path });
   await dialog.getByRole('button', { name: 'Edit entire result' }).click();
-  await dialog.getByRole('textbox', { name: /Resolved content/ }).fill('my edit');
+  await dialog.getByRole('textbox', { name: /(?:Result preview|Resolved content)/ }).fill('my edit');
   await dialog.getByRole('button', { name: 'Mark file resolved' }).click();
   const save = dialog.getByRole('button', { name: 'Save resolutions' });
   await save.click();
   await expect(dialog.getByRole('alert')).toContainText('The source branch moved.');
-  await expect(dialog.getByRole('textbox', { name: /Resolved content/ })).toHaveValue('my edit');
+  await expect(dialog.getByRole('textbox', { name: /(?:Result preview|Resolved content)/ })).toHaveValue('my edit');
   await expect(save).toBeDisabled();
   expect(writes).toBe(1);
 });

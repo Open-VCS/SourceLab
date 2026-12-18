@@ -129,12 +129,15 @@
           <ConflictFileEditor {file} draft={drafts[index]} source={pull.source_branch} target={pull.target_branch}
             locked={saving || blocked} update={(next) => drafts[index] = next} />
         {/key}
-        <p role="status">{edited} of {preview.files.length} files resolved</p>
+
       {/if}
-      <div class="settings-actions">
+      <footer class="resolver-footer">
+        {#if preview}<p role="status">{edited} / {preview.files.length} {preview.files.length === 1 ? 'file' : 'files'} resolved</p>{/if}
+        <div class="settings-actions">
         <button type="button" disabled={saving} onclick={() => dismiss()}>Cancel</button>
         {#if preview}<button type="submit" disabled={!ready}>{saving ? 'Saving…' : 'Save resolutions'}</button>{/if}
-      </div>
+        </div>
+      </footer>
     </form>
   {/if}
 </dialog>
@@ -142,4 +145,11 @@
 <style>
   .opener, .resolver > p, .resolver > form, .resolver > .settings-actions { margin-top: var(--space-2); }
   dialog.resolver { width: min(60rem, calc(100% - 2rem)); }
+  .resolver-footer { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--space-2); }
+  .resolver-footer .settings-actions { margin-inline-start: auto; }
+  .resolver-footer p { margin: 0; font: var(--type-meta) var(--font-ui); }
+  @media (max-width: 38rem) {
+    .resolver-footer { position: sticky; z-index: 1; bottom: calc(-1 * var(--space-4)); margin-inline: calc(-1 * var(--space-4)); padding: var(--space-2) var(--space-4); border-top: var(--border-width) solid var(--color-line-2); background: var(--color-surface-3); }
+    dialog.resolver { scroll-padding-block-end: 6rem; }
+  }
 </style>

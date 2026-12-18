@@ -67,13 +67,13 @@
         disabled={locked || draft.manual !== null} onclick={() => update(choose(draft, draft.current, side))}>
         <span class="side-heading"><strong>{side === 'source' ? 'Source' : 'Target'}</strong><code>{side === 'source' ? source : target}</code></span>
         <code class="chunk">{hunk[side] || 'No lines on this side'}</code>
-        <span class="choice">{selected ? '✓ Accepted' : draft.manualOnly ? 'Use entire file' : 'Accept this hunk'}</span>
+        <span class="choice">{selected ? `✓ Accepted ${side}` : draft.manualOnly ? `Use ${side} file` : `Accept ${side}`}</span>
       </button>
     {/each}
   </div>
 {/if}
 <div class="hunk-heading">
-  <label for="{uid}-result">Resolved content for {file.path}</label>
+  <label for="{uid}-result">{remaining ? 'Result preview' : 'Resolved content'} for {file.path}</label>
   {#if draft.manual === null}
     <button type="button" disabled={locked} onclick={edit}>Edit entire result</button>
   {:else if !confirmReset}

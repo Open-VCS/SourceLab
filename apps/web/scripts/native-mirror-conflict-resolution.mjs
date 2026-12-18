@@ -26,7 +26,7 @@ try {
     await expect(editor.getByRole('button', { name: 'Accept target for conflict 1' })).toContainText('tgt10');
     const save = editor.getByRole('button', { name: 'Save resolutions' });
     await expect(save).toBeDisabled();
-    const output = editor.getByLabel('Resolved content for conflict.txt');
+    const output = editor.getByRole('textbox', {name: /(?:Result preview|Resolved content) for conflict\.txt/});
     await expect(output).toHaveValue(/<<<<<<< Source .*\nsrc10\n======= .*\ntgt10\n>>>>>>> Target /);
     await editor.getByRole('button', { name: 'Accept source for conflict 1' }).click();
     await expect(save).toBeDisabled();
