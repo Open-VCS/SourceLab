@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { requestJson } from './request';
+import { readJsonWithDeadline } from './read-deadline';
 
 const backupStatusSchema = z.object({
   enabled: z.boolean(),
@@ -21,9 +21,9 @@ export type BackupStatus = z.infer<typeof backupStatusSchema>;
 
 export async function fetchAdminBackupStatus(signal?: AbortSignal, scope: 'database' | 'optional' = 'optional'): Promise<BackupStatus> {
   const path = scope === 'database' ? '/api/v1/admin/backups/database' : '/api/v1/admin/backups';
-  return backupStatusSchema.parse(await requestJson(path, {
-    cache: 'no-store',
-    errorLabel: 'Backup status',
-    signal,
-  }));
+  return backupStatusSchema.parse(await readJsonWithDeadline(
+    path,
+    { signal, errorLabel: 'Backup status' },
+    'The backup status request timed out. Refresh to try again.',
+  ));
 }

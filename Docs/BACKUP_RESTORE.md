@@ -300,7 +300,8 @@ restic_password_file = "" # operator-only; required for incremental mode
   whether a runner holds the scheduling lock for an unfinished attempt. An attempt without a runner or a recorded outcome is
   not a verified backup. A held lock does not prove progress, and an unknown
   lock state is not treated as a failure. Check the runner logs before
-  relying on an unfinished attempt.
+  relying on an unfinished attempt. If a status check times out, use **Refresh status**
+  to read it again. This does not start a backup or mean that a backup failed.
 
 The configuration file, its state/lock siblings, and the mounted destination
 must persist across container runs. Ensure the same service and one-off
