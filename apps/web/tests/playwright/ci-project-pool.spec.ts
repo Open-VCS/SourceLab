@@ -76,27 +76,29 @@ for (const { width, theme, cache } of [{ width: 390, theme: 'dark', cache: false
     }] : [] } }));
     let scheduled = false;
     let paused = false;
+    let instancePaused = false;
     let requiresScheduledApproval = false;
     let scheduleFailure = 0;
     const pendingSchedule = { branch_id: b.id, interval_minutes: 30, next_at: run.created_at + 1800, last_at: 0, parallel: true, ...(cache ? { cache: true } : {}) };
     await page.route(`${api}/ci-pipeline-schedule`, (route) => {
       const request = route.request();
       const approvalResult = requiresScheduledApproval ? { last_result: 'approval_required', last_at: run.created_at } : {};
+      const policy = instancePaused ? { instance_paused: true } : {};
       if (request.method() === 'GET') {
-        return route.fulfill({ json: scheduled ? { ...pendingSchedule, ...approvalResult, paused } : null });
+        return route.fulfill({ json: scheduled ? { ...pendingSchedule, ...approvalResult, ...policy, paused } : null });
       }
       expect(request.headers()['x-csrf-token']).toBe(csrf);
       if (scheduleFailure) return route.fulfill({ status: scheduleFailure, json: { error: 'Schedule request rejected' } });
       if (request.method() === 'PUT') {
         expect(request.postDataJSON()).toEqual({ branch_id: b.id, interval_minutes: 30, parallel: true, cache });
         scheduled = true;
-        return route.fulfill({ json: pendingSchedule });
+        return route.fulfill({ json: { ...pendingSchedule, ...policy } });
       }
       if (request.method() === 'PATCH') {
         expect(scheduled).toBe(true);
         expect(request.postDataJSON()).toEqual({ paused: !paused });
         paused = !paused;
-        return route.fulfill({ json: { ...pendingSchedule, ...approvalResult, paused } });
+        return route.fulfill({ json: { ...pendingSchedule, ...approvalResult, ...policy, paused } });
       }
       expect(request.method()).toBe('DELETE');
       scheduled = false;
@@ -249,6 +251,29 @@ for (const { width, theme, cache } of [{ width: 390, theme: 'dark', cache: false
     await expect(schedule.getByRole('status')).toHaveText('Pipeline schedule resumed.');
     await expect(schedule.getByText('Next run:', { exact: false })).toBeVisible();
     expect(paused).toBe(false);
+
+    instancePaused = true;
+    const localPause = schedule.getByText('Schedule paused for this repository.', { exact: true });
+    const instancePause = schedule.getByText('Instance policy pauses new scheduled runs. Existing runs are unchanged.', { exact: true });
+    const nextRun = schedule.getByText('Next run:', { exact: false });
+    const refreshSchedule = schedule.getByRole('button', { name: 'Refresh schedule' });
+    await refreshSchedule.click();
+    await expect(instancePause).toBeVisible();
+    await expect(localPause).toHaveCount(0);
+    await expect(nextRun).toHaveCount(0);
+    await pause.click();
+    await expect(localPause).toBeVisible();
+    await expect(instancePause).toBeVisible();
+    await expect(nextRun).toHaveCount(0);
+    await resume.click();
+    await expect(schedule.getByRole('status')).toHaveText('Repository schedule resumed. Instance policy still pauses new scheduled runs.');
+    await expect(localPause).toHaveCount(0);
+    await expect(instancePause).toBeVisible();
+    await expect(nextRun).toHaveCount(0);
+    instancePaused = false;
+    await refreshSchedule.click();
+    await expect(nextRun).toBeVisible();
+    await expect(instancePause).toHaveCount(0);
     await schedule.getByLabel('Interval in minutes').fill('30');
     const editSchedule = schedule.getByRole('button', { name: cache ? 'Save schedule' : 'Remove schedule' });
     scheduleFailure = 503;

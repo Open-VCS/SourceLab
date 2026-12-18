@@ -17,6 +17,27 @@ import (
 
 const ciScheduleLeaseSeconds = 45
 
+type ciPipelineScheduleView struct {
+	Branch          string `json:"branch_id"`
+	IntervalMinutes int    `json:"interval_minutes"`
+	Parallel        bool   `json:"parallel,omitempty"`
+	Cache           bool   `json:"cache,omitempty"`
+	Paused          bool   `json:"paused"`
+	InstancePaused  bool   `json:"instance_paused"`
+	NextAt          int64  `json:"next_at"`
+	LastAt          int64  `json:"last_at"`
+	LastRun         string `json:"last_run_id,omitempty"`
+	LastResult      string `json:"last_result,omitempty"`
+}
+
+func (s *Server) writeCIPipelineSchedule(w http.ResponseWriter, row cijob.PipelineSchedule) {
+	writeJSON(w, http.StatusOK, ciPipelineScheduleView{
+		Branch: row.Branch, IntervalMinutes: row.IntervalMinutes, Parallel: row.Parallel, Cache: row.Cache,
+		Paused: row.Paused, InstancePaused: s.ciRunnerClaimsPaused(), NextAt: row.NextAt,
+		LastAt: row.LastAt, LastRun: row.LastRun, LastResult: row.LastResult,
+	})
+}
+
 func (s *Server) registerCIPipelineSchedule(mux *http.ServeMux) {
 	const route = "/api/v1/repos/{repo_id}/ci-pipeline-schedule"
 	mux.HandleFunc("GET "+route, s.readCIPipelineSchedule)
@@ -45,7 +66,7 @@ func (s *Server) readCIPipelineSchedule(w http.ResponseWriter, r *http.Request) 
 		statusMutationError(w, r, err, "could not read pipeline schedule")
 		return
 	}
-	writeJSON(w, http.StatusOK, schedule)
+	s.writeCIPipelineSchedule(w, schedule)
 }
 
 func (s *Server) saveCIPipelineSchedule(w http.ResponseWriter, r *http.Request) {
@@ -133,7 +154,7 @@ func (s *Server) saveCIPipelineSchedule(w http.ResponseWriter, r *http.Request) 
 		statusMutationError(w, r, err, "could not save pipeline schedule")
 		return
 	}
-	writeJSON(w, http.StatusOK, row)
+	s.writeCIPipelineSchedule(w, row)
 }
 
 func (s *Server) setCIPipelineSchedulePaused(w http.ResponseWriter, r *http.Request) {
@@ -207,7 +228,7 @@ func (s *Server) setCIPipelineSchedulePaused(w http.ResponseWriter, r *http.Requ
 		statusMutationError(w, r, err, "could not change pipeline schedule pause state")
 		return
 	}
-	writeJSON(w, http.StatusOK, row)
+	s.writeCIPipelineSchedule(w, row)
 }
 
 func (s *Server) removeCIPipelineSchedule(w http.ResponseWriter, r *http.Request) {

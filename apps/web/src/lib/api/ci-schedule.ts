@@ -10,6 +10,7 @@ const schedule = z.object({
   parallel: z.boolean().optional(),
   cache: z.boolean().optional(),
   paused: z.boolean().optional(),
+  instance_paused: z.boolean().default(false),
   next_at: z.number().int().positive(),
   last_at: z.number().int().nonnegative(),
   last_run_id: z.uuid().optional(),
