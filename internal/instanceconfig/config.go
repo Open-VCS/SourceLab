@@ -87,6 +87,7 @@ type State struct {
 	Description     string   `json:"description"`
 	Type            string   `json:"type"`
 	Value           any      `json:"value,omitempty"`
+	RunningValue    any      `json:"running_value,omitempty"` // Only while a non-sensitive setting awaits restart.
 	Default         any      `json:"default,omitempty"`
 	Constraints     string   `json:"constraints,omitempty"`
 	Choices         []string `json:"choices,omitempty"`
@@ -332,18 +333,22 @@ func settingReadOnlyReason(setting Setting, environment, source string, readOnly
 func (m *Manager) snapshotLocked() Snapshot {
 	out := Snapshot{Revision: m.revision, Settings: make([]State, 0, len(m.schema)), Warnings: append([]string(nil), m.warnings...)}
 	for _, s := range m.schema {
-		value, defaultValue := cloneValue(m.vals.effective[s.Key]), cloneValue(s.Default)
-		if s.Sensitive {
-			value, defaultValue = nil, nil
+		pending := s.Restart && !reflect.DeepEqual(m.running[s.Key], m.vals.effective[s.Key])
+		var value, defaultValue, runningValue any
+		if !s.Sensitive {
+			value, defaultValue = cloneValue(m.vals.effective[s.Key]), cloneValue(s.Default)
+			if pending {
+				runningValue = cloneValue(m.running[s.Key])
+			}
 		}
 		source := m.vals.sources[s.Key]
 		section, _, _ := strings.Cut(s.Key, ".")
 		out.Settings = append(out.Settings, State{
-			Key: s.Key, Section: section, Label: s.Label, Description: s.Description, Type: settingType(s), Value: value, Default: defaultValue,
+			Key: s.Key, Section: section, Label: s.Label, Description: s.Description, Type: settingType(s), Value: value, Default: defaultValue, RunningValue: runningValue,
 			Constraints: s.Constraints, Choices: append([]string(nil), s.Choices...), Source: source, Environment: m.vals.environment[s.Key],
 			Editable: s.Editable && !m.opts.ReadOnly && source != "environment", Sensitive: s.Sensitive,
 			ReadOnlyReason:  settingReadOnlyReason(s, m.vals.environment[s.Key], source, m.opts.ReadOnly),
-			RestartRequired: s.Restart, RestartPending: s.Restart && !reflect.DeepEqual(m.running[s.Key], m.vals.effective[s.Key]),
+			RestartRequired: s.Restart, RestartPending: pending,
 		})
 	}
 	return out
