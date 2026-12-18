@@ -18,18 +18,27 @@ type mirrorEditorSegment struct {
 }
 
 const (
-	nativeOurs     = "<<<<<<< ours"
-	nativeAncestor = "||||||| original"
+	nativeOurs     = "<<<<<<< source@"
+	nativeAncestor = "||||||| base@"
 	nativeSplit    = "======="
-	nativeTheirs   = ">>>>>>> theirs"
+	nativeTheirs   = ">>>>>>> target@"
 )
 
-func nativeMarker(s string) bool {
-	switch s {
-	case nativeOurs, nativeAncestor, nativeSplit, nativeTheirs:
-		return true
+// file diff's native labels use the revision number and no other text.
+func nativeMarkerKind(line string) string {
+	if line == nativeSplit {
+		return nativeSplit
 	}
-	return false
+	for _, prefix := range []string{nativeOurs, nativeAncestor, nativeTheirs} {
+		n, ok := strings.CutPrefix(line, prefix)
+		if !ok || n == "" {
+			continue
+		}
+		if strings.Trim(n, "0123456789") == "" {
+			return prefix
+		}
+	}
+	return ""
 }
 
 // Stock Lore 0.16 uses these exact diff3 control lines. Reject a literal
@@ -38,7 +47,7 @@ func nativeMarker(s string) bool {
 // prose and code are preserved.
 func hasNativeMarker(s string) bool {
 	for line := range strings.SplitSeq(s, "\n") {
-		if nativeMarker(strings.TrimSuffix(line, "\r")) {
+		if nativeMarkerKind(strings.TrimSuffix(line, "\r")) != "" {
 			return true
 		}
 	}
@@ -83,7 +92,7 @@ func (p *pinnedLines) match(s string) (string, bool) {
 	return "", false
 }
 
-// Parse ONLY native output produced inside the checked, no-commit merge.
+// Parse only Lore file diff --diff3 output for the validated exact pins.
 // Do not diff the parent files: both may contain non-overlapping clean changes.
 func nativeEditorSegments(marked, base, source, target string) ([]mirrorEditorSegment, bool) {
 	if len(marked) > maxNativeMarkedBytes || !utf8.ValidString(marked) || hasNativeMarker(base) || hasNativeMarker(source) || hasNativeMarker(target) {
@@ -108,24 +117,28 @@ func nativeEditorSegments(marked, base, source, target string) ([]mirrorEditorSe
 	a, b, c := pinnedLines{text: source}, pinnedLines{text: base}, pinnedLines{text: target}
 	hunks := 0
 	for line := range strings.SplitAfterSeq(marked, "\n") {
-		switch line {
-		case nativeOurs + "\n":
+		label := nativeMarkerKind(strings.TrimSuffix(line, "\n"))
+		if label != "" && !strings.HasSuffix(line, "\n") {
+			return nil, false
+		}
+		switch label {
+		case nativeOurs:
 			if stage != clean || hunks >= maxNativeHunks {
 				return nil, false
 			}
 			flush()
 			stage = ours
-		case nativeAncestor + "\n":
+		case nativeAncestor:
 			if stage != ours {
 				return nil, false
 			}
 			stage = original
-		case nativeSplit + "\n":
+		case nativeSplit:
 			if stage != original {
 				return nil, false
 			}
 			stage = theirs
-		case nativeTheirs + "\n":
+		case nativeTheirs:
 			if stage != theirs {
 				return nil, false
 			}
@@ -149,7 +162,7 @@ func nativeEditorSegments(marked, base, source, target string) ([]mirrorEditorSe
 		default:
 			// Marker controls always end in LF even on a CRLF source. Unexpected
 			// partial/malformed control records must not be mistaken for data.
-			if nativeMarker(strings.TrimSuffix(strings.TrimSuffix(line, "\n"), "\r")) {
+			if nativeMarkerKind(strings.TrimSuffix(strings.TrimSuffix(line, "\n"), "\r")) != "" {
 				return nil, false
 			}
 			switch stage {

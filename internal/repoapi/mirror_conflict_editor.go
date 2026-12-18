@@ -223,7 +223,7 @@ func (s *Server) mirrorConflictEditor(w http.ResponseWriter, r *http.Request) {
 		return s.editorAdmission(ctx, user, fresh, pull, workspace, token)
 	}
 	if !apply {
-		if err = s.readEditorHunks(ctx, workspace, scratch, token, repo, pull, events, paths, sizes, files); err != nil {
+		if err = s.readEditorHunks(ctx, workspace, scratch, token, repo, pull, events, paths, files); err != nil {
 			reject(err)
 			return
 		}

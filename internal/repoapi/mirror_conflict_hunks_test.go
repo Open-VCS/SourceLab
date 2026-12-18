@@ -8,7 +8,7 @@ import (
 
 func TestNativeEditorSegments(t *testing.T) {
 	h := func(ours, base, theirs string) string {
-		return nativeOurs + "\n" + ours + nativeAncestor + "\n" + base + nativeSplit + "\n" + theirs + nativeTheirs + "\n"
+		return nativeOurs + "2\n" + ours + nativeAncestor + "1\n" + base + nativeSplit + "\n" + theirs + nativeTheirs + "2\n"
 	}
 	cases := []struct{ name, marked, base, source, target, want string }{
 		{"crlf", "pre\r\n" + h("left\r\n", "old\r\n", "right\r\n") + "end\r\n", "pre\r\nold\r\nend\r\n", "pre\r\nleft\r\nend\r\n", "pre\r\nright\r\nend\r\n", `[{"kind":"clean","text":"pre\r\n"},{"kind":"conflict","source":"left\r\n","target":"right\r\n"},{"kind":"clean","text":"end\r\n"}]`},
@@ -29,7 +29,7 @@ func TestNativeEditorSegments(t *testing.T) {
 		"literal in source":          {h("s\n", "b\n", "t\n"), "b\n", nativeSplit + "\ns\n", "t\n"},
 		"literal in base":            {h("s\n", "b\n", "t\n"), nativeSplit + "\nb\n", "s\n", "t\n"},
 		"literal in target":          {h("s\n", "b\n", "t\n"), "b\n", "s\n", "t\n" + nativeSplit},
-		"invalid order":              {nativeOurs + "\n" + nativeSplit + "\n", "b\n", "s\n", "t\n"},
+		"invalid order":              {nativeOurs + "2\n" + nativeSplit + "\n", "b\n", "s\n", "t\n"},
 		"truncated":                  {strings.TrimSuffix(h("s\n", "b\n", "t\n"), "\n"), "b\n", "s\n", "t\n"},
 		"not a conflict":             {"source-only change\n", "b\n", "s\n", "b\n"},
 		"unknown original":           {h("s\n", "invented\n", "t\n"), "b\n", "s\n", "t\n"},
