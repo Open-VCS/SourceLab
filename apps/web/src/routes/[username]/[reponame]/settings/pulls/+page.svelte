@@ -10,7 +10,7 @@
   } from '$lib/api/pull-settings';
   import type { Repository } from '$lib/api/repos';
   import { authState } from '$lib/auth.svelte';
-  import MergePolicyForm from '$lib/repositories/MergePolicyForm.svelte';
+  import GovernancePolicyForm from '$lib/components/GovernancePolicyForm.svelte';
   import MergeSourceRetentionField from '$lib/repositories/MergeSourceRetentionField.svelte';
   import PullCommitLimitField from '$lib/repositories/PullCommitLimitField.svelte';
   import { readCheckContexts, validCheckContexts } from '$lib/repositories/required-check-contexts';
@@ -142,7 +142,7 @@
   {:else if !repositoryId}
     <p role="status">Loading pull request settings…</p>
   {:else}
-    <MergePolicyForm {saving} onsave={save}>
+    <GovernancePolicyForm {saving} onsave={save}>
         <div class="panel">
           <h2>Availability</h2>
           <label class="toggle">
@@ -241,12 +241,12 @@
           {#if saved}<p role="status">Pull request settings saved.</p>{/if}
           {#if saveError}<p class="error" role="alert">{saveError}</p>{/if}
         </div>
-    </MergePolicyForm>
+    </GovernancePolicyForm>
   {/if}
 </div>
 
 <style>
-  .pull-settings { --merge-policy-gap: var(--space-4); min-width: 0; padding: var(--space-4); color: var(--color-ink-2); font: var(--type-body) var(--font-ui); }
+  .pull-settings { --governance-policy-gap: var(--space-4); min-width: 0; padding: var(--space-4); color: var(--color-ink-2); font: var(--type-body) var(--font-ui); }
   header { margin-bottom: var(--space-5); }
   header a { color: var(--color-signal-1); }
   h1, h2, label { color: var(--color-ink-1); }

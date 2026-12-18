@@ -1,4 +1,6 @@
 <script lang="ts">
+  import GovernancePolicyForm from '$lib/components/GovernancePolicyForm.svelte';
+
   import { getTeamRepositoryQuota, maxTeamRepositoryLimit, saveTeamRepositoryQuota, type TeamRepositoryQuota } from '$lib/api/team-repository-quota';
 
   let { teamId }: { teamId: string } = $props();
@@ -37,8 +39,7 @@
     return () => controller.abort();
   });
 
-  async function save(event: SubmitEvent) {
-    event.preventDefault();
+  async function save() {
     if (!changed || !valid || input === undefined || saving) return;
     const controller = scope;
     saving = true;
@@ -65,7 +66,7 @@
     {#if error}<p role="alert">{error}</p>{/if}
     {#if error && !quota}<button type="button" onclick={() => { refresh += 1; }}>Retry</button>{/if}
     {#if quota?.applicable}
-      <form onsubmit={save}>
+      <GovernancePolicyForm {saving} onsave={save}>
         <label for={`${id}-limit`}>Team repository limit</label>
         <input id={`${id}-limit`} type="number" min="0" max={maxTeamRepositoryLimit} step="1" required bind:value={input}
           aria-describedby={`${id}-help`} disabled={saving} oninput={() => { saved = false; }} />
@@ -77,13 +78,13 @@
         </div>
         {#if changed && !saving}<p role="status">Unsaved quota changes</p>{/if}
         {#if saved}<p role="status">Team repository quota saved.</p>{/if}
-      </form>
+      </GovernancePolicyForm>
     {/if}
   </section>
 {/if}
 
 <style>
-  section, form { display: grid; gap: var(--space-3); min-width: 0; }
+  section { display: grid; gap: var(--space-3); min-width: 0; }
   section { margin-bottom: var(--space-5); }
   h2, p { margin: 0; }
   input { max-width: 10rem; padding: var(--space-2); }

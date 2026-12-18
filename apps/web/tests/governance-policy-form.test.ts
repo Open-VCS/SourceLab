@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, waitFor } from '@testing-library/svelte';
 import { createRawSnippet } from 'svelte';
 import { afterEach, expect, it, vi } from 'vitest';
 import { refreshInstanceInfo } from '../src/lib/instance-info.svelte';
-import MergePolicyForm from '../src/lib/repositories/MergePolicyForm.svelte';
+import GovernancePolicyForm from '../src/lib/components/GovernancePolicyForm.svelte';
 
 vi.mock('$lib/auth.svelte', () => ({ authState: { isAdmin: false } }));
 
@@ -22,7 +22,7 @@ it('keeps inherited rules visible, blocks writes until verified and recovers aft
   const children = createRawSnippet(() => ({
     render: () => '<div><strong>Effective minimum: 3.</strong><button type="button">Use inherited minimum</button></div>',
   }));
-  const view = render(MergePolicyForm, { props: { children, saving: false, onsave } });
+  const view = render(GovernancePolicyForm, { props: { children, saving: false, onsave } });
   const reset = view.getByRole('button', { name: 'Use inherited minimum' });
   const form = reset.closest('form');
   if (!form) throw new Error('Expected a settings form');
