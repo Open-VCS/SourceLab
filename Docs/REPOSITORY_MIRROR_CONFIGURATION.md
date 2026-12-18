@@ -244,9 +244,9 @@ submitting. A protected or default source branch cannot be edited this way.
 
 The save rechecks both tips and never forces a push. The native source push
 and the database review refresh are separate operations: if publication
-succeeds but refresh fails, check the source and use **Refresh source
-revision** rather than applying the edits again. A target change is never
-overwritten; it requires a new review of the current pins.
+succeeds but refresh fails, check the source and use
+**Refresh resolution branch** rather than applying the edits again. A target
+change is never overwritten; it requires a new review of the current pins.
 
 A sync also closes an open mirror PR if both tracked file snapshots already match after a direct
 push. Pull-only jobs can also recognise a native merge of the reviewed Lore
