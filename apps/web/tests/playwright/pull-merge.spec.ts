@@ -1070,9 +1070,26 @@ for (const [width, theme] of [[390, 'dark'], [1440, 'light']] as const) {
 
 const conflictsURL = mergeURL.replace(/\/merge$/, '/conflicts');
 const resolverURL = mergeURL.replace(/\/merge$/, '/resolve-conflicts');
+const intro = 'package jobs\r\n\r\n' + '// shared context\r\n'.repeat(32);
+const srcGuard = 'if guard {\r\n  log()\r\n}\r\n';
+const tgtGuard = 'log()\r\n';
+const sourceOnly = 'enableSourceMetrics()\r\n';
+const targetOnly = 'enableTracing()\r\n';
+const separator = 'doWork()\r\n'.repeat(8);
 const files = [
-  { path: 'internal/jobs.go', source: 'if guard {\r\n  log()\r\n}\r\n', target: 'log()\n' },
-  { path: 'README.md', source: 'Hello\n', target: '# Hello\n' },
+  { path: 'internal/jobs.go',
+    source: intro + sourceOnly + srcGuard + separator + 'return true',
+    target: intro + tgtGuard + separator + 'return false' + '\r\n' + targetOnly,
+    segments: [
+      { kind: 'clean', text: intro + sourceOnly },
+      { kind: 'conflict', source: srcGuard, target: tgtGuard },
+      { kind: 'clean', text: separator },
+      { kind: 'conflict', source: 'return true', target: 'return false' },
+      { kind: 'clean', text: '\r\n' + targetOnly },
+    ],
+  },
+  { path: 'README.md', source: 'Hello\n', target: '# Hello\n',
+    segments: [{ kind: 'conflict', source: 'Hello\n', target: '# Hello\n' }] },
 ] as const;
 async function resolutionWorkspace(page: Page, eligible = true) {
   const runtime = await workspace(page);
@@ -1102,7 +1119,7 @@ for (const width of [390, 1440]) {
       expect(route.request().headers()['x-csrf-token']).toBe('fixture-csrf');
       expect(route.request().postDataJSON()).toEqual({
         base_revision: target, head_revision: source, resolutions: [
-          { path: files[0].path, content: files[0].source }, { path: files[1].path, content: '# Hello, source and target\n' },
+          { path: files[0].path, content: intro + sourceOnly + srcGuard + separator + 'return false\r\n' + targetOnly }, { path: files[1].path, content: '# Hello, source and target\n' },
         ],
       });
       writes++;
@@ -1114,11 +1131,25 @@ for (const width of [390, 1440]) {
     const editor = page.getByRole('dialog', { name: 'Resolve conflicts' });
     const save = editor.getByRole('button', { name: 'Save resolutions' });
     await expect(save).toBeDisabled();
-    await expect(editor.getByLabel('Source text')).toHaveValue(/if guard/);
-    await editor.getByRole('button', { name: 'Use source' }).click();
+    const result = editor.getByRole('textbox', { name: /Resolved content/ });
+    await expect(result).toHaveValue(/<<<<<<< Source .*\nif guard/);
+    await expect(result).toHaveValue(/enableTracing/);
+    await expect(editor.getByRole('heading', {name: 'Conflict 1 of 2'})).toBeVisible();
+    await expect.poll(() => result.evaluate(e => e.scrollTop)).toBeGreaterThan(0);
+    await expect(editor.getByRole('button', { name: 'Accept source for conflict 1' })).toContainText('if guard');
+    await editor.getByRole('button', { name: 'Accept source for conflict 1' }).click();
+    await expect(editor.getByRole('button', {name: 'Mark file resolved'})).toBeDisabled();
+    await editor.getByRole('button', { name: 'Next conflict' }).click();
+    const second = editor.getByRole('button', { name: 'Accept target for conflict 2' });
+    await second.focus();
+    await page.keyboard.press('Enter');
+    await editor.getByRole('button', { name: 'Previous conflict' }).click();
+    await expect(editor.getByRole('button', { name: 'Accept source for conflict 1' })).toHaveAttribute('aria-pressed','true');
+    await editor.getByRole('button', { name: 'Mark file resolved' }).click();
     await expect(save).toBeDisabled();
     await editor.getByLabel('Conflicted file').selectOption({ label: files[1].path });
-    await editor.getByRole('button', { name: 'Use target' }).click();
+    await editor.getByRole('button', { name: 'Accept target for conflict 1' }).click();
+    await editor.getByRole('button', { name: 'Edit entire result' }).click();
     const content = editor.getByRole('textbox', { name: /Resolved content/ });
     await expect(content).toHaveValue('# Hello\n');
     await content.fill('# Hello, source and target\n');
@@ -1126,6 +1157,7 @@ for (const width of [390, 1440]) {
     await editor.getByRole('button', { name: 'Keep editing' }).click();
     await expect(content).toHaveValue('# Hello, source and target\n');
     expect(await editor.evaluate(e => e.scrollWidth <= e.clientWidth)).toBe(true);
+    await editor.getByRole('button', { name: 'Mark file resolved' }).click();
     await save.click();
     await expect(editor).toHaveCount(0);
     await expect(page.getByRole('region', { name: 'Lore merge conflicts' })).toContainText('No file conflicts found');
@@ -1145,9 +1177,13 @@ test('production surface: stale conflict resolution keeps typed edits but disall
   await page.goto(location);
   await page.getByRole('button', { name: 'Resolve conflicts' }).click();
   const dialog = page.getByRole('dialog');
-  await dialog.getByRole('button', { name: 'Use empty file' }).click();
+  await dialog.getByRole('button', { name: 'Edit entire result' }).click();
+  await dialog.getByRole('textbox', { name: /Resolved content/ }).fill('');
+  await dialog.getByRole('button', { name: 'Mark empty file resolved' }).click();
   await dialog.getByLabel('Conflicted file').selectOption({ label: files[1].path });
+  await dialog.getByRole('button', { name: 'Edit entire result' }).click();
   await dialog.getByRole('textbox', { name: /Resolved content/ }).fill('my edit');
+  await dialog.getByRole('button', { name: 'Mark file resolved' }).click();
   const save = dialog.getByRole('button', { name: 'Save resolutions' });
   await save.click();
   await expect(dialog.getByRole('alert')).toContainText('The source branch moved.');
