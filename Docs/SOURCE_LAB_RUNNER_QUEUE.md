@@ -75,8 +75,10 @@ and can satisfy that named required check under existing pull settings.
 ### Manage a queued job
 
 In **SourceLab runners**, select **View jobs** next to a registration to view the
-latest 30 retained entries. A repository administrator can cancel a queued or
-running job. The existing lease immediately stops accepting results, and a
+latest 30 retained entries. If a running job loses its lease, refreshing shows
+it as queued again under the same registration. The assignment count is kept
+and increases when the job is reclaimed. A repository administrator can cancel
+a queued or running job. The existing lease immediately stops accepting results, and a
 connected runner stops the build at its next heartbeat. Retry a finished job to
 queue the same branch and exact revision under a fresh run ID, resetting its
 check to pending. The replacement occupies the previous run's history slot;

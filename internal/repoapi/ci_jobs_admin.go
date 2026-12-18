@@ -24,14 +24,15 @@ func (s *Server) listCIJobs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	db := statusDB(s.orm, r.Context())
+	now := time.Now().Unix()
 	rows := make([]cijob.Job, 0)
 	var runner cijob.Runner
-	err := db.Where("id=? AND repository_id=? AND revoked_at=0 AND expires_at>?", runnerID, repo.ID, time.Now().Unix()).Take(&runner).Error
+	err := db.Where("id=? AND repository_id=? AND revoked_at=0 AND expires_at>?", runnerID, repo.ID, now).Take(&runner).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		fail(w, r, 404, "active runner not found")
 		return
 	}
-	if err != nil || db.Where("runner_id=?", runner.ID).Order("created DESC,id DESC").Limit(30).Find(&rows).Error != nil {
+	if err != nil || cijob.RunnerJobListing(db, now).Where("runner_id=?", runner.ID).Order("created DESC,id DESC").Limit(30).Find(&rows).Error != nil {
 		fail(w, r, 503, "could not list jobs")
 		return
 	}
@@ -50,7 +51,7 @@ func (s *Server) listCIJobs(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(ids) != 0 {
 		var available []cijob.Output
-		if err := db.Select("job_id", "lease", "kind").Where("repository_id=? AND job_id IN ? AND expires_at>?", repo.ID, ids, time.Now().Unix()).Find(&available).Error; err != nil {
+		if err := db.Select("job_id", "lease", "kind").Where("repository_id=? AND job_id IN ? AND expires_at>?", repo.ID, ids, now).Find(&available).Error; err != nil {
 			fail(w, r, 503, "could not list job outputs")
 			return
 		}
