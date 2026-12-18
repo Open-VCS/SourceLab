@@ -13,37 +13,58 @@ import (
 
 // Both input trees must be portable regular-file trees. Reject unsupported
 // repository links, symlinks and object types before materializing the clone.
-func (s *Server) prepareMirrorResolution(ctx context.Context, workspace, scratch, token string, repo *repository, pull mergePullRecord, paths []string, resolved map[string]string, sizes []mirrorbridge.LoreMergeTreeUsage) (string, string, error) {
-	cli, ok := s.lore.(interface {
-		BinaryPath() string
-		MirrorReadEnvironment(string, string) []string
-		RunMirrorMerge(context.Context, string, string, ...string) (string, error)
-	})
-	if !ok {
-		return "", "", &apiError{503, "Native Lore resolution is unavailable."}
-	}
-	need, err := mergeDiskBudget(sizes)
-	if err != nil {
-		return "", "", &apiError{507, "Insufficient free space for a safe private merge."}
-	}
-	ctx, stop, err := guardMergeDisk(ctx, scratch, need)
-	if err != nil {
-		return "", "", &apiError{507, "Insufficient free space for a safe private merge."}
-	}
-	defer stop()
+type editorMergeCLI interface {
+	BinaryPath() string
+	MirrorReadEnvironment(string, string) []string
+	RunMirrorMerge(context.Context, string, string, ...string) (string, error)
+}
+
+// startEditorCheckout never commits or pushes: the native merge materialises only
+// inside the caller's guarded private directory. Ours is the PR source.
+func (s *Server) startEditorCheckout(ctx context.Context, cli editorMergeCLI, scratch, token string, repo *repository, pull mergePullRecord, paths []string) (string, error) {
 	dir := filepath.Join(scratch, "checkout")
-	err = s.runMirrorTransfer(ctx, scratch, token, "--cache", "clone", "--revision", pull.SourceBranchID+"@"+pull.HeadRevision, s.remoteURL(repo), dir)
+	err := s.runMirrorTransfer(ctx, scratch, token, "--cache", "clone", "--revision", pull.SourceBranchID+"@"+pull.HeadRevision, s.remoteURL(repo), dir)
 	if err != nil || !mergeCloneMatches(dir, repo) {
-		return "", "", &apiError{409, "Could not clone the pinned temporary branch. No push was attempted."}
+		return "", &apiError{409, "Could not clone the pinned temporary branch. No push was attempted."}
 	}
 	local, err := s.mergeLore(ctx, dir, "", true, "branch", "list")
 	if err != nil || !hasMergeBranch(local, pull.SourceBranchID, pull.HeadRevision) {
-		return "", "", &apiError{409, "The temporary checkout did not match the reviewed source."}
+		return "", &apiError{409, "The temporary checkout did not match the reviewed source."}
 	}
 	raw, err := cli.RunMirrorMerge(ctx, dir, token, "--cache", "branch", "merge", "start", "--ignore-links", "--no-commit", "--id", pull.TargetBranchID)
 	if err != nil || !editorMergeStarted(parseLoreEvents(raw), pull, len(paths)) {
-		return "", "", &apiError{409, "Lore did not start the expected merge against the reviewed target. No push was attempted."}
+		return "", &apiError{409, "Lore did not start the expected merge against the reviewed target. No push was attempted."}
 	}
+	return dir, nil
+}
+
+func editorDiskGuard(ctx context.Context, scratch string, sizes []mirrorbridge.LoreMergeTreeUsage) (context.Context, func(), error) {
+	need, err := mergeDiskBudget(sizes)
+	if err != nil {
+		return nil, nil, &apiError{507, "Insufficient free space for a safe private merge."}
+	}
+	ctx, stop, err := guardMergeDisk(ctx, scratch, need)
+	if err != nil {
+		return nil, nil, &apiError{507, "Insufficient free space for a safe private merge."}
+	}
+	return ctx, stop, nil
+}
+
+func (s *Server) prepareMirrorResolution(ctx context.Context, workspace, scratch, token string, repo *repository, pull mergePullRecord, paths []string, resolved map[string]string, sizes []mirrorbridge.LoreMergeTreeUsage) (string, string, error) {
+	cli, ok := s.lore.(editorMergeCLI)
+	if !ok {
+		return "", "", &apiError{503, "Native Lore resolution is unavailable."}
+	}
+	ctx, stop, err := editorDiskGuard(ctx, scratch, sizes)
+	if err != nil {
+		return "", "", err
+	}
+	defer stop()
+	dir, err := s.startEditorCheckout(ctx, cli, scratch, token, repo, pull, paths)
+	if err != nil {
+		return "", "", err
+	}
+
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return "", "", &apiError{503, "Cannot access the private checkout."}
@@ -62,7 +83,7 @@ func (s *Server) prepareMirrorResolution(ctx context.Context, workspace, scratch
 	}
 	// Some valid parents keep immutable fragments on the remote; stock Lore
 	// can hydrate them while committing locally. This is not a push.
-	raw, err = cli.RunMirrorMerge(ctx, dir, token, "--cache", "commit", "Resolve conflicts on "+pull.SourceBranch)
+	raw, err := cli.RunMirrorMerge(ctx, dir, token, "--cache", "commit", "Resolve conflicts on "+pull.SourceBranch)
 	candidate := editorCandidate(parseLoreEvents(raw), *repo.LoreRepositoryID, pull)
 	if err != nil || candidate == "" {
 		return "", "", &apiError{409, "Lore did not commit both reviewed parents on the temporary branch. No push was attempted."}
