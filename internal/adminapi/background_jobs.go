@@ -21,15 +21,16 @@ const backgroundJobLimit = 25
 // This is deliberately separate from worker models. Never serialize queue
 // rows: leases, endpoints, actor identities, and payloads are not diagnostics.
 type backgroundJob struct {
-	ID              string `json:"id"`
-	RepositoryID    string `json:"repository_id"`
-	Repository      string `json:"repository"`
-	RunnerID        string `json:"runner_id"`
-	State           string `json:"state"`
-	ObservedUnix    int64  `json:"time_unix"`
-	LastDecision    *int64 `json:"last_decision_unix,omitempty"`
-	NextAttemptUnix *int64 `json:"next_attempt_unix,omitempty"`
-	SchedulePaused  *bool  `json:"schedule_paused,omitempty"`
+	ID               string `json:"id"`
+	RepositoryID     string `json:"repository_id"`
+	Repository       string `json:"repository"`
+	RunnerID         string `json:"runner_id"`
+	State            string `json:"state"`
+	ObservedUnix     int64  `json:"time_unix"`
+	LastDecision     *int64 `json:"last_decision_unix,omitempty"`
+	NextAttemptUnix  *int64 `json:"next_attempt_unix,omitempty"`
+	SchedulePaused   *bool  `json:"schedule_paused,omitempty"`
+	MirrorPauseScope string `json:"mirror_pause_scope,omitempty"`
 }
 
 type backgroundQueue struct {
@@ -90,8 +91,7 @@ func (s *server) getBackgroundJobs(w http.ResponseWriter, r *http.Request) {
 		query = query.Model(&mergejob.Job{}).
 			Select("id, repository_id, '' AS runner_id, CASE WHEN state = 'preparing' AND next_at <= ? THEN 'preparation_expired' ELSE state END AS state, requested_at AS observed_unix", now.Unix())
 	case "mirrors":
-		query = query.Model(&mirrorjob.Job{}).
-			Select("id, repository_id, '' AS runner_id, CASE WHEN enabled = ? THEN 'disabled' WHEN lease_until > ? THEN 'running' ELSE status END AS state, next_due AS observed_unix", false, now.Unix())
+		query = mirrorjob.BackgroundJobListing(query, now.Unix())
 	case "webhooks":
 		query = s.orm.WithContext(ctx).Table("(?) AS deliveries", repositoryhook.DeliveryListing(query, now.Unix())).
 			Select("id, repository_id, '' AS runner_id, state, created_at AS observed_unix, next_attempt_unix")

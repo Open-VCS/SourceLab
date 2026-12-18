@@ -118,8 +118,11 @@ func acquireDueMirror(db *gorm.DB, id string, now time.Time, scopes []func(*gorm
 // mirrorRepositories resolves the current owning Team on every check. A
 // personal repository (or a project with no Team) still has its own policy.
 func mirrorRepositories(db *gorm.DB) *gorm.DB {
-	return db.Table("repositories r").
-		Joins("LEFT JOIN projects p ON p.id = r.project_id").
+	return withMirrorTeam(db.Table("repositories r"))
+}
+
+func withMirrorTeam(db *gorm.DB) *gorm.DB {
+	return db.Joins("LEFT JOIN projects p ON p.id = r.project_id").
 		Joins("LEFT JOIN teams t ON t.id = p.team_id")
 }
 

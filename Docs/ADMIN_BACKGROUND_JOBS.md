@@ -43,6 +43,15 @@ It shows **No attempt yet** for an unused schedule and shows **Paused** when
 instance policy stops scheduling. This is not a measure of a runner's live
 health. Manage an individual schedule from that repository's **Pipelines** page.
 
+**Repository mirrors** shows why an enabled mirror cannot schedule its next
+run. Instance read-only mode or an instance-wide mirror pause takes precedence,
+followed by a pause from the owning Team, then the repository itself. A mirror
+that was already admitted can still show **Running** while its next run is
+paused. Disabled mirrors show **Not scheduled**. Pauses do not discard the last
+result or the saved schedule, and rows still sort by that saved time.
+Manage the policy in the relevant instance, Team or repository settings and
+select **Refresh jobs** to see the current result.
+
 **Webhook deliveries** separates queued deliveries eligible at collection from
 retries with a future due time (UTC). An expired send is eligible to be
 reclaimed; this does not mean it has been sent again. When outbound delivery
