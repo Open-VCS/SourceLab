@@ -230,7 +230,9 @@
     {/if}
     {#if readinessMessage}<p role="status">{readinessMessage}</p>{/if}
     {#if stateError}<p role="alert">{stateError}</p>{/if}
-    <PullConflictStatus pull={detail} bind:result={conflicts} bind:settledKey={conflictCheckKey} />
+    {#key detail.id}
+      <PullConflictStatus pull={detail} refresh={refreshDetail} bind:result={conflicts} bind:settledKey={conflictCheckKey} />
+    {/key}
     <fieldset aria-label="Pull request view" class="views">
       <button type="button" aria-pressed={!showChanges} onclick={() => switchView(false)}>{repositoryId ? 'Overview' : 'Conversation'}</button>
       {#if detail.base_revision && detail.head_revision}
