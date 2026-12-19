@@ -8,10 +8,11 @@
   import MediaAssetCompare from './MediaAssetCompare.svelte';
   import RasterAssetCompare from './RasterAssetCompare.svelte';
   import UnrealAssetCompare from './UnrealAssetCompare.svelte';
-  import { type PatchLine, type ReviewSide, reviewPatchLines, splitReviewRows } from '$lib/repositories/review-patch';
+  import { type PatchLine, type ReviewSide, reviewPatchLines } from '$lib/repositories/review-patch';
 
   import type { DiffSyntax } from '$lib/repositories/syntax-highlight';
   import { syntaxLanguageForPath } from '$lib/repositories/syntax-language';
+  import SplitReviewPatch from './SplitReviewPatch.svelte';
   import SyntaxTokens from './SyntaxTokens.svelte';
 
   type Props = {
@@ -20,13 +21,14 @@
     chooseLine?: (path: string, side: ReviewSide, line: number, end: number) => void;
     afterLine?: Snippet<[string, PatchLine]>;
     layout?: 'unified' | 'split';
+    showWhitespace?: boolean;
     fileId?: (path: string) => string;
     fileAction?: Snippet<[string]>;
     autoUnreal?: boolean;
     selectedUnreal?: string;
     conflictReport?: PullConflictReport;
   };
-  let { files, assetComparison, chooseLine, afterLine, layout = 'unified', fileId, fileAction, autoUnreal = false, selectedUnreal, conflictReport }: Props = $props();
+  let { files, assetComparison, chooseLine, afterLine, layout = 'unified', showWhitespace = false, fileId, fileAction, autoUnreal = false, selectedUnreal, conflictReport }: Props = $props();
 
   const verifiedConflicts = $derived(conflictReport?.state === 'conflicting' &&
     conflictReport.base_revision === assetComparison?.base && conflictReport.head_revision === assetComparison.head ? conflictReport : undefined);
@@ -134,7 +136,7 @@
           onclick={() => chooseLine?.(path, side, number, rangeEnd(lines, line, side))}>{number}</button>
       {:else}<span aria-hidden="true" class="diff-number">{number ?? ''}</span>{/if}
     {/each}
-    <span class="diff-marker" aria-hidden="true">{marker(line.kind)}</span><code><SyntaxTokens text={line.text} tokens={side ? highlighted?.[side].get(line) : highlighted?.head.get(line) ?? highlighted?.base.get(line)} /></code>
+    <span class="diff-marker" aria-hidden="true">{marker(line.kind)}</span><code><SyntaxTokens showWhitespace={showWhitespace && line.kind !== 'meta' && line.kind !== 'hunk'} text={line.text} tokens={side ? highlighted?.[side].get(line) : highlighted?.head.get(line) ?? highlighted?.base.get(line)} /></code>
   </div>
 {/snippet}
 
@@ -209,25 +211,9 @@
           {@const patch = patches[fileIndex] ?? { lines: [], total: 0 }}
           <div class="diff-body syntax-code" class:diff-body--split={layout === 'split'}>
             {#if layout === 'split'}
-              <div class="diff-pair diff-pair--headings">
-                <span>Before</span><span>After</span>
-              </div>
-              {#each splitReviewRows(patch.lines) as row, index (index)}
-                {#if row.kind === 'shared'}
-                  {@render diffLine(file.path, row.line, patch.lines, [])}
-                {:else}
-                  <div class="diff-pair">
-                    <div class="diff-pane diff-pane--base">
-                      {#if row.base}{@render diffLine(file.path, row.base, patch.lines, ['base'])}{/if}
-                    </div>
-                    <div class="diff-pane">
-                      {#if row.head}{@render diffLine(file.path, row.head, patch.lines, ['head'])}{/if}
-                    </div>
-                  </div>
-                  {#if row.base}{@render inline(file.path, row.base)}{/if}
-                  {#if row.head && row.head !== row.base}{@render inline(file.path, row.head)}{/if}
-                {/if}
-              {/each}
+              {#key JSON.stringify([assetComparison?.base, assetComparison?.head])}
+                <SplitReviewPatch path={file.path} base={assetComparison?.base} head={assetComparison?.head} lines={patch.lines} {diffLine} {inline} />
+              {/key}
             {:else}
               {#each patch.lines as line, index (index)}
                 {@render diffLine(file.path, line, patch.lines, file.review_hunks ? ['base', 'head'] : [])}
@@ -262,15 +248,10 @@
   .diff-additions { color: var(--color-diff-add); }
   .diff-deletions { color: var(--color-status-error); }
   .diff-body { max-height: 60vh; overflow: auto; padding: var(--space-2) 0; background: var(--color-surface-2); font: var(--type-code) var(--font-mono); }
-  .diff-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .diff-pair--headings { background: var(--color-surface-1); border-bottom: var(--border-width) solid var(--color-line-2); }
-  .diff-pair--headings span { padding: var(--space-2); color: var(--color-ink-2); }
-  .diff-pane { min-width: 0; display: flex; }
-  .diff-pane--base, .diff-pair--headings span:first-child { border-inline-end: var(--border-width) solid var(--color-line-2); }
   .diff-line { display: flex; min-height: 1.6em; white-space: pre; }
   .diff-line code { display: block; padding-right: var(--space-4); }
   .diff-number { width: 4.5em; flex: 0 0 4.5em; text-align: end; padding-inline: var(--space-1); color: var(--color-ink-2); }
-  .diff-pane .diff-line { width: 100%; min-width: 0; }
+  .diff-body--split { padding-block-start: 0; max-height: 75dvh; }
   .diff-body--split .diff-line { white-space: pre-wrap; }
   .diff-body--split .diff-line code { min-width: 0; overflow-wrap: anywhere; padding-right: var(--space-2); }
   .diff-body--split .diff-number { width: 3.6em; flex-basis: 3.6em; }
@@ -284,5 +265,11 @@
   .diff-line--hunk { color: var(--color-signal-1); background: var(--color-surface-3); }
   .diff-line--meta { color: var(--color-ink-3); }
   .diff-binary, .diff-truncated { margin: 0; padding: var(--space-3) var(--space-4); color: var(--color-ink-3); font: var(--type-caption) var(--font-ui); }
+  @media (max-width: 640px) {
+    .diff-body .diff-line { white-space: pre-wrap; }
+    .diff-body .diff-line code { min-width: 0; overflow-wrap: anywhere; padding-right: var(--space-2); }
+    .diff-body .diff-number { width: 2.9em; flex-basis: 2.9em; }
+    .diff-body .diff-marker { width: 1.3em; flex-basis: 1.3em; }
+  }
   .diff-truncated { border-top: var(--border-width) solid var(--color-line-1); }
 </style>

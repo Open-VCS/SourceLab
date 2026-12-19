@@ -23,8 +23,10 @@ try {
       await session.close();
       continue;
     }
-    if (width === 1440) {
-      await expect(page.getByRole('region', { name: 'Merge', exact: true }).getByText('Ready to merge', { exact: true })).toBeVisible();
+    if (phase === 'versions' && width === 1440) {
+      // The real multi-check inspection has its own 18 s deadline. Do not
+      // fail an otherwise valid inspection at Playwright's 5 s default.
+      await expect(page.getByRole('region', { name: 'Merge', exact: true }).getByText('Ready to merge', { exact: true })).toBeVisible({ timeout: 20_000 });
       await page.getByRole('button', { name: 'Merge pull request', exact: true }).click();
       const merge = page.waitForResponse(response =>
         response.request().method() === 'POST' && new URL(response.url()).pathname.endsWith('/merge'));
@@ -32,9 +34,24 @@ try {
       const response = await merge;
       assert.equal(response.ok(), true, await response.text());
     }
-    await expect(page.getByText('merged', { exact: true })).toBeVisible({ timeout: 20_000 });
+    if (phase === 'versions') {
+      await expect(page.getByText('merged', { exact: true })).toBeVisible({ timeout: 20_000 });
+    } else {
+      assert.equal(phase, 'open');
+      await expect(page.getByText('open', { exact: true })).toBeVisible();
+    }
     await page.getByRole('button', { name: 'Changes', exact: true }).click();
-    await expect(page.getByRole('region', { name: 'followup.txt', exact: true })).toBeVisible();
+    const followup = page.getByRole('region', { name: 'followup.txt', exact: true });
+    await expect(followup).toBeVisible();
+    const split = page.getByRole('button', { name: 'Side by side', exact: true });
+    await expect(width === 1440 ? split : page.getByRole('button', { name: 'Unified', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await split.click();
+    await expect(followup.getByRole('group', { name: 'Navigate changes in followup.txt' })).toBeVisible();
+    const addedLine = followup.locator('.diff-line--add code').filter({ hasText: 'New content after the refresh' });
+    await expect(addedLine).toHaveText('New content after the refresh');
+    await page.getByRole('button', { name: 'Show whitespace' }).click();
+    await expect(addedLine.locator('.spaces').first()).toBeVisible();
+    assert.equal(await addedLine.textContent(), 'New content after the refresh');
     await page.getByRole('button', { name: 'Diff versions', exact: true }).click();
     const select = page.getByRole('combobox', { name: 'Compare revisions' });
     await expect(select.getByRole('option')).toHaveText(['Current comparison · version 2', 'Version 1 · Pull request opened']);
@@ -47,7 +64,7 @@ try {
     await expect(page.getByRole('region', { name: 'followup.txt', exact: true })).toBeVisible();
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
     await session.close();
-    console.log(`Recorded Lore pull comparison remained read-only after merge at ${width}px ${colorScheme}.`);
+    console.log(`Recorded Lore comparison remained read-only on the ${phase === 'versions' ? 'merged' : 'open'} PR at ${width}px ${colorScheme}.`);
   }
 } finally {
   await browser.close();

@@ -17,7 +17,7 @@ const original: ReviewThread = {
 };
 
 for (const [width, colorScheme] of [[390, 'dark'], [1440, 'light']] as const) {
-  test(`production surface publishes direct and pending comments on pinned line ranges at ${width}px`, async ({ page, context, baseURL }) => {
+  test(`production surface publishes direct and pending comments on pinned line ranges at ${width}px`, async ({ page, context, baseURL }, testInfo) => {
     if (!baseURL) throw Error('Preview URL is required');
     await page.setViewportSize({ width, height: 900 });
     await page.emulateMedia({ colorScheme });
@@ -46,10 +46,10 @@ for (const [width, colorScheme] of [[390, 'dark'], [1440, 'light']] as const) {
     await page.route(`**/api/v1/repos/${repo}/compare?*`, (route) => {
       comparisons++;
       expect(new URL(route.request().url()).searchParams.get('review_hunks')).toBe('true');
-      return route.fulfill({ json: { base, head, files_changed: 2, additions: 2, deletions: 1, files: [{
-        path: 'src/game.cpp', action: 'keep', binary: false, additions: 2, deletions: 1,
-        patch: '--- src/game.cpp@1\n+++ src/game.cpp@2\n@@ -5,3 +6,4 @@\n context\n-const int old = 1;\n+const int fresh = 2;\n+const char* next = "string";\n context\n',
-        review_hunks: [{ base_start: 5, head_start: 6, base_count: 3, head_count: 4 }],
+      return route.fulfill({ json: { base, head, files_changed: 2, additions: 3, deletions: 1, files: [{
+        path: 'src/game.cpp', action: 'keep', binary: false, additions: 3, deletions: 1,
+        patch: '--- src/game.cpp@1\n+++ src/game.cpp@2\n@@ -5,3 +6,4 @@\n context\n-const int old = 1;\n+const int fresh = 2;\n+const char* next = "string";\n context\n@@ -14,0 +15,1 @@\n+return;\n',
+        review_hunks: [{ base_start: 5, head_start: 6, base_count: 3, head_count: 4 }, { base_start: 14, head_start: 15, base_count: 0, head_count: 1 }],
       }, {
         path: 'assets/textures/light #1.png', action: 'add', binary: true, additions: 0, deletions: 0, patch: 'Binary files differ',
       }] } });
@@ -197,7 +197,23 @@ for (const [width, colorScheme] of [[390, 'dark'], [1440, 'light']] as const) {
     await changed.getByRole('link', { name: /game\.cpp/ }).click();
     const split = page.getByRole('button', { name: 'Side by side' });
     const unified = page.getByRole('button', { name: 'Unified' });
-    await expect(unified).toHaveAttribute('aria-pressed', 'true');
+    await expect(width === 1440 ? split : unified).toHaveAttribute('aria-pressed', 'true');
+    const codeFile = page.getByRole('region', { name: 'src/game.cpp', exact: true });
+    if (width === 390) {
+      const body = codeFile.locator('.diff-body');
+      expect(await body.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    }
+    const screenshot = testInfo.outputPath(`default-review-${width}.png`);
+    await codeFile.screenshot({ path: screenshot });
+    await testInfo.attach('Default review layout', { path: screenshot, contentType: 'image/png' });
+    await unified.click();
+    const whitespace = page.getByRole('button', { name: 'Show whitespace' });
+    await whitespace.click();
+    const addedCode = page.locator('.diff-line--add code').filter({ hasText: 'fresh' });
+    expect(await addedCode.textContent()).toBe('const int fresh = 2;');
+    await expect(addedCode.locator('.spaces').first()).toBeVisible();
+    await whitespace.click();
+    await expect(addedCode.locator('.spaces')).toHaveCount(0);
     await expect(page.locator('.diff-line--add .hljs-string')).toHaveText('"string"');
     await expect(page.getByRole('button', { name: 'Comment on src/game.cpp, old line 6' })).toBeVisible();
     const newLine = page.getByRole('button', { name: 'Comment on src/game.cpp, new line 7' });
@@ -238,6 +254,19 @@ for (const [width, colorScheme] of [[390, 'dark'], [1440, 'light']] as const) {
     await expect(inline).toBeFocused();
     await split.click();
     await expect(split).toHaveAttribute('aria-pressed', 'true');
+    const changeNav = page.getByRole('group', { name: 'Navigate changes in src/game.cpp' });
+    await expect(changeNav.getByRole('button', { name: 'Previous change' })).toBeDisabled();
+    await expect(page.locator('.pane-headings')).toContainText('Before aaaaaaaa');
+    await expect(page.locator('.pane-headings')).toContainText('After bbbbbbbb');
+    await changeNav.getByRole('button', { name: 'Next change' }).press('Enter');
+    await expect(changeNav.getByRole('combobox')).toHaveValue('2');
+    await expect(page.locator('.selected .diff-line--add code')).toHaveText('return;');
+    await expect(changeNav.getByRole('button', { name: 'Next change' })).toBeDisabled();
+    await changeNav.getByRole('combobox').selectOption('1');
+    const blocks = page.locator('.split-review [data-change]');
+    await expect(blocks).toHaveCount(2);
+    await expect(blocks.first().locator('.ribbon.curve')).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
     await expect(page.locator('.diff-pane--base .hljs-type').first()).toHaveText('const');
     await expect(page.getByLabel('Inline comment', { exact: true })).toHaveValue('**Check the new branch**');
     await expect(page.getByLabel('Through line')).toHaveValue('8');
