@@ -264,9 +264,11 @@ jobs:
           fi
           code_live=false
           if changed .github/workflows/ci.yml config/lore.version scripts/lore-{release-archives,version}.sh \
-            cmd/sourcelab/{main,code_live_browser_test,authenticated_lore_mirror_integration_test}.go \
-            internal/loreserver internal/repoapi/{branch_updates,branch_updates_test,branches,browse,permissions,repoapi,workbench}.go \
-            apps/web/src/lib/api/branches.ts apps/web/scripts/native-code-live-browser.mjs \
+            cmd/sourcelab/{main,code_live_browser_test,public_code_cache_browser_test,native_push_recovery_test,authenticated_lore_mirror_integration_test}.go \
+            internal/loreserver internal/repoapi/{branch_updates,branch_updates_test,branches,browse,native_activity,permissions,repoapi,workbench}.go \
+            ':(top,glob)internal/repoapi/public_code_*.go' \
+            apps/web/src/lib/api/{branches,lore,repos}.ts apps/web/src/lib/repositories/public-code.ts \
+            apps/web/scripts/{native-code-live-browser,public-code-cache-browser}.mjs \
             ':(top,literal)apps/web/src/routes/[username]/[reponame]/+page.svelte' \
             ':(top,literal)apps/web/src/routes/[username]/[reponame]/RepositoryBrowser.svelte'; then
             code_live=true
@@ -288,8 +290,12 @@ jobs:
           if "$code_live"; then
             export SOURCELAB_TEST_CODE_LIVE_WEB="$PWD/apps/web/build"
             export SOURCELAB_TEST_CODE_LIVE_BROWSER="$PWD/apps/web/scripts/native-code-live-browser.mjs"
-            go test -json -count=1 -run '^TestOfficialLoreNativePushCodeLiveBrowser$' ./cmd/sourcelab | tee "$fixture/code-live.jsonl"
-            jq -es 'any(.[]; .Action == "pass" and .Test == "TestOfficialLoreNativePushCodeLiveBrowser")' "$fixture/code-live.jsonl"
+            export SOURCELAB_TEST_PUBLIC_CODE_BROWSER="$PWD/apps/web/scripts/public-code-cache-browser.mjs"
+            go test -json -count=1 -run '^TestOfficialLore(NativePushCodeLiveBrowser|SharedPublicCodeCache)$' ./cmd/sourcelab | tee "$fixture/code-live.jsonl"
+            jq -es '
+              any(.[]; .Action == "pass" and .Test == "TestOfficialLoreNativePushCodeLiveBrowser") and
+              any(.[]; .Action == "pass" and .Test == "TestOfficialLoreSharedPublicCodeCache")
+            ' "$fixture/code-live.jsonl"
           fi
           if "$conflicts"; then
             export SOURCELAB_TEST_MIRROR_RESOLUTION_WEB="$PWD/apps/web/build"

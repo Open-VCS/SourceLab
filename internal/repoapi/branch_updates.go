@@ -172,15 +172,10 @@ func (s *Server) waitBranchUpdate(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if cursor != "" && ctx.Err() == nil {
-		select {
-		case updates.reads <- struct{}{}:
-			branch, verified := s.verifyNativeBranchUpdate(ctx, r, user, key)
-			<-updates.reads
-			if verified && ctx.Err() == nil && s.nativeBranchUpdatesAvailable() && s.currentNativeBranchUpdateRepo(ctx, r, user, key) != nil {
-				writeJSON(w, http.StatusOK, map[string]any{"cursor": cursor, "branch": branch})
-				return
-			}
-		default: // Backpressure: never queue or disclose an unverified head.
+		branch, verified := s.verifyNativeBranchUpdate(ctx, r, user, key)
+		if verified && ctx.Err() == nil && s.nativeBranchUpdatesAvailable() && s.currentNativeBranchUpdateRepo(ctx, r, user, key) != nil {
+			writeJSON(w, http.StatusOK, map[string]any{"cursor": cursor, "branch": branch})
+			return
 		}
 	}
 	// A caller who cannot read the native branch must observe the same result
@@ -228,6 +223,17 @@ func (s *Server) verifyNativeBranchUpdate(ctx context.Context, r *http.Request, 
 		}
 		branch, err := s.publicCodeBranch(ctx, scope, key.branch)
 		return branch, err == nil && branch.Revision != ""
+	}
+	// Only an actor-specific native read consumes a per-watcher native slot.
+	// A shared public pin is already coalesced, under separate process limits.
+	if s.branchUpdates == nil {
+		return empty, false
+	}
+	select {
+	case s.branchUpdates.reads <- struct{}{}:
+		defer func() { <-s.branchUpdates.reads }()
+	default:
+		return empty, false
 	}
 	dir, err := s.repositoryWorkspace(ctx, repo)
 	if err != nil {

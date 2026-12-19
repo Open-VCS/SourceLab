@@ -14,6 +14,7 @@ const apiPath = '/api/v1/repos/' + id;
 type Read = { resource: string; branch: string | null; revision: string | null };
 async function publicCodeFixture(page: Page, signedIn: boolean, startCold = false, unborn = false) {
   let warm = !startCold;
+  let denied = false;
   let revision = before;
   const reads: Read[] = [];
   const visiblePush = Promise.withResolvers<void>();
@@ -51,13 +52,14 @@ async function publicCodeFixture(page: Page, signedIn: boolean, startCold = fals
       sent = true;
       await visiblePush.promise;
       return route.fulfill({ json: { cursor: '10000000-0000-4000-8000-000000000013',
-        branch: { id: feature, name: 'feature', category: 'shared', revision: nonPublic, current: false } } });
+        branch: { id: resource.split('/')[1], name: 'Observed branch', category: 'shared', revision: nonPublic, current: false } } });
     }
     if (!['branches','branch-catalog','tree','history','readme','file','languages','last-changes','raw'].includes(resource)) return route.fallback();
     reads.push({ resource, branch, revision: pin });
     if (resource === 'branches') return route.fulfill({ json: { branches: branches() } });
     if (resource === 'branch-catalog') {
       if (++catalogReads >= 2) catalogReread.resolve();
+      if (denied) return route.fulfill({ status: 404, json: { error: 'This public branch is unavailable.' } });
       if (!warm) return route.fulfill({ status: 503, json: { error: 'Public repository content is being prepared. Try again shortly.' } });
       return route.fulfill({ json: { branches: unborn ? branches().filter(({ id }) => id !== (branch === 'default' ? main : branch)) : branches(), default_id: main, can_publish: signedIn, push_updates: signedIn, unborn } });
     }
@@ -84,7 +86,7 @@ async function publicCodeFixture(page: Page, signedIn: boolean, startCold = fals
       default: return route.fallback();
     }
   });
-  return { reads, receivedWatch, visiblePush, catalogReread, warm: () => { warm = true; }, advance: () => { revision = after; } };
+  return { reads, receivedWatch, visiblePush, catalogReread, warm: () => { warm = true; }, advance: () => { revision = after; }, deny: () => { denied = true; } };
 }
 
 test('anonymous public Code waits for fresh content and keeps shared file/raw pins on open', async ({ page }) => {
@@ -181,4 +183,20 @@ test('live public previews keep the existing one-click 3D action without an auto
   await preview.click();
   await expect(page.getByText('This pinned geometry is unavailable.')).toBeVisible();
   expect(previewRequests.map(query => Object.fromEntries(query))).toEqual([{ path: 'model.glb', revision: before }]);
+});
+
+test('an access denial clears an already-open public Code view rather than retaining or falling back', async ({ page }) => {
+  const fixture = await publicCodeFixture(page, true);
+  await page.goto(originPath);
+  await expect(page.getByText('Root public README', { exact: true })).toBeVisible();
+  await expect(page.getByText('Initial public state', { exact: true })).toBeVisible();
+  await fixture.receivedWatch.promise;
+  const shown = fixture.reads.length;
+  fixture.deny();
+  fixture.visiblePush.resolve();
+  await expect(page.getByRole('heading', { name: 'Public Code unavailable' })).toBeVisible();
+  await expect(page.getByText('Root public README', { exact: true })).toHaveCount(0);
+  await expect(page.getByText('Initial public state', { exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'before.txt', exact: true })).toHaveCount(0);
+  expect(fixture.reads.slice(shown)).toEqual([{ resource:'branch-catalog', branch:'default', revision:null }]);
 });

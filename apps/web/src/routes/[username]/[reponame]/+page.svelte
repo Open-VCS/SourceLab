@@ -82,7 +82,7 @@ const activeDirectory = $derived(directory?.scope === codeViewKey ? directory : 
 const directoryReadmeKey = $derived(activeDirectory?.path && activeDirectory.revision
   ? JSON.stringify([activeDirectory.scope, activeDirectory.path, activeDirectory.revision]) : null);
 const currentFolderReadme = $derived(folderReadme?.key === directoryReadmeKey ? folderReadme : null);
-const visibleReadme = $derived(activeDirectory?.path === '' ? readme : currentFolderReadme?.value);
+const visibleReadme = $derived(sharedCodeReady ? (activeDirectory?.path === '' ? readme : currentFolderReadme?.value) : null);
 let defaultTip = $state<{ repositoryId: string; revision: string }>();
 const selectedTip = $derived(branches.find((branch) => branch.id === selectedBranch));
 const liveRevision = $derived(revision ? undefined : selectedBranch
@@ -417,6 +417,16 @@ $effect(() => {
         if (accessLost) {
           sharedCatalog = undefined;
           branches = [];
+          defaultTip = undefined;
+          pendingRootTree = undefined;
+          latestCommit = null;
+          historyTotal = null;
+          recentContributors = [];
+          directory = null;
+          readme = null;
+          folderReadme = null;
+          license = undefined;
+          languageSource = null;
           watchPushes = false;
           watch?.abort();
         }
@@ -719,7 +729,7 @@ async function toggleStar(): Promise<void> {
           <RepositoryProperties repoId={repository.id} {repositoryHref} canEdit={canEditAbout} />
           <RepositoryReleasesSummary repositoryId={repository.id} {repositoryHref} archived={repository.archived} />
           <RepositoryPackagesSummary repositoryId={repository.id} {repositoryHref} archived={repository.archived} />
-          {#if !showingPulls && repository.provisioning_state === 'active' && languageSource?.key === codeViewKey}
+          {#if sharedCodeReady && !showingPulls && repository.provisioning_state === 'active' && languageSource?.key === codeViewKey}
             {#key `${codeViewKey}:${languageSource.revision ?? ''}`}
               <RepositoryLanguages repoId={repository.id} revision={languageSource.revision} {codeBranch} />
             {/key}
