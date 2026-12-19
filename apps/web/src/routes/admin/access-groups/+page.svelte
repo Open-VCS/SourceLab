@@ -4,6 +4,7 @@
   import { type AdminAccessGroup, listAdminAccessGroups, type AccessGroupOwnerOption, accessGroupOwnerOptions, updateAdminAccessGroup } from '$lib/api/admin-access-groups';
   import { authState, initialiseAuth } from '$lib/auth.svelte';
 
+  import { instanceInfo } from '$lib/instance-info.svelte';
   import AccessGroupHistory from './AccessGroupHistory.svelte';
 
   initialiseAuth();
@@ -129,7 +130,7 @@
   <header>
 
     <h1 id="teams-title">Access groups</h1>
-    <p>Find access groups across this instance. Rename a group or repair its ownership without changing membership or repository grants.</p>
+    <p>Find access groups across this instance, inspect their owners and review administrative changes.</p>
   </header>
   {#if authState.status === 'loading'}
     <p role="status">Checking your session…</p>
@@ -140,6 +141,7 @@
       <label>Search access groups, teams, or owners<input type="search" bind:value={input} maxlength="128" /></label>
       <button type="submit">Search</button>
     </form>
+    {#if instanceInfo.readOnly}<p>This instance is read-only. You can still view access group history.</p>{/if}
     {#if message}<p role="status">{message}</p>{/if}
     {#if error}<p role="alert">{error}</p><button type="button" onclick={() => void load(search)}>Reload access groups</button>{/if}
     {#if loading && !loaded}<p role="status">Loading access groups…</p>{/if}
@@ -156,8 +158,10 @@
             </dl>
             <div class="actions">
               <button type="button" onclick={() => void openEditor(team, 'history')}>View history</button>
-              <button type="button" onclick={() => void openEditor(team, 'rename')}>Rename</button>
-              <button type="button" onclick={() => void openEditor(team, 'owner')}>{team.owner_active ? 'Transfer ownership' : 'Repair ownership'}</button>
+              {#if instanceInfo.repositoryWritesEnabled}
+                <button type="button" onclick={() => void openEditor(team, 'rename')}>Rename</button>
+                <button type="button" onclick={() => void openEditor(team, 'owner')}>{team.owner_active ? 'Transfer ownership' : 'Repair ownership'}</button>
+              {/if}
             </div>
           </article>
         </li>

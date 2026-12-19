@@ -30,4 +30,6 @@ This read-only view does not change permissions or audit retention.
 
 `GET /api/v1/admin/access-groups/{id}/history` requires an instance administrator.
 Pages contain up to 25 entries. Pass the response’s `next_before` as `before`
-to read the next page; cursors are scoped to the selected access group.
+to read the next page; cursors are scoped to the selected access group. The
+history remains available when the instance restarts in read-only mode;
+rename and ownership controls are not offered there.
