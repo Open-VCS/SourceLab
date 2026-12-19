@@ -75,3 +75,31 @@ export function splitReviewRows(lines: readonly PatchLine[]): SplitReviewRow[] {
 
 export const reviewFileId = (path: string) => `review-file-${encodeURIComponent(path)}`;
 export const reviewFileHref = (path: string) => `#${encodeURIComponent(reviewFileId(path))}`;
+
+export type SplitReviewSection = {
+  rows: SplitReviewRow[];
+  change: number;
+  removed: number;
+  added: number;
+};
+
+/** Group the same aligned review rows into display-only change ranges. A
+ * metadata or context line always separates ranges, even at a hunk boundary. */
+export function splitReviewSections(lines: readonly PatchLine[]): SplitReviewSection[] {
+  const sections: SplitReviewSection[] = [];
+  let change = 0;
+  for (const row of splitReviewRows(lines)) {
+    const removed = row.kind === 'paired' && row.base?.kind === 'delete' ? 1 : 0;
+    const added = row.kind === 'paired' && row.head?.kind === 'add' ? 1 : 0;
+    const changed = Boolean(removed || added);
+    let section = sections.at(-1);
+    if (!section || Boolean(section.change) !== changed) {
+      section = { rows: [], change: changed ? ++change : 0, removed: 0, added: 0 };
+      sections.push(section);
+    }
+    section.rows.push(row);
+    section.removed += removed;
+    section.added += added;
+  }
+  return sections;
+}

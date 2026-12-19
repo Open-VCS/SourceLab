@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { MediaQuery } from 'svelte/reactivity';
   import { tick, untrack } from 'svelte';
   import type { PullConflictReport } from '$lib/api/pull-conflicts';
   import type { CompareResponse } from '$lib/api/lore';
@@ -24,7 +25,9 @@
   let fileError = $state('');
   let canMark = $state(false);
   let progressEpoch = 0;
-  let layout = $state<'unified' | 'split'>('unified');
+  const wide = new MediaQuery('(min-width: 64rem)');
+  let preferredLayout = $state<'unified' | 'split'>();
+  const layout = $derived(preferredLayout ?? (wide.current ? 'split' : 'unified'));
   let replyDrafts = $state<Record<string, string>>({});
   let threads = $state<ReviewThread[]>([]);
   let canComment = $state(false);
@@ -318,8 +321,8 @@
 {#if comparison.files.length}
   <fieldset class="layout-switch" aria-label="Diff layout">
     <legend>Diff layout</legend>
-    <button type="button" aria-pressed={layout === 'unified'} onclick={() => { layout = 'unified'; }}>Unified</button>
-    <button type="button" aria-pressed={layout === 'split'} onclick={() => { layout = 'split'; }}>Side by side</button>
+    <button type="button" aria-pressed={layout === 'unified'} onclick={() => { preferredLayout = 'unified'; }}>Unified</button>
+    <button type="button" aria-pressed={layout === 'split'} onclick={() => { preferredLayout = 'split'; }}>Side by side</button>
   </fieldset>
 {/if}
 {#if canComment}<p class="review-help">Select an old or new line number to start an inline thread. You can extend the selection within the same diff hunk. {#if canSavePending || canDiscuss || canVerdict}<button class="pending-shortcut" type="button" onclick={() => document.getElementById('pending-inline-review')?.focus()}>Pending comments</button>{/if}</p>{/if}
@@ -368,7 +371,7 @@
 {/snippet}
 
 <div class="review-surface">
-<div class="review-workspace" class:has-files={comparison.files.length > 0} class:has-review={canSavePending || canDiscuss || canVerdict || pending.length > 0 || !!pendingError}>
+<div class="review-workspace" class:visual={layout === 'split'} class:has-files={comparison.files.length > 0} class:has-review={canSavePending || canDiscuss || canVerdict || pending.length > 0 || !!pendingError}>
   {#if canSavePending || canDiscuss || canVerdict || pending.length || pendingError}
     <aside class="review-rail" aria-label="Inline review">
       <PendingReviewComments items={pending} base={comparison.base} head={comparison.head} canSave={canSavePending}
@@ -440,6 +443,15 @@
     .has-files.has-review .review-diff { grid-area: 1 / 2; }
     .has-files .review-rail { grid-area: 1 / 3; }
     .review-file-nav { position: sticky; top: 5rem; max-height: 65vh; }
+  }
+  @container (min-width: 48rem) {
+    /* Two readable code panes take priority over a third sidebar. The file
+       navigator remains above the comparison; pending review stays alongside it. */
+    .visual.has-files { grid-template-columns: minmax(0, 1fr); }
+    .visual.has-files.has-review { grid-template-columns: minmax(0, 1fr) minmax(14rem, 17rem); }
+    .visual.has-files .review-file-nav { grid-area: 1 / 1; position: static; max-height: 14rem; }
+    .visual.has-files .review-diff { grid-area: 2 / 1; }
+    .visual.has-files .review-rail { grid-area: 1 / 2 / span 2; }
   }
   .review-progress { display: grid; margin: 0; padding: var(--space-3); gap: var(--space-2); border-bottom: var(--border-width) solid var(--color-line-1); color: var(--color-ink-2); font: var(--type-caption) var(--font-ui); }
   .review-progress p { margin: 0; }
