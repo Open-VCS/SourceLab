@@ -11,6 +11,9 @@
   const settings = $derived(session.settings);
   const readOnly = $derived(instanceInfo.readOnly);
   const deletionAllowed = $derived(!readOnly && settings.managed_deletion_allowed !== false);
+  const deletionReason = $derived(settings.managed_deletion_pause_scope === 'team'
+    ? 'Team policy pauses repository deletion through SourceLab.'
+    : 'Instance policy pauses repository deletion through SourceLab.');
   // Dialogs
   type Dialog = 'archive' | 'unarchive' | 'transfer' | 'delete' | null;
   let dialog = $state<Dialog>(null);
@@ -156,10 +159,10 @@
       {#if deletionAllowed}
         <p>Permanently removes the native repository, its SourceLab metadata, issues, pull requests, collaborators, and access grants. This cannot be undone.</p>
       {:else if !readOnly}
-        <p>Instance policy pauses repository deletion through SourceLab. You can still archive this repository.</p>
+        <p id="repository-deletion-policy">{deletionReason} You can still archive this repository.</p>
       {/if}
     </div>
-    <button type="button" class="button button--danger" disabled={!deletionAllowed} aria-describedby={readOnly ? 'repository-danger-readonly' : undefined} onclick={() => openDialog('delete')}>Delete repository</button>
+    <button type="button" class="button button--danger" disabled={!deletionAllowed} aria-describedby={readOnly ? 'repository-danger-readonly' : !deletionAllowed ? 'repository-deletion-policy' : undefined} onclick={() => openDialog('delete')}>Delete repository</button>
   </div>
 </SettingsSection>
 
@@ -172,7 +175,7 @@
         <h2 id="dialog-title">Delete {settings.repository.slug}?</h2>
         <p id="dialog-explanation">{deletionAllowed
           ? 'This permanently deletes the repository and all associated data. Enter the full repository name to confirm.'
-          : 'Instance policy pauses repository deletion through SourceLab.'}</p>
+          : deletionReason}</p>
         <label class="field">
           <span>Repository name</span>
           <input type="text" bind:value={deleteConfirm} placeholder={settings.repository.slug} autocomplete="off" />

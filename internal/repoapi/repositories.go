@@ -20,6 +20,7 @@ import (
 	"github.com/Open-VCS/SourceLab/internal/teamprofile"
 	"github.com/Open-VCS/SourceLab/internal/timeutil"
 	"github.com/google/uuid"
+	"gorm.io/gorm"
 )
 
 // newLoreRepositoryID allocates the immutable 32-character lowercase
@@ -686,8 +687,13 @@ func (s *Server) deleteRepository(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, http.StatusForbidden, "insufficient permissions to delete repository")
 		return
 	}
-	if !s.configuration.AllowManagedRepositoryDeletion() {
-		fail(w, r, http.StatusForbidden, "instance policy pauses repository deletion through SourceLab; you can still archive it")
+	scope, err := s.managedDeletionScope(s.orm.WithContext(r.Context()), repo.ID)
+	if err == nil {
+		err = deletionPauseError(scope)
+	}
+	if err != nil {
+		api := normalizeError(err)
+		fail(w, r, api.status, api.message)
 		return
 	}
 	var body deleteRepositoryRequest
@@ -748,8 +754,30 @@ func (s *Server) deleteRepositoryEverywhere(ctx context.Context, repo *repositor
 		return nil
 	}
 	wasDeleting := repo.ProvisioningState == "deleting"
-	if !wasDeleting {
-		result := s.orm.WithContext(ctx).Model(&repositoryRow{}).
+	// Fence both initial and retry admissions; do not lock Team rows while holding
+	// the repository fence. Already-admitted cleanup below is allowed to complete.
+	if err := s.orm.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Exec("UPDATE repositories SET id=id WHERE id=?", repo.ID).Error; err != nil {
+			return err
+		}
+		scope, err := s.managedDeletionScope(tx, repo.ID)
+		if err != nil {
+			return err
+		}
+		if err := deletionPauseError(scope); err != nil {
+			return err
+		}
+		if wasDeleting {
+			var n int64
+			if err := tx.Model(&repositoryRow{}).Where("id=? AND provisioning_state='deleting' AND NOT EXISTS (SELECT 1 FROM repository_wikis WHERE repository_id=?)", repo.ID, repo.ID).Count(&n).Error; err != nil {
+				return err
+			}
+			if n != 1 {
+				return &apiError{http.StatusConflict, "repository changed or gained a bound wiki; reload before deleting"}
+			}
+			return nil
+		}
+		result := tx.Model(&repositoryRow{}).
 			Where("id=? AND provisioning_state=? AND NOT EXISTS (SELECT 1 FROM repository_wikis WHERE repository_id=?)",
 				repo.ID, repo.ProvisioningState, repo.ID).Update("provisioning_state", "deleting")
 		if result.Error != nil {
@@ -758,6 +786,9 @@ func (s *Server) deleteRepositoryEverywhere(ctx context.Context, repo *repositor
 		if result.RowsAffected != 1 {
 			return &apiError{http.StatusConflict, "repository changed or gained a bound wiki; reload before deleting"}
 		}
+		return nil
+	}, managedDeletionTxOptions(s.orm)...); err != nil {
+		return err
 	}
 	if s.remote != "" && validLoreRemoteName(repo.LoreRemoteName) {
 		if s.lore == nil {

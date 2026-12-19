@@ -1,12 +1,15 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
 )
@@ -71,5 +74,42 @@ func TestOfficialManagedRepositoryDeletionPauseIsLive(t *testing.T) {
 	drillJSON(t, d.owner, http.MethodDelete, path, req, nil, http.StatusNoContent)
 	if status, raw := d.owner.request(t, http.MethodGet, path+"/settings", nil); status != http.StatusNotFound {
 		t.Fatalf("normal deletion did not remove metadata: %d %s", status, raw)
+	}
+}
+
+func TestOfficialTeamManagedDeletionBrowser(t *testing.T) {
+	cli, daemon := os.Getenv("SOURCELAB_TEST_LORE"), os.Getenv("SOURCELAB_TEST_LORESERVER")
+	web, script := os.Getenv("SOURCELAB_TEST_DELETION_WEB"), os.Getenv("SOURCELAB_TEST_DELETION_BROWSER")
+	if cli == "" || daemon == "" || web == "" || script == "" {
+		t.Skip("official Lore, compiled SourceLab UI and Chromium driver required")
+	}
+	// Never inherit credentials from the operator.
+	for _, key := range []string{"LORE_TOKEN", "LORE_ACCESS_TOKEN", "LORE_IDENTITY_TOKEN", "LORE_TLS_INSECURE", "LORE_INSECURE", "SOURCELAB_LORE_TLS_INSECURE"} {
+		t.Setenv(key, "")
+	}
+	d := startMirrorInstanceWithAuthAndWeb(t, cli, daemon, false, web)
+	t.Cleanup(d.stop)
+	var team, project struct{ ID string }
+	drillJSON(t, d.owner, "POST", "/api/v1/teams", map[string]string{"slug": "deletion-policy", "name": "Deletion policy"}, &team, 201)
+	policy := "/api/v1/teams/" + team.ID + "/deletion-policy"
+	drillJSON(t, d.owner, "POST", "/api/v1/teams/"+team.ID+"/projects", map[string]string{"slug": "policy", "name": "Policy"}, &project, 201)
+	outsider := newSessionClient(t, d.webURL)
+	outsider.register(t, "deletionviewer", "deletionviewer@example.test", "disposable-strong-password")
+	drillJSON(t, outsider, "GET", policy, nil, nil, 403)
+	drillJSON(t, outsider, "PUT", policy, map[string]string{"policy": "paused"}, nil, 403)
+	for _, width := range []string{"1440", "390"} {
+		t.Run(width, func(t *testing.T) {
+			slug := "delete-policy-" + width
+			var repo mirrorRepo
+			drillJSON(t, d.owner, "POST", "/api/v1/projects/"+project.ID+"/repos", map[string]string{"slug": slug, "visibility": "private"}, &repo, 201)
+			d.seed(t, repo, "README.md", []byte("Native history retained while paused."))
+			ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
+			defer cancel()
+			out, err := exec.CommandContext(ctx, "node", script, d.webURL, width, team.ID, repo.ID, slug).CombinedOutput()
+			if err != nil {
+				t.Fatalf("signed-in browser failed: %v\n%s", err, out)
+			}
+			t.Log(string(out))
+		})
 	}
 }

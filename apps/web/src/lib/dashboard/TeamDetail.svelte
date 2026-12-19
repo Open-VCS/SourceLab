@@ -17,6 +17,7 @@
   import RepositoryCreationPolicy from './RepositoryCreationPolicy.svelte';
   import TeamIssueDefaults from './TeamIssueDefaults.svelte';
   import TeamIssueIntake from './TeamIssueIntake.svelte';
+  import TeamDeletionPolicy from './TeamDeletionPolicy.svelte';
   import TeamMirroringPolicy from './TeamMirroringPolicy.svelte';
   import TeamVisibilityDefaults from './TeamVisibilityDefaults.svelte';
   import TeamReportingTokens from './TeamReportingTokens.svelte';
@@ -33,7 +34,7 @@
   let teamNotice = $state('');
   let hasOwnedTeams = $state(false);
   let busy = $state(false);
-  let section = $state<'repositories' | 'board' | 'project-board' | 'milestones' | 'members' | 'teams' | 'creation' | 'webhooks' | 'governance' | 'mirroring' | 'reporting-tokens'>('repositories');
+  let section = $state<'repositories' | 'board' | 'project-board' | 'milestones' | 'members' | 'teams' | 'creation' | 'webhooks' | 'governance' | 'mirroring' | 'deletion' | 'reporting-tokens'>('repositories');
   let username = $state('');
   let role = $state<EditableTeamRole>('guest');
   let edits = $state<Record<string, EditableTeamRole>>({});
@@ -266,6 +267,7 @@
       {/if}
       {#if canManage}
         <button type="button" aria-pressed={section === 'governance'} onclick={() => { section = 'governance'; }}>Merge policies</button>
+        <button type="button" aria-pressed={section === 'deletion'} onclick={() => { section = 'deletion'; }}>Deletion policy</button>
         <button type="button" aria-pressed={section === 'mirroring'} onclick={() => { section = 'mirroring'; }}>Mirroring policy</button>
         <button type="button" aria-pressed={section === 'reporting-tokens'} onclick={() => { section = 'reporting-tokens'; }}>Reporting tokens</button>
         <button type="button" aria-pressed={section === 'webhooks'} onclick={() => { section = 'webhooks'; }}>Webhooks</button>
@@ -282,6 +284,8 @@
       {#key id}<TeamMilestones teamId={id} />{/key}
     {:else if section === 'governance' && canManage}
       {#key id}<TeamMergeGovernance teamId={id} />{/key}
+    {:else if section === 'deletion' && canManage}
+      {#key id}<TeamDeletionPolicy teamId={id} />{/key}
     {:else if section === 'mirroring' && canManage}
       {#key id}<TeamMirroringPolicy teamId={id} />{/key}
     {:else if section === 'reporting-tokens' && canManage}

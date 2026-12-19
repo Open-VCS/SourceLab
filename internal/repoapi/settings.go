@@ -60,10 +60,11 @@ type repositorySettingsResponse struct {
 	// DefaultBranchSupported records the upstream Lore limitation: stock
 	// Lore v0.15.0 exposes no supported API for configuring a repository's
 	// default branch. The field is false so the UI never offers a dead control.
-	DefaultBranchSupported bool               `json:"default_branch_supported"`
-	ManagedDeletionAllowed bool               `json:"managed_deletion_allowed"`
-	IssueIntake            issueintake.Policy `json:"issue_intake"`
-	TeamRequiresPrivate    bool               `json:"team_requires_private,omitempty"`
+	DefaultBranchSupported    bool               `json:"default_branch_supported"`
+	ManagedDeletionPauseScope string             `json:"managed_deletion_pause_scope,omitempty"`
+	ManagedDeletionAllowed    bool               `json:"managed_deletion_allowed"`
+	IssueIntake               issueintake.Policy `json:"issue_intake"`
+	TeamRequiresPrivate       bool               `json:"team_requires_private,omitempty"`
 }
 
 type repositoryPermissionsResponse struct {
@@ -204,6 +205,12 @@ func (s *Server) getRepositorySettings(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, http.StatusServiceUnavailable, "could not verify Team visibility policy")
 		return
 	}
+	scope, err := s.managedDeletionScope(s.orm.WithContext(r.Context()), repo.ID)
+	if err != nil {
+		api := normalizeError(err)
+		fail(w, r, api.status, api.message)
+		return
+	}
 	storage := repositoryStorageResponse{}
 	if r.URL.Query().Get("include_storage") != "false" {
 		storage = s.repositoryStorage(r.Context(), repo)
@@ -216,7 +223,7 @@ func (s *Server) getRepositorySettings(w http.ResponseWriter, r *http.Request) {
 		IssueIntake:            issuePolicy,
 		TeamRequiresPrivate:    visibility.RequirePrivateRepositories,
 		DefaultBranchSupported: false,
-		ManagedDeletionAllowed: !s.configuration.ReadOnlyMode() && s.configuration.AllowManagedRepositoryDeletion(),
+		ManagedDeletionAllowed: scope == "", ManagedDeletionPauseScope: scope,
 	})
 }
 
