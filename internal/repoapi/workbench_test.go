@@ -245,13 +245,22 @@ func TestWorkbenchPullsAreRepositoryScopedGatedAndPaginated(t *testing.T) {
 		return response{}
 	}
 	get(private, seed.OutsiderID, "?state=open", 404)
-	get(public, "", "", 401)
+	get(private, "", "", 404)
+	get(disabled, "", "", 404)
 	get(disabled, seed.OwnerID, "", 404)
 	get(public, seed.OwnerID, "?offset=-1", 400)
 	get(public, seed.OwnerID, "?offset=10001", 400)
-	pub := get(public, seed.OutsiderID, "", 200)
+	pub := get(public, "", "", 200)
+	signed := get(public, seed.OutsiderID, "", 200)
+	if len(pub.Items) != 1 || len(signed.Items) != 1 || pub.Items[0] != signed.Items[0] {
+		t.Fatalf("guest and member public rows differ: %+v %+v", pub, signed)
+	}
+	var owner, slug string
+	if err := db.QueryRow("SELECT u.username, r.slug FROM users u JOIN repositories r ON r.owner_id=u.id WHERE r.id=?", public).Scan(&owner, &slug); err != nil {
+		t.Fatal(err)
+	}
 	if len(pub.Items) != 1 || pub.Next != nil || pub.Items[0] != (workbenchPull{
-		ID: publicPull, Title: "Public pull", State: "merged", SourceBranch: "topic/main", TargetBranch: "main", UpdatedAt: stamp, Href: "/dashboard/pulls/" + publicPull,
+		ID: publicPull, Title: "Public pull", State: "merged", SourceBranch: "topic/main", TargetBranch: "main", UpdatedAt: stamp, Href: "/" + owner + "/" + slug + "/pulls/" + publicPull,
 	}) {
 		t.Fatalf("public repo scope/shape: %+v", pub)
 	}

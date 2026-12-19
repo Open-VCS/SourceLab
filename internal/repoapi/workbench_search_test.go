@@ -76,7 +76,9 @@ func TestWorkbenchPullSearch(t *testing.T) {
 	}
 
 	get(private, seed.OutsiderID, "fix", "", 404)
-	get(public, "", "fix", "", 401)
+	if rows := get(public, "", "fix", "", 200); len(rows) != 1 || rows[0].Title != "Fix outside" {
+		t.Fatalf("anonymous search results: %+v", rows)
+	}
 	get(disabled, seed.OwnerID, "fix", "", 404)
 	for _, invalid := range []string{"\xff", "test\x00", strings.Repeat("a", 257)} {
 		get(public, seed.OwnerID, invalid, "", 400)

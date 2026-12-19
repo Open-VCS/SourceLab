@@ -231,12 +231,8 @@ func (s *Server) listWorkbenchPulls(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) readRepositoryPulls(w http.ResponseWriter, r *http.Request, actor string) {
-	user, repo, ok := s.workbenchRepoAs(w, r, actor)
+	_, repo, ok := s.workbenchRepoAs(w, r, actor)
 	if !ok {
-		return
-	}
-	if user == "" {
-		fail(w, r, http.StatusUnauthorized, "sign in to view pull requests")
 		return
 	}
 	if !repo.PullsEnabled {
@@ -315,8 +311,16 @@ func (s *Server) readRepositoryPulls(w http.ResponseWriter, r *http.Request, act
 			next = &value
 		}
 	}
-	for i := range items {
-		items[i].Href = "/dashboard/pulls/" + url.PathEscape(items[i].ID)
+	if len(items) > 0 {
+		namespace, err := s.repositoryRouteNamespace(r.Context(), repo)
+		if err != nil {
+			fail(w, r, http.StatusInternalServerError, "unable to load pull request links")
+			return
+		}
+		href := "/" + url.PathEscape(namespace) + "/" + url.PathEscape(repo.Slug) + "/pulls/"
+		for i := range items {
+			items[i].Href = href + url.PathEscape(items[i].ID)
+		}
 	}
 	if legacy {
 		writeJSON(w, http.StatusOK, struct {

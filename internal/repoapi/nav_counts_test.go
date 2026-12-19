@@ -42,7 +42,7 @@ func TestRepositoryNavigationCountsRespectFeatureAndViewerAccess(t *testing.T) {
 		t.Fatalf("public response: %d %s", guestResponse.Code, guestResponse.Body)
 	}
 	guest := decode[repositoryOpenCounts](t, guestResponse)
-	if guest.Issues == nil || *guest.Issues != 2 || guest.PullRequests != nil {
+	if guest.Issues == nil || *guest.Issues != 2 || guest.PullRequests == nil || *guest.PullRequests != 1 {
 		t.Fatalf("invalid guest counts: %+v", guest)
 	}
 	ownerResponse := request(t, mux, http.MethodGet, path(private), seed.OwnerID, nil)
