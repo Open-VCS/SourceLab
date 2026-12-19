@@ -371,3 +371,29 @@ override it with `SOURCELAB_LORE_DEVICE_CREDENTIAL_LIFETIME_HOURS`.
 
 For a new deployment with native Lore repository data on S3 and DynamoDB,
 see [Lore object storage](LORE_OBJECT_STORAGE.md).
+
+### Live public Code reads
+
+An active managed public repository advertises `public_code_cache: true` in
+its repository metadata. The Code page asks for `code_branch=default` or an
+exact lowercase native branch ID. Signed-in and anonymous readers then see the
+same native revision, tree, README, file bytes and commit history. Signing in
+does not create a second content cache. Permissions, starred state and actions
+are still personal. This is application-side caching: HTTP responses remain
+`private, no-store`, with current access checked even on a hot cache hit.
+
+A native post-push signal invalidates the branch data and starts refreshing
+the root and its README without a visitor. Other folders and files are filled
+on demand against the verified head. Concurrent reads of the same content share
+the fill. If a signal is missed, mutable branch data is rechecked after two
+seconds; immutable bytes can only be reused for their verified revision.
+Already-open tabs need their normal refresh/poll to display an updated view.
+
+This mode reads the repository's own tree through a short-lived, single-repo
+read-only Lore credential kept on the server. It does not follow repository
+links, grant guest tokens, or share permission-gated previews. A verified
+folder with no README returns 404. A changed head conflicting with the page's
+revision constraint returns 409; a failed native refresh is reported as
+unavailable rather than showing stale content or a pretend empty repository.
+Unmarked explicit revision URLs retain their normal immutable browsing behavior.
+Large raw downloads stream from disk rather than occupying the memory cache.

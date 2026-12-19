@@ -10,8 +10,9 @@ import (
 )
 
 type publicCodeView struct {
-	scope  publicCodeScope
-	branch workbenchBranch
+	scope    publicCodeScope
+	branch   workbenchBranch
+	selector string
 }
 
 // code_branch is explicit: old exact revision links stay immutable, and a
@@ -50,7 +51,7 @@ func (s *Server) publicCodeHTTP(w http.ResponseWriter, r *http.Request, user str
 		fail(w, r, 409, "the branch has changed; refresh the repository view")
 		return nil, false
 	}
-	return &publicCodeView{scope, branch}, true
+	return &publicCodeView{scope, branch, selectors[0]}, true
 }
 
 func writePublicCodeError(w http.ResponseWriter, r *http.Request, err error) {
@@ -135,11 +136,16 @@ func publicDirectoryNodes(events []loreEvent, native, revision, dir string) ([]p
 }
 
 func (s *Server) publicCodeDirectory(ctx context.Context, v *publicCodeView, dir string) ([]publicCodeNode, error) {
-	if !publicCodePath(dir) || strings.Count(dir, "/") >= maxPinnedPreviewDepth {
+	if !publicCodePath(dir) {
 		return nil, &apiError{422, "invalid repository directory"}
 	}
 	// Each step verifies the parent from the outside in. A linked Lore tree
 	// can look like a directory in a leaf dump; it is never traversed.
+	// Bound the whole path proof, rather than imposing a new, arbitrary path
+	// depth limit on repositories with deeply nested source trees. Completed
+	// ancestor proofs are shared on retry; expiry never turns into an empty list.
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
 	dirs := []string{""}
 	if dir != "" {
 		parts := strings.Split(dir, "/")
@@ -191,11 +197,9 @@ func (s *Server) publicCodeFileNode(ctx context.Context, v *publicCodeView, name
 	if name == "" || !publicCodePath(name) {
 		return publicCodeNode{}, &apiError{422, "invalid file path"}
 	}
-	d, _, found := strings.Cut(name, "/")
-	if !found {
-		d = ""
-	} else {
-		d = name[:strings.LastIndexByte(name, '/')]
+	d := ""
+	if pos := strings.LastIndexByte(name, '/'); pos >= 0 {
+		d = name[:pos]
 	}
 	ns, err := s.publicCodeDirectory(ctx, v, d)
 	if err != nil {
@@ -221,12 +225,12 @@ func (s *Server) publicCodeCurrent(w http.ResponseWriter, r *http.Request, user 
 		fail(w, r, 404, "public repository Code is not available")
 		return false
 	}
-	current, err := s.publicCodeBranch(r.Context(), scope, v.branch.ID)
+	current, err := s.publicCodeBranch(r.Context(), scope, v.selector)
 	if err != nil {
 		writePublicCodeError(w, r, err)
 		return false
 	}
-	if current.Revision != v.branch.Revision {
+	if current.ID != v.branch.ID || current.Revision != v.branch.Revision {
 		fail(w, r, 409, "the branch has changed; refresh the repository view")
 		return false
 	}

@@ -179,7 +179,7 @@ func (s *Server) publicCodeReadme(ctx context.Context, v *publicCodeView, dir st
 func (s *Server) warmPublicCodeRoot(ctx context.Context, scope publicCodeScope, branch workbenchBranch) {
 	// This call warms the root directory and selected README using exactly the
 	// request loaders; no user traffic, current user or caller-token is needed.
-	_, _ = s.publicCodeReadme(ctx, &publicCodeView{scope, branch}, "")
+	_, _ = s.publicCodeReadme(ctx, &publicCodeView{scope, branch, branch.ID}, "")
 }
 
 func (s *Server) servePublicReadme(w http.ResponseWriter, r *http.Request, user string, v *publicCodeView) {

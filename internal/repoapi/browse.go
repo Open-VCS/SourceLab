@@ -799,25 +799,16 @@ func rawDisposition(filePath string, isBinary, download bool) string {
 }
 
 func (s *Server) getHistory(w http.ResponseWriter, r *http.Request) {
-	limit := 50
-	if value := r.URL.Query().Get("limit"); value != "" {
-		parsed, parseErr := strconv.Atoi(value)
-		if parseErr != nil || parsed < 1 {
-			fail(w, r, http.StatusUnprocessableEntity, "invalid history limit")
-			return
-		}
-		limit = parsed
-	}
-	if limit > 200 {
-		limit = 200
-	}
-
 	if r.URL.Query().Has("code_branch") {
 		user, repo, ok := s.workbenchRepo(w, r)
 		if !ok {
 			return
 		}
 		v, ok := s.publicCodeHTTP(w, r, user, repo)
+		if !ok {
+			return
+		}
+		limit, ok := browseHistoryLimit(w, r)
 		if !ok {
 			return
 		}
@@ -830,6 +821,10 @@ func (s *Server) getHistory(w http.ResponseWriter, r *http.Request) {
 	}
 	s.syncForBrowse(r.Context(), target.workspace, target.callerID)
 
+	limit, ok := browseHistoryLimit(w, r)
+	if !ok {
+		return
+	}
 	revision := r.URL.Query().Get("revision")
 	if !validWorkbenchRevision(revision) {
 		fail(w, r, http.StatusUnprocessableEntity, "invalid revision")
@@ -856,6 +851,23 @@ func (s *Server) getHistory(w http.ResponseWriter, r *http.Request) {
 
 	writeJSON(w, http.StatusOK, s.projectBrowseHistory(r.Context(), events, limit))
 }
+func browseHistoryLimit(w http.ResponseWriter, r *http.Request) (int, bool) {
+	limit := 50
+	if value := r.URL.Query().Get("limit"); value != "" {
+		parsed, parseErr := strconv.Atoi(value)
+		if parseErr != nil || parsed < 1 {
+			fail(w, r, http.StatusUnprocessableEntity, "invalid history limit")
+			return 0, false
+		}
+		limit = parsed
+	}
+	if limit > 200 {
+		limit = 200
+	}
+
+	return limit, true
+}
+
 func (s *Server) projectBrowseHistory(ctx context.Context, events []loreEvent, limit int) historyResponse {
 	entries := make([]historyEntryResponse, 0)
 	total := 0
