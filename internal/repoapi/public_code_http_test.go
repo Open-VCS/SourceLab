@@ -96,11 +96,39 @@ func TestOfficialPublicCodeHTTPSharedProjection(t *testing.T) {
 		}
 	}
 	workspace := filepath.Join(f.root, storage)
-	f.commit(workspace, "README.md", "root contents")
+	// Lore's branch list is appropriate for discovering branch IDs, not for
+	// certifying a push: a remote list can still show a previously unborn tip.
+	// Pin the native default before writing and check that every push really
+	// publishes the distinct revision made in this checkout.
+	branch := verifiedArchiveDefault(parseLoreEvents(f.run(workspace, "--remote", "repository", "info")), native)
+	if !fullMergeHash(branch, 32) {
+		t.Fatal("fixture has no verified native default branch")
+	}
+	var revision string
+	commit := func(name, contents string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(workspace, name), []byte(contents), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		f.run(workspace, "--offline", "stage", "--", name)
+		result := f.run(workspace, "--offline", "commit", "--", "change "+name)
+		local := f.get(workspace, "main", false)
+		if local.ID != branch || local.Latest == revision {
+			t.Fatalf("%s did not create a distinct local commit on %s: %+v; %s", name, branch, local, result)
+		}
+		pushed := f.run(workspace, "push", branch)
+		raw := f.run(workspace, "--remote", "branch", "info", branch)
+		tip, err := confirmedBranchTip(parseLoreEvents(raw), branch)
+		if err != nil || tip.Revision != local.Latest {
+			t.Fatalf("%s push did not publish local commit %s: %v\n%s\n%s", name, local.Latest, err, pushed, raw)
+		}
+		revision = tip.Revision
+	}
+	commit("README.md", "root contents")
 	if err := os.MkdirAll(filepath.Join(workspace, "docs", "nested"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	f.commit(workspace, "docs/nested/README.md", "folder contents")
+	commit("docs/nested/README.md", "folder contents")
 
 	var picture bytes.Buffer
 	encoder := png.Encoder{CompressionLevel: png.NoCompression}
@@ -110,11 +138,11 @@ func TestOfficialPublicCodeHTTPSharedProjection(t *testing.T) {
 	if picture.Len() <= publicCodeMaxItemBytes || picture.Len() > maxRasterPreviewBytes {
 		t.Fatal("fixture is not above normal cache item size")
 	}
-	f.commit(workspace, "diagram.png", picture.String())
-	tip := f.get(workspace, "main", true)
-	server.publicCode.invalidate(branchUpdateKey{native: native, branch: tip.ID})
+	commit("diagram.png", picture.String())
+	server.publicCode.invalidate(branchUpdateKey{native: native, branch: branch})
 	for _, tc := range []struct{ suffix, want string }{
-		{"branch-catalog?code_branch=default", "default_id"}, {"tree?code_branch=default", "verified_revision"},
+		{"branch-catalog?code_branch=default", `"default_id":"` + branch + `"`},
+		{"tree?code_branch=default", `"verified_revision":"` + revision + `"`},
 		{"tree?code_branch=default&path=docs/nested", "docs/nested/README.md"},
 		{"readme?code_branch=default", "root contents"}, {"readme?code_branch=default&path=docs/nested", "folder contents"},
 		{"file?code_branch=default&path=docs/nested/README.md", "folder contents"},
@@ -134,7 +162,7 @@ func TestOfficialPublicCodeHTTPSharedProjection(t *testing.T) {
 			}
 		})
 	}
-	previewPath := root + "raw?code_branch=default&preview=markdown&path=diagram.png&revision=" + tip.Latest
+	previewPath := root + "raw?code_branch=default&preview=markdown&path=diagram.png&revision=" + revision
 	for _, user := range []string{"", seed.OwnerID} {
 		rec := request(t, mux, "GET", previewPath, user, nil)
 		if rec.Code != 200 || !bytes.Equal(rec.Body.Bytes(), picture.Bytes()) {
