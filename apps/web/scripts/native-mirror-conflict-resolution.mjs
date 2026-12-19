@@ -26,8 +26,14 @@ try {
     await expect(editor.getByRole('button', { name: 'Accept target for conflict 1' })).toContainText('tgt10');
     const save = editor.getByRole('button', { name: 'Save resolutions' });
     await expect(save).toBeDisabled();
-    const output = editor.getByRole('textbox', {name: /(?:Result preview|Resolved content) for conflict\.txt/});
-    await expect(output).toHaveValue(/<<<<<<< Source .*\nsrc10\n======= .*\ntgt10\n>>>>>>> Target /);
+    const output = editor.getByRole('region', {name: /(?:Result preview|Resolved content) for conflict\.go/});
+    await expect(output).toContainText(/<<<<<<< Source [^\n]*\nconst line10 = "src10"\n======= [^\n]*\nconst line10 = "tgt10"\n>>>>>>> Target /);
+    for (const side of ['source', 'target']) {
+      const alternative = editor.getByRole('button', { name: `Accept ${side} for conflict 1` });
+      await expect(alternative.locator('.hljs-keyword')).toHaveText('const');
+      await expect(alternative.locator('.hljs-string')).toHaveText(side === 'source' ? '"src10"' : '"tgt10"');
+    }
+    await expect(output.locator('.hljs-keyword').first()).toHaveText('const');
     await editor.getByRole('button', { name: 'Accept source for conflict 1' }).click();
     await expect(save).toBeDisabled();
     await editor.getByRole('button', { name: 'Next conflict' }).click();
@@ -35,12 +41,17 @@ try {
     await editor.getByRole('button', { name: 'Accept target for conflict 2' }).click();
     const expected = Array.from({length:34}, (_,i) => {
       const n = i + 1;
-      return ({2:'src2',10:'src10',24:'tgt24',33:'tgt33'}[n] ?? `line${n}`) + '\n';
+      const value = {2:'src2',10:'src10',24:'tgt24',33:'tgt33'}[n] ?? 'base';
+      return `const line${n} = "${value}"\n`;
     }).join('');
-    await expect(output).toHaveValue(expected);
+    await expect.poll(() => output.textContent()).toBe(expected);
     if (width === 390) {
       await editor.getByRole('button', {name: 'Edit entire result'}).click();
-      await output.fill('Custom mobile resolution\n');
+      const input = editor.getByRole('textbox', { name: /for conflict\.go/ });
+      await input.fill('package result\n\nconst resolution = "mobile"\n');
+      await editor.getByRole('button', { name: 'Preview edited result' }).click();
+      await expect(output.locator('.hljs-keyword').first()).toHaveText('package');
+      await expect(output.locator('.hljs-string')).toHaveText('"mobile"');
     }
     await editor.getByRole('button', {name: 'Mark file resolved'}).click();
     assert.equal(await editor.evaluate(e => e.scrollWidth <= e.clientWidth), true);

@@ -102,6 +102,7 @@
     wrap="off" spellcheck="false" rows="8" oninput={(event) => setText(event.currentTarget.value)}></textarea>
 {:else}
   <!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard users need to scroll and copy the result.) -->
+  <!-- biome-ignore lint/a11y/noNoninteractiveTabindex: The independently scrollable code region must be keyboard accessible. -->
   <section class="result" bind:this={preview} aria-labelledby="{uid}-result-label" tabindex="0"><pre><code><HighlightedSource path={file.path} text={output} /></code></pre></section>
 {/if}
 <div class="hunk-heading">

@@ -1111,6 +1111,7 @@ for (const width of [390, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     if (!baseURL) throw new Error('Preview URL required');
     await context.addCookies([{ name: 'sourcelab_csrf', value: 'fixture-csrf', url: baseURL }]);
+    await page.emulateMedia({ colorScheme: width === 390 ? 'dark' : 'light' });
     const runtime = await resolutionWorkspace(page);
     let writes = 0;
     await page.route(resolverURL, async route => {
@@ -1131,7 +1132,7 @@ for (const width of [390, 1440]) {
     const editor = page.getByRole('dialog', { name: 'Resolve conflicts' });
     const save = editor.getByRole('button', { name: 'Save resolutions' });
     await expect(save).toBeDisabled();
-    const result = editor.getByRole('textbox', { name: /(?:Result preview|Resolved content)/ });
+    const result = editor.getByRole('region', { name: /(?:Result preview|Resolved content)/ });
     await expect(result).toHaveAccessibleName(/Result preview/);
     if (width === 390) {
       await expect(save).toBeInViewport();
@@ -1139,8 +1140,13 @@ for (const width of [390, 1440]) {
       await expect(save).toBeInViewport();
       await editor.evaluate(el => el.scrollTop = 0);
     }
-    await expect(result).toHaveValue(/<<<<<<< Source .*\nif guard/);
-    await expect(result).toHaveValue(/enableTracing/);
+    await expect(result).toContainText(/<<<<<<< Source [^\n]*\nif guard/);
+    const keyword = editor.getByRole('button', { name: 'Accept source for conflict 1' }).locator('.hljs-keyword');
+    await expect(keyword).toHaveText('if');
+    await expect(keyword).toHaveCSS('color', await themeToken(page, 'color', '--color-signal-1'));
+    await expect(result.locator('.hljs-keyword').first()).toHaveText('package');
+    await expect(result.locator('.hljs-comment').first()).toContainText('shared context');
+    await expect(result).toContainText(/enableTracing/);
     await expect(editor.getByRole('heading', {name: 'Conflict 1 of 2'})).toBeVisible();
     await expect.poll(() => result.evaluate(e => e.scrollTop)).toBeGreaterThan(0);
     await expect(editor.getByRole('button', { name: 'Accept source for conflict 1' })).toContainText('if guard');
@@ -1148,6 +1154,12 @@ for (const width of [390, 1440]) {
     await expect(editor.getByRole('button', {name: 'Mark file resolved'})).toBeDisabled();
     await editor.getByRole('button', { name: 'Next conflict' }).click();
     const second = editor.getByRole('button', { name: 'Accept target for conflict 2' });
+    const targetKeyword = second.locator('.hljs-keyword');
+    await expect(targetKeyword).toHaveText('return');
+    await expect(targetKeyword).toHaveCSS('color', await themeToken(page, 'color', '--color-signal-1'));
+    if (process.env.SOURCELAB_CONFLICT_SCREENSHOTS) {
+      await page.screenshot({ path: `${process.env.SOURCELAB_CONFLICT_SCREENSHOTS}/conflict-go-${width}.png` });
+    }
     await second.focus();
     await page.keyboard.press('Enter');
     await editor.getByRole('button', { name: 'Previous conflict' }).click();
@@ -1156,12 +1168,19 @@ for (const width of [390, 1440]) {
     await expect(save).toBeDisabled();
     await editor.getByLabel('Conflicted file').selectOption({ label: files[1].path });
     await editor.getByRole('button', { name: 'Accept target for conflict 1' }).click();
+    await expect(editor.locator('.chunk [data-language="text"]')).toHaveCount(2);
+    await expect(editor.locator('.chunk [class^="hljs-"]')).toHaveCount(0);
     await editor.getByRole('button', { name: 'Edit entire result' }).click();
     const content = editor.getByRole('textbox', { name: /(?:Result preview|Resolved content)/ });
     await expect(content).toHaveValue('# Hello\n');
     await content.fill('# Hello, source and target\n');
     await page.keyboard.press('Escape');
     await editor.getByRole('button', { name: 'Keep editing' }).click();
+    await expect(content).toHaveValue('# Hello, source and target\n');
+    await editor.getByRole('button', { name: 'Preview edited result' }).click();
+    await expect.poll(() => result.textContent()).toBe('# Hello, source and target\n');
+    await editor.getByRole('button', { name: 'Continue editing' }).click();
+    await expect(content).toBeFocused();
     await expect(content).toHaveValue('# Hello, source and target\n');
     expect(await editor.evaluate(e => e.scrollWidth <= e.clientWidth)).toBe(true);
     await editor.getByRole('button', { name: 'Mark file resolved' }).click();
