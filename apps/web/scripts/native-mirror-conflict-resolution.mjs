@@ -22,12 +22,27 @@ try {
     await expect(status).toContainText('1 conflicted file', { timeout: 25000 });
     await open.click();
     const editor = page.getByRole('dialog', { name: 'Resolve conflicts' });
-    await expect(editor.getByLabel('Source text')).toHaveValue('source version\n');
-    await expect(editor.getByLabel('Target text')).toHaveValue('target version\n');
+    await expect(editor.getByRole('button', { name: 'Accept source for conflict 1' })).toContainText('src10');
+    await expect(editor.getByRole('button', { name: 'Accept target for conflict 1' })).toContainText('tgt10');
     const save = editor.getByRole('button', { name: 'Save resolutions' });
     await expect(save).toBeDisabled();
-    await editor.getByRole('button', { name: 'Use source' }).click();
-    if (width === 390) await editor.getByLabel('Resolved content for conflict.txt').fill('Custom mobile resolution\n');
+    const output = editor.getByRole('textbox', {name: /(?:Result preview|Resolved content) for conflict\.txt/});
+    await expect(output).toHaveValue(/<<<<<<< Source .*\nsrc10\n======= .*\ntgt10\n>>>>>>> Target /);
+    await editor.getByRole('button', { name: 'Accept source for conflict 1' }).click();
+    await expect(save).toBeDisabled();
+    await editor.getByRole('button', { name: 'Next conflict' }).click();
+    await expect(editor.getByRole('button', { name: 'Accept source for conflict 2' })).toContainText('src24');
+    await editor.getByRole('button', { name: 'Accept target for conflict 2' }).click();
+    const expected = Array.from({length:34}, (_,i) => {
+      const n = i + 1;
+      return ({2:'src2',10:'src10',24:'tgt24',33:'tgt33'}[n] ?? `line${n}`) + '\n';
+    }).join('');
+    await expect(output).toHaveValue(expected);
+    if (width === 390) {
+      await editor.getByRole('button', {name: 'Edit entire result'}).click();
+      await output.fill('Custom mobile resolution\n');
+    }
+    await editor.getByRole('button', {name: 'Mark file resolved'}).click();
     assert.equal(await editor.evaluate(e => e.scrollWidth <= e.clientWidth), true);
     const post = page.waitForResponse(r => r.request().method() === 'POST' && new URL(r.url()).pathname.endsWith('/resolve-conflicts'), { timeout: 90000 });
     await save.click();
@@ -40,7 +55,7 @@ try {
     await expect(open).toHaveCount(0);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
     await session.close();
-    console.log(`${width}px ${colorScheme}: signed in as Write collaborator; saved ${width === 390 ? 'edited text' : 'source text'}; refreshed open PR remained clean after reload.`);
+    console.log(`${width}px ${colorScheme}: signed in as Write collaborator; saved ${width === 390 ? 'edited text' : 'mixed hunks and both clean changes'}; refreshed open PR remained clean after reload.`);
   }
 } finally {
   await browser.close();

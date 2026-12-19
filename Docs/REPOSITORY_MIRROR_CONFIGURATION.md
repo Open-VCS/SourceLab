@@ -229,15 +229,18 @@ Without pull requests enabled, clean pulls still work and conflicts pause.
 Two-way mirrors open a resolution PR rather than overwriting either side.
 
 For an open mirror-resolution PR, a contributor with repository **Write** access
-can use **Resolve conflicts** to compare the two versions, choose either one,
-or edit the result. Saving commits to the original temporary source branch
+can use **Resolve conflicts** to compare the two versions, pick source or target lines independently for each conflict,
+or edit the resulting text. Non-conflicting changes from both sides are retained. Saving commits to the original temporary source branch
 and updates the PR to review that new revision. It does not update the target,
 approve the PR, merge it, or contact the Git peer. The normal review and merge
 requirements still apply.
 
 The browser supports up to eight existing ordinary UTF-8 text files modified
 on both branches (256 KiB per file). It does not guess at binary, renamed,
-deleted, linked, or permission-changing files. For unsupported conflicts, resolve them on the
+deleted, linked, permission-changing or ambiguous marker-bearing files.
+Reading the preview uses stock Lore's read-only, path-scoped three-way diff of
+both exact revisions. A preview is limited to 512 conflict regions per file
+and 8 MiB of JSON; it never commits or updates either branch. For unsupported conflicts, resolve them on the
 temporary branch with stock Lore, push there, then refresh the PR's source
 pin. If either reviewed branch moves while the editor is open, reload before
 submitting. A protected or default source branch cannot be edited this way.

@@ -61,3 +61,44 @@ func TestMirrorConflictEditorRequiresOriginalSourceAsFirstParent(t *testing.T) {
 		}
 	}
 }
+
+func TestMirrorConflictEditorAcceptsOnlyBoundNativeFilePatch(t *testing.T) {
+	const repo = "pinned-repository"
+	const path = "conflict.txt"
+	pull := mergePullRecord{SourceBranchID: "source", TargetBranchID: "target", HeadRevision: "head", BaseRevision: "tip"}
+	event := func(tag string, data map[string]any) loreEvent {
+		raw, err := json.Marshal(data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return loreEvent{TagName: tag, Data: raw}
+	}
+	pin := func(branch, rev string) loreEvent {
+		return event("revisionResolve", map[string]any{"repository": repo, "branch": branch, "revision": rev, "target": "signature", "remote": 1})
+	}
+	patch := func(path string) loreEvent {
+		return event("fileDiff", map[string]any{"path": path, "action": "keep", "patch": "patch"})
+	}
+	done := event("complete", map[string]any{"status": 0})
+	src, dst := pin("source", "head"), pin("target", "tip")
+	for _, tc := range []struct {
+		name   string
+		events []loreEvent
+		want   bool
+	}{
+		{"exact", []loreEvent{src, dst, patch(path), done}, true},
+		{"reversed", []loreEvent{dst, src, patch(path), done}, false},
+		{"stale pin", []loreEvent{src, pin("target", "old"), patch(path), done}, false},
+		{"cross-file", []loreEvent{src, dst, patch("elsewhere.txt"), done}, false},
+		{"duplicate patch", []loreEvent{src, dst, patch(path), patch(path), done}, false},
+		{"incomplete", []loreEvent{src, dst, patch(path)}, false},
+		{"error completion", []loreEvent{src, dst, patch(path), event("complete", map[string]any{"status": 3})}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, ok := boundEditorPatch(tc.events, pull, repo, path)
+			if ok != tc.want || (ok && got != "patch") {
+				t.Fatalf("patch %q ok=%v", got, ok)
+			}
+		})
+	}
+}

@@ -214,52 +214,71 @@ jobs:
           export SOURCELAB_TEST_REPOSITORY_AUDIT_BROWSER="$PWD/apps/web/scripts/native-repository-audit-retention-browser.mjs"
           go test -count=1 -v -run '^TestRepositoryAuditRetentionBrowser$' ./cmd/sourcelab
 
-      - name: Real SourceLab repository commit Activity browser test
-        if: github.event_name == 'pull_request'
+      - name: Real SourceLab Activity and conflict-resolution browser tests
         working-directory: .
-        timeout-minutes: 5
+        timeout-minutes: 7
+        env:
+          PUSH_BEFORE: ${{ github.event.before }}
         run: |
           set -euo pipefail
-          # An unavailable range is not proof that the unchanged test is safe to skip.
-          if base="$(git rev-parse --verify 'HEAD^1^{commit}' 2>/dev/null)" &&
-             git rev-parse --verify 'HEAD^2^{commit}' >/dev/null 2>&1; then
-            status=0
-            git diff --quiet --no-ext-diff --no-textconv "$base" HEAD -- \
-              .github/workflows/ci.yml config/lore.version go.{mod,sum} \
-              scripts/lore-{release-archives,version}.sh \
-              cmd/sourcelab/{main,integration_ports_test,main_test,authenticated_lore_mirror_integration_test,lore_e2e_test,production_restore_drill_test,repository_commit_activity_native_test}.go \
-              internal/{authapi,instanceconfig,lore,loreauth,loreserver,repositoryacl,store,workfeed} \
-              ':(top,glob)internal/repoapi/*activity*.go' \
-              internal/repoapi/{branch_webhooks,browse,lore,permissions,pull_merge_native,repoapi,repositories,store,workbench}.go \
-              apps/web/{package.json,package-lock.json,tsconfig.json,vite.config.ts,vite-glb-frame.ts,sveltekit-options.ts} \
-              apps/web/scripts/native-repository-commit-activity-browser.mjs \
-              apps/web/tests/playwright/repository-activity.spec.ts \
-              ':(top,glob)apps/web/src/*.css' apps/web/src/app.html \
-              apps/web/src/lib/{auth.svelte.ts,repositories} \
-              apps/web/src/lib/api/{auth,read-deadline,repository-activity,repos,request}.ts \
-              apps/web/src/lib/components/{PageNavigation,RepositoryNav,UsageTrendChart}.svelte \
-              apps/web/src/routes/+layout.svelte \
-              ':(top,literal)apps/web/src/routes/[username]/[reponame]/+layout.svelte' \
-              ':(top,literal)apps/web/src/routes/[username]/[reponame]/activity' || status=$?
-            case "$status" in
-              0) echo "No Activity browser dependencies changed."; exit 0 ;;
-              1) ;;
-              *) echo "Could not compare the PR merge trees; running the Activity browser test." >&2 ;;
-            esac
-          else
-            echo "Could not establish the PR merge range; running the Activity browser test." >&2
+          base=
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]] && git rev-parse --verify 'HEAD^2^{commit}' >/dev/null 2>&1; then
+            base="$(git rev-parse --verify 'HEAD^1^{commit}' 2>/dev/null || true)"
+          elif [[ "$GITHUB_EVENT_NAME" == push && "${PUSH_BEFORE:-}" =~ ^[0-9a-f]{40}$ ]]; then
+            base="$(git rev-parse --verify "${PUSH_BEFORE}^{commit}" 2>/dev/null || true)"
           fi
+          # Skip only if Git positively confirms no relevant changes.
+          changed() { [[ -z "$base" ]] || ! git diff --quiet --no-ext-diff --no-textconv "$base" HEAD -- "$@"; }
+
+          activity=false
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]] && changed \
+            .github/workflows/ci.yml config/lore.version go.{mod,sum} \
+            scripts/lore-{release-archives,version}.sh \
+            cmd/sourcelab/{main,integration_ports_test,main_test,authenticated_lore_mirror_integration_test,lore_e2e_test,production_restore_drill_test,repository_commit_activity_native_test}.go \
+            internal/{authapi,instanceconfig,lore,loreauth,loreserver,repositoryacl,store,workfeed} \
+            ':(top,glob)internal/repoapi/*activity*.go' \
+            internal/repoapi/{branch_webhooks,browse,lore,permissions,pull_merge_native,repoapi,repositories,store,workbench}.go \
+            apps/web/{package.json,package-lock.json,tsconfig.json,vite.config.ts,vite-glb-frame.ts,sveltekit-options.ts} \
+            apps/web/scripts/native-repository-commit-activity-browser.mjs \
+            apps/web/tests/playwright/repository-activity.spec.ts \
+            ':(top,glob)apps/web/src/*.css' apps/web/src/app.html \
+            apps/web/src/lib/{auth.svelte.ts,repositories} \
+            apps/web/src/lib/api/{auth,read-deadline,repository-activity,repos,request}.ts \
+            apps/web/src/lib/components/{PageNavigation,RepositoryNav,UsageTrendChart}.svelte \
+            apps/web/src/routes/+layout.svelte \
+            ':(top,literal)apps/web/src/routes/[username]/[reponame]/+layout.svelte' \
+            ':(top,literal)apps/web/src/routes/[username]/[reponame]/activity'; then
+            activity=true
+          fi
+          conflicts=false
+          if changed .github/workflows/ci.yml config/lore.version scripts/lore-{release-archives,version}.sh \
+            ':(top,glob)internal/repoapi/mirror_conflict*.go' internal/repoapi/pull_conflicts.go \
+            cmd/sourcelab/mirror_browser_resolution_integration_test.go \
+            apps/web/src/lib/dashboard/{ConflictFileEditor.svelte,PullConflictResolver.svelte,PullConflictStatus.svelte,conflict-draft.ts} \
+            apps/web/src/lib/api/pull-conflicts.ts apps/web/scripts/native-mirror-conflict-resolution.mjs \
+            apps/web/tests/{conflict-draft.test.ts,playwright/pull-merge.spec.ts}; then
+            conflicts=true
+          fi
+          if ! "$activity" && ! "$conflicts"; then echo "No relevant native browser changes."; exit 0; fi
 
           test -s apps/web/build/index.html
-          fixture="$(mktemp -d "${RUNNER_TEMP:?}/activity-lore.XXXXXX")"
+          fixture="$(mktemp -d "${RUNNER_TEMP:?}/web-lore.XXXXXX")"
           trap 'rm -rf -- "$fixture"' EXIT
           scripts/lore-release-archives.sh download amd64 "$fixture/archives"
           scripts/lore-release-archives.sh install amd64 "$fixture/archives" "$fixture/bin"
           export SOURCELAB_TEST_LORE="$fixture/bin/lore"
           export SOURCELAB_TEST_LORESERVER="$fixture/bin/loreserver"
-          export SOURCELAB_TEST_ACTIVITY_WEB="$PWD/apps/web/build"
-          export SOURCELAB_TEST_ACTIVITY_BROWSER="$PWD/apps/web/scripts/native-repository-commit-activity-browser.mjs"
-          go test -count=1 -v -run '^TestOfficialLoreRepositoryCommitActivity$' ./cmd/sourcelab
+          if "$activity"; then
+            export SOURCELAB_TEST_ACTIVITY_WEB="$PWD/apps/web/build"
+            export SOURCELAB_TEST_ACTIVITY_BROWSER="$PWD/apps/web/scripts/native-repository-commit-activity-browser.mjs"
+            go test -count=1 -v -run '^TestOfficialLoreRepositoryCommitActivity$' ./cmd/sourcelab
+          fi
+          if "$conflicts"; then
+            export SOURCELAB_TEST_MIRROR_RESOLUTION_WEB="$PWD/apps/web/build"
+            export SOURCELAB_TEST_MIRROR_RESOLUTION_BROWSER="$PWD/apps/web/scripts/native-mirror-conflict-resolution.mjs"
+            go test -json -count=1 -run '^TestOfficialBrowserMirrorConflictResolution$' ./cmd/sourcelab | tee "$fixture/result.jsonl"
+            jq -es 'any(.[]; .Action == "pass" and .Test == "TestOfficialBrowserMirrorConflictResolution/chromium")' "$fixture/result.jsonl"
+          fi
 
   lore-integration:
     name: Official Lore integration

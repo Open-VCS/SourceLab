@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"os"
 	"os/exec"
@@ -35,7 +36,23 @@ func TestOfficialBrowserMirrorConflictResolution(t *testing.T) {
 	writer := newSessionClient(t, d.webURL)
 	writerID := writer.register(t, "conflictwriter", "conflictwriter@example.test", "disposable-writer-password")
 	drillJSON(t, d.owner, http.MethodPost, "/api/v1/repos/"+repo.ID+"/collaborators", map[string]string{"user_id": writerID, "role": "write"}, nil, 201)
-	d.seed(t, repo, "conflict.txt", []byte("common ancestor\n"))
+	// Separated overlaps at 10 and 24, plus independent edits at 2 and 33.
+	// The latter must survive every mixed per-hunk choice.
+	fixture := func(edits map[int]string) string {
+		var b strings.Builder
+		for i := 1; i <= 34; i++ {
+			if text, ok := edits[i]; ok {
+				b.WriteString(text + "\n")
+			} else {
+				fmt.Fprintf(&b, "line%d\n", i)
+			}
+		}
+		return b.String()
+	}
+	sourceText := fixture(map[int]string{2: "src2", 10: "src10", 24: "src24"})
+	targetText := fixture(map[int]string{10: "tgt10", 24: "tgt24", 33: "tgt33"})
+	mixed := fixture(map[int]string{2: "src2", 10: "src10", 24: "tgt24", 33: "tgt33"})
+	d.seed(t, repo, "conflict.txt", []byte(fixture(nil)))
 	local := t.TempDir()
 	home := filepath.Join(local, "home")
 	remote := d.loreURL + "/" + repo.Native
@@ -65,7 +82,7 @@ func TestOfficialBrowserMirrorConflictResolution(t *testing.T) {
 		t.Helper()
 		cli(work, "branch", "create", name, "--scope", "default")
 		cli(work, "branch", "switch", name)
-		change("incoming source work", map[string]string{"conflict.txt": "source version\n", "source-only.txt": "source addition\n"})
+		change("incoming source work", map[string]string{"conflict.txt": sourceText, "source-only.txt": "source addition\n"})
 		b := branch{name, info(name, "id"), info(name, "latestRemote")}
 		cli(work, "branch", "switch", "main")
 		return b
@@ -78,7 +95,7 @@ func TestOfficialBrowserMirrorConflictResolution(t *testing.T) {
 		desktop = makeBranch("mirror-sync-0a0b0c0d0e12")
 		mobile = makeBranch("mirror-sync-0a0b0c0d0e13")
 	}
-	change("target work", map[string]string{"conflict.txt": "target version\n", "target-only.txt": "target addition\n"})
+	change("target work", map[string]string{"conflict.txt": targetText, "target-only.txt": "target addition\n"})
 	base := info(target, "latestRemote")
 	db, err := store.OpenGORM(t.Context(), "sqlite://"+d.dbPath)
 	if err != nil {
@@ -105,7 +122,11 @@ func TestOfficialBrowserMirrorConflictResolution(t *testing.T) {
 	pull := newReview(src)
 	path := newPath(pull)
 	sourcePull, targetPull := newReview(movedSource), newReview(movedTarget)
-	type file struct{ Path, Source, Target string }
+	type segment struct{ Kind, Text, Source, Target string }
+	type file struct {
+		Path, Source, Target string
+		Segments             []segment
+	}
 	var view struct {
 		Base  string `json:"base_revision"`
 		Head  string `json:"head_revision"`
@@ -124,10 +145,33 @@ func TestOfficialBrowserMirrorConflictResolution(t *testing.T) {
 		}
 	}
 	requestEditor(writer, http.MethodGet, path, nil, &view, 200)
-	if view.Head != src.head || view.Base != base || !slices.Equal(view.Files, []file{{"conflict.txt", "source version\n", "target version\n"}}) {
+	if view.Head != src.head || view.Base != base || len(view.Files) != 1 || view.Files[0].Path != "conflict.txt" || view.Files[0].Source != sourceText || view.Files[0].Target != targetText {
 		t.Fatalf("editor pins or exact sides incorrect: %+v", view)
 	}
-	const edited = "resolution entered through the browser API\n"
+	var assembled strings.Builder
+	var alternatives []segment
+	for _, seg := range view.Files[0].Segments {
+		switch seg.Kind {
+		case "clean":
+			assembled.WriteString(seg.Text)
+		case "conflict":
+			alternatives = append(alternatives, seg)
+			if len(alternatives) == 1 {
+				assembled.WriteString(seg.Source)
+			} else {
+				assembled.WriteString(seg.Target)
+			}
+		default:
+			t.Fatalf("unexpected kind %q", seg.Kind)
+		}
+	}
+	if !slices.Equal(alternatives, []segment{{Kind: "conflict", Source: "src10\n", Target: "tgt10\n"}, {Kind: "conflict", Source: "src24\n", Target: "tgt24\n"}}) || assembled.String() != mixed {
+		t.Fatalf("incorrect native hunk or clean context: %+v", view.Files[0].Segments)
+	}
+	if info(target, "latestRemote") != base || info(src.id, "latestRemote") != src.head {
+		t.Fatal("reading the native preview published an update")
+	}
+	edited := assembled.String()
 	payload := func(base, head string) map[string]any {
 		return map[string]any{"head_revision": head, "base_revision": base, "resolutions": []map[string]string{{"path": "conflict.txt", "content": edited}}}
 	}
@@ -138,7 +182,7 @@ func TestOfficialBrowserMirrorConflictResolution(t *testing.T) {
 			body = payload(base, src.head)
 		}
 		status, reply := outsider.request(t, method, path, body)
-		if (status != 403 && status != 404) || strings.Contains(string(reply), "source version") {
+		if (status != 403 && status != 404) || strings.Contains(string(reply), "src10") {
 			t.Fatalf("outsider received %d: %s", status, reply)
 		}
 	}
@@ -234,7 +278,7 @@ func TestOfficialBrowserMirrorConflictResolution(t *testing.T) {
 		for _, tc := range []struct {
 			b    branch
 			want string
-		}{{desktop, "source version\n"}, {mobile, "Custom mobile resolution\n"}} {
+		}{{desktop, mixed}, {mobile, "Custom mobile resolution\n"}} {
 			latest := info(tc.b.id, "latestRemote")
 			if latest == tc.b.head || info(target, "latestRemote") != base {
 				t.Fatal("browser save must advance only its review branch")
@@ -253,6 +297,7 @@ func TestOfficialBrowserMirrorConflictResolution(t *testing.T) {
 	cli(work, "branch", "switch", movedSource.name)
 	change("independent newer source", map[string]string{"later-source.txt": "later source"})
 	concurrent := info(movedSource.id, "latestRemote")
+	requestEditor(writer, http.MethodGet, newPath(sourcePull), nil, nil, 409)
 	drillJSON(t, d.owner, http.MethodPost, newPath(sourcePull), payload(base, movedSource.head), nil, 409)
 	if info(movedSource.id, "latestRemote") != concurrent || info(target, "latestRemote") != base {
 		t.Fatal("handling stale source changed a native ref")
@@ -260,6 +305,7 @@ func TestOfficialBrowserMirrorConflictResolution(t *testing.T) {
 	cli(work, "branch", "switch", "main")
 	change("independent newer target", map[string]string{"later-target.txt": "later target"})
 	concurrent = info(target, "latestRemote")
+	requestEditor(writer, http.MethodGet, newPath(targetPull), nil, nil, 409)
 	drillJSON(t, d.owner, http.MethodPost, newPath(targetPull), payload(base, movedTarget.head), nil, 409)
 	if info(target, "latestRemote") != concurrent || info(movedTarget.id, "latestRemote") != movedTarget.head {
 		t.Fatal("handling stale target changed a native ref")

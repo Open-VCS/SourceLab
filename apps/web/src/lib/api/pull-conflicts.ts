@@ -23,10 +23,15 @@ export async function fetchPullConflictReport(repo: string, id: string, signal: 
 }
 
 const revision = z.string().regex(/^[a-f0-9]{64}$/i);
+const segment = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('clean'), text: z.string() }),
+  z.object({ kind: z.literal('conflict'), source: z.string(), target: z.string() }),
+]);
+export type MergeSegment = z.infer<typeof segment>;
 const preview = z.object({
   base_revision: revision,
   head_revision: revision,
-  files: z.array(z.object({ path: z.string().min(1), source: z.string(), target: z.string() })).min(1).max(8),
+  files: z.array(z.object({ path: z.string().min(1), source: z.string(), target: z.string(), segments: z.array(segment).min(1).optional() })).min(1).max(8),
 });
 export type ConflictPreview = z.infer<typeof preview>;
 

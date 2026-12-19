@@ -7,6 +7,9 @@
   import type { WorkPullDetail } from '$lib/api/work';
   import { dismissOnBackdrop } from '$lib/components/dismiss-on-backdrop';
 
+  import ConflictFileEditor from './ConflictFileEditor.svelte';
+  import { startDraft, assembled, type Draft } from './conflict-draft';
+
   let { pull, report, onSaved }: {
     pull: WorkPullDetail;
     report: PullConflictReport;
@@ -15,7 +18,7 @@
   const uid = $props.id();
   let dialog: HTMLDialogElement;
   let preview = $state<ConflictPreview>();
-  let edits = $state<(string | null)[]>([]);
+  let drafts = $state<Draft[]>([]);
   let index = $state(0);
   let loading = $state(false);
   let saving = $state(false);
@@ -24,7 +27,8 @@
   let error = $state('');
   let request: AbortController | undefined;
   const file = $derived(preview?.files[index]);
-  const edited = $derived(edits.filter((text) => text !== null).length);
+  const draft = $derived(drafts[index]);
+  const edited = $derived(drafts.filter((draft) => draft.reviewing).length);
   const ready = $derived(preview && edited === preview.files.length && !saving && !blocked);
   const staleMessage = 'The reviewed revisions have changed. Close this editor and refresh the pull request before resolving conflicts.';
   onDestroy(() => request?.abort());
@@ -32,7 +36,7 @@
   function clear() {
     request?.abort();
     preview = undefined;
-    edits = [];
+    drafts = [];
     loading = saving = blocked = discarding = false;
     error = '';
     index = 0;
@@ -54,7 +58,7 @@
         throw new Error(staleMessage);
       }
       preview = snapshot;
-      edits = snapshot.files.map(() => null);
+      drafts = snapshot.files.map(startDraft);
     } catch (cause) {
       if (!controller.signal.aborted) error = cause instanceof Error ? cause.message : 'Could not load the conflicted files.';
     } finally {
@@ -65,7 +69,7 @@
   async function dismiss(event?: Event) {
     event?.preventDefault();
     if (saving) return;
-    if (edited) {
+    if (drafts.some(draft => draft.dirty)) {
       discarding = true;
       await tick();
       dialog.querySelector<HTMLButtonElement>('[data-keep]')?.focus();
@@ -74,7 +78,7 @@
 
   async function save() {
     if (!ready || !preview) return;
-    const contents = edits.filter((text): text is string => text !== null);
+    const contents = drafts.map(assembled);
     const controller = request;
     saving = true;
     error = '';
@@ -85,7 +89,7 @@
       error = cause instanceof Error ? cause.message : 'Could not confirm the resolution.';
       if (isRequestAccessDenied(cause) || (cause instanceof RequestStatusError && cause.status === 404)) {
         preview = undefined;
-        edits = [];
+        drafts = [];
         blocked = true;
       } else if (cause instanceof RequestStatusError && cause.status === 409) {
         error += ' Close this editor and refresh the pull request before trying again.';
@@ -117,33 +121,24 @@
     {#if error}<p role="alert">{error}</p>{/if}
     {#if loading}<p role="status">Loading conflicted files…</p>{/if}
     <form onsubmit={(event) => { event.preventDefault(); void save(); }}>
-      {#if preview && file}
+      {#if preview && file && draft}
         <label for="{uid}-file">Conflicted file</label>
         <select id="{uid}-file" bind:value={index} disabled={saving}>
           {#each preview.files as item, i (item.path)}<option value={i}>{item.path}</option>{/each}
         </select>
-        <div class="sides">
-          {#each ['source', 'target'] as side}
-            {@const isSource = side === 'source'}
-            {@const text = isSource ? file.source : file.target}
-            <section aria-label={isSource ? 'Source version' : 'Target version'}>
-              <h3>{isSource ? 'Source' : 'Target'}: <code>{isSource ? pull.source_branch : pull.target_branch}</code></h3>
-              <textarea aria-label={isSource ? 'Source text' : 'Target text'} readonly rows="5" value={text} spellcheck="false"></textarea>
-              <button type="button" disabled={blocked || saving} onclick={() => edits[index] = text}>Use {side}</button>
-            </section>
-          {/each}
-        </div>
-        <label for="{uid}-resolution">Resolved content for {file.path}</label>
-        <textarea id="{uid}-resolution" value={edits[index] ?? ''} rows="8" spellcheck="false" readonly={saving || blocked}
-          placeholder="Choose a side above or enter the final file contents."
-          oninput={(event) => edits[index] = event.currentTarget.value}></textarea>
-        {#if edits[index] === null}<button type="button" disabled={saving || blocked} onclick={() => edits[index] = ''}>Use empty file</button>{/if}
-        <p role="status">{edited} of {preview.files.length} files resolved</p>
+        {#key file.path}
+          <ConflictFileEditor {file} {draft} source={pull.source_branch} target={pull.target_branch}
+            locked={saving || blocked} update={(next) => drafts[index] = next} />
+        {/key}
+
       {/if}
-      <div class="settings-actions">
+      <footer class="resolver-footer">
+        {#if preview}<p role="status">{edited} / {preview.files.length} {preview.files.length === 1 ? 'file' : 'files'} resolved</p>{/if}
+        <div class="settings-actions">
         <button type="button" disabled={saving} onclick={() => dismiss()}>Cancel</button>
         {#if preview}<button type="submit" disabled={!ready}>{saving ? 'Saving…' : 'Save resolutions'}</button>{/if}
-      </div>
+        </div>
+      </footer>
     </form>
   {/if}
 </dialog>
@@ -151,9 +146,11 @@
 <style>
   .opener, .resolver > p, .resolver > form, .resolver > .settings-actions { margin-top: var(--space-2); }
   dialog.resolver { width: min(60rem, calc(100% - 2rem)); }
-  .sides { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); gap: var(--space-3); }
-  .sides section { min-width: 0; }
-  h3 { margin: var(--space-1) 0; font: 600 var(--type-meta) var(--font-ui); }
-  textarea { font: var(--type-meta) var(--font-mono); tab-size: 4; }
-  textarea { width: 100%; box-sizing: border-box; }
+  .resolver-footer { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--space-2); }
+  .resolver-footer .settings-actions { margin-inline-start: auto; }
+  .resolver-footer p { margin: 0; font: var(--type-meta) var(--font-ui); }
+  @media (max-width: 38rem) {
+    .resolver-footer { position: sticky; z-index: 1; bottom: calc(-1 * var(--space-4)); margin-inline: calc(-1 * var(--space-4)); padding: var(--space-2) var(--space-4); border-top: var(--border-width) solid var(--color-line-2); background: var(--color-surface-3); }
+    dialog.resolver { scroll-padding-block-end: 6rem; }
+  }
 </style>

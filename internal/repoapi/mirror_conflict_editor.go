@@ -16,14 +16,14 @@ import (
 )
 
 const maxEditorFiles = 8
-const maxEditorBytes = 256 << 10
 
 var temporaryMirrorName = regexp.MustCompile("^mirror-sync-[a-f0-9]{12}$")
 
 type mirrorEditorFile struct {
-	Path   string `json:"path"`
-	Source string `json:"source"`
-	Target string `json:"target"`
+	Path     string                `json:"path"`
+	Source   string                `json:"source"`
+	Target   string                `json:"target"`
+	Segments []mirrorEditorSegment `json:"segments,omitempty"`
 }
 type mirrorEditorPreview struct {
 	Base  string             `json:"base_revision"`
@@ -204,7 +204,8 @@ func (s *Server) mirrorConflictEditor(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, 503, "Lore could not verify the pinned comparison.")
 		return
 	}
-	paths, supported := editableConflictPaths(parseLoreEvents(raw), pull)
+	events := parseLoreEvents(raw)
+	paths, supported := editableConflictPaths(events, pull)
 	if !supported {
 		fail(w, r, 422, "This editor supports up to eight existing text files modified on both branches. Binary, renamed, deleted, linked or larger conflicts require the native Lore client.")
 		return
@@ -222,11 +223,23 @@ func (s *Server) mirrorConflictEditor(w http.ResponseWriter, r *http.Request) {
 		return s.editorAdmission(ctx, user, fresh, pull, workspace, token)
 	}
 	if !apply {
+		if err = s.readEditorHunks(ctx, workspace, scratch, token, repo, pull, events, paths, files); err != nil {
+			reject(err)
+			return
+		}
+		preview := mirrorEditorPreview{pull.BaseRevision, pull.HeadRevision, files}
+		// Bound the actual JSON response, including escaping, not just the input files.
+		encoded, err := json.Marshal(preview)
+		if err != nil || len(encoded) > maxEditorPreviewBytes {
+			fail(w, r, 422, "The conflict preview exceeds the browser size limit. Use native Lore.")
+			return
+		}
 		if err = recheck(); err != nil {
 			reject(err)
 			return
 		}
-		writeJSON(w, 200, mirrorEditorPreview{pull.BaseRevision, pull.HeadRevision, files})
+		w.Header().Set("Cache-Control", "no-store")
+		writeJSON(w, 200, json.RawMessage(encoded))
 		return
 	}
 	contents := map[string]string{}
