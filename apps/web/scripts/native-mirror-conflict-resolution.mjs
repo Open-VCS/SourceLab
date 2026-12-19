@@ -9,7 +9,7 @@ const browser = await chromium.launch({
 
 try {
   for (const [width, colorScheme, pull] of [[1440, 'light', desktop], [390, 'dark', mobile]]) {
-    const session = await browser.newContext({ baseURL, colorScheme, viewport: { width, height: 900 } });
+    const session = await browser.newContext({ baseURL, colorScheme, hasTouch: width === 390, viewport: { width, height: 900 } });
     const page = await session.newPage();
     const path = `/${repoName}/pulls/${pull}`;
     await page.goto(`/sign-in?return_to=${encodeURIComponent(path)}`);
@@ -20,7 +20,13 @@ try {
     const open = page.getByRole('button', { name: 'Resolve conflicts', exact: true });
     const status = page.getByRole('region', { name: 'Lore merge conflicts' });
     await expect(status).toContainText('1 conflicted file', { timeout: 25000 });
-    await open.click();
+    // A real native preview can outlast the short DOM rendering assertion.
+    // Wait for this PR's checked, pinned response, not for a fixed sleep.
+    const [preview] = await Promise.all([
+      page.waitForResponse(r => r.request().method() === 'GET' && new URL(r.url()).pathname.endsWith(`/pulls/${pull}/resolve-conflicts`), { timeout: 30000 }),
+      open.click(),
+    ]);
+    assert.equal(preview.status(), 200, (await preview.text()).slice(0, 640));
     const editor = page.getByRole('dialog', { name: 'Resolve conflicts' });
     await expect(editor.getByRole('button', { name: 'Accept source for conflict 1' })).toContainText('src10');
     await expect(editor.getByRole('button', { name: 'Accept target for conflict 1' })).toContainText('tgt10');
@@ -51,11 +57,16 @@ try {
     // Explicit navigation brings even a virtualized hunk back into reach.
     await editor.getByRole('button', { name: 'Next conflict' }).click();
     await editor.getByRole('button', { name: 'Previous conflict' }).click();
-    await editor.getByRole('button', { name: 'Accept source for conflict 1' }).click();
+    const sourceChoice = editor.getByRole('button', { name: 'Accept source for conflict 1' });
+    if (width === 390) await sourceChoice.tap(); else await sourceChoice.click();
     await expect(save).toBeDisabled();
     await editor.getByRole('button', { name: 'Next conflict' }).click();
     await expect(editor.getByRole('button', { name: 'Accept source for conflict 2' })).toContainText('src24');
-    await editor.getByRole('button', { name: 'Accept target for conflict 2' }).click();
+    const targetChoice = editor.getByRole('button', { name: 'Accept target for conflict 2' });
+    if (width === 390) await targetChoice.tap(); else {
+      await targetChoice.focus();
+      await page.keyboard.press('Enter');
+    }
     const expected = Array.from({length:34}, (_,i) => {
       const n = i + 1;
       const value = {2:'src2',10:'src10',24:'tgt24',33:'tgt33'}[n] ?? 'base';

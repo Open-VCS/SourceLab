@@ -1270,7 +1270,10 @@ for (const policy of ['ineligible', 'read-only'] as const) {
         name: 'SourceLab', default_repository_visibility: 'private', allow_public_registration: true, read_only: true,
       } }));
     }
-    await page.goto(location);
+    // Resolve the checked report before inspecting its controls; the initial
+    // static shell is not evidence about a signed-in caller's permissions.
+    const [report] = await Promise.all([page.waitForResponse(conflictsURL), page.goto(location)]);
+    expect(report.ok()).toBe(true);
     const panel = page.getByRole('region', { name: 'Lore merge conflicts' });
     await expect(panel).toContainText('2 conflicted files');
     await expect(panel.getByRole('button', { name: 'Resolve conflicts' })).toHaveCount(0);
