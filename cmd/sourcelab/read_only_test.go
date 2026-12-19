@@ -84,6 +84,7 @@ func TestOfficialLoreReadOnlyDemoAfterRestart(t *testing.T) {
 		{"visibility-defaults", policy{"default": "private", "require_private": true}, policy{"default": "inherit", "require_private": false}, policy{"default": "private", "require_private": true, "effective_visibility": "private"}},
 		{"repository-quota", policy{"limit": 3}, policy{"limit": 0}, policy{"local": float64(3), "effective": float64(3)}},
 		{"issue-intake", policy{"policy": "paused"}, policy{"policy": "inherit"}, policy{"policy": "paused", "effective_intake": "paused"}},
+		{"deletion-policy", policy{"policy": "paused"}, policy{"policy": "inherit"}, policy{"policy": "paused", "effective_deletion": "paused", "applicable": true}},
 		{"mirroring-policy", policy{"policy": "paused"}, policy{"policy": "inherit"}, policy{"policy": "paused", "instance_mirroring": "paused", "effective_mirroring": "paused"}},
 	}
 	for _, tc := range teamPolicies {

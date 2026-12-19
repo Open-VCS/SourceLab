@@ -78,6 +78,20 @@ func databaseMatrixNativeDeletionReceipt(t *testing.T, db *sql.DB, dbURL string,
 	})
 	path := "/api/v1/repos/" + id
 	const confirm = `{"confirm":"matrix-delete-fixture"}`
+	setPause := func(paused bool) {
+		t.Helper()
+		if _, err := db.ExecContext(t.Context(), `UPDATE teams SET pause_managed_deletion=? WHERE id=(
+ SELECT p.team_id FROM projects p JOIN repositories r ON r.project_id=p.id WHERE r.id=?)`, paused, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	setPause(true)
+	defer setPause(false)
+	databaseMatrixRequest(t, disconnectAfterNative, http.MethodDelete, path, confirm, cookies, http.StatusForbidden)
+	if cli.calls.Load() != 0 {
+		t.Fatal("paused Team reached native deletion")
+	}
+	setPause(false)
 	databaseMatrixRequest(t, disconnectAfterNative, http.MethodDelete, path, confirm, cookies, http.StatusInternalServerError)
 	var state string
 	if err := db.QueryRowContext(t.Context(), "SELECT provisioning_state FROM repositories WHERE id=?", id).Scan(&state); err != nil ||
@@ -90,6 +104,12 @@ func databaseMatrixNativeDeletionReceipt(t *testing.T, db *sql.DB, dbURL string,
 		t.Fatal(err)
 	}
 	defer reopened.Close()
+	setPause(true)
+	databaseMatrixRequest(t, newHandler(reopened, nil), http.MethodDelete, path, confirm, cookies, http.StatusForbidden)
+	if err := reopened.QueryRowContext(t.Context(), "SELECT provisioning_state FROM repositories WHERE id=?", id).Scan(&state); err != nil || state != "deleting-confirmed:"+matrixManagedDeleteNativeID {
+		t.Fatalf("paused retry lost receipt: %q %v", state, err)
+	}
+	setPause(false)
 	databaseMatrixRequest(t, newHandler(reopened, nil), http.MethodDelete, path, confirm, cookies, http.StatusNoContent)
 	var count int
 	if err := reopened.QueryRowContext(t.Context(), "SELECT COUNT(*) FROM repositories WHERE id=?", id).Scan(&count); err != nil || count != 0 {

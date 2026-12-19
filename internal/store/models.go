@@ -77,6 +77,7 @@ func (sessionModel) TableName() string { return "sessions" }
 type teamNamespaceModel struct {
 	RequireRefreshedSourceApproval bool   `gorm:"not null;default:false"`
 	PullMaxCommits                 int64  `gorm:"not null;default:0"`
+	PauseManagedDeletion           bool   `gorm:"not null;default:false"`
 	PauseManagedMirrors            bool   `gorm:"not null;default:false"`
 	PauseNewIssues                 bool   `gorm:"not null;default:false"`
 	RequireMergeHeadRevision       bool   `gorm:"not null;default:false"`
