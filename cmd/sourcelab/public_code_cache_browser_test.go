@@ -164,9 +164,26 @@ func TestOfficialLoreSharedPublicCodeCache(t *testing.T) {
 	}
 
 	other := d.create(t, "another-public-code-cache")
-	d.seed(t, other, "README.md", []byte("# Another repository\n"))
-	setVisibility("/api/v1/repos/"+other.ID, "public")
-	expect(guest, "/api/v1/repos/"+other.ID+"/tree?code_branch="+branch, 404)
+	otherAPI := "/api/v1/repos/" + other.ID
+	setVisibility(otherAPI, "public")
+	otherRevision := d.seed(t, other, "README.md", []byte("# Another repository\n"))
+	// Establish a healthy, separately scoped repository before checking the
+	// foreign branch. Its own seed push can overlap the first catalog read,
+	// which correctly refuses to complete stale in-flight requests.
+	waitPublicCode(t, 10*time.Second, "independent repository's own branch", func() bool {
+		status, body := guest.request(t, http.MethodGet, otherAPI+"/tree"+code, nil)
+		if status == 200 {
+			if !strings.Contains(string(body), otherRevision) || strings.Contains(string(body), "after-b.txt") {
+				t.Fatalf("independent repository received the wrong public tree: %s", body)
+			}
+			return true
+		}
+		if (status != 409 && status != 503) || strings.Contains(string(body), next) || strings.Contains(string(body), "after-b.txt") {
+			t.Fatalf("unexpected warming response from independent repository: %d %s", status, body)
+		}
+		return false
+	})
+	expect(guest, otherAPI+"/tree?code_branch="+branch, 404)
 
 	// Break only this disposable helper's FIFO. No restart or write to database
 	// clocks is allowed: the public reader must recover by its ordinary TTL.
