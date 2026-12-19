@@ -45,6 +45,26 @@ export function highlightFence(source: string, tag: string): ElementContent[] | 
   return language ? highlightTree(source, language) : undefined;
 }
 
+/** Flat text tokens for selectable, multi-line source. Never change the displayed text. */
+export function highlightSource(source: string, language: string): SyntaxToken[] | undefined {
+  const children = highlightTree(source, language);
+  if (!children) return;
+  const tokens: SyntaxToken[] = [];
+  const visit = (nodes: ElementContent[], classes: string) => {
+    for (const node of nodes) {
+      if (node.type === 'element') {
+        const values = node.properties.className;
+        const nested = Array.isArray(values) ? values.join(' ') : '';
+        visit(node.children, `${classes} ${nested}`.trim());
+      } else if (node.type === 'text' && node.value) {
+        tokens.push({ text: node.value, classes });
+      }
+    }
+  };
+  visit(children, '');
+  return tokens.map(token => token.text).join('') === source ? tokens : undefined;
+}
+
 export function highlightLines(lines: readonly string[], language: string): SyntaxToken[][] | undefined {
   if (lines.length > maxHighlightSize) return;
   let length = lines.length;
@@ -52,27 +72,16 @@ export function highlightLines(lines: readonly string[], language: string): Synt
     length += line.length;
     if (length > maxHighlightSize) return;
   }
-  const children = highlightTree(lines.join('\n'), language);
-  if (!children) return;
+  const tokens = highlightSource(lines.join('\n'), language);
+  if (!tokens || !lines.length) return;
   const rows: SyntaxToken[][] = [[]];
-  const visit = (nodes: ElementContent[], classes: string) => {
-    for (const node of nodes) {
-      if (node.type === 'element') {
-        const values = node.properties.className;
-        const nested = Array.isArray(values) ? values.join(' ') : '';
-        visit(node.children, `${classes} ${nested}`.trim());
-      } else if (node.type === 'text') {
-        const parts = node.value.split('\n');
-        parts.forEach((text, index) => {
-          if (index > 0) rows.push([]);
-          if (text) rows.at(-1)?.push({ text, classes });
-        });
-      }
-    }
-  };
-  visit(children, '');
-  return rows.length === lines.length && rows.every((row, index) => row.map((token) => token.text).join('') === lines[index])
-    ? rows : undefined;
+  for (const token of tokens) {
+    token.text.split('\n').forEach((text, index) => {
+      if (index > 0) rows.push([]);
+      if (text) rows.at(-1)?.push({ text, classes: token.classes });
+    });
+  }
+  return rows.length === lines.length ? rows : undefined;
 }
 
 export type DiffSyntax = Record<'head' | 'base', Map<PatchLine, readonly SyntaxToken[]>>;
