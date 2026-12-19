@@ -1,8 +1,11 @@
 package repoapi
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
+	"image"
+	"image/png"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -11,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/Open-VCS/SourceLab/internal/lore"
+	"github.com/Open-VCS/SourceLab/internal/previewplugins"
 )
 
 func TestPublicCodeDirectoryProof(t *testing.T) {
@@ -70,7 +74,7 @@ func TestOfficialPublicCodeHTTPSharedProjection(t *testing.T) {
 	mux := http.NewServeMux()
 	probe := &usageNativeProbe{CLI: cli}
 	tokens := &usageProbeTokens{actor: seed.OwnerID}
-	RegisterWithOptions(mux, db, testUserID, probe, Options{Root: f.root, Tokens: tokens, ServiceContext: t.Context(), ManagedPublicCode: true, RemoteBaseURL: strings.TrimSuffix(f.remoteURL, "/owner/native-merge")})
+	server := RegisterWithOptions(mux, db, testUserID, probe, Options{Root: f.root, Configuration: testPreviewManager(t, previewplugins.Raster), Tokens: tokens, ServiceContext: t.Context(), ManagedPublicCode: true, RemoteBaseURL: strings.TrimSuffix(f.remoteURL, "/owner/native-merge")})
 	created := request(t, mux, "POST", "/api/v1/projects/"+seed.ProjectID+"/repos", seed.OwnerID, map[string]string{"slug": "native-merge", "visibility": "public"})
 	if created.Code != 201 {
 		t.Fatalf("create: %d %s", created.Code, created.Body)
@@ -81,19 +85,40 @@ func TestOfficialPublicCodeHTTPSharedProjection(t *testing.T) {
 		t.Fatal(err)
 	}
 	tokens.repository, tokens.native = repo.ID, native
+	root := "/api/v1/repos/" + repo.ID + "/"
+	for _, tc := range []struct{ suffix, want string }{
+		{"branch-catalog?code_branch=default", `"unborn":true`}, {"tree?code_branch=default", `"entries":[]`},
+		{"history?code_branch=default", `"entries":[]`},
+	} {
+		rec := request(t, mux, "GET", root+tc.suffix, "", nil)
+		if rec.Code != 200 || !strings.Contains(rec.Body.String(), tc.want) {
+			t.Fatalf("unborn %s: %d %s", tc.suffix, rec.Code, rec.Body)
+		}
+	}
 	workspace := filepath.Join(f.root, storage)
 	f.commit(workspace, "README.md", "root contents")
 	if err := os.MkdirAll(filepath.Join(workspace, "docs", "nested"), 0700); err != nil {
 		t.Fatal(err)
 	}
 	f.commit(workspace, "docs/nested/README.md", "folder contents")
-	root := "/api/v1/repos/" + repo.ID + "/"
+
+	var picture bytes.Buffer
+	encoder := png.Encoder{CompressionLevel: png.NoCompression}
+	if err := encoder.Encode(&picture, image.NewNRGBA(image.Rect(0, 0, 1024, 1024))); err != nil {
+		t.Fatal(err)
+	}
+	if picture.Len() <= publicCodeMaxItemBytes || picture.Len() > maxRasterPreviewBytes {
+		t.Fatal("fixture is not above normal cache item size")
+	}
+	f.commit(workspace, "diagram.png", picture.String())
+	tip := f.get(workspace, "main", true)
+	server.publicCode.invalidate(branchUpdateKey{native: native, branch: tip.ID})
 	for _, tc := range []struct{ suffix, want string }{
 		{"branch-catalog?code_branch=default", "default_id"}, {"tree?code_branch=default", "verified_revision"},
 		{"tree?code_branch=default&path=docs/nested", "docs/nested/README.md"},
 		{"readme?code_branch=default", "root contents"}, {"readme?code_branch=default&path=docs/nested", "folder contents"},
 		{"file?code_branch=default&path=docs/nested/README.md", "folder contents"},
-		{"raw?code_branch=default&path=docs/nested/README.md", "folder contents"}, {"history?code_branch=default&limit=1", "README.md"},
+		{"raw?code_branch=default&path=docs/nested/README.md", "folder contents"}, {"history?code_branch=default&limit=1", "diagram.png"},
 	} {
 		t.Run(strings.Split(tc.suffix, "?")[0], func(t *testing.T) {
 			first := request(t, mux, "GET", root+tc.suffix, "", nil)
@@ -108,6 +133,22 @@ func TestOfficialPublicCodeHTTPSharedProjection(t *testing.T) {
 				t.Fatal("public data was not marked private/no-store")
 			}
 		})
+	}
+	previewPath := root + "raw?code_branch=default&preview=markdown&path=diagram.png&revision=" + tip.Latest
+	for _, user := range []string{"", seed.OwnerID} {
+		rec := request(t, mux, "GET", previewPath, user, nil)
+		if rec.Code != 200 || !bytes.Equal(rec.Body.Bytes(), picture.Bytes()) {
+			t.Fatalf("large inline image: %d (%d bytes)", rec.Code, rec.Body.Len())
+		}
+	}
+	stages := 0
+	for _, call := range probe.calls {
+		if strings.Contains(call, "file write --path=diagram.png") {
+			stages++
+		}
+	}
+	if stages != 1 {
+		t.Fatalf("native large image stages=%d, expected a single fill", stages)
 	}
 	for _, tc := range []struct {
 		suffix string
@@ -128,5 +169,12 @@ func TestOfficialPublicCodeHTTPSharedProjection(t *testing.T) {
 		if rec.Code != 404 {
 			t.Fatalf("cached private route => %d %s", rec.Code, rec.Body)
 		}
+	}
+}
+
+func TestPublicCodeRefusesOversizedAutomaticMaterialization(t *testing.T) {
+	_, err := (&Server{}).publicCodePrefix(t.Context(), nil, publicCodeNode{Path: "README.md", Regular: true, Size: maxRasterPreviewBytes + 1})
+	if e := normalizeError(err); e.status != 413 {
+		t.Fatalf("oversize result: %v", err)
 	}
 }

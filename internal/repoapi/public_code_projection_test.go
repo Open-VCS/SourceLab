@@ -6,11 +6,13 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 type publicCodeTestTokens struct {
@@ -76,6 +78,8 @@ func TestPublicCodeScopedVisibilityAndExactIdentity(t *testing.T) {
 		return rows + "{\"tagName\":\"complete\",\"data\":{\"status\":0}}\n", nil
 	}
 	s := RegisterWithOptions(http.NewServeMux(), db, testUserID, cli, Options{ServiceContext: t.Context(), ManagedPublicCode: true, Root: root, RemoteBaseURL: "lore://localhost", Tokens: tokens})
+	fixed := time.Now()
+	s.publicCode.now = func() time.Time { return fixed }
 	scope, ok, err := s.publicCodeScope(t.Context(), repo, "")
 	if err != nil || !ok {
 		t.Fatalf("scope: %v %v", ok, err)
@@ -88,6 +92,34 @@ func TestPublicCodeScopedVisibilityAndExactIdentity(t *testing.T) {
 	if err != nil || pin.Revision != revision {
 		t.Fatalf("unverified branch head: %+v %v", pin, err)
 	}
+	// Signed-in push observers are authenticated as previously, but do not
+	// fork the public Code snapshot or launch another native process.
+	req := httptest.NewRequest("GET", "/", nil)
+	req.SetPathValue("repo_id", repo)
+	req.Header.Set("X-Test-User", seeds.OutsiderID)
+	before := tokens.reads.Load()
+
+	type watch struct {
+		head  workbenchBranch
+		valid bool
+	}
+	ready := make(chan watch, 16)
+	for range cap(ready) {
+		go func() {
+			h, ok := s.verifyNativeBranchUpdate(t.Context(), req.Clone(t.Context()), seeds.OutsiderID, branchUpdateKey{native, branch})
+			ready <- watch{h, ok}
+		}()
+	}
+	for range cap(ready) {
+		x := <-ready
+		if !x.valid || x.head.Revision != pin.Revision {
+			t.Fatalf("unshared watcher: %+v", x)
+		}
+	}
+	if tokens.reads.Load() != before {
+		t.Fatalf("16 watches launched %d extra native reads", tokens.reads.Load()-before)
+	}
+
 	n := 0
 	read := func(ctx context.Context, r publicCodeReader) ([]byte, error) { n++; return []byte("public"), nil }
 	if _, err := s.publicCodeBytes(t.Context(), scope, pin, "tree", "", read); err != nil {
@@ -119,6 +151,23 @@ func TestPublicCodeScopedVisibilityAndExactIdentity(t *testing.T) {
 		if _, err = db.Exec(change.restore, repo); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if _, err = db.Exec("UPDATE repositories SET archived=TRUE WHERE id=?", repo); err != nil {
+		t.Fatal(err)
+	}
+	archived, found, err := s.publicCodeScope(t.Context(), repo, "")
+	if err != nil || !found || !archived.Archived || archived == scope {
+		t.Fatalf("archive was not a distinct public read projection: %+v, %v", archived, err)
+	}
+	archivedPin, err := s.publicCodeBranch(t.Context(), archived, "default")
+	if err != nil || archivedPin.Revision != pin.Revision {
+		t.Fatalf("archive read: %+v %v", archivedPin, err)
+	}
+	if _, err = db.Exec("UPDATE repositories SET archived=FALSE WHERE id=?", repo); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.currentPublicCode(t.Context(), archived); err == nil {
+		t.Fatal("archived response survived unarchive")
 	}
 	if _, err = db.Exec("UPDATE users SET suspended=TRUE WHERE id=?", seeds.OwnerID); err != nil {
 		t.Fatal(err)

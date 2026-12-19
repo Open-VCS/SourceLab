@@ -94,7 +94,7 @@ type repositoryResponse struct {
 
 func (s *Server) repositoryResponseFor(repo *repository, owner string) repositoryResponse {
 	response := repositoryResponse{
-		PublicCodeCache:   s.publicCode != nil && repo.isPublic() && !repo.Archived && repo.isUserVisible() && repo.LoreRepositoryID != nil && validLoreRepositoryID(*repo.LoreRepositoryID),
+		PublicCodeCache:   s.publicCode != nil && repo.isPublic() && repo.isUserVisible() && repo.LoreRepositoryID != nil && validLoreRepositoryID(*repo.LoreRepositoryID),
 		TemplateAvailable: repo.TemplateSharingGeneration != "" && repo.isPublic() && s.validStatusRepository(repo),
 		ID:                repo.ID,
 		ProjectID:         repo.ProjectID,

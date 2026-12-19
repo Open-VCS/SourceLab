@@ -90,3 +90,56 @@ func TestPublicCodeCacheBoundedAndBranchScoped(t *testing.T) {
 		t.Fatal("cache over budget", c.bytes)
 	}
 }
+
+func TestPublicCodePreviewLimitSharesOneBudget(t *testing.T) {
+	c := newPublicCodeCache(t.Context())
+	for i := range 3 {
+		k := publicCodeCacheKey{Kind: "preview-bytes", Path: fmt.Sprint(i)}
+		c.retain(k, make([]byte, maxRasterPreviewBytes), time.Minute)
+	}
+	if len(c.entries) != 2 || c.bytes != publicCodeMaxBytes {
+		t.Fatalf("preview budget: %d %d", len(c.entries), c.bytes)
+	}
+	for _, tc := range []struct {
+		kind string
+		size int
+	}{{"file-bytes", publicCodeMaxItemBytes + 1}, {"preview-bytes", maxRasterPreviewBytes + 1}} {
+		k := publicCodeCacheKey{Kind: tc.kind, Path: "over"}
+		c.retain(k, make([]byte, tc.size), time.Minute)
+		if _, ok := c.entries[k]; ok {
+			t.Fatalf("oversized %s cached", tc.kind)
+		}
+	}
+}
+
+func TestPublicCodePushBurstRefreshesDistinctBranchesWithoutReaders(t *testing.T) {
+	c := newPublicCodeCache(t.Context())
+	start := make(chan struct{}, 10)
+	gate := make(chan struct{})
+	var max, active atomic.Int32
+	for i := range 10 {
+		key := branchUpdateKey{"repo", fmt.Sprint(i)}
+		c.warm(key, func(ctx context.Context) {
+			n := active.Add(1)
+			for old := max.Load(); n > old && !max.CompareAndSwap(old, n); old = max.Load() {
+			}
+			select {
+			case <-gate:
+			case <-ctx.Done():
+			}
+			active.Add(-1)
+			start <- struct{}{}
+		})
+	}
+	close(gate)
+	for range 10 {
+		select {
+		case <-start:
+		case <-time.After(3 * time.Second):
+			t.Fatal("push lost without a visitor")
+		}
+	}
+	if max.Load() > 4 {
+		t.Fatalf("unbounded public refresh concurrency %d", max.Load())
+	}
+}

@@ -218,6 +218,17 @@ func (s *Server) verifyNativeBranchUpdate(ctx context.Context, r *http.Request, 
 	}
 	ctx, cancel := context.WithTimeout(ctx, branchUpdateReadLimit)
 	defer cancel()
+	// The browser session and watcher remain private. Its public Code result
+	// comes from the same shared pointer as ordinary Code requests; one push
+	// must not launch a native branch listing and lookup per signed-in tab.
+	if s.publicCode != nil && repo.isPublic() {
+		scope, eligible, err := s.publicCodeScope(ctx, repo.ID, user)
+		if err != nil || !eligible || scope.Native != key.native {
+			return empty, false
+		}
+		branch, err := s.publicCodeBranch(ctx, scope, key.branch)
+		return branch, err == nil && branch.Revision != ""
+	}
 	dir, err := s.repositoryWorkspace(ctx, repo)
 	if err != nil {
 		return empty, false

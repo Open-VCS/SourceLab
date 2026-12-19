@@ -1,7 +1,8 @@
+import { addCodeBranch } from '../repositories/public-code';
 import { z } from 'zod';
 import { mutationHeaders } from './csrf';
 import { repositoryEndpoint, withQuery } from './repository-endpoint';
-import { requestJson, requestResponse } from './request';
+import { requestErrorWithStatus, requestJson, requestResponse } from './request';
 
 export const repositoryBranchSchema = z.object({
   id: z.string().min(1),
@@ -18,6 +19,8 @@ const branchCatalogSchema = z.object({
   branches: z.array(repositoryBranchSchema),
   default_id: z.string(),
   can_publish: z.boolean(),
+  push_updates: z.boolean().optional(),
+  unborn: z.boolean().optional(),
 });
 
 export const fetchRepositoryBranches = async (repoId: string) =>
@@ -25,12 +28,15 @@ export const fetchRepositoryBranches = async (repoId: string) =>
     await requestJson(repositoryEndpoint(repoId, 'branches'), { cache: 'no-store' }),
   );
 
-export const fetchBranchCatalog = async (repoId: string, include = '', signal?: AbortSignal) => {
+export const fetchBranchCatalog = async (
+  repoId: string, include = '', signal?: AbortSignal, codeBranch?: string,
+) => {
   const params = new URLSearchParams();
   if (include) params.set('include', include);
+  addCodeBranch(params, codeBranch);
   return branchCatalogSchema.parse(await requestJson(
     withQuery(repositoryEndpoint(repoId, 'branch-catalog'), params),
-    { cache: 'no-store', signal },
+    { cache: 'no-store', signal, createError: requestErrorWithStatus },
   ));
 };
 

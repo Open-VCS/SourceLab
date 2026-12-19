@@ -32,8 +32,11 @@ try {
     await expect(page.getByText('Initial version', { exact: true })).toBeVisible();
     await expect(page.getByRole('link', { name: revision.slice(0, 8), exact: true })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    await page.getByRole('button', { name: 'after-b.txt', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'after-b.txt', exact: true })).toBeVisible();
+    await expect(page.getByText('Authoritative native revision B', { exact: true })).toBeVisible();
     await page.close();
-    console.log(`${authenticated ? 'Signed-in' : 'Anonymous first visitor'} received exact pushed tree, history and README at ${width}px.`);
+    console.log(`${authenticated ? 'Signed-in' : 'Anonymous first visitor'} received exact pushed tree, history, README and opened file at ${width}px.`);
   }
 } finally {
   await browser.close();

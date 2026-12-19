@@ -15,17 +15,13 @@ import (
 
 func (s *Server) stagePublicCodeFile(ctx context.Context, reader publicCodeReader, v *publicCodeView, node publicCodeNode) (*loreFileRead, error) {
 	// The own-tree manifest, not a user-supplied revision or linked resource,
-	// supplies both the path and size. Never write into the actual checkout.
+	// supplies both the path and size. The temporary output is separate from tracked paths.
 	root, err := os.MkdirTemp(reader.Workdir, ".sourcelab-file-")
 	if err != nil {
 		return nil, err
 	}
 	f := &loreFileRead{root: root, path: filepath.Join(root, "content")}
-	if node.Size > publicCodeMaxItemBytes {
-		if uint64(node.Size) > (^uint64(0))/2 {
-			f.cleanup()
-			return nil, errSnapshotDisk
-		}
+	if node.Size > maxRasterPreviewBytes {
 		child, release, err := reserveSnapshotDisk(ctx, reader.Workdir, 2*uint64(node.Size))
 		if err != nil {
 			f.cleanup()
@@ -50,7 +46,14 @@ func (s *Server) stagePublicCodeFile(ctx context.Context, reader publicCodeReade
 }
 
 func (s *Server) publicCodePrefix(ctx context.Context, v *publicCodeView, node publicCodeNode) ([]byte, error) {
-	return s.publicCodeBytes(ctx, v.scope, v.branch, "file-bytes", node.Path, func(ctx context.Context, reader publicCodeReader) ([]byte, error) {
+	return s.publicCodeCachedFile(ctx, v, node, "file-bytes", publicCodeMaxItemBytes)
+}
+
+func (s *Server) publicCodeCachedFile(ctx context.Context, v *publicCodeView, node publicCodeNode, kind string, limit int64) ([]byte, error) {
+	if node.Size > maxRasterPreviewBytes {
+		return nil, &apiError{413, "file is too large for automatic preview; download the original"}
+	}
+	return s.publicCodeBytes(ctx, v.scope, v.branch, kind, node.Path, func(ctx context.Context, reader publicCodeReader) ([]byte, error) {
 		f, err := s.stagePublicCodeFile(ctx, reader, v, node)
 		if err != nil {
 			return nil, err
@@ -63,7 +66,7 @@ func (s *Server) publicCodePrefix(ctx context.Context, v *publicCodeView, node p
 		defer fd.Close()
 		// Small originals can serve raw and normal views. For a large original
 		// keep the same bounded preview prefix; explicit downloads stream on disk.
-		return io.ReadAll(io.LimitReader(fd, min(node.Size, publicCodeMaxItemBytes)))
+		return io.ReadAll(io.LimitReader(fd, min(node.Size, limit)))
 	})
 }
 
@@ -108,8 +111,12 @@ func (s *Server) servePublicRaw(w http.ResponseWriter, r *http.Request, user str
 			return
 		}
 	}
-	if node.Size <= publicCodeMaxItemBytes {
-		data, err := s.publicCodePrefix(r.Context(), v, node)
+	if node.Size <= publicCodeMaxItemBytes || preview != "" {
+		kind, limit := "file-bytes", int64(publicCodeMaxItemBytes)
+		if node.Size > limit {
+			kind, limit = "preview-bytes", maxRasterPreviewBytes
+		}
+		data, err := s.publicCodeCachedFile(r.Context(), v, node, kind, limit)
 		if err != nil {
 			writePublicCodeError(w, r, err)
 			return
@@ -193,6 +200,11 @@ func (s *Server) servePublicReadme(w http.ResponseWriter, r *http.Request, user 
 }
 
 func (s *Server) servePublicHistory(w http.ResponseWriter, r *http.Request, user string, v *publicCodeView, limit int, limitString string) {
+	if v.branch.Revision == "" {
+		data, err := json.Marshal(historyResponse{Entries: []historyEntryResponse{}})
+		s.sendPublicCodeJSON(w, r, user, v, data, err)
+		return
+	}
 	data, err := s.publicCodeBytes(r.Context(), v.scope, v.branch, "history", limitString, func(ctx context.Context, reader publicCodeReader) ([]byte, error) {
 		events, err := s.publicCodeRun(ctx, reader, "history", "--revision", v.branch.ID+"@"+v.branch.Revision, limitString)
 		if err != nil {

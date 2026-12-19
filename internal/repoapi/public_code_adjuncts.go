@@ -3,6 +3,7 @@ package repoapi
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"slices"
 	"strconv"
@@ -181,23 +182,33 @@ func (s *Server) publicLastChangePage(ctx context.Context, v *publicCodeView, di
 		}
 		scan = s.lastChangeCache.start(sk, targets, len(nodes) > len(targets))
 	}
-	prior := scan.examined
+	// Advance transactionally: a timeout or revoked service lease after a
+	// successful prefix must not consume the caller's page or strand its cursor.
+	next := *scan
+	next.pending = maps.Clone(scan.pending)
+	next.changes = slices.Clone(scan.changes)
+	prior := next.examined
 	// Every position originates in the validated native first-parent history,
 	// never in an arbitrary query parameter. Never request diff/file contents.
 	err := s.withPublicCodeReader(ctx, v.scope, func(ctx context.Context, reader publicCodeReader) error {
 		pin := func(rev string) string { return v.branch.ID + "@" + rev }
-		events, err := s.publicCodeRun(ctx, reader, "history", "--oneline", "--revision", pin(scan.position), strconv.Itoa(lastChangeBatch))
+		events, err := s.publicCodeRun(ctx, reader, "history", "--oneline", "--revision", pin(next.position), strconv.Itoa(lastChangeBatch))
 		if err != nil {
 			return err
 		}
-		commits, err := lastChangeHistory(events, scan.position)
+		commits, err := lastChangeHistory(events, next.position)
 		if err != nil {
 			return err
 		}
-		scan.advance(commits, func(parent, child string) ([]loreEvent, error) {
+		next.advance(commits, func(parent, child string) ([]loreEvent, error) {
+			// Leave time for the final authorization check and publishing a
+			// valid partial page on slower instances.
+			if deadline, ok := ctx.Deadline(); ok && next.examined > prior && time.Until(deadline) < time.Second {
+				return nil, context.DeadlineExceeded
+			}
 			return s.publicCodeRun(ctx, reader, "revision", "diff", pin(parent), "--target", pin(child))
 		})
-		if prior == scan.examined {
+		if prior == next.examined {
 			return errLastChangeHistory
 		}
 		return nil
@@ -207,7 +218,8 @@ func (s *Server) publicLastChangePage(ctx context.Context, v *publicCodeView, di
 	}
 	// Give each page its own continuation, even when it found no matching row.
 	// Guests and members replay identical pages without advancing twice.
-	scan.cursor = uuid.NewString()
+	next.cursor = uuid.NewString()
+	*scan = next
 	result := scan.result()
 	result.Changes = result.Changes[offset:]
 	if scan.done {

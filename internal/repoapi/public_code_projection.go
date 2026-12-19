@@ -28,14 +28,14 @@ func (s *Server) publicCodeScope(ctx context.Context, repoID, actor string) (pub
 	if err != nil {
 		return zero, false, err
 	}
-	if !repo.isPublic() || repo.Archived || !repo.isUserVisible() || repo.LoreRepositoryID == nil {
+	if !repo.isPublic() || !repo.isUserVisible() || repo.LoreRepositoryID == nil {
 		return zero, false, nil
 	}
 	native := *repo.LoreRepositoryID
 	if !fullMergeHash(native, 32) || !validLoreRemoteName(repo.LoreRemoteName) {
 		return zero, false, errPublicCodeUnavailable
 	}
-	return publicCodeScope{Repo: repo.ID, Native: strings.ToLower(native), Owner: repo.OwnerID, Storage: repo.StorageID, Remote: repo.LoreRemoteName}, true, nil
+	return publicCodeScope{Repo: repo.ID, Native: strings.ToLower(native), Owner: repo.OwnerID, Storage: repo.StorageID, Remote: repo.LoreRemoteName, Archived: repo.Archived}, true, nil
 }
 
 // Match both identities and owner again before publishing or serving. A hot
@@ -266,7 +266,7 @@ func (s *Server) publicCodeDerived(ctx context.Context, scope publicCodeScope, b
 		if err != nil {
 			return nil, err
 		}
-		if len(data) > publicCodeMaxItemBytes {
+		if len(data) > publicCodeItemLimit(kind) {
 			return nil, &apiError{413, "public Code response exceeds its browser cache limit"}
 		}
 		return data, nil

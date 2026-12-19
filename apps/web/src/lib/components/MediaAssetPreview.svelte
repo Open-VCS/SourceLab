@@ -1,10 +1,11 @@
 <script lang="ts">
 import { type FileResponse, mediaPreviewUrl, rawFileUrl } from '$lib/api/lore';
 
-let { repoId, file, showDownload = true, side, onPlayer, onPlay }: {
+let { repoId, file, showDownload = true, deferPreview = false, side, onPlayer, onPlay }: {
   repoId: string;
   file: Pick<FileResponse, 'path' | 'revision' | 'size'>;
   showDownload?: boolean;
+  deferPreview?: boolean;
   side?: 'Before' | 'After';
   onPlayer?: (player: HTMLMediaElement | undefined) => void;
   onPlay?: () => void;
@@ -14,7 +15,7 @@ const tooLarge = $derived((file.size ?? 0) > 32 * 1024 * 1024);
 const isAudio = $derived(/\.wav$/i.test(file.path));
 const mediaUrl = $derived(mediaPreviewUrl(repoId, file.path, file.revision));
 let opened = $state(false);
-const showPlayer = $derived(opened || (!side && !isAudio));
+const showPlayer = $derived(opened || (!side && !isAudio && !deferPreview));
 let failed = $state(false);
 let metadata = $state<{ duration: number; dimensions: string }>();
 

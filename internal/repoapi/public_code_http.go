@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 )
@@ -138,6 +139,13 @@ func publicDirectoryNodes(events []loreEvent, native, revision, dir string) ([]p
 func (s *Server) publicCodeDirectory(ctx context.Context, v *publicCodeView, dir string) ([]publicCodeNode, error) {
 	if !publicCodePath(dir) {
 		return nil, &apiError{422, "invalid repository directory"}
+	}
+	// Only publicCodeBranch may attest an actually unborn native branch.
+	if v.branch.Revision == "" {
+		if dir != "" {
+			return nil, &apiError{404, "directory not found"}
+		}
+		return []publicCodeNode{}, nil
 	}
 	// Each step verifies the parent from the outside in. A linked Lore tree
 	// can look like a directory in a leaf dump; it is never traversed.
@@ -276,16 +284,20 @@ func (s *Server) publicWorkbenchCatalog(w http.ResponseWriter, r *http.Request, 
 		fail(w, r, 409, "the branch list has changed; refresh the repository view")
 		return true
 	}
+	// The existing branch-list DTO requires an exact revision for every row.
+	// Expose a separately verified empty selection rather than inventing one.
+	branches = slices.DeleteFunc(branches, func(row workbenchBranch) bool { return row.Revision == "" })
 	if !s.publicCodeCurrent(w, r, user, v) {
 		return true
 	}
 	if catalog {
-		writeJSON(w, 200, map[string]any{"branches": branches, "default_id": c.DefaultID, "can_publish": s.remote != "", "push_updates": user != "" && !repo.Archived && s.nativeBranchUpdatesAvailable()})
+		writeJSON(w, 200, map[string]any{"branches": branches, "default_id": c.DefaultID, "can_publish": s.remote != "", "unborn": v.branch.Revision == "", "push_updates": user != "" && !repo.Archived && s.nativeBranchUpdatesAvailable()})
 	} else {
 		writeJSON(w, 200, struct {
 			Branches    []workbenchBranch `json:"branches"`
 			PushUpdates bool              `json:"push_updates,omitempty"`
-		}{branches, user != "" && !repo.Archived && s.nativeBranchUpdatesAvailable()})
+			Unborn      bool              `json:"unborn,omitempty"`
+		}{branches, user != "" && !repo.Archived && s.nativeBranchUpdatesAvailable(), v.branch.Revision == ""})
 	}
 	return true
 }

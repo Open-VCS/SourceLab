@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -51,7 +52,7 @@ func TestOfficialSharedPublicCodeAdjuncts(t *testing.T) {
 	mux := http.NewServeMux()
 	probe := &usageNativeProbe{CLI: cli}
 	tokens := &usageProbeTokens{actor: seed.OwnerID}
-	RegisterWithOptions(mux, db, testUserID, probe, Options{Root: f.root, Tokens: tokens, ServiceContext: t.Context(), ManagedPublicCode: true, RemoteBaseURL: strings.TrimSuffix(f.remoteURL, "/owner/native-merge")})
+	server := RegisterWithOptions(mux, db, testUserID, probe, Options{Root: f.root, Tokens: tokens, ServiceContext: t.Context(), ManagedPublicCode: true, RemoteBaseURL: strings.TrimSuffix(f.remoteURL, "/owner/native-merge")})
 	created := request(t, mux, "POST", "/api/v1/projects/"+seed.ProjectID+"/repos", seed.OwnerID, map[string]string{"slug": "native-merge", "visibility": "public"})
 	if created.Code != 201 {
 		t.Fatalf("create: %d %s", created.Code, created.Body)
@@ -93,6 +94,39 @@ func TestOfficialSharedPublicCodeAdjuncts(t *testing.T) {
 			}
 		})
 	}
+	t.Run("replay a continuation from either viewer", func(t *testing.T) {
+		for i := 0; i < lastChangeBatch+1; i++ {
+			f.commit(dir, "README.md", "new prose "+strconv.Itoa(i))
+		}
+		head := f.get(dir, "main", false)
+		server.publicCode.invalidate(branchUpdateKey{native: native, branch: head.ID})
+		route := base + "last-changes?code_branch=default&revision=" + head.Latest + "&path=src"
+		if stale := request(t, mux, "GET", base+"last-changes?code_branch=default&revision="+pin.Latest, "", nil); stale.Code != 409 {
+			t.Fatalf("stale pin returned %d %s", stale.Code, stale.Body)
+		}
+		sawPage := false
+		path := route
+		for i := 0; i < 10; i++ {
+			a := request(t, mux, "GET", path, "", nil)
+			b := request(t, mux, "GET", path, seed.OwnerID, nil)
+			if a.Code != 200 || b.Code != 200 || a.Body.String() != b.Body.String() {
+				t.Fatalf("page %d: guest %d %s, owner %d %s", i, a.Code, a.Body, b.Code, b.Body)
+			}
+			result := decode[lastChanges](t, a)
+			if result.Complete {
+				if !sawPage || len(result.Changes) != 1 || result.Changes[0].Revision != initial {
+					t.Fatalf("unexpected final page: %+v", result)
+				}
+				return
+			}
+			if result.Cursor == "" || len(result.Changes) != 0 {
+				t.Fatalf("unexpected intermediate page: %+v", result)
+			}
+			sawPage = true
+			path = route + "&cursor=" + result.Cursor + "&offset=0"
+		}
+		t.Fatal("scan never reached the original change")
+	})
 	if _, err := db.Exec("UPDATE repositories SET visibility='private' WHERE id=?", repo.ID); err != nil {
 		t.Fatal(err)
 	}

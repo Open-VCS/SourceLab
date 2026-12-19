@@ -374,7 +374,7 @@ see [Lore object storage](LORE_OBJECT_STORAGE.md).
 
 ### Live public Code reads
 
-An active managed public repository advertises `public_code_cache: true` in
+An active managed public repository (including a public archive) advertises `public_code_cache: true` in
 its repository metadata. The Code page asks for `code_branch=default` or an
 exact lowercase native branch ID. Signed-in and anonymous readers then see the
 same native revision, tree, README, file bytes and commit history. Signing in
@@ -388,6 +388,9 @@ on demand against the verified head. Concurrent reads of the same content share
 the fill. If a signal is missed, mutable branch data is rechecked after two
 seconds; immutable bytes can only be reused for their verified revision.
 Already-open tabs need their normal refresh/poll to display an updated view.
+Signed-in Code subscriptions use this same shared, verified tip on a push.
+Archives and instances without an available hook retain TTL-validated reads,
+without requiring a write or a visitor to sign in.
 
 This mode reads the repository's own tree through a short-lived, single-repo
 read-only Lore credential kept on the server. It does not follow repository
@@ -396,4 +399,6 @@ folder with no README returns 404. A changed head conflicting with the page's
 revision constraint returns 409; a failed native refresh is reported as
 unavailable rather than showing stale content or a pretend empty repository.
 Unmarked explicit revision URLs retain their normal immutable browsing behavior.
-Large raw downloads stream from disk rather than occupying the memory cache.
+Automatic text, README and raster previews refuse to materialize files larger
+than 8 MiB: stock Lore does not provide a bounded prefix read. Explicit large
+original downloads instead stream from disk without occupying the memory cache.

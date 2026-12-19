@@ -20,7 +20,10 @@ const (
 	publicCodeMaxFlights   = 24
 )
 
-type publicCodeScope struct{ Repo, Native, Owner, Storage, Remote string }
+type publicCodeScope struct {
+	Repo, Native, Owner, Storage, Remote string
+	Archived                             bool
+}
 type publicCodeCacheKey struct {
 	Scope                        publicCodeScope
 	Branch, Revision, Kind, Path string
@@ -35,17 +38,23 @@ type publicCodeFlight struct {
 	err     error
 	invalid bool
 }
-type publicCodeWarm struct{ again bool }
+type publicCodeWarm struct {
+	key            branchUpdateKey
+	run            func(context.Context)
+	running, again bool
+}
 type publicCodeCache struct {
-	ctx       context.Context
-	mu        sync.Mutex
-	entries   map[publicCodeCacheKey]publicCodeRecord
-	flights   map[publicCodeCacheKey]*publicCodeFlight
-	warms     map[branchUpdateKey]*publicCodeWarm
-	bytes     int
-	readers   chan struct{}
-	readQueue chan struct{}
-	now       func() time.Time
+	ctx         context.Context
+	mu          sync.Mutex
+	entries     map[publicCodeCacheKey]publicCodeRecord
+	flights     map[publicCodeCacheKey]*publicCodeFlight
+	warms       map[branchUpdateKey]*publicCodeWarm
+	warmQueue   []*publicCodeWarm
+	warmWorkers int
+	bytes       int
+	readers     chan struct{}
+	readQueue   chan struct{}
+	now         func() time.Time
 }
 
 var errPublicCodeBusy = &apiError{503, "public repository content is refreshing; try again shortly"}
@@ -60,13 +69,23 @@ func newPublicCodeCache(ctx context.Context) *publicCodeCache {
 	return &publicCodeCache{ctx: ctx, entries: make(map[publicCodeCacheKey]publicCodeRecord), flights: make(map[publicCodeCacheKey]*publicCodeFlight),
 		warms: make(map[branchUpdateKey]*publicCodeWarm), readers: make(chan struct{}, 4), readQueue: make(chan struct{}, publicCodeMaxFlights), now: time.Now}
 }
+
+// Small text/tree/history values normally use 2 MiB. A verified image
+// preview may reuse the existing raster limit; it still consumes the same
+// instance-wide 16 MiB cache budget, never an unbounded per-file allowance.
+func publicCodeItemLimit(kind string) int {
+	if kind == "preview-bytes" {
+		return maxRasterPreviewBytes
+	}
+	return publicCodeMaxItemBytes
+}
 func (c *publicCodeCache) drop(k publicCodeCacheKey) {
 	c.bytes -= len(c.entries[k].data)
 	delete(c.entries, k)
 }
 func (c *publicCodeCache) retain(k publicCodeCacheKey, data []byte, ttl time.Duration) {
 	now := c.now()
-	if len(data) > publicCodeMaxItemBytes {
+	if len(data) > publicCodeItemLimit(k.Kind) {
 		return
 	}
 	if _, ok := c.entries[k]; ok {
@@ -161,34 +180,61 @@ func (c *publicCodeCache) invalidate(key branchUpdateKey) {
 		}
 	}
 }
+
+// Queue brief push bursts by branch, not by event or viewer. Four workers
+// drain in FIFO order; a hot branch is requeued at the tail. Even at the
+// bounded admission ceiling the invalidation has already happened, so the
+// next request does a coalesced authoritative refresh rather than serve old data.
 func (c *publicCodeCache) warm(key branchUpdateKey, refresh func(context.Context)) {
 	c.invalidate(key)
 	c.mu.Lock()
+	defer c.mu.Unlock()
 	if active := c.warms[key]; active != nil {
-		active.again = true
-		c.mu.Unlock()
-		return
-	}
-	if len(c.warms) >= 4 || c.ctx.Err() != nil {
-		c.mu.Unlock()
-		return
-	}
-	active := &publicCodeWarm{}
-	c.warms[key] = active
-	c.mu.Unlock()
-	go func() {
-		for {
-			ctx, cancel := context.WithTimeout(c.ctx, 15*time.Second)
-			refresh(ctx)
-			cancel()
-			c.mu.Lock()
-			if !active.again || c.ctx.Err() != nil {
-				delete(c.warms, key)
-				c.mu.Unlock()
-				return
-			}
-			active.again = false
-			c.mu.Unlock()
+		if active.running {
+			active.again = true
 		}
-	}()
+		return
+	}
+	if len(c.warms) >= 64 || c.ctx.Err() != nil {
+		return
+	}
+	w := &publicCodeWarm{key: key, run: refresh}
+	c.warms[key] = w
+	c.warmQueue = append(c.warmQueue, w)
+	if c.warmWorkers < 4 {
+		c.warmWorkers++
+		go c.warmWorker()
+	}
+}
+func (c *publicCodeCache) warmWorker() {
+	for {
+		c.mu.Lock()
+		if len(c.warmQueue) == 0 || c.ctx.Err() != nil {
+			c.warmWorkers--
+			if c.ctx.Err() != nil {
+				clear(c.warms)
+				clear(c.warmQueue)
+				c.warmQueue = nil
+			}
+			c.mu.Unlock()
+			return
+		}
+		w := c.warmQueue[0]
+		c.warmQueue[0] = nil
+		c.warmQueue = c.warmQueue[1:]
+		w.running = true
+		c.mu.Unlock()
+		ctx, cancel := context.WithTimeout(c.ctx, 15*time.Second)
+		w.run(ctx)
+		cancel()
+		c.mu.Lock()
+		if w.again && c.ctx.Err() == nil {
+			w.again = false
+			w.running = false
+			c.warmQueue = append(c.warmQueue, w)
+		} else {
+			delete(c.warms, w.key)
+		}
+		c.mu.Unlock()
+	}
 }
