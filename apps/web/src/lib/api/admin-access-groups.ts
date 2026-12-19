@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { mutationHeaders } from './csrf';
-import { requestJson } from './request';
+import { requestErrorWithStatus, requestJson } from './request';
 
 const endpoint = '/api/v1/admin/access-groups';
 const accessGroupSchema = z.object({
@@ -30,5 +30,21 @@ export async function accessGroupOwnerOptions(id: string, signal?: AbortSignal) 
 export async function updateAdminAccessGroup(team: AdminAccessGroup, change: AccessGroupChange) {
   return accessGroupSchema.parse(await requestJson(`${endpoint}/${encodeURIComponent(team.id)}`, {
     method: 'PATCH', headers: mutationHeaders(), body: JSON.stringify({ revision: team.revision, ...change }),
+  }));
+}
+
+const historySchema = z.object({
+  items: z.array(z.object({
+    id: z.uuid(), action: z.enum(['rename', 'transfer_owner', 'repair_owner']),
+    occurred_at: z.iso.datetime(), actor_id: z.uuid(), actor_username: z.string().nullable(),
+  })),
+  next_before: z.uuid().nullable(),
+});
+export type AccessGroupHistory = z.infer<typeof historySchema>;
+
+export async function accessGroupHistory(id: string, before: string | null, signal: AbortSignal) {
+  const suffix = before ? `?before=${encodeURIComponent(before)}` : '';
+  return historySchema.parse(await requestJson(`${endpoint}/${encodeURIComponent(id)}/history${suffix}`, {
+    signal, cache: 'no-store', createError: requestErrorWithStatus,
   }));
 }

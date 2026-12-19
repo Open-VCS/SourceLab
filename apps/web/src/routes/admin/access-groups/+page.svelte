@@ -4,6 +4,8 @@
   import { type AdminAccessGroup, listAdminAccessGroups, type AccessGroupOwnerOption, accessGroupOwnerOptions, updateAdminAccessGroup } from '$lib/api/admin-access-groups';
   import { authState, initialiseAuth } from '$lib/auth.svelte';
 
+  import AccessGroupHistory from './AccessGroupHistory.svelte';
+
   initialiseAuth();
   let teams = $state<AdminAccessGroup[]>([]);
   let input = $state('');
@@ -16,7 +18,7 @@
   let message = $state('');
   let error = $state('');
   let editorError = $state('');
-  let draft = $state<{ team: AdminAccessGroup; action: 'rename' | 'owner' } | null>(null);
+  let draft = $state<{ team: AdminAccessGroup; action: 'rename' | 'owner' | 'history' } | null>(null);
   let options = $state<AccessGroupOwnerOption[]>([]);
   let name = $state('');
   let owner = $state('');
@@ -75,7 +77,7 @@
     editorError = '';
   }
 
-  async function openEditor(team: AdminAccessGroup, action: 'rename' | 'owner'): Promise<void> {
+  async function openEditor(team: AdminAccessGroup, action: 'rename' | 'owner' | 'history'): Promise<void> {
     if (saving || dialog?.open) return;
     ownerRequest?.abort();
     draft = { team, action };
@@ -104,7 +106,7 @@
 
   async function saveEditor(event: SubmitEvent): Promise<void> {
     event.preventDefault();
-    if (!draft || saving || editorError) return;
+    if (!draft || draft.action === 'history' || saving || editorError) return;
     const { team, action } = draft;
     if (action === 'owner' && !options.some((candidate) => candidate.membership_id === owner)) return;
     saving = true;
@@ -153,6 +155,7 @@
               <div><dt>Repository assignments</dt><dd>{team.repository_count}</dd></div>
             </dl>
             <div class="actions">
+              <button type="button" onclick={() => void openEditor(team, 'history')}>View history</button>
               <button type="button" onclick={() => void openEditor(team, 'rename')}>Rename</button>
               <button type="button" onclick={() => void openEditor(team, 'owner')}>{team.owner_active ? 'Transfer ownership' : 'Repair ownership'}</button>
             </div>
@@ -163,7 +166,9 @@
     {#if next}<button type="button" disabled={loading} onclick={() => void load(search, next)}>{loading ? 'Loading…' : 'Load more access groups'}</button>{/if}
     <dialog use:dismissOnBackdrop={closeEditor} class="settings-dialog settings-controls overlay-glass" bind:this={dialog}
       aria-labelledby="team-dialog-title" closedby={saving ? 'none' : 'closerequest'} onclose={clearEditor} oncancel={(event) => { if (saving) event.preventDefault(); }}>
-      {#if draft}
+      {#if draft?.action === 'history'}
+        <AccessGroupHistory group={draft.team} onclose={closeEditor} />
+      {:else if draft}
         <form onsubmit={saveEditor}>
           <h2 id="team-dialog-title">{draft.action === 'rename' ? 'Rename access group' : 'Confirm access group ownership change'}</h2>
           <p>{draft.team.name} · {draft.team.team}</p>
