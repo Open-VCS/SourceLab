@@ -42,9 +42,9 @@ func TestOfficialBrowserMirrorConflictResolution(t *testing.T) {
 		var b strings.Builder
 		for i := 1; i <= 34; i++ {
 			if text, ok := edits[i]; ok {
-				b.WriteString(text + "\n")
+				fmt.Fprintf(&b, "const line%d = %q\n", i, text)
 			} else {
-				fmt.Fprintf(&b, "line%d\n", i)
+				fmt.Fprintf(&b, "const line%d = %q\n", i, "base")
 			}
 		}
 		return b.String()
@@ -52,7 +52,7 @@ func TestOfficialBrowserMirrorConflictResolution(t *testing.T) {
 	sourceText := fixture(map[int]string{2: "src2", 10: "src10", 24: "src24"})
 	targetText := fixture(map[int]string{10: "tgt10", 24: "tgt24", 33: "tgt33"})
 	mixed := fixture(map[int]string{2: "src2", 10: "src10", 24: "tgt24", 33: "tgt33"})
-	d.seed(t, repo, "conflict.txt", []byte(fixture(nil)))
+	d.seed(t, repo, "conflict.go", []byte(fixture(nil)))
 	local := t.TempDir()
 	home := filepath.Join(local, "home")
 	remote := d.loreURL + "/" + repo.Native
@@ -82,7 +82,7 @@ func TestOfficialBrowserMirrorConflictResolution(t *testing.T) {
 		t.Helper()
 		cli(work, "branch", "create", name, "--scope", "default")
 		cli(work, "branch", "switch", name)
-		change("incoming source work", map[string]string{"conflict.txt": sourceText, "source-only.txt": "source addition\n"})
+		change("incoming source work", map[string]string{"conflict.go": sourceText, "source-only.txt": "source addition\n"})
 		b := branch{name, info(name, "id"), info(name, "latestRemote")}
 		cli(work, "branch", "switch", "main")
 		return b
@@ -95,7 +95,7 @@ func TestOfficialBrowserMirrorConflictResolution(t *testing.T) {
 		desktop = makeBranch("mirror-sync-0a0b0c0d0e12")
 		mobile = makeBranch("mirror-sync-0a0b0c0d0e13")
 	}
-	change("target work", map[string]string{"conflict.txt": targetText, "target-only.txt": "target addition\n"})
+	change("target work", map[string]string{"conflict.go": targetText, "target-only.txt": "target addition\n"})
 	base := info(target, "latestRemote")
 	db, err := store.OpenGORM(t.Context(), "sqlite://"+d.dbPath)
 	if err != nil {
@@ -145,7 +145,7 @@ func TestOfficialBrowserMirrorConflictResolution(t *testing.T) {
 		}
 	}
 	requestEditor(writer, http.MethodGet, path, nil, &view, 200)
-	if view.Head != src.head || view.Base != base || len(view.Files) != 1 || view.Files[0].Path != "conflict.txt" || view.Files[0].Source != sourceText || view.Files[0].Target != targetText {
+	if view.Head != src.head || view.Base != base || len(view.Files) != 1 || view.Files[0].Path != "conflict.go" || view.Files[0].Source != sourceText || view.Files[0].Target != targetText {
 		t.Fatalf("editor pins or exact sides incorrect: %+v", view)
 	}
 	var assembled strings.Builder
@@ -165,7 +165,7 @@ func TestOfficialBrowserMirrorConflictResolution(t *testing.T) {
 			t.Fatalf("unexpected kind %q", seg.Kind)
 		}
 	}
-	if !slices.Equal(alternatives, []segment{{Kind: "conflict", Source: "src10\n", Target: "tgt10\n"}, {Kind: "conflict", Source: "src24\n", Target: "tgt24\n"}}) || assembled.String() != mixed {
+	if !slices.Equal(alternatives, []segment{{Kind: "conflict", Source: "const line10 = \"src10\"\n", Target: "const line10 = \"tgt10\"\n"}, {Kind: "conflict", Source: "const line24 = \"src24\"\n", Target: "const line24 = \"tgt24\"\n"}}) || assembled.String() != mixed {
 		t.Fatalf("incorrect native hunk or clean context: %+v", view.Files[0].Segments)
 	}
 	if info(target, "latestRemote") != base || info(src.id, "latestRemote") != src.head {
@@ -173,7 +173,7 @@ func TestOfficialBrowserMirrorConflictResolution(t *testing.T) {
 	}
 	edited := assembled.String()
 	payload := func(base, head string) map[string]any {
-		return map[string]any{"head_revision": head, "base_revision": base, "resolutions": []map[string]string{{"path": "conflict.txt", "content": edited}}}
+		return map[string]any{"head_revision": head, "base_revision": base, "resolutions": []map[string]string{{"path": "conflict.go", "content": edited}}}
 	}
 	// A different signed-in user should not be able to see or change a private review.
 	for _, method := range []string{http.MethodGet, http.MethodPost} {
@@ -227,7 +227,7 @@ func TestOfficialBrowserMirrorConflictResolution(t *testing.T) {
 	}
 	fresh := filepath.Join(local, "verified")
 	cli(local, "clone", "--revision", src.id+"@"+result.Head, remote, fresh)
-	for name, want := range map[string]string{"conflict.txt": edited, "source-only.txt": "source addition\n", "target-only.txt": "target addition\n"} {
+	for name, want := range map[string]string{"conflict.go": edited, "source-only.txt": "source addition\n", "target-only.txt": "target addition\n"} {
 		got, err := os.ReadFile(filepath.Join(fresh, name))
 		if err != nil || string(got) != want {
 			t.Fatalf("fresh native checkout %s = %q, %v; want %q", name, got, err, want)
@@ -278,14 +278,14 @@ func TestOfficialBrowserMirrorConflictResolution(t *testing.T) {
 		for _, tc := range []struct {
 			b    branch
 			want string
-		}{{desktop, mixed}, {mobile, "Custom mobile resolution\n"}} {
+		}{{desktop, mixed}, {mobile, "package result\n\nconst resolution = \"mobile\"\n"}} {
 			latest := info(tc.b.id, "latestRemote")
 			if latest == tc.b.head || info(target, "latestRemote") != base {
 				t.Fatal("browser save must advance only its review branch")
 			}
 			dir := filepath.Join(local, "verified-"+tc.b.name)
 			cli(local, "clone", "--revision", tc.b.id+"@"+latest, remote, dir)
-			for name, want := range map[string]string{"conflict.txt": tc.want, "source-only.txt": "source addition\n", "target-only.txt": "target addition\n"} {
+			for name, want := range map[string]string{"conflict.go": tc.want, "source-only.txt": "source addition\n", "target-only.txt": "target addition\n"} {
 				got, err := os.ReadFile(filepath.Join(dir, name))
 				if err != nil || string(got) != want {
 					t.Fatalf("browser-written native file %s = %q, %v; want %q", name, got, err, want)

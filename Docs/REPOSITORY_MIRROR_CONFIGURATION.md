@@ -234,6 +234,7 @@ or edit the resulting text. Non-conflicting changes from both sides are retained
 and updates the PR to review that new revision. It does not update the target,
 approve the PR, merge it, or contact the Git peer. The normal review and merge
 requirements still apply.
+The source, target and Result preview use the file browser's syntax colours for supported file types. Unknown formats and files beyond the highlighting limit remain readable as plain text. **Edit entire result** opens a plain-text editor; **Preview edited result** shows your edits with highlighting without saving them. **Continue editing** returns to the same draft.
 
 The browser supports up to eight existing ordinary UTF-8 text files modified
 on both branches (256 KiB per file). It does not guess at binary, renamed,
