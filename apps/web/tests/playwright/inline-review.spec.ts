@@ -17,7 +17,7 @@ const original: ReviewThread = {
 };
 
 for (const [width, colorScheme] of [[390, 'dark'], [1440, 'light']] as const) {
-  test(`production surface publishes direct and pending comments on pinned line ranges at ${width}px`, async ({ page, context, baseURL }) => {
+  test(`production surface publishes direct and pending comments on pinned line ranges at ${width}px`, async ({ page, context, baseURL }, testInfo) => {
     if (!baseURL) throw Error('Preview URL is required');
     await page.setViewportSize({ width, height: 900 });
     await page.emulateMedia({ colorScheme });
@@ -198,7 +198,18 @@ for (const [width, colorScheme] of [[390, 'dark'], [1440, 'light']] as const) {
     const split = page.getByRole('button', { name: 'Side by side' });
     const unified = page.getByRole('button', { name: 'Unified' });
     await expect(width === 1440 ? split : unified).toHaveAttribute('aria-pressed', 'true');
+    const codeFile = page.getByRole('region', { name: 'src/game.cpp', exact: true });
+    const screenshot = testInfo.outputPath(`default-review-${width}.png`);
+    await codeFile.screenshot({ path: screenshot });
+    await testInfo.attach('Default review layout', { path: screenshot, contentType: 'image/png' });
     await unified.click();
+    const whitespace = page.getByRole('button', { name: 'Show whitespace' });
+    await whitespace.click();
+    const addedCode = page.locator('.diff-line--add code').filter({ hasText: 'fresh' });
+    expect(await addedCode.textContent()).toBe('const int fresh = 2;');
+    await expect(addedCode.locator('.spaces').first()).toBeVisible();
+    await whitespace.click();
+    await expect(addedCode.locator('.spaces')).toHaveCount(0);
     await expect(page.locator('.diff-line--add .hljs-string')).toHaveText('"string"');
     await expect(page.getByRole('button', { name: 'Comment on src/game.cpp, old line 6' })).toBeVisible();
     const newLine = page.getByRole('button', { name: 'Comment on src/game.cpp, new line 7' });

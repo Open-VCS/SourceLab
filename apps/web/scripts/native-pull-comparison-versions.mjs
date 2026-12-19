@@ -34,7 +34,17 @@ try {
     }
     await expect(page.getByText('merged', { exact: true })).toBeVisible({ timeout: 20_000 });
     await page.getByRole('button', { name: 'Changes', exact: true }).click();
-    await expect(page.getByRole('region', { name: 'followup.txt', exact: true })).toBeVisible();
+    const followup = page.getByRole('region', { name: 'followup.txt', exact: true });
+    await expect(followup).toBeVisible();
+    const split = page.getByRole('button', { name: 'Side by side', exact: true });
+    await expect(width === 1440 ? split : page.getByRole('button', { name: 'Unified', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await split.click();
+    await expect(followup.getByRole('group', { name: 'Navigate changes in followup.txt' })).toBeVisible();
+    const addedLine = followup.locator('.diff-line--add code').filter({ hasText: 'New content after the refresh' });
+    await expect(addedLine).toHaveText('New content after the refresh');
+    await page.getByRole('button', { name: 'Show whitespace' }).click();
+    await expect(addedLine.locator('.spaces').first()).toBeVisible();
+    assert.equal(await addedLine.textContent(), 'New content after the refresh');
     await page.getByRole('button', { name: 'Diff versions', exact: true }).click();
     const select = page.getByRole('combobox', { name: 'Compare revisions' });
     await expect(select.getByRole('option')).toHaveText(['Current comparison · version 2', 'Version 1 · Pull request opened']);

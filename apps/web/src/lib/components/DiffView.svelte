@@ -21,13 +21,14 @@
     chooseLine?: (path: string, side: ReviewSide, line: number, end: number) => void;
     afterLine?: Snippet<[string, PatchLine]>;
     layout?: 'unified' | 'split';
+    showWhitespace?: boolean;
     fileId?: (path: string) => string;
     fileAction?: Snippet<[string]>;
     autoUnreal?: boolean;
     selectedUnreal?: string;
     conflictReport?: PullConflictReport;
   };
-  let { files, assetComparison, chooseLine, afterLine, layout = 'unified', fileId, fileAction, autoUnreal = false, selectedUnreal, conflictReport }: Props = $props();
+  let { files, assetComparison, chooseLine, afterLine, layout = 'unified', showWhitespace = false, fileId, fileAction, autoUnreal = false, selectedUnreal, conflictReport }: Props = $props();
 
   const verifiedConflicts = $derived(conflictReport?.state === 'conflicting' &&
     conflictReport.base_revision === assetComparison?.base && conflictReport.head_revision === assetComparison.head ? conflictReport : undefined);
@@ -135,7 +136,7 @@
           onclick={() => chooseLine?.(path, side, number, rangeEnd(lines, line, side))}>{number}</button>
       {:else}<span aria-hidden="true" class="diff-number">{number ?? ''}</span>{/if}
     {/each}
-    <span class="diff-marker" aria-hidden="true">{marker(line.kind)}</span><code><SyntaxTokens text={line.text} tokens={side ? highlighted?.[side].get(line) : highlighted?.head.get(line) ?? highlighted?.base.get(line)} /></code>
+    <span class="diff-marker" aria-hidden="true">{marker(line.kind)}</span><code><SyntaxTokens showWhitespace={showWhitespace && line.kind !== 'meta' && line.kind !== 'hunk'} text={line.text} tokens={side ? highlighted?.[side].get(line) : highlighted?.head.get(line) ?? highlighted?.base.get(line)} /></code>
   </div>
 {/snippet}
 

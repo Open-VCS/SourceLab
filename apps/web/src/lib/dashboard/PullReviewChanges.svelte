@@ -28,6 +28,7 @@
   const wide = new MediaQuery('(min-width: 64rem)');
   let preferredLayout = $state<'unified' | 'split'>();
   const layout = $derived(preferredLayout ?? (wide.current ? 'split' : 'unified'));
+  let showWhitespace = $state(false);
   let replyDrafts = $state<Record<string, string>>({});
   let threads = $state<ReviewThread[]>([]);
   let canComment = $state(false);
@@ -323,6 +324,7 @@
     <legend>Diff layout</legend>
     <button type="button" aria-pressed={layout === 'unified'} onclick={() => { preferredLayout = 'unified'; }}>Unified</button>
     <button type="button" aria-pressed={layout === 'split'} onclick={() => { preferredLayout = 'split'; }}>Side by side</button>
+    <button class="whitespace-toggle" type="button" aria-pressed={showWhitespace} onclick={() => { showWhitespace = !showWhitespace; }}>Show whitespace</button>
   </fieldset>
 {/if}
 {#if canComment}<p class="review-help">Select an old or new line number to start an inline thread. You can extend the selection within the same diff hunk. {#if canSavePending || canDiscuss || canVerdict}<button class="pending-shortcut" type="button" onclick={() => document.getElementById('pending-inline-review')?.focus()}>Pending comments</button>{/if}</p>{/if}
@@ -402,7 +404,7 @@
   {/if}
   <div class="review-diff" bind:this={diff}>
     {#snippet headerMark(path: string)}{@render reviewControl(path, false)}{/snippet}
-    <DiffView autoUnreal selectedUnreal={selectedPreviewFile} conflictReport={conflicts} files={comparison.files} assetComparison={comparison} chooseLine={canComment ? choose : undefined} {afterLine} {layout} fileId={reviewFileId} fileAction={headerMark} />
+    <DiffView autoUnreal selectedUnreal={selectedPreviewFile} conflictReport={conflicts} files={comparison.files} assetComparison={comparison} chooseLine={canComment ? choose : undefined} {showWhitespace} {afterLine} {layout} fileId={reviewFileId} fileAction={headerMark} />
   </div>
 </div>
 </div>
