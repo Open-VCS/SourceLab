@@ -18,6 +18,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"syscall"
@@ -89,9 +90,15 @@ func TestOfficialLoreObservedTipCanDriveExactCIStatus(t *testing.T) {
 	if next == old {
 		t.Fatal("native push did not advance branch")
 	}
-	if _, err := db.Exec("UPDATE repository_webhook_branch_subscriptions SET next_scan=0 WHERE endpoint_id=?", endpoint.ID); err != nil {
-		t.Fatal(err)
+	if runtime.GOOS != "linux" {
+		// No native hook IPC on this platform: keep the original scheduled
+		// poll test without a minute's wait.
+		if _, err := db.Exec("UPDATE repository_webhook_branch_subscriptions SET next_scan=0 WHERE endpoint_id=?", endpoint.ID); err != nil {
+			t.Fatal(err)
+		}
 	}
+	// On managed Linux the preceding scan already established its minute
+	// lease/cooldown. No override: the native push itself must wake it.
 	var raw string
 	wait(func() bool {
 		return db.QueryRow("SELECT payload FROM repository_webhook_deliveries WHERE endpoint_id=? AND event=?", endpoint.ID, repositoryhook.BranchTipChanged).Scan(&raw) == nil

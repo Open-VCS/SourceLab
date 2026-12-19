@@ -262,7 +262,16 @@ jobs:
             apps/web/tests/{conflict-draft.test.ts,playwright/pull-merge.spec.ts}; then
             conflicts=true
           fi
-          if ! "$activity" && ! "$conflicts"; then echo "No relevant native browser changes."; exit 0; fi
+          code_live=false
+          if changed .github/workflows/ci.yml config/lore.version scripts/lore-{release-archives,version}.sh \
+            cmd/sourcelab/{main,code_live_browser_test,authenticated_lore_mirror_integration_test}.go \
+            internal/loreserver internal/repoapi/{branch_updates,branch_updates_test,branches,browse,permissions,repoapi,workbench}.go \
+            apps/web/src/lib/api/branches.ts apps/web/scripts/native-code-live-browser.mjs \
+            ':(top,literal)apps/web/src/routes/[username]/[reponame]/+page.svelte' \
+            ':(top,literal)apps/web/src/routes/[username]/[reponame]/RepositoryBrowser.svelte'; then
+            code_live=true
+          fi
+          if ! "$activity" && ! "$conflicts" && ! "$code_live"; then echo "No relevant native browser changes."; exit 0; fi
 
           test -s apps/web/build/index.html
           fixture="$(mktemp -d "${RUNNER_TEMP:?}/web-lore.XXXXXX")"
@@ -275,6 +284,12 @@ jobs:
             export SOURCELAB_TEST_ACTIVITY_WEB="$PWD/apps/web/build"
             export SOURCELAB_TEST_ACTIVITY_BROWSER="$PWD/apps/web/scripts/native-repository-commit-activity-browser.mjs"
             go test -count=1 -v -run '^TestOfficialLoreRepositoryCommitActivity$' ./cmd/sourcelab
+          fi
+          if "$code_live"; then
+            export SOURCELAB_TEST_CODE_LIVE_WEB="$PWD/apps/web/build"
+            export SOURCELAB_TEST_CODE_LIVE_BROWSER="$PWD/apps/web/scripts/native-code-live-browser.mjs"
+            go test -json -count=1 -run '^TestOfficialLoreNativePushCodeLiveBrowser$' ./cmd/sourcelab | tee "$fixture/code-live.jsonl"
+            jq -es 'any(.[]; .Action == "pass" and .Test == "TestOfficialLoreNativePushCodeLiveBrowser")' "$fixture/code-live.jsonl"
           fi
           if "$conflicts"; then
             export SOURCELAB_TEST_MIRROR_RESOLUTION_WEB="$PWD/apps/web/build"

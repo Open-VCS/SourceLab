@@ -66,8 +66,9 @@ func (s *Server) listWorkbenchBranches(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, struct {
-		Branches []workbenchBranch `json:"branches"`
-	}{list})
+		Branches    []workbenchBranch `json:"branches"`
+		PushUpdates bool              `json:"push_updates,omitempty"`
+	}{list, user != "" && !repo.Archived && s.nativeBranchUpdatesAvailable()})
 }
 
 func (s *Server) readWorkbenchBranches(ctx context.Context, dir, user string) ([]workbenchBranch, error) {
@@ -79,6 +80,10 @@ func (s *Server) readWorkbenchBranches(ctx context.Context, dir, user string) ([
 	if err != nil {
 		return nil, err
 	}
+	return parseWorkbenchBranches(events), nil
+}
+
+func parseWorkbenchBranches(events []loreEvent) []workbenchBranch {
 	list := make([]workbenchBranch, 0)
 	for _, event := range events {
 		if event.TagName != "branchListEntry" {
@@ -104,7 +109,7 @@ func (s *Server) readWorkbenchBranches(ctx context.Context, dir, user string) ([
 		}
 		return list[i].Name < list[j].Name
 	})
-	return list, nil
+	return list
 }
 
 func (s *Server) findWorkbenchFiles(w http.ResponseWriter, r *http.Request) {

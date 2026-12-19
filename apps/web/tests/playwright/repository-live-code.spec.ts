@@ -15,10 +15,12 @@ const commits = {
   [otherHead]: 'New feature push',
 };
 
-async function codeFixture(page: Page, beforeRoot?: (revision: string) => Promise<void>) {
+async function codeFixture(page: Page, beforeRoot?: (revision: string) => Promise<void>, pushUpdates = false) {
   let main = mainBase;
   let feature = otherBase;
   let checks = 0;
+  const catalogIncludes: string[] = [];
+  let holdCatalog: { started: () => void; release: Promise<void> } | undefined;
   let failed = false;
   let rootUnavailable = false;
   let readmeFailed = false;
@@ -47,10 +49,16 @@ async function codeFixture(page: Page, beforeRoot?: (revision: string) => Promis
     can_view: true, can_write: false, can_admin: false, can_create_issue: false,
     archived: false, issues_enabled: true, pulls_enabled: true,
   } }));
-  await page.route(`${api}/branches`, (route) => route.fulfill({ json: { branches: branches() } }));
-  await page.route(`${api}/branch-catalog`, (route) => {
+  await page.route(`${api}/branches`, (route) => route.fulfill({ json: { branches: branches(), push_updates: pushUpdates } }));
+  await page.route(`${api}/branch-catalog**`, async (route) => {
     checks++;
-    return route.fulfill({ json: { branches: branches(), default_id: 'main', can_publish: true } });
+    catalogIncludes.push(new URL(route.request().url()).searchParams.get('include') ?? '');
+    const snapshot = { branches: branches(), default_id: 'main', can_publish: true };
+    const held = holdCatalog;
+    holdCatalog = undefined;
+    held?.started();
+    await held?.release;
+    return route.fulfill({ json: snapshot });
   });
   await page.route(`${api}/tree**`, async (route) => {
     const params = new URL(route.request().url()).searchParams;
@@ -108,6 +116,8 @@ async function codeFixture(page: Page, beforeRoot?: (revision: string) => Promis
     advanceFeature: () => { feature = otherHead; },
     failTree: (next: boolean) => { failed = next; },
     checks: () => checks,
+    catalogIncludes,
+    holdNextCatalog: (started: () => void, release: Promise<void>) => { holdCatalog = { started, release }; },
     treeRequests,
     overviewRequests,
     failRoot: (next: boolean) => { rootUnavailable = next; },
@@ -321,4 +331,111 @@ test('production surface pins a first-load sidebar retry to the observed branch 
   await page.clock.fastForward(15_100);
   await expect(page.getByText('README Initial main snapshot', { exact: true })).toBeVisible();
   expect(fixture.readmePins).toEqual([null, mainBase]);
+});
+
+test('a disabled native watcher stops retrying and falls back to the original Code poll', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const fixture = await codeFixture(page, undefined, true);
+  await page.clock.install();
+  let waits = 0;
+  await page.route(`${api}/branches/main/updates**`, route => {
+    waits++;
+    return route.fulfill({ status: 410 });
+  });
+  await page.goto(`${path}?path=src`);
+  await expect(page.getByRole('button', { name: 'before.txt', exact: true })).toBeVisible();
+  await expect.poll(fixture.checks).toBe(1); // Only the opt-in bootstrap.
+  await page.clock.fastForward(1_100);
+  await expect.poll(() => waits).toBe(1);
+  await page.clock.runFor(2_000);
+  expect(waits).toBe(1);
+  fixture.advanceMain();
+  await page.clock.fastForward(15_100);
+  await expect(page.getByRole('button', { name: 'after.txt', exact: true })).toBeVisible();
+  await expect(page.getByText('README New main push', { exact: true })).toBeVisible();
+  expect(waits).toBe(1);
+  expect(fixture.checks()).toBe(2);
+});
+
+async function nextCodeCatalogPoll(page: Page) {
+  const response = page.waitForResponse(result => new URL(result.url()).pathname.endsWith('/branch-catalog'));
+  await page.clock.fastForward(15_100);
+  await (await response).finished();
+  // Route interception observes request/response before the component's
+  // finally handler has scheduled its next clock tick.
+  await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+}
+
+test('a quiet native watch leaves idle catalog work unchanged and a missed hook still updates Code', async ({ page }) => {
+  await page.clock.install();
+  const fixture = await codeFixture(page, undefined, true);
+  await page.route(`${api}/branches/main/updates**`, route => route.fulfill({ status: 204 }));
+  await page.goto(`${path}?path=src`);
+  await expect(page.getByRole('button', { name: 'before.txt', exact: true })).toBeVisible();
+  await expect.poll(fixture.checks).toBe(1);
+  await nextCodeCatalogPoll(page);
+  await expect.poll(fixture.checks).toBe(2);
+  expect(fixture.catalogIncludes).toEqual(['', '']);
+  fixture.advanceMain(); // No push signal is emitted.
+  await nextCodeCatalogPoll(page);
+  await expect(page.getByRole('button', { name: 'after.txt', exact: true })).toBeVisible();
+  await expect(page.getByText('README New main push', { exact: true })).toBeVisible();
+  expect(fixture.catalogIncludes).toEqual(['', '', '']);
+});
+
+test('a delayed catalog cannot undo the verified new tree and only overlapping polls reconcile exact branch tips', async ({ page }) => {
+  await page.clock.install();
+  const fixture = await codeFixture(page, undefined, true);
+  const signal = Promise.withResolvers<void>();
+  const listening = Promise.withResolvers<void>();
+  let sent = false;
+  await page.route(`${api}/branches/main/updates**`, async route => {
+    if (sent) return route.fulfill({ status: 204 });
+    sent = true;
+    listening.resolve();
+    await signal.promise;
+    return route.fulfill({ json: {
+      cursor: '10000000-0000-4000-8000-000000000003',
+      branch: { id: 'main', name: 'main', category: '', current: true, revision: mainHead },
+    } });
+  });
+  const catalog = Promise.withResolvers<void>();
+  const snapshotRead = Promise.withResolvers<void>();
+  try {
+    await page.goto(`${path}?path=src`);
+    await expect(page.getByRole('button', { name: 'before.txt', exact: true })).toBeVisible();
+    await expect.poll(fixture.checks).toBe(1);
+    await page.clock.runFor(1_100);
+    await listening.promise;
+    fixture.holdNextCatalog(snapshotRead.resolve, catalog.promise);
+    // A foreground wake calls the same fallback refresh without waiting for a
+    // whole 15-second interval while the test is deliberately holding a hint.
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await snapshotRead.promise;
+    fixture.advanceMain();
+    const delivered = page.waitForResponse(response => new URL(response.url()).pathname.endsWith('/updates') && response.ok());
+    signal.resolve();
+    expect((await delivered).status()).toBe(200);
+    const after = page.getByRole('button', { name: 'after.txt', exact: true });
+    await expect(after).toBeVisible();
+    await expect(page.getByText('README New main push', { exact: true })).toBeVisible();
+    const exactTreeCount = fixture.treeRequests.length;
+    const returned = page.waitForResponse(response => new URL(response.url()).pathname.endsWith('/branch-catalog'));
+    catalog.resolve();
+    await (await returned).finished();
+    await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+    await expect(after).toBeVisible();
+    expect(fixture.treeRequests).toHaveLength(exactTreeCount);
+    expect(fixture.catalogIncludes).toEqual(['', '']);
+    await nextCodeCatalogPoll(page);
+    await expect.poll(fixture.checks).toBe(3);
+    expect(fixture.catalogIncludes.at(-1)).toBe('main');
+    await nextCodeCatalogPoll(page);
+    await expect.poll(fixture.checks).toBe(4);
+    expect(fixture.catalogIncludes.at(-1)).toBe('');
+    await expect(after).toBeVisible();
+  } finally {
+    signal.resolve();
+    catalog.resolve();
+  }
 });

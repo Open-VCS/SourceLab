@@ -132,6 +132,7 @@ func renderConfig(cfg Config) string {
 	if cfg.Auth.Configured() {
 		renderAuth(&b, cfg.Auth)
 	}
+	renderNativePush(&b, cfg)
 	return b.String()
 }
 

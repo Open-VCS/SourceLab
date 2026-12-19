@@ -30,6 +30,7 @@ import (
 	"github.com/Open-VCS/SourceLab/internal/internaltls"
 	"github.com/Open-VCS/SourceLab/internal/lore"
 	"github.com/Open-VCS/SourceLab/internal/loreserver"
+	"github.com/Open-VCS/SourceLab/internal/nativepush"
 	"github.com/Open-VCS/SourceLab/internal/store"
 )
 
@@ -816,6 +817,13 @@ func findLorePID(t *testing.T, marker string) int {
 }
 
 func TestMain(m *testing.M) {
+	// Stock Lore invokes the same SourceLab executable which launched it. For
+	// integration tests that's this test binary: use the true CLI dispatcher,
+	// not a fixture with an equivalent-looking wire format.
+	if len(os.Args) > 1 && os.Args[1] == nativepush.Command {
+		main()
+		os.Exit(0)
+	}
 	// Keep generated signing keys out of the source tree; tests that start the
 	// real server derive their default key path from SOURCELAB_DATA_DIR.
 	if os.Getenv("SOURCELAB_DATA_DIR") == "" {
