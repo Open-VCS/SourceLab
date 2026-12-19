@@ -119,10 +119,16 @@ func (s *Server) nativeBranchUpdatesAvailable() bool {
 // supplied IDs name the resource; even a wake from that bridge is not proof of
 // the current revision or a web user's access.
 func (s *Server) NoteNativeBranchPush(ctx context.Context, nativeID, branchID string) {
-	if !s.nativeBranchUpdatesAvailable() || ctx.Err() != nil || !fullMergeHash(nativeID, 32) || !fullMergeHash(branchID, 32) {
+	if ctx.Err() != nil || !fullMergeHash(nativeID, 32) || !fullMergeHash(branchID, 32) {
 		return
 	}
-	s.branchUpdates.note(branchUpdateKey{strings.ToLower(nativeID), strings.ToLower(branchID)}, time.Now())
+	key := branchUpdateKey{strings.ToLower(nativeID), strings.ToLower(branchID)}
+	if s.publicCode != nil {
+		s.publicCode.warm(key, func(ctx context.Context) { s.warmPublicCodeBranch(ctx, key) })
+	}
+	if s.nativeBranchUpdatesAvailable() {
+		s.branchUpdates.note(key, time.Now())
+	}
 }
 
 func (s *Server) waitBranchUpdate(w http.ResponseWriter, r *http.Request) {

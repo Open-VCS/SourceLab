@@ -37,14 +37,15 @@ type publicCodeFlight struct {
 }
 type publicCodeWarm struct{ again bool }
 type publicCodeCache struct {
-	ctx     context.Context
-	mu      sync.Mutex
-	entries map[publicCodeCacheKey]publicCodeRecord
-	flights map[publicCodeCacheKey]*publicCodeFlight
-	warms   map[branchUpdateKey]*publicCodeWarm
-	bytes   int
-	readers chan struct{}
-	now     func() time.Time
+	ctx       context.Context
+	mu        sync.Mutex
+	entries   map[publicCodeCacheKey]publicCodeRecord
+	flights   map[publicCodeCacheKey]*publicCodeFlight
+	warms     map[branchUpdateKey]*publicCodeWarm
+	bytes     int
+	readers   chan struct{}
+	readQueue chan struct{}
+	now       func() time.Time
 }
 
 var errPublicCodeBusy = &apiError{503, "public repository content is refreshing; try again shortly"}
@@ -57,7 +58,7 @@ func newPublicCodeCache(ctx context.Context) *publicCodeCache {
 		ctx = context.Background()
 	}
 	return &publicCodeCache{ctx: ctx, entries: make(map[publicCodeCacheKey]publicCodeRecord), flights: make(map[publicCodeCacheKey]*publicCodeFlight),
-		warms: make(map[branchUpdateKey]*publicCodeWarm), readers: make(chan struct{}, 4), now: time.Now}
+		warms: make(map[branchUpdateKey]*publicCodeWarm), readers: make(chan struct{}, 4), readQueue: make(chan struct{}, publicCodeMaxFlights), now: time.Now}
 }
 func (c *publicCodeCache) drop(k publicCodeCacheKey) {
 	c.bytes -= len(c.entries[k].data)

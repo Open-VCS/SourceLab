@@ -784,6 +784,7 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 		MirrorSecretKey:          signingKeyPEM,
 		MirrorBinary:             cli.BinaryPath(),
 		SetWebhookWorker:         func(w *repositoryhook.Service) { hookWorker = w },
+		ManagedPublicCode:        loreConfig.ExpectedVersion == "" || loreConfig.ExpectedVersion == loreserver.DefaultExpectedVersion,
 		SetNativePushHandler:     bindCode,
 		NativePushAvailable:      bridge.Available,
 		SetMergeWorker:           func(run func(context.Context, func())) { runMerges = run },
