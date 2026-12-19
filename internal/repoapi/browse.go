@@ -196,6 +196,18 @@ func (s *Server) resolveBrowseWorkspace(w http.ResponseWriter, r *http.Request) 
 }
 
 func (s *Server) getTree(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Query().Has("code_branch") {
+		user, repo, ok := s.workbenchRepo(w, r)
+		if !ok {
+			return
+		}
+		v, ok := s.publicCodeHTTP(w, r, user, repo)
+		if !ok {
+			return
+		}
+		s.servePublicTree(w, r, user, v)
+		return
+	}
 	target, ok := s.resolveBrowseWorkspace(w, r)
 	if !ok {
 		return
@@ -459,6 +471,18 @@ func (s *Server) prepareFileRead(w http.ResponseWriter, r *http.Request, target 
 }
 
 func (s *Server) getFile(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Query().Has("code_branch") {
+		user, repo, ok := s.workbenchRepo(w, r)
+		if !ok {
+			return
+		}
+		v, ok := s.publicCodeHTTP(w, r, user, repo)
+		if !ok {
+			return
+		}
+		s.servePublicFile(w, r, user, v)
+		return
+	}
 	target, ok := s.authorizeBrowseFile(w, r)
 	if !ok {
 		return
@@ -478,6 +502,10 @@ func (s *Server) getFile(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, http.StatusInternalServerError, "could not read file content")
 		return
 	}
+	writeJSON(w, http.StatusOK, formatBrowseFile(preview, size, truncated, filePath, revision))
+}
+
+func formatBrowseFile(preview []byte, size int64, truncated bool, filePath, revision string) fileResponse {
 	isBinary := bytes.IndexByte(preview, 0) >= 0
 	if truncated && !isBinary {
 		preview = trimPartialRune(preview)
@@ -489,7 +517,7 @@ func (s *Server) getFile(w http.ResponseWriter, r *http.Request) {
 	case truncated:
 		display = display + "\n... [truncated at 1 MiB]"
 	}
-	writeJSON(w, http.StatusOK, fileResponse{
+	return fileResponse{
 		Content:   display,
 		IsBinary:  isBinary,
 		Path:      filePath,
@@ -497,7 +525,7 @@ func (s *Server) getFile(w http.ResponseWriter, r *http.Request) {
 		Size:      size,
 		Truncated: truncated,
 		MIME:      fileMIME(filePath, isBinary),
-	})
+	}
 }
 
 func (s *Server) getRawFile(w http.ResponseWriter, r *http.Request) {
@@ -520,6 +548,18 @@ func (s *Server) getRawFile(w http.ResponseWriter, r *http.Request) {
 			fail(w, r, http.StatusServiceUnavailable, "image previews are busy; retry shortly")
 			return
 		}
+	}
+	if r.URL.Query().Has("code_branch") {
+		user, repo, ok := s.workbenchRepo(w, r)
+		if !ok {
+			return
+		}
+		v, ok := s.publicCodeHTTP(w, r, user, repo)
+		if !ok {
+			return
+		}
+		s.servePublicRaw(w, r, user, v, preview)
+		return
 	}
 	target, ok := s.authorizeBrowseFile(w, r)
 	if !ok {
@@ -544,9 +584,13 @@ func (s *Server) getRawFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	serveBrowseRaw(w, r, file, filePath, preview, info.Size())
+}
+
+func serveBrowseRaw(w http.ResponseWriter, r *http.Request, file io.ReadSeeker, filePath, preview string, size int64) {
 	if preview != "" {
 		media := imageContentTypes[strings.ToLower(path.Ext(filePath))]
-		if info.Size() > rawPreviewByteLimit(filePath, preview) {
+		if size > rawPreviewByteLimit(filePath, preview) {
 			fail(w, r, http.StatusRequestEntityTooLarge, "image exceeds the preview render limit")
 			return
 		}
@@ -557,7 +601,7 @@ func (s *Server) getRawFile(w http.ResponseWriter, r *http.Request) {
 			}
 			media = "image/svg+xml"
 		} else if comparisonRasterMIME(filePath) != "" {
-			switch rasterPreviewStatus(file, media, info.Size()) {
+			switch rasterPreviewStatus(file, media, size) {
 			case http.StatusRequestEntityTooLarge:
 				fail(w, r, http.StatusRequestEntityTooLarge, "image exceeds the comparison render limit")
 				return
@@ -576,7 +620,7 @@ func (s *Server) getRawFile(w http.ResponseWriter, r *http.Request) {
 		}
 		w.Header().Set("Content-Type", media)
 		w.Header().Set("X-Content-Type-Options", "nosniff")
-		w.Header().Set("Content-Length", strconv.FormatInt(info.Size(), 10))
+		w.Header().Set("Content-Length", strconv.FormatInt(size, 10))
 		w.WriteHeader(http.StatusOK)
 		if r.Method != http.MethodHead {
 			_, _ = io.Copy(w, file)
@@ -601,7 +645,7 @@ func (s *Server) getRawFile(w http.ResponseWriter, r *http.Request) {
 	disposition := rawDisposition(filePath, isBinary, r.URL.Query().Get("download") == "1")
 	w.Header().Set("Content-Type", contentType)
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	w.Header().Set("Content-Length", strconv.FormatInt(info.Size(), 10))
+	w.Header().Set("Content-Length", strconv.FormatInt(size, 10))
 	if disposition != "" {
 		w.Header().Set("Content-Disposition", disposition)
 	}
@@ -755,25 +799,32 @@ func rawDisposition(filePath string, isBinary, download bool) string {
 }
 
 func (s *Server) getHistory(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Query().Has("code_branch") {
+		user, repo, ok := s.workbenchRepo(w, r)
+		if !ok {
+			return
+		}
+		v, ok := s.publicCodeHTTP(w, r, user, repo)
+		if !ok {
+			return
+		}
+		limit, ok := browseHistoryLimit(w, r)
+		if !ok {
+			return
+		}
+		s.servePublicHistory(w, r, user, v, limit, strconv.Itoa(limit))
+		return
+	}
 	target, ok := s.resolveBrowseWorkspace(w, r)
 	if !ok {
 		return
 	}
 	s.syncForBrowse(r.Context(), target.workspace, target.callerID)
 
-	limit := 50
-	if value := r.URL.Query().Get("limit"); value != "" {
-		parsed, parseErr := strconv.Atoi(value)
-		if parseErr != nil || parsed < 1 {
-			fail(w, r, http.StatusUnprocessableEntity, "invalid history limit")
-			return
-		}
-		limit = parsed
+	limit, ok := browseHistoryLimit(w, r)
+	if !ok {
+		return
 	}
-	if limit > 200 {
-		limit = 200
-	}
-
 	revision := r.URL.Query().Get("revision")
 	if !validWorkbenchRevision(revision) {
 		fail(w, r, http.StatusUnprocessableEntity, "invalid revision")
@@ -798,6 +849,26 @@ func (s *Server) getHistory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	writeJSON(w, http.StatusOK, s.projectBrowseHistory(r.Context(), events, limit))
+}
+func browseHistoryLimit(w http.ResponseWriter, r *http.Request) (int, bool) {
+	limit := 50
+	if value := r.URL.Query().Get("limit"); value != "" {
+		parsed, parseErr := strconv.Atoi(value)
+		if parseErr != nil || parsed < 1 {
+			fail(w, r, http.StatusUnprocessableEntity, "invalid history limit")
+			return 0, false
+		}
+		limit = parsed
+	}
+	if limit > 200 {
+		limit = 200
+	}
+
+	return limit, true
+}
+
+func (s *Server) projectBrowseHistory(ctx context.Context, events []loreEvent, limit int) historyResponse {
 	entries := make([]historyEntryResponse, 0)
 	total := 0
 	for _, event := range events {
@@ -839,12 +910,12 @@ func (s *Server) getHistory(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	s.attachHistoryAuthors(r.Context(), entries)
-	writeJSON(w, http.StatusOK, historyResponse{
+	s.attachHistoryAuthors(ctx, entries)
+	return historyResponse{
 		Entries: entries,
 		HasMore: len(entries) >= limit,
 		Total:   total,
-	})
+	}
 }
 
 // historyEvents lists revisions, tolerating the sparse local workspaces Lore
@@ -872,6 +943,18 @@ func (s *Server) historyEvents(ctx context.Context, workspace, callerID string, 
 }
 
 func (s *Server) getReadme(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Query().Has("code_branch") {
+		user, repo, ok := s.workbenchRepo(w, r)
+		if !ok {
+			return
+		}
+		v, ok := s.publicCodeHTTP(w, r, user, repo)
+		if !ok {
+			return
+		}
+		s.servePublicReadme(w, r, user, v)
+		return
+	}
 	target, ok := s.resolveBrowseWorkspace(w, r)
 	if !ok {
 		return
@@ -892,8 +975,7 @@ func (s *Server) getReadme(w http.ResponseWriter, r *http.Request) {
 		s.syncForBrowse(r.Context(), target.workspace, target.callerID)
 	}
 	revision = s.resolveRevision(r.Context(), target.workspace, target.callerID, revision)
-	candidates := []string{"README.md", "readme.md", "README.rst", "README.txt", "README"}
-	for _, name := range candidates {
+	for _, name := range readmeNames {
 		candidate := path.Join(directory, name)
 		temp, fileErr := s.fetchFileTemp(r.Context(), target.workspace, target.callerID, candidate, revision)
 		if fileErr != nil {

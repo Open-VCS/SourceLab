@@ -37,6 +37,7 @@ import RepositoryProperties from './RepositoryProperties.svelte';
 import RepositoryWatch from '$lib/components/RepositoryWatch.svelte';
 
 import { useRepositoryWorkspace } from '$lib/repositories/workspace.svelte';
+import { publicCodeBranch, supportsSharedPublicCode } from '$lib/repositories/public-code';
 
 initialiseAuth();
 const workspace = useRepositoryWorkspace();
@@ -44,7 +45,10 @@ const workspace = useRepositoryWorkspace();
 const username = $derived(page.params.username);
 const reponame = $derived(page.params.reponame);
 const revision = $derived(page.url.searchParams.get('revision') ?? undefined);
-const selectedBranch = $derived(page.url.searchParams.get('branch') || null);
+const selectedBranch = $derived.by(() => {
+  const branch = page.url.searchParams.get('branch');
+  return branch && /^[a-f0-9]{32}$/i.test(branch) ? branch.toLowerCase() : branch || null;
+});
 const showingFile = $derived(page.url.searchParams.has('file'));
 const showingPulls = $derived(page.url.searchParams.get('view') === 'pulls');
 let loading = $state(true);
@@ -56,7 +60,7 @@ let historyTotal = $state<number | null>(null);
 let recentContributors = $state<string[]>([]);
 let readme = $state<ReadmeResponse | null>(null);
 let directory = $state<{ scope: string; path: string; revision?: string } | null>(null);
-let folderReadme = $state<{ key: string; value?: ReadmeResponse; failed?: boolean } | null>(null);
+let folderReadme = $state<{ key: string; value?: ReadmeResponse; failed?: boolean; tooLarge?: boolean } | null>(null);
 let license = $state<{ path: string; revision: string }>();
 let canEditAbout = $state(false);
 let canWrite = $state(false);
@@ -65,30 +69,44 @@ let languageSource = $state<{ key: string; revision: string | null } | null>(nul
 let branches = $state<Awaited<ReturnType<typeof fetchRepositoryBranches>>['branches']>([]);
 let branchStatus = $state<'loading' | 'ready' | 'error'>('loading');
 let branchPushUpdates = $state(false);
+const codeBranch = $derived(showingPulls ? undefined : publicCodeBranch(repository, revision, selectedBranch));
+const invalidPublicBranch = $derived(!showingPulls && supportsSharedPublicCode(repository, revision) && !codeBranch);
+const sharedCatalogScope = $derived(codeBranch ? JSON.stringify([repository?.id, codeBranch]) : undefined);
+let sharedCatalog = $state<{ scope: string; unborn: boolean }>();
+let sharedCodeFailure = $state<{ scope: string; message: string; retryable: boolean }>();
+let retrySharedCode = $state<(() => void) | undefined>();
+const sharedCodeReady = $derived(!sharedCatalogScope || sharedCatalog?.scope === sharedCatalogScope);
+const visibleSharedFailure = $derived(sharedCodeFailure?.scope === sharedCatalogScope ? sharedCodeFailure : undefined);
 const codeViewKey = $derived(JSON.stringify([repository?.id, selectedBranch, revision, showingPulls]));
 const activeDirectory = $derived(directory?.scope === codeViewKey ? directory : null);
 const directoryReadmeKey = $derived(activeDirectory?.path && activeDirectory.revision
   ? JSON.stringify([activeDirectory.scope, activeDirectory.path, activeDirectory.revision]) : null);
 const currentFolderReadme = $derived(folderReadme?.key === directoryReadmeKey ? folderReadme : null);
-const visibleReadme = $derived(activeDirectory?.path === '' ? readme : currentFolderReadme?.value);
+const visibleReadme = $derived(sharedCodeReady ? (activeDirectory?.path === '' ? readme : currentFolderReadme?.value) : null);
 let defaultTip = $state<{ repositoryId: string; revision: string }>();
 const selectedTip = $derived(branches.find((branch) => branch.id === selectedBranch));
 const liveRevision = $derived(revision ? undefined : selectedBranch
   ? selectedTip?.revision
   : defaultTip?.repositoryId === repository?.id ? defaultTip?.revision : undefined);
 const contentRevision = $derived(revision ?? liveRevision);
-const branchUnavailable = $derived(!revision && selectedBranch !== null && !selectedTip && branchStatus !== 'loading');
-const branchLoading = $derived(!revision && selectedBranch !== null && !selectedTip && branchStatus === 'loading');
+const sharedUnborn = $derived(sharedCatalog?.scope === sharedCatalogScope && sharedCatalog?.unborn === true);
+const branchUnavailable = $derived(invalidPublicBranch || !revision && selectedBranch !== null && !selectedTip && !sharedUnborn && branchStatus !== 'loading');
+const branchLoading = $derived(!invalidPublicBranch && !revision && selectedBranch !== null && !selectedTip && !sharedUnborn && branchStatus === 'loading');
 let lastContentScope: string | undefined;
 const tipIntervalMs = 15_000;
 let directoryRefresh = $state(0);
 let sidebarFailures = $state({ history: false, readme: false });
 let sidebarRetry = $state<{ revision: string } | null>(null);
 let sidebarPending = false;
+let rootReadmeTooLarge = $state(false);
 let lastSidebarPin: string | undefined;
 const contentWarning = $derived([
   sidebarFailures.history ? 'Repository history could not be loaded.' : '',
-  (activeDirectory?.path === '' && sidebarFailures.readme) || currentFolderReadme?.failed ? 'README could not be loaded.' : '',
+  (activeDirectory?.path === '' && sidebarFailures.readme) || currentFolderReadme?.failed
+    ? (activeDirectory?.path === '' && rootReadmeTooLarge) || currentFolderReadme?.tooLarge
+      ? 'README is too large for an automatic preview. Open it from the file list to download the original.'
+      : 'README could not be loaded.'
+    : '',
 ].filter(Boolean).join(' '));
 let star = $state<Awaited<ReturnType<typeof fetchRepositoryStar>> | null>(null);
 let starPending = $state(false);
@@ -98,7 +116,12 @@ let branchMenu = $state<HTMLDetailsElement>();
 
 const repositoryHref = $derived(`/${encodeURIComponent(repository?.owner ?? username ?? '')}/${encodeURIComponent(repository?.slug ?? reponame ?? '')}`);
 const historyPin = $derived(revision ?? (selectedBranch ? liveRevision : undefined));
-const commitsHref = $derived(`${repositoryHref}/commits${historyPin ? `?${new URLSearchParams({ revision: historyPin })}` : ''}`);
+const commitsHref = $derived.by(() => {
+  const query = new URLSearchParams();
+  if (codeBranch && selectedBranch) query.set('branch', selectedBranch);
+  else if (historyPin) query.set('revision', historyPin);
+  return repositoryHref + '/commits' + (query.size ? '?' + query.toString() : '');
+});
 
 const isArchived = $derived(repository?.archived === true);
 const formatCount = new Intl.NumberFormat();
@@ -112,6 +135,7 @@ type PendingRootTree = {
   scope: string;
   actor: string | undefined;
   ref: string | undefined;
+  codeBranch: string | undefined;
   response: Promise<TreeResponse>;
 };
 let pendingRootTree: PendingRootTree | undefined;
@@ -124,23 +148,23 @@ function isDefaultOverview(): boolean {
 
 // The file list and About's license link consume the same root listing. Share
 // only the matching in-flight request, not a cached live tip or a failed read.
-function loadRootTree(repoId: string, ref: string | undefined): Promise<TreeResponse> {
+function loadRootTree(repoId: string, ref: string | undefined, readScope?: string): Promise<TreeResponse> {
   const target = repository;
   const scope = codeViewKey;
   const actor = authState.user?.id;
   const pending = pendingRootTree;
   if (pending && pending.repository === target && pending.scope === scope &&
-      pending.actor === actor && pending.ref === ref) {
+      pending.actor === actor && pending.ref === ref && pending.codeBranch === readScope) {
     return pending.response;
   }
   // Mark only the initial default Code overview read. The same root loader
   // also runs for refreshes, license lookup and branch navigation.
   const webOverview = pendingOverviewRead && untrack(isDefaultOverview);
   if (webOverview) pendingOverviewRead = false;
-  const response = webOverview
-    ? fetchTree(repoId, undefined, ref, { webOverview: true })
+  const response = readScope ? fetchTree(repoId, undefined, ref, { webOverview, codeBranch: readScope })
+    : webOverview ? fetchTree(repoId, undefined, ref, { webOverview: true })
     : fetchTree(repoId, undefined, ref);
-  const request = { repository: target, scope, actor, ref, response };
+  const request = { repository: target, scope, actor, ref, codeBranch: readScope, response };
   pendingRootTree = request;
   function complete(tree?: TreeResponse) {
     if (pendingRootTree !== request) return;
@@ -195,15 +219,6 @@ $effect(() => {
       void fetchRepositoryStar(data.id).then((result) => {
         if (current) star = result;
       }).catch(() => { /* Do not present unknown star counts. */ });
-      if (data.provisioning_state === 'active') {
-        void fetchRepositoryBranches(data.id).then((result) => {
-          if (current) {
-            branches = result.branches;
-            branchPushUpdates = result.push_updates === true;
-            branchStatus = 'ready';
-          }
-        }).catch(() => { if (current) branchStatus = 'error'; });
-      }
       pendingOverviewRead = isDefaultOverview();
       repository = data;
     })
@@ -218,8 +233,24 @@ $effect(() => {
   return () => { current = false; };
 });
 
+// Native actions, historical revisions, and unmanaged servers preserve their
+// caller-authorized branch listing. The public Code view uses only its cohort.
 $effect(() => {
-  if (repository?.provisioning_state !== 'active' || showingPulls || branchUnavailable || branchLoading) {
+  if (repository?.provisioning_state !== 'active' || codeBranch || invalidPublicBranch) return;
+  const repoId = repository.id;
+  let current = true;
+  branchStatus = 'loading';
+  void fetchRepositoryBranches(repoId).then((result) => {
+    if (!current) return;
+    branches = result.branches;
+    branchPushUpdates = result.push_updates === true;
+    branchStatus = 'ready';
+  }).catch(() => { if (current) branchStatus = 'error'; });
+  return () => { current = false; };
+});
+
+$effect(() => {
+  if (repository?.provisioning_state !== 'active' || showingPulls || branchUnavailable || branchLoading || !sharedCodeReady) {
     languageSource = null;
     lastSidebarPin = undefined;
     return;
@@ -234,7 +265,7 @@ $effect(() => {
   const failures = newPin ? { history: false, readme: false } : untrack(() => sidebarFailures);
   if (newPin) sidebarFailures = failures;
   let current = true;
-  if (scope !== lastContentScope) {
+  if (scope !== lastContentScope || (codeBranch && newPin)) {
     lastContentScope = scope;
     latestCommit = null;
     historyTotal = null;
@@ -243,14 +274,18 @@ $effect(() => {
     license = undefined;
     fileSelected = false;
   }
-  if (newPin) void loadRootTree(repoId, ref);
+  if (newPin) void loadRootTree(repoId, ref, codeBranch);
   const loadHistory = newPin || failures.history;
   const loadReadme = newPin || failures.readme;
   if (!loadHistory && !loadReadme) return;
   sidebarPending = true;
   const requestPin = newPin ? ref : retry?.revision ?? ref;
-  const historyRequest = loadHistory ? fetchHistory(repoId, 20, requestPin) : undefined;
-  const readmeRequest = loadReadme ? fetchReadme(repoId, requestPin) : undefined;
+  const historyRequest = loadHistory
+    ? codeBranch ? fetchHistory(repoId, 20, requestPin, codeBranch) : fetchHistory(repoId, 20, requestPin)
+    : undefined;
+  const readmeRequest = loadReadme
+    ? codeBranch ? fetchReadme(repoId, requestPin, { codeBranch }) : fetchReadme(repoId, requestPin)
+    : undefined;
   void Promise.allSettled([historyRequest, readmeRequest]).then(([historyResult, readmeResult]) => {
     if (!current) return;
     sidebarPending = false;
@@ -264,6 +299,8 @@ $effect(() => {
     const missingReadme = readmeResult.status === 'rejected' && isExpectedReadmeAbsence(readmeResult.reason);
     if (readmeResult.status === 'fulfilled' && readmeResult.value) readme = readmeResult.value;
     else if (missingReadme) readme = null;
+    rootReadmeTooLarge = readmeResult.status === 'rejected' &&
+      readmeResult.reason instanceof RequestStatusError && readmeResult.reason.status === 413;
     sidebarFailures = {
       history: historyResult.status === 'rejected',
       readme: readmeResult.status === 'rejected' && !missingReadme,
@@ -283,14 +320,16 @@ $effect(() => {
   const pin = activeDirectory?.revision;
   if (!repoId || !key || !path || !pin) return;
   const abort = new AbortController();
-  void fetchReadme(repoId, pin, { path, signal: abort.signal }).then((value) => {
+  const options = { path, signal: abort.signal };
+  void fetchReadme(repoId, pin, codeBranch ? { ...options, codeBranch } : options).then((value) => {
     if (abort.signal.aborted) return;
     if (!value.path.startsWith(`${path}/`) || value.path.lastIndexOf('/') !== path.length || value.revision !== pin) {
       throw new Error('README did not match the requested folder and revision.');
     }
     folderReadme = { key, value };
   }).catch((cause: unknown) => {
-    if (!abort.signal.aborted) folderReadme = { key, failed: !isExpectedReadmeAbsence(cause) };
+    if (!abort.signal.aborted) folderReadme = { key, failed: !isExpectedReadmeAbsence(cause),
+      tooLarge: cause instanceof RequestStatusError && cause.status === 413 };
   });
   return () => abort.abort();
 });
@@ -298,23 +337,30 @@ $effect(() => {
 // The periodic native catalog stays as a fallback for absent, overloaded, or
 // missed push hints. Only verified changes to the visible tip read new content.
 $effect(() => {
-  if (repository?.provisioning_state !== 'active' || showingPulls || revision || showingFile) return;
+  const sharedBranch = codeBranch;
+  const sharedScope = sharedCatalogScope;
+  const fileView = showingFile;
+  if (repository?.provisioning_state !== 'active' || showingPulls || revision || invalidPublicBranch || (fileView && !sharedBranch)) return;
   const repoId = repository.id;
   const branchId = selectedBranch;
-  const watchPushes = branchPushUpdates && authState.isAuthenticated;
+  const signedIn = authState.isAuthenticated;
+  let watchPushes = !sharedBranch && branchPushUpdates && signedIn && !fileView;
   const lifecycle = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
   let watchTimer: ReturnType<typeof setTimeout> | undefined;
   let watch: AbortController | undefined;
   let running = false;
   let nativeDefault = '';
+  let sharedWake: { before?: string; remaining: number } | undefined;
   let cursor = '';
   let appliedUpdates = 0;
   let verifyCatalogUntil = 0;
   function stillViewing() {
     const actual = new URLSearchParams(window.location.search);
+    const actualBranch = actual.get('branch') || null;
+    const sameBranch = actualBranch === branchId || !!sharedBranch && actualBranch?.toLowerCase() === branchId;
     return !lifecycle.signal.aborted && !document.hidden &&
-      !actual.has('revision') && !actual.has('file') && actual.get('branch') === branchId &&
+      !actual.has('revision') && actual.has('file') === fileView && sameBranch &&
       actual.get('view') !== 'pulls';
   }
   function applyTip(list: RepositoryBranch[], tip?: RepositoryBranch) {
@@ -333,7 +379,13 @@ $effect(() => {
         untrack(() => sidebarFailures.history || sidebarFailures.readme)) sidebarRetry = { revision: tip.revision };
   }
   function schedule() {
-    if (stillViewing()) timer = setTimeout(() => void refresh(), tipIntervalMs);
+    if (fileView || (sharedBranch && !signedIn) || !stillViewing()) return;
+    let delay = tipIntervalMs;
+    if (sharedWake && sharedWake.remaining > 0) {
+      sharedWake.remaining--;
+      delay = 1_000;
+    }
+    timer = setTimeout(() => void refresh(), delay);
   }
   async function refresh() {
     clearTimeout(timer);
@@ -344,8 +396,9 @@ $effect(() => {
       const signal = AbortSignal.any([lifecycle.signal, AbortSignal.timeout(10_000)]);
       // Ordinary fallback reads keep their original cost. Reconcile a
       // possibly lagging catalog only while it overlaps a verified push.
-      const branch = performance.now() < verifyCatalogUntil ? branchId ?? nativeDefault : '';
-      const catalog = await fetchBranchCatalog(repoId, branch, signal);
+      const branch = !sharedBranch && performance.now() < verifyCatalogUntil ? branchId ?? nativeDefault : '';
+      const catalog = sharedBranch ? await fetchBranchCatalog(repoId, branch, signal, sharedBranch)
+        : await fetchBranchCatalog(repoId, branch, signal);
       // An earlier catalog cannot overwrite a more recent exact native wake.
       if (!stillViewing() || started !== appliedUpdates) return;
       if (catalog.default_id !== nativeDefault) {
@@ -355,9 +408,42 @@ $effect(() => {
           watch?.abort();
         }
       }
-      applyTip(catalog.branches, catalog.branches.find((row) => row.id === (branchId ?? nativeDefault)));
+      const tip = catalog.branches.find((row) => row.id === (branchId ?? nativeDefault));
+      if (sharedScope) {
+        const first = untrack(() => sharedCatalog?.scope !== sharedScope);
+        sharedCatalog = { scope: sharedScope, unborn: catalog.unborn === true };
+        if (catalog.unborn) defaultTip = undefined;
+        sharedCodeFailure = undefined;
+        if (first) watchPushes = catalog.push_updates === true && signedIn && !fileView;
+        if (sharedWake && (tip?.revision !== sharedWake.before || sharedWake.remaining === 0)) sharedWake = undefined;
+      }
+      applyTip(catalog.branches, tip);
       schedulePush();
-    } catch { /* Keep last visible content on transient errors. */ }
+    } catch (cause) {
+      const accessLost = cause instanceof RequestStatusError && [401, 403, 404, 410].includes(cause.status);
+      if (sharedScope && stillViewing() && (accessLost || untrack(() => sharedCatalog?.scope !== sharedScope))) {
+        if (accessLost) {
+          sharedCatalog = undefined;
+          branches = [];
+          defaultTip = undefined;
+          pendingRootTree = undefined;
+          latestCommit = null;
+          historyTotal = null;
+          recentContributors = [];
+          directory = null;
+          readme = null;
+          folderReadme = null;
+          license = undefined;
+          languageSource = null;
+          watchPushes = false;
+          watch?.abort();
+        }
+        const retryable = !(cause instanceof RequestStatusError) || cause.status === 409 || cause.status === 429 || cause.status >= 500;
+        sharedCodeFailure = { scope: sharedScope, retryable,
+          message: cause instanceof Error ? cause.message : 'Public repository content is unavailable. Try again shortly.' };
+      }
+      // For an already-open directory keep the last verified display on a transient failure.
+    }
     finally { running = false; schedule(); }
   }
   function schedulePush(delay = 1_000) {
@@ -377,13 +463,21 @@ $effect(() => {
       const update = await waitForBranchUpdate(repoId, id, cursor, signal);
       if (signal.aborted || !stillViewing() || id !== (branchId ?? nativeDefault)) return;
       if (update.kind === 'unavailable') {
-        branchPushUpdates = false;
+        if (sharedBranch) watchPushes = false;
+        else branchPushUpdates = false;
         return;
       }
       if (update.kind === 'busy') retryDelay = tipIntervalMs;
       if (update.kind !== 'update' || update.branch.id !== id) return;
       cursor = update.cursor;
       appliedUpdates++;
+      if (sharedBranch) {
+        // A signed-in hint can describe a different native view. Use it only
+        // to re-read the shared catalog, with bounded catch-up for warm-up.
+        sharedWake = { before: untrack(() => liveRevision), remaining: 2 };
+        void refresh();
+        return;
+      }
       verifyCatalogUntil = performance.now() + 2 * tipIntervalMs;
       const current = untrack(() => branches);
       const updated = { ...update.branch, current: current.find((row) => row.id === id)?.current ?? false };
@@ -401,20 +495,28 @@ $effect(() => {
       clearTimeout(timer);
       clearTimeout(watchTimer);
       watch?.abort();
-    } else {
+    } else if (!sharedBranch || signedIn && !fileView || !untrack(() => sharedCodeReady)) {
       void refresh();
       schedulePush(0);
     }
   }
   document.addEventListener('visibilitychange', wake);
-  // Find the authoritative default ID once when the transport is available.
-  // A selected branch already has its exact native ID from the picker.
-  if (watchPushes && !branchId) untrack(() => void refresh());
+  if (sharedScope) {
+    sharedCatalog = undefined;
+    sharedCodeFailure = undefined;
+    retrySharedCode = () => {
+      sharedCodeFailure = undefined;
+      void refresh();
+    };
+    untrack(() => void refresh());
+  // A selected private branch already has its native ID from the picker.
+  } else if (watchPushes && !branchId) untrack(() => void refresh());
   else {
     schedule();
     schedulePush(0);
   }
   return () => {
+    if (sharedScope) retrySharedCode = undefined;
     lifecycle.abort();
     watch?.abort();
     clearTimeout(timer);
@@ -535,7 +637,17 @@ async function toggleStar(): Promise<void> {
               <section class="repo-availability"><h2>Pull requests</h2><p>Pull requests are disabled for this repository.</p></section>
             {/if}
           {:else if repository.provisioning_state === 'active'}
-            {#if branchLoading}
+            {#if !sharedCodeReady}
+              {#if visibleSharedFailure}
+                <section class="repo-availability" role="alert">
+                  <h2>Public Code unavailable</h2>
+                  <p>{visibleSharedFailure.message}</p>
+                  {#if visibleSharedFailure.retryable}<button class="button button--secondary" type="button" onclick={retrySharedCode}>Retry</button>{/if}
+                </section>
+              {:else}
+                <p class="repo-notice" role="status">Loading public Code…</p>
+              {/if}
+            {:else if branchLoading}
               <p class="repo-notice" role="status">Loading branch…</p>
             {:else if branchUnavailable}
               <p class="repo-notice" role="alert">This branch is unavailable. <a href={repositoryHref}>Browse the current branch</a>.</p>
@@ -549,6 +661,7 @@ async function toggleStar(): Promise<void> {
                 {latestCommit}
                 {revision}
                 {liveRevision}
+                {codeBranch}
                 {directoryRefresh}
                 {loadRootTree}
                 branch={selectedBranch}
@@ -592,7 +705,7 @@ async function toggleStar(): Promise<void> {
                   <a href={fileHref(visibleReadme.path, visibleReadme.revision || revision)} aria-label={`Open ${visibleReadme.path}`}>Open file</a>
                 </header>
                 <div class="readme__content"><MarkdownView source={visibleReadme.content} repository={{
-                  repositoryHref, repositoryId: repository.id, path: visibleReadme.path, revision: visibleReadme.revision || revision, branch: selectedBranch,
+                  repositoryHref, repositoryId: repository.id, path: visibleReadme.path, revision: visibleReadme.revision || revision, branch: selectedBranch, codeBranch,
                 }} /></div>
               </section>
             {/if}
@@ -624,9 +737,9 @@ async function toggleStar(): Promise<void> {
           <RepositoryProperties repoId={repository.id} {repositoryHref} canEdit={canEditAbout} />
           <RepositoryReleasesSummary repositoryId={repository.id} {repositoryHref} archived={repository.archived} />
           <RepositoryPackagesSummary repositoryId={repository.id} {repositoryHref} archived={repository.archived} />
-          {#if !showingPulls && repository.provisioning_state === 'active' && languageSource?.key === codeViewKey}
+          {#if sharedCodeReady && !showingPulls && repository.provisioning_state === 'active' && languageSource?.key === codeViewKey}
             {#key `${codeViewKey}:${languageSource.revision ?? ''}`}
-              <RepositoryLanguages repoId={repository.id} revision={languageSource.revision} />
+              <RepositoryLanguages repoId={repository.id} revision={languageSource.revision} {codeBranch} />
             {/key}
           {/if}
         </RepositoryOverview>

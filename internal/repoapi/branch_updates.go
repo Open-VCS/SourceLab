@@ -119,10 +119,16 @@ func (s *Server) nativeBranchUpdatesAvailable() bool {
 // supplied IDs name the resource; even a wake from that bridge is not proof of
 // the current revision or a web user's access.
 func (s *Server) NoteNativeBranchPush(ctx context.Context, nativeID, branchID string) {
-	if !s.nativeBranchUpdatesAvailable() || ctx.Err() != nil || !fullMergeHash(nativeID, 32) || !fullMergeHash(branchID, 32) {
+	if ctx.Err() != nil || !fullMergeHash(nativeID, 32) || !fullMergeHash(branchID, 32) {
 		return
 	}
-	s.branchUpdates.note(branchUpdateKey{strings.ToLower(nativeID), strings.ToLower(branchID)}, time.Now())
+	key := branchUpdateKey{strings.ToLower(nativeID), strings.ToLower(branchID)}
+	if s.publicCode != nil {
+		s.publicCode.warm(key, func(ctx context.Context) { s.warmPublicCodeBranch(ctx, key) })
+	}
+	if s.nativeBranchUpdatesAvailable() {
+		s.branchUpdates.note(key, time.Now())
+	}
 }
 
 func (s *Server) waitBranchUpdate(w http.ResponseWriter, r *http.Request) {
@@ -166,15 +172,10 @@ func (s *Server) waitBranchUpdate(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if cursor != "" && ctx.Err() == nil {
-		select {
-		case updates.reads <- struct{}{}:
-			branch, verified := s.verifyNativeBranchUpdate(ctx, r, user, key)
-			<-updates.reads
-			if verified && ctx.Err() == nil && s.nativeBranchUpdatesAvailable() && s.currentNativeBranchUpdateRepo(ctx, r, user, key) != nil {
-				writeJSON(w, http.StatusOK, map[string]any{"cursor": cursor, "branch": branch})
-				return
-			}
-		default: // Backpressure: never queue or disclose an unverified head.
+		branch, verified := s.verifyNativeBranchUpdate(ctx, r, user, key)
+		if verified && ctx.Err() == nil && s.nativeBranchUpdatesAvailable() && s.currentNativeBranchUpdateRepo(ctx, r, user, key) != nil {
+			writeJSON(w, http.StatusOK, map[string]any{"cursor": cursor, "branch": branch})
+			return
 		}
 	}
 	// A caller who cannot read the native branch must observe the same result
@@ -212,6 +213,28 @@ func (s *Server) verifyNativeBranchUpdate(ctx context.Context, r *http.Request, 
 	}
 	ctx, cancel := context.WithTimeout(ctx, branchUpdateReadLimit)
 	defer cancel()
+	// The browser session and watcher remain private. Its public Code result
+	// comes from the same shared pointer as ordinary Code requests; one push
+	// must not launch a native branch listing and lookup per signed-in tab.
+	if s.publicCode != nil && repo.isPublic() {
+		scope, eligible, err := s.publicCodeScope(ctx, repo.ID, user)
+		if err != nil || !eligible || scope.Native != key.native {
+			return empty, false
+		}
+		branch, err := s.publicCodeBranch(ctx, scope, key.branch)
+		return branch, err == nil && branch.Revision != ""
+	}
+	// Only an actor-specific native read consumes a per-watcher native slot.
+	// A shared public pin is already coalesced, under separate process limits.
+	if s.branchUpdates == nil {
+		return empty, false
+	}
+	select {
+	case s.branchUpdates.reads <- struct{}{}:
+		defer func() { <-s.branchUpdates.reads }()
+	default:
+		return empty, false
+	}
 	dir, err := s.repositoryWorkspace(ctx, repo)
 	if err != nil {
 		return empty, false

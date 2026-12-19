@@ -32,8 +32,9 @@ type Props = {
   readonly commitCount?: number;
   readonly revision?: string;
   readonly liveRevision?: string;
+  readonly codeBranch?: string;
   readonly directoryRefresh?: number;
-  readonly loadRootTree?: (repoId: string, ref: string | undefined) => Promise<TreeResponse>;
+  readonly loadRootTree?: (repoId: string, ref: string | undefined, readScope?: string) => Promise<TreeResponse>;
   readonly branch?: string | null;
   readonly locationHref?: string;
   readonly reference?: Snippet;
@@ -45,15 +46,15 @@ type Props = {
   readonly onDirectorySelection?: (path: string | null, revision?: string) => void;
 };
 
-let { repoId, repoSlug = 'Repository', repositoryHref, commitCount, commitsHref, latestCommit, onFileSelection, onDirectorySelection, onVerifiedRevision, revision, liveRevision, directoryRefresh, loadRootTree, branch, locationHref, reference, actions }: Props = $props();
+let { repoId, repoSlug = 'Repository', repositoryHref, commitCount, commitsHref, latestCommit, onFileSelection, onDirectorySelection, onVerifiedRevision, revision, liveRevision, codeBranch, directoryRefresh, loadRootTree, branch, locationHref, reference, actions }: Props = $props();
 let currentPath = $state('');
-let lastChangeSource = $state<{ path: string; revision: string } | null>(null);
+let lastChangeSource = $state<{ path: string; revision: string; codeBranch?: string } | null>(null);
 let lastChanges = $state.raw<ReadonlyMap<string, LastChange>>(new Map());
 let lastChangeStatus = $state<'idle' | 'loading' | 'partial' | 'ready' | 'error'>('idle');
 
 $effect(() => {
   if (!lastChangeSource) return;
-  const { path, revision: pin } = lastChangeSource;
+  const { path, revision: pin, codeBranch: sharedBranch } = lastChangeSource;
   const controller = new AbortController();
   lastChangeStatus = 'loading';
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -67,7 +68,7 @@ $effect(() => {
       const resultSignal = AbortSignal.any([controller.signal, AbortSignal.timeout(7_000)]);
       try {
         const result = await fetchLastChanges({
-          repoId, revision: pin, path, signal: resultSignal, cursor, offset: merged.size,
+          repoId, revision: pin, path, signal: resultSignal, cursor, offset: merged.size, codeBranch: sharedBranch,
         });
         if (controller.signal.aborted) return;
         for (const change of result.changes) merged.set(change.path, change);
@@ -113,6 +114,7 @@ function clearLastChanges(): void {
 let entries = $state<readonly TreeEntry[]>([]);
 let selectedFile = $state<FileResponse | null>(null);
 let assetMetadata = $state<AssetMetadata | null>(null);
+let fileCodeBranch = $state<string>();
 let sourceRequested = $state(false);
 let currentFile = $derived(selectedFile ?? assetMetadata);
 let rasterFailed = $state(false);
@@ -122,6 +124,11 @@ $effect(() => {
     rasterFailed = false;
   }
 });
+let sharedReadFailure = $state(false);
+// Unreal inspection starts automatically when mounted. On the shared public
+// view it remains exact-pinned but only starts when someone opens it.
+let loadSharedUnreal = $state(false);
+let largeDownload = $state<string>();
 let status = $state<'loading' | 'ready' | 'error'>('loading');
 let error = $state<string | null>(null);
 let failedRead = $state<(() => Promise<void>) | null>(null);
@@ -182,19 +189,30 @@ const loadTree = async (path: string, background = false): Promise<void> => {
     currentPath = path;
     selectedFile = null;
     assetMetadata = null;
+    fileCodeBranch = undefined;
+    loadSharedUnreal = false;
     onFileSelection?.(false);
     onDirectorySelection?.(path);
     error = null;
+    sharedReadFailure = false;
+    largeDownload = undefined;
     failedRead = null;
     status = 'loading';
   }
   try {
-    const ref = revision ?? new URLSearchParams(window.location.search).get('revision') ?? liveRevision;
+    const exact = revision ?? new URLSearchParams(window.location.search).get('revision');
+    const ref = exact ?? liveRevision;
+    const readScope = exact == null ? codeBranch : undefined;
+    const folder = path || undefined;
     const response = !path && loadRootTree
-      ? await loadRootTree(repoId, ref)
-      : ref ? await fetchTree(repoId, path || undefined, ref)
-      : await fetchTree(repoId, path || undefined);
+      ? await loadRootTree(repoId, ref, readScope)
+      : readScope
+        ? await fetchTree(repoId, folder, ref, { codeBranch: readScope })
+        : ref ? await fetchTree(repoId, folder, ref) : await fetchTree(repoId, folder);
     if (request !== requestNumber) return;
+    if (readScope && ref && response.verified_revision !== ref.toLowerCase()) {
+      throw new Error('The public tree did not match this branch revision. Return to live Code and try again.');
+    }
     clearLastChanges();
     entries = response.entries;
     error = null;
@@ -202,43 +220,56 @@ const loadTree = async (path: string, background = false): Promise<void> => {
     onVerifiedRevision?.(response.verified_revision ?? null);
     onDirectorySelection?.(path, response.verified_revision ?? (ref && /^[a-f0-9]{64}$/i.test(ref) ? ref.toLowerCase() : undefined));
     if (response.verified_revision && response.entries.length > 0) {
-      lastChangeSource = { path, revision: response.verified_revision };
+      lastChangeSource = { path, revision: response.verified_revision, codeBranch: readScope };
     }
     status = 'ready';
   } catch (cause: unknown) {
     if (request !== requestNumber) return;
     if (background && status === 'ready') return;
-    error = 'Failed to load repository content';
+    sharedReadFailure = !!codeBranch;
+    error = codeBranch && cause instanceof Error ? cause.message : 'Failed to load repository content';
     failedRead = isRetryableRead(cause) ? () => loadTree(path) : null;
     status = 'error';
   }
 };
 
-const loadFile = async (path: string, treePin?: string, contentsOnly = false): Promise<void> => {
+const loadFile = async (
+  path: string, treePin?: string, contentsOnly = false, sharedBranch?: string,
+): Promise<void> => {
   const request = ++requestNumber;
   onDirectorySelection?.(null);
   sourceRequested = contentsOnly;
+  fileCodeBranch = undefined;
+  loadSharedUnreal = false;
   clearLastChanges();
   selectedFile = null;
   assetMetadata = null;
   rasterFailed = false;
   error = null;
+  sharedReadFailure = false;
+  largeDownload = undefined;
   failedRead = null;
   selectedLines = null;
   fileView = 'default';
   jumpValue = '';
   jumpError = false;
   status = 'loading';
+  const params = new URLSearchParams(window.location.search);
+  const ref = contentsOnly ? treePin : revision ?? params.get('revision') ?? treePin ?? liveRevision;
+  const hash = window.location.hash;
+  const hasLineIntent = params.has('line') || params.has('end') || /^#L/i.test(hash);
+  const fullPin = ref && /^[a-f0-9]{64}$/i.test(ref) ? ref.toLowerCase() : undefined;
   try {
-    const params = new URLSearchParams(window.location.search);
-    const ref = contentsOnly ? treePin : revision ?? params.get('revision') ?? treePin ?? liveRevision;
-    const hash = window.location.hash;
-    const hasLineIntent = params.has('line') || params.has('end') || /^#L/i.test(hash);
-    const fullPin = ref && /^[a-f0-9]{64}$/i.test(ref) ? ref.toLowerCase() : undefined;
     const response = !contentsOnly && !hasLineIntent && fullPin
-      ? await fetchFileOrAssetMetadata(repoId, path, fullPin)
-      : await fetchFile(repoId, path, ref);
+      ? sharedBranch ? await fetchFileOrAssetMetadata(repoId, path, fullPin, sharedBranch)
+        : await fetchFileOrAssetMetadata(repoId, path, fullPin)
+      : sharedBranch ? await fetchFile(repoId, path, ref, undefined, sharedBranch)
+        : await fetchFile(repoId, path, ref);
     if (request !== requestNumber) return;
+    if (sharedBranch && (response.path !== path || (fullPin && response.revision !== fullPin))) {
+      throw new Error('The public file did not match this branch revision. Return to live Code and try again.');
+    }
+    fileCodeBranch = sharedBranch;
     if ('view' in response) assetMetadata = response;
     else selectedFile = response;
     const restored = 'view' in response || response.is_binary
@@ -259,9 +290,13 @@ const loadFile = async (path: string, treePin?: string, contentsOnly = false): P
     }
   } catch (cause: unknown) {
     if (request !== requestNumber) return;
+    sharedReadFailure = !!sharedBranch;
+    if (sharedBranch && fullPin && cause instanceof RequestStatusError && cause.status === 413) {
+      largeDownload = rawFileUrl(repoId, path, fullPin, true, sharedBranch);
+    }
     const unavailable = isRequestAccessDenied(cause) || (cause instanceof RequestStatusError && cause.status === 404);
     error = unavailable ? 'This file is unavailable.' : cause instanceof Error ? cause.message : 'Failed to load file';
-    failedRead = isRetryableRead(cause) ? () => loadFile(path, treePin, contentsOnly) : null;
+    failedRead = isRetryableRead(cause) ? () => loadFile(path, treePin, contentsOnly, sharedBranch) : null;
     status = 'error';
   }
 };
@@ -325,8 +360,11 @@ const openFile = (path: string, event: MouseEvent): void => {
   const treePin = !explicitPin && status === 'ready' && !currentFile && lastChangeSource?.path === dir &&
     entries.some((entry) => entry.kind === 'file' && entry.path === path) ? lastChangeSource.revision : undefined;
   currentPath = dir;
+  const sharedBranch = !explicitPin ? codeBranch : undefined;
   setLocation(dir, path, treePin);
-  void loadFile(path, treePin);
+  // The clicked tree row still belongs to this shared view. A bookmark of
+  // its newly written URL, by contrast, explicitly requests an old revision.
+  void loadFile(path, treePin, false, sharedBranch);
 };
 
 const restoreLocation = (): void => {
@@ -335,7 +373,7 @@ const restoreLocation = (): void => {
   const path = params.get('path') ?? '';
   if (file) {
     currentPath = path;
-    void loadFile(file);
+    void loadFile(file, undefined, false, params.has('revision') ? undefined : codeBranch);
   } else {
     void loadTree(path);
   }
@@ -397,7 +435,10 @@ $effect(() => {
   finderLoading = true;
   finderError = false;
   const timer = window.setTimeout(() => {
-    void findRepositoryFiles(repoId, needle, revision ?? liveRevision).then((result) => {
+    const ref = revision ?? liveRevision;
+    const request = codeBranch ? findRepositoryFiles(repoId, needle, ref, codeBranch)
+      : findRepositoryFiles(repoId, needle, ref);
+    void request.then((result) => {
       if (!current) return;
       finderResults = result.items;
       finderTruncated = result.truncated;
@@ -507,8 +548,13 @@ onMount(() => {
     <div class="file-status file-status--error" role="alert">
       <p>{error}</p>
       <div class="browse-actions">
+        {#if largeDownload}<a class="browse-button" href={largeDownload}>Download original</a>{/if}
         {#if failedRead}<button class="browse-button" type="button" onclick={retryRead}>Retry</button>{/if}
-        <a href={locationQuery('')} onclick={(event) => openDirectory('', event)}>Back to repository root</a>
+        {#if sharedReadFailure && repositoryHref}
+          <a href={branch ? repositoryHref + '?' + new URLSearchParams({ branch }).toString() : repositoryHref}>Back to live Code</a>
+        {:else}
+          <a href={locationQuery('')} onclick={(event) => openDirectory('', event)}>Back to repository root</a>
+        {/if}
       </div>
     </div>
   {:else if currentFile}
@@ -524,20 +570,25 @@ onMount(() => {
           <NativeFileLock {repoId} branch={branch ?? undefined} revision={currentFile.revision} path={currentFile.path} />
         {/key}
       {/if}
+      {#snippet unrealTrigger()}
+        <div class="file-status">
+          <button class="browse-button" type="button" onclick={() => loadSharedUnreal = true}>Open Unreal preview</button>
+        </div>
+      {/snippet}
       {#snippet rasterPreview(file: Pick<FileResponse, 'path' | 'revision'>)}
         {#if rasterFailed}
           <p class="file-status" role="status">This image could not be previewed. You can download the original.</p>
         {:else}
-          <div class="image-preview"><img src={imagePreviewUrl(repoId, file.path, file.revision)} alt={`Preview of ${fileName(file.path)}`} onerror={() => rasterFailed = true} /></div>
+          <div class="image-preview"><img src={imagePreviewUrl(repoId, file.path, file.revision, fileCodeBranch)} alt={`Preview of ${fileName(file.path)}`} onerror={() => rasterFailed = true} /></div>
         {/if}
       {/snippet}
       {#if assetMetadata}
         <div class="file-content__toolbar asset-toolbar">
           <span class="file-meta">{assetMetadata.path} · {assetMetadata.size} bytes · {assetMetadata.revision.slice(0, 12)}</span>
           <fieldset class="asset-actions" aria-label="File actions">
-            <a class="browse-button" href={rawFileUrl(repoId, assetMetadata.path, assetMetadata.revision)}>Raw</a>
-            <a class="browse-button" href={rawFileUrl(repoId, assetMetadata.path, assetMetadata.revision, true)}>Download original</a>
-            <button class="browse-button" type="button" onclick={() => assetMetadata && loadFile(assetMetadata.path, assetMetadata.revision, true)}>View file contents</button>
+            <a class="browse-button" href={rawFileUrl(repoId, assetMetadata.path, assetMetadata.revision, false, fileCodeBranch)}>Raw</a>
+            <a class="browse-button" href={rawFileUrl(repoId, assetMetadata.path, assetMetadata.revision, true, fileCodeBranch)}>Download original</a>
+            <button class="browse-button" type="button" onclick={() => assetMetadata && loadFile(assetMetadata.path, assetMetadata.revision, true, fileCodeBranch)}>View file contents</button>
           </fieldset>
         </div>
         {#if assetMetadata.preview_plugin === 'raster' && previewPlugins.visible('raster')}
@@ -545,40 +596,46 @@ onMount(() => {
         {:else if assetMetadata.preview_plugin === 'glb' && previewPlugins.visible('glb')}
           <GLBPreview {repoId} file={assetMetadata} showDownload={false} />
         {:else if assetMetadata.preview_plugin === 'media' && previewPlugins.visible('media')}
-          <MediaAssetPreview {repoId} file={assetMetadata} showDownload={false} />
+          <MediaAssetPreview {repoId} file={assetMetadata} showDownload={false} deferPreview={!!fileCodeBranch} />
         {:else if assetMetadata.preview_plugin === 'unreal' && previewPlugins.visible('unreal')}
-          {#key JSON.stringify([repoId, assetMetadata.revision, assetMetadata.path])}
-            <UnrealMetadataPreview {repoId} file={assetMetadata} />
-          {/key}
+          {#if fileCodeBranch && !loadSharedUnreal}{@render unrealTrigger()}
+          {:else}
+            {#key JSON.stringify([repoId, assetMetadata.revision, assetMetadata.path])}
+              <UnrealMetadataPreview {repoId} file={assetMetadata} />
+            {/key}
+          {/if}
         {/if}
       {:else if !sourceRequested && selectedFile?.is_binary && previewPlugins.visible('raster') && imageMime}
         {@render rasterPreview(selectedFile)}
-        <a href={rawFileUrl(repoId, selectedFile.path, selectedFile.revision, true)}>Download original</a>
+        <a href={rawFileUrl(repoId, selectedFile.path, selectedFile.revision, true, fileCodeBranch)}>Download original</a>
       {:else if !sourceRequested && selectedFile && previewPlugins.visible('glb') && /\.(glb|gltf|obj)$/i.test(selectedFile.path) && /^[a-f0-9]{64}$/i.test(selectedFile.revision)}
         {#key JSON.stringify([repoId, selectedFile.revision, selectedFile.path])}
-          <GLBPreview {repoId} file={selectedFile} />
+          <GLBPreview {repoId} file={selectedFile} showDownload={!fileCodeBranch} />
         {/key}
+        {#if fileCodeBranch}<a href={rawFileUrl(repoId, selectedFile.path, selectedFile.revision, true, fileCodeBranch)}>Download original</a>{/if}
       {:else if !sourceRequested && selectedFile?.is_binary && previewPlugins.visible('media') && /\.(wav|webm)$/i.test(selectedFile.path) && /^[a-f0-9]{64}$/i.test(selectedFile.revision)}
         {#key JSON.stringify([repoId, selectedFile.revision, selectedFile.path])}
-          <MediaAssetPreview {repoId} file={selectedFile} />
+          <MediaAssetPreview {repoId} file={selectedFile} showDownload={!fileCodeBranch} deferPreview={!!fileCodeBranch} />
         {/key}
+        {#if fileCodeBranch}<a href={rawFileUrl(repoId, selectedFile.path, selectedFile.revision, true, fileCodeBranch)}>Download original</a>{/if}
       {:else if !sourceRequested && selectedFile?.is_binary && previewPlugins.visible('unreal') && /\.(uasset|umap)$/i.test(selectedFile.path) && /^[a-f0-9]{64}$/i.test(selectedFile.revision)}
         {#key JSON.stringify([repoId, selectedFile.revision, selectedFile.path])}
-          <UnrealMetadataPreview {repoId} file={selectedFile} />
+          {#if fileCodeBranch && !loadSharedUnreal}{@render unrealTrigger()}
+          {:else}<UnrealMetadataPreview {repoId} file={selectedFile} />{/if}
         {/key}
-        <a href={rawFileUrl(repoId, selectedFile.path, selectedFile.revision, true)}>Download original</a>
+        <a href={rawFileUrl(repoId, selectedFile.path, selectedFile.revision, true, fileCodeBranch)}>Download original</a>
       {:else if selectedFile?.is_binary}
         <p class="file-status">
           Binary file cannot be displayed in the browser.
-          <a href={rawFileUrl(repoId, selectedFile.path, selectedFile.revision, true)}>Download original</a>
+          <a href={rawFileUrl(repoId, selectedFile.path, selectedFile.revision, true, fileCodeBranch)}>Download original</a>
         </p>
       {:else if selectedFile}
         <div class="file-content__toolbar">
           <span class="file-meta">{selectedFile.path} · {selectedFile.size ?? new TextEncoder().encode(selectedFile.content).length} bytes · {selectedFile.revision.slice(0, 12)}</span>
           <label><input type="checkbox" bind:checked={wrapLines} /> Wrap lines</label>
           <button type="button" onclick={() => copyText(selectedFile?.content ?? '')}>Copy file</button>
-          <a href={rawFileUrl(repoId, selectedFile.path, selectedFile.revision)}>Raw</a>
-          <a href={rawFileUrl(repoId, selectedFile.path, selectedFile.revision, true)}>Download</a>
+          <a href={rawFileUrl(repoId, selectedFile.path, selectedFile.revision, false, fileCodeBranch)}>Raw</a>
+          <a href={rawFileUrl(repoId, selectedFile.path, selectedFile.revision, true, fileCodeBranch)}>Download</a>
           {#if isMarkdown}
             <!-- biome-ignore lint/a11y/useSemanticElements: role="group" with an accessible name is valid ARIA for the view toggles; <fieldset> implies form-control grouping. -->
             <div class="file-content__views" role="group" aria-label="File view">
@@ -592,7 +649,7 @@ onMount(() => {
         {/if}
         {#if isMarkdown && !showSource}
           <MarkdownView source={selectedFile.content} repository={repositoryHref ? {
-            repositoryHref, repositoryId: repoId, path: selectedFile.path, revision: selectedFile.revision || revision, branch,
+            repositoryHref, repositoryId: repoId, path: selectedFile.path, revision: selectedFile.revision || revision, branch, codeBranch: fileCodeBranch,
           } : undefined} />
         {:else}
           <form class="line-jump" onsubmit={jumpToLine}>

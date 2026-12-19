@@ -59,31 +59,7 @@ func TestOfficialNativePostPushLossRecoversByPolling(t *testing.T) {
 		err := db.QueryRow("SELECT baseline,lease,next_scan FROM repository_webhook_branch_subscriptions WHERE endpoint_id=?", endpoint.ID).Scan(&baseline, &lease, &next)
 		return err == nil && lease == "" && strings.Contains(baseline, old) && next > time.Now().Unix()+30
 	})
-	paths, err := filepath.Glob(filepath.Join(d.root, "lore", "config", "run-*", "sourcelab.toml"))
-	if err != nil || len(paths) != 1 {
-		t.Fatal("could not locate this fixture's managed configuration")
-	}
-	raw, err := os.ReadFile(paths[0])
-	if err != nil {
-		t.Fatal(err)
-	}
-	var config struct {
-		Hooks struct {
-			Command struct{ Run []struct{ Args []string } }
-		}
-	}
-	if err := toml.Unmarshal(raw, &config); err != nil || len(config.Hooks.Command.Run) != 1 {
-		t.Fatal("not the fixed managed post hook")
-	}
-	args := config.Hooks.Command.Run[0].Args
-	if len(args) != 4 || args[0] != nativepush.Command || args[2] != "{repository}" || args[3] != "{branch}" {
-		t.Fatal("unexpected managed helper arguments")
-	}
-	fifo := args[1]
-	fi, err := os.Lstat(fifo)
-	if err != nil || fi.Mode()&os.ModeNamedPipe == 0 || fi.Mode().Perm() != 0600 {
-		t.Fatal("not the disposable managed FIFO")
-	}
+	fifo := isolatedNativePushFIFO(t, d.root)
 	// Only this fixture's FIFO changes. Stock child, app, observer and ACLs
 	// remain up; the production helper refuses an incorrectly-mode'd FIFO.
 	if err := os.Chmod(fifo, 0400); err != nil {
@@ -136,4 +112,36 @@ func TestNoManagedPushInReadOnlyOrOverriddenServer(t *testing.T) {
 			}
 		})
 	}
+}
+
+func isolatedNativePushFIFO(t *testing.T, root string) string {
+	t.Helper()
+	matches, err := filepath.Glob(filepath.Join(root, "lore", "config", "run-*", "sourcelab.toml"))
+	if err != nil || len(matches) != 1 {
+		t.Fatalf("could not locate isolated hook config: %v", err)
+	}
+	raw, err := os.ReadFile(matches[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var config struct {
+		Hooks struct {
+			Command struct{ Run []struct{ Args []string } }
+		}
+	}
+	if err := toml.Unmarshal(raw, &config); err != nil || len(config.Hooks.Command.Run) != 1 {
+		t.Fatalf("expected one fixed managed Lore command: %v", err)
+	}
+	args := config.Hooks.Command.Run[0].Args
+	if len(args) != 4 || args[0] != nativepush.Command || args[2] != "{repository}" || args[3] != "{branch}" {
+		t.Fatal("unexpected fixed managed Lore helper arguments")
+	}
+	p := args[1]
+	if !filepath.IsAbs(p) || filepath.Base(p) != "notify" || !strings.HasPrefix(filepath.Base(filepath.Dir(p)), "sl-hook-") {
+		t.Fatal("not an isolated native hook FIFO path")
+	}
+	if info, err := os.Lstat(p); err != nil || info.Mode()&os.ModeNamedPipe == 0 || info.Mode().Perm() != 0600 {
+		t.Fatalf("not an isolated native hook FIFO: %v", err)
+	}
+	return p
 }

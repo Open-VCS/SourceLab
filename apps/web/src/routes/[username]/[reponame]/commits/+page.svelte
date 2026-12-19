@@ -7,6 +7,7 @@ import RevisionStatuses from '$lib/components/RevisionStatuses.svelte';
 import Icon from '$lib/components/Icon.svelte';
 
 import { useRepositoryWorkspace } from '$lib/repositories/workspace.svelte';
+import { publicCodeBranch, supportsSharedPublicCode } from '$lib/repositories/public-code';
 
 initialiseAuth();
 const workspace = useRepositoryWorkspace();
@@ -19,6 +20,9 @@ const isExact = (revision: string) => /^[a-f0-9]{64}$/i.test(revision);
 const selectedRevision = $derived(
   page.url.searchParams.get('revision') ?? '',
 );
+const selectedBranch = $derived(page.url.searchParams.get('branch'));
+const explicitRevision = $derived(page.url.searchParams.get('revision'));
+let retry = $state(0);
 let loading = $state(true);
 let error = $state<string | null>(null);
 let repository = $state<Repository | null>(null);
@@ -31,8 +35,11 @@ const isSelected = (revision: string): boolean =>
 
 $effect(() => {
   if (authState.status === 'loading' || !username || !reponame) return;
+  void retry;
   let stale = false;
   const selected = /^[a-f\d]{64}$/i.test(selectedRevision) ? selectedRevision : undefined;
+  const branch = selectedBranch;
+  const revisionParam = explicitRevision;
   loading = true;
   error = null;
   commits = [];
@@ -43,7 +50,10 @@ $effect(() => {
       if (stale) return;
       repository = data;
       if (data.provisioning_state !== 'active') return;
-      const history = selected ? await fetchHistory(data.id, 200, selected) : await fetchHistory(data.id, 200);
+      const sharedBranch = publicCodeBranch(data, revisionParam, branch);
+      if (supportsSharedPublicCode(data, revisionParam) && !sharedBranch) throw new Error('This branch is unavailable.');
+      const history = sharedBranch ? await fetchHistory(data.id, 200, selected, sharedBranch)
+        : selected ? await fetchHistory(data.id, 200, selected) : await fetchHistory(data.id, 200);
       if (stale) return;
       commits = history.entries;
       total = history.total ?? history.entries.length;
@@ -70,6 +80,7 @@ $effect(() => {
   <div class="commits-status commits-status--error" role="alert">
     <h1>Commits unavailable</h1>
     <p>{error}</p>
+    {#if publicCodeBranch(repository, explicitRevision, selectedBranch)}<button class="button button--secondary" type="button" onclick={() => retry++}>Retry</button>{/if}
     <a href="/{username}/{reponame}">Back to repository</a>
   </div>
 {:else}

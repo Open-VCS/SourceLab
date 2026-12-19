@@ -49,6 +49,11 @@ const openAPISpecJSON = `{
       }
     },
     "parameters": {
+      "PublicCodeBranch": {
+        "name": "code_branch", "in": "query",
+        "description": "Opt into the shared live Code view on a repository advertising public_code_cache. Use default or a full lowercase native branch ID. If provided, revision must be the current exact tip (409 if moved). Unmarked historical requests keep their original semantics. Current authorization is always checked; no cache data or ACL is shared through HTTP intermediaries.",
+        "schema": {"type": "string", "pattern": "^(default|[0-9a-f]{32})$"}
+      },
       "CSRFToken": {
         "name": "X-CSRF-Token",
         "in": "header",
@@ -503,6 +508,7 @@ const openAPISpecJSON = `{
         "type": "object",
         "required": ["id", "project_id", "slug", "description", "website", "topics", "visibility", "archived", "issues_enabled", "pulls_enabled", "provisioning_state", "lore_remote_name", "created_at", "owner"],
         "properties": {
+          "public_code_cache": {"type":"boolean","description":"The live Code APIs support a shared public, hook-refreshed projection of this repository."},
           "id": { "type": "string", "format": "uuid" },
           "project_id": { "type": "string", "format": "uuid" },
           "slug": { "type": "string" },
@@ -3597,7 +3603,7 @@ const openAPISpecJSON = `{
         "description": "Requires repository read access. Measures recognised filenames by logical file size; unknown and non-source extensions are excluded.",
         "operationId": "getRepositoryLanguages",
         "security": [],
-        "parameters": [ { "$ref": "#/components/parameters/RepoID" },
+        "parameters": [{"$ref": "#/components/parameters/PublicCodeBranch"},  { "$ref": "#/components/parameters/RepoID" },
           { "name": "revision", "in": "query", "required": true, "schema": { "type": "string", "pattern": "^[0-9a-fA-F]{64}$" } } ],
         "responses": {
           "200": { "description": "Recognised source bytes partitioned by language.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RepositoryLanguages" } } } },
@@ -3927,7 +3933,7 @@ const openAPISpecJSON = `{
         "summary": "Read verified per-path last changes for a pinned Lore directory",
         "operationId": "getLastChanges",
         "security": [],
-        "parameters": [
+        "parameters": [{"$ref": "#/components/parameters/PublicCodeBranch"},
           { "$ref": "#/components/parameters/RepoID" },
           { "$ref": "#/components/parameters/BrowsePath" },
           { "name": "revision", "in": "query", "required": true, "schema": { "type": "string", "pattern": "^[0-9a-fA-F]{64}$" } },
@@ -3986,7 +3992,7 @@ const openAPISpecJSON = `{
         "summary": "List a repository tree",
         "operationId": "getTree",
         "security": [],
-        "parameters": [ { "$ref": "#/components/parameters/RepoID" }, { "$ref": "#/components/parameters/BrowsePath" }, { "$ref": "#/components/parameters/Revision" } ],
+        "parameters": [{"$ref": "#/components/parameters/PublicCodeBranch"},  { "$ref": "#/components/parameters/RepoID" }, { "$ref": "#/components/parameters/BrowsePath" }, { "$ref": "#/components/parameters/Revision" } ],
         "responses": {
           "200": { "description": "Tree entries.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TreeResponse" } } } },
           "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
@@ -4002,7 +4008,7 @@ const openAPISpecJSON = `{
         "summary": "Read a repository file",
         "operationId": "getFile",
         "security": [],
-        "parameters": [ { "$ref": "#/components/parameters/RepoID" }, { "$ref": "#/components/parameters/BrowsePath" }, { "$ref": "#/components/parameters/Revision" }, { "name": "view", "in": "query", "description": "Opt in to metadata only for a supported filename at an exact, verified repository-owned revision. Other requests keep the original content response.", "schema": { "type": "string", "enum": ["asset-metadata"] } } ],
+        "parameters": [{"$ref": "#/components/parameters/PublicCodeBranch"},  { "$ref": "#/components/parameters/RepoID" }, { "$ref": "#/components/parameters/BrowsePath" }, { "$ref": "#/components/parameters/Revision" }, { "name": "view", "in": "query", "description": "Opt in to metadata only for a supported filename at an exact, verified repository-owned revision. Other requests keep the original content response.", "schema": { "type": "string", "enum": ["asset-metadata"] } } ],
         "responses": {
           "200": { "description": "File contents (binary files are abbreviated, text over 1MB is truncated), or opt-in pinned asset metadata without reading bytes.", "content": { "application/json": { "schema": { "oneOf": [{ "$ref": "#/components/schemas/FileResponse" }, { "$ref": "#/components/schemas/AssetMetadataResponse" }] } } } },
           "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
@@ -4018,7 +4024,7 @@ const openAPISpecJSON = `{
         "summary": "Read or download a repository file's raw bytes",
         "operationId": "getRawFile",
         "security": [],
-        "parameters": [ { "$ref": "#/components/parameters/RepoID" }, { "$ref": "#/components/parameters/BrowsePath" }, { "$ref": "#/components/parameters/Revision" }, { "$ref": "#/components/parameters/Download" }, { "name": "preview", "in": "query", "description": "Preview modes require the live raster plugin and a full revision. image: ordinary raster file view; raster: PNG/JPEG comparison. Omit for ordinary raw data or downloads.", "schema": { "type": "string", "enum": ["image", "raster"] } } ],
+        "parameters": [{"$ref": "#/components/parameters/PublicCodeBranch"},  { "$ref": "#/components/parameters/RepoID" }, { "$ref": "#/components/parameters/BrowsePath" }, { "$ref": "#/components/parameters/Revision" }, { "$ref": "#/components/parameters/Download" }, { "name": "preview", "in": "query", "description": "Preview modes require the live raster plugin and a full revision. image: ordinary raster file view; raster: PNG/JPEG comparison. Omit for ordinary raw data or downloads.", "schema": { "type": "string", "enum": ["image", "raster"] } } ],
         "responses": {
           "200": { "description": "Raw file bytes. Text is served as text/plain, supported raster images with their image type, other binaries as application/octet-stream; X-Content-Type-Options is always nosniff.", "content": { "application/octet-stream": { "schema": { "type": "string", "format": "binary" } } } },
           "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
@@ -4029,7 +4035,7 @@ const openAPISpecJSON = `{
       }
     },
     "/api/v1/repos/{repo_id}/branches": {
-      "parameters": [{"$ref": "#/components/parameters/RepoID"}],
+      "parameters": [{"$ref": "#/components/parameters/PublicCodeBranch"}, {"$ref": "#/components/parameters/RepoID"}],
       "get": {"tags": ["work"], "summary": "List native branches visible to the caller", "operationId": "listRepositoryBranches", "responses": {"200": {"description": "Readable native branches", "content": {"application/json": {"schema": {"type": "object", "required": ["branches"], "properties": {"branches": {"type": "array", "items": {"$ref": "#/components/schemas/WorkbenchBranch"}}, "push_updates": {"type": "boolean", "description": "Optional authenticated native push watch capability."}}}}}}, "404": {"description": "Repository not available."}}},
       "post": {"tags": ["work"], "summary": "Publish a new Lore branch from a pinned source tip", "operationId": "publishRepositoryBranch", "parameters": [{"$ref": "#/components/parameters/CSRFToken"}],
         "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "required": ["name", "from", "revision"], "properties": {"name": {"type": "string", "maxLength": 128}, "from": {"type": "string", "pattern": "^[a-fA-F0-9]{32}$"}, "revision": {"type": "string", "pattern": "^[a-fA-F0-9]{64}$"}}}}}},
@@ -4037,8 +4043,8 @@ const openAPISpecJSON = `{
       }
     },
     "/api/v1/repos/{repo_id}/branch-catalog": {
-      "get": {"tags": ["work"], "summary": "List readable Lore branches and the native default", "operationId": "getRepositoryBranchCatalog", "parameters": [{"$ref": "#/components/parameters/RepoID"}, {"name": "include", "in": "query", "schema": {"type": "string"}, "description": "Check this exact native branch ID if absent from the cached list."}],
-        "responses": {"200": {"description": "Native branch catalog", "content": {"application/json": {"schema": {"type": "object", "required": ["branches","default_id","can_publish"], "properties": {"branches": {"type": "array", "items": {"$ref": "#/components/schemas/WorkbenchBranch"}}, "default_id": {"type": "string", "description": "Native default branch ID; empty when unknown."}, "can_publish": {"type": "boolean", "description": "Whether a native remote is configured, not caller authorization."}}}}}}, "404": {"description": "Repository not available."}, "503": {"description": "Native Lore is unavailable."}}
+      "get": {"tags": ["work"], "summary": "List readable Lore branches and the native default", "operationId": "getRepositoryBranchCatalog", "parameters": [{"$ref": "#/components/parameters/PublicCodeBranch"}, {"$ref": "#/components/parameters/RepoID"}, {"name": "include", "in": "query", "schema": {"type": "string"}, "description": "Check this exact native branch ID if absent from the cached list."}],
+        "responses": {"200": {"description": "Native branch catalog", "content": {"application/json": {"schema": {"type": "object", "required": ["branches","default_id","can_publish"], "properties": {"branches": {"type": "array", "items": {"$ref": "#/components/schemas/WorkbenchBranch"}}, "default_id": {"type": "string", "description": "Native default branch ID; empty when unknown."}, "push_updates":{"type":"boolean","description":"Whether this signed-in caller can wait for native push hints; not a content or permission cache."}, "can_publish": {"type": "boolean", "description": "Whether a native remote is configured, not caller authorization."}}}}}}, "404": {"description": "Repository not available."}, "503": {"description": "Native Lore is unavailable."}}
       }
     },
     "/api/v1/repos/{repo_id}/branches/{branch_id}/tip": {
@@ -4188,7 +4194,7 @@ const openAPISpecJSON = `{
       }
     },
     "/api/v1/repos/{repo_id}/find-files": {
-      "get": {"tags": ["work"],"summary": "Find paths in the tracked Lore tree","operationId": "findRepositoryFiles","parameters": [{"$ref": "#/components/parameters/RepoID"},{"name": "q","in": "query","schema": {"type": "string"}},{"name": "revision","in": "query","schema": {"type": "string"}}],"responses": {"200": {"description": "Find paths in the tracked Lore tree","content": {"application/json": {"schema": {"type": "object","required": ["items","truncated"],"properties": {"items": {"type": "array","items": {"type": "object","required": ["path","kind"],"properties": {"path": {"type": "string"},"kind": {"type": "string"}}}},"truncated": {"type": "boolean"}}}}}},"401": {"description": "Sign-in required."},"403": {"description": "Insufficient permissions."},"404": {"description": "Repository or pull request not found."}}}
+      "get": {"tags": ["work"],"summary": "Find paths in the tracked Lore tree","operationId": "findRepositoryFiles","parameters": [{"$ref": "#/components/parameters/PublicCodeBranch"}, {"$ref": "#/components/parameters/RepoID"},{"name": "q","in": "query","schema": {"type": "string"}},{"name": "revision","in": "query","schema": {"type": "string"}}],"responses": {"200": {"description": "Find paths in the tracked Lore tree","content": {"application/json": {"schema": {"type": "object","required": ["items","truncated"],"properties": {"items": {"type": "array","items": {"type": "object","required": ["path","kind"],"properties": {"path": {"type": "string"},"kind": {"type": "string"}}}},"truncated": {"type": "boolean"}}}}}},"401": {"description": "Sign-in required."},"403": {"description": "Insufficient permissions."},"404": {"description": "Repository or pull request not found."}}}
     },
     "/api/v1/repos/{repo_id}/star": {
       "get": {"tags": ["work"],"summary": "Read repository star count and viewer status","operationId": "getRepositoryStar","parameters": [{"$ref": "#/components/parameters/RepoID"}],"responses": {"200": {"description": "Read repository star count and viewer status","content": {"application/json": {"schema": {"type": "object","required": ["starred","count"],"properties": {"starred": {"type": "boolean"},"count": {"type": "integer","minimum": 0}}}}}},"401": {"description": "Sign-in required."},"403": {"description": "Insufficient permissions."},"404": {"description": "Repository or pull request not found."}}}
@@ -4199,7 +4205,7 @@ const openAPISpecJSON = `{
         "summary": "List repository history",
         "operationId": "getHistory",
         "security": [],
-        "parameters": [ { "$ref": "#/components/parameters/RepoID" }, { "$ref": "#/components/parameters/HistoryLimit" } ],
+        "parameters": [{"$ref": "#/components/parameters/PublicCodeBranch"},  { "$ref": "#/components/parameters/RepoID" }, { "$ref": "#/components/parameters/HistoryLimit" } ],
         "responses": {
           "200": { "description": "History entries.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/HistoryResponse" } } } },
           "403": { "description": "Insufficient permissions.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
@@ -4256,7 +4262,7 @@ const openAPISpecJSON = `{
         "summary": "Read the README of a repository or folder",
         "operationId": "getReadme",
         "security": [],
-        "parameters": [
+        "parameters": [{"$ref": "#/components/parameters/PublicCodeBranch"},
           { "$ref": "#/components/parameters/RepoID" },
           { "name": "path", "in": "query", "description": "Repository-relative folder. Omit for the root README.", "schema": { "type": "string" } },
           { "name": "revision", "in": "query", "description": "Read at this Lore revision.", "schema": { "type": "string" } }

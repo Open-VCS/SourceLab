@@ -1,3 +1,4 @@
+import { addCodeBranch } from './public-code';
 import { maxVisibleSourceLines, restoreSourceRange } from './source-lines';
 
 export type RepositoryMarkdownContext = {
@@ -7,6 +8,7 @@ export type RepositoryMarkdownContext = {
   readonly path: string;
   readonly revision?: string;
   readonly branch?: string | null;
+  readonly codeBranch?: string;
 };
 
 const hasControl = (value: string): boolean =>
@@ -100,5 +102,6 @@ export function resolveRepositoryMarkdownImage(src: string, context: RepositoryM
   const path = new URLSearchParams(resolved.slice(context.repositoryHref.length)).get('file');
   if (!path || !/\.(?:png|jpe?g|svg)$/i.test(path)) return null;
   const params = new URLSearchParams({ path, revision, preview: 'markdown' });
+  addCodeBranch(params, context.codeBranch);
   return `/api/v1/repos/${encodeURIComponent(repositoryId)}/raw?${params}`;
 }

@@ -79,6 +79,8 @@ type Options struct {
 	MirrorSecretKey  []byte
 	SetMirrorRunner  func(mirrorjob.Runner)
 	SetWebhookWorker func(*repositoryhook.Service)
+	// ManagedPublicCode opts into the bundled SourceLab-authenticated Lore 0.16 reader.
+	ManagedPublicCode bool
 	// SetNativePushHandler binds the Code wake path to a managed native bridge.
 	SetNativePushHandler     func(func(context.Context, string, string))
 	NativePushAvailable      func() bool
@@ -156,6 +158,7 @@ type Server struct {
 	issueRunnerCheckoutToken func(context.Context, string) (string, error)
 	browseSyncs              browseSyncs
 	branchUpdates            *branchUpdates
+	publicCode               *publicCodeCache
 	nativePushAvailable      func() bool
 	languageCache            languageCache
 	usageMeasurements        repositoryUsageMeasurements
@@ -256,6 +259,9 @@ func RegisterWithOptions(
 	if (opts.Mirrors != nil || opts.MirrorWorkspace != "") && opts.SetMirrorRunner != nil {
 		server.mirrorWake = make(chan struct{}, 1)
 		opts.SetMirrorRunner(mirrorjob.Runner{DB: server.orm, Open: server.openMirror, Wake: server.mirrorWake, Paused: server.mirrorPolicyPaused, RespectScopedPause: true})
+	}
+	if opts.ManagedPublicCode && server.canRunRepositoryUsageWorker() {
+		server.publicCode = newPublicCodeCache(opts.ServiceContext)
 	}
 	if opts.SetNativePushHandler != nil && server.remote != "" && server.tokens != nil && server.lore != nil {
 		server.branchUpdates = newBranchUpdates()
