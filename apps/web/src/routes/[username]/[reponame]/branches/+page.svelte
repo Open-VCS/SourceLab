@@ -133,6 +133,12 @@
     sharedView = false;
     canPublish = false;
     defaultID = '';
+    copied = '';
+    notice = '';
+    creating = false;
+    createError = '';
+    newName = '';
+    source = '';
     repo = null;
     permissions = null;
     void (async () => {
@@ -164,13 +170,19 @@
     return () => controller.abort();
   });
 
+  function isCurrent(operation: AbortController | undefined): boolean {
+    return !!operation && operation === abort && !operation.signal.aborted;
+  }
+
   async function copy(branch: RepositoryBranch) {
+    const operation = abort;
     try {
       await navigator.clipboard.writeText(branchName(branch));
+      if (!isCurrent(operation)) return;
       copied = branch.id;
       notice = `Copied ${branchName(branch)}.`;
     } catch {
-      notice = 'Could not copy the branch name.';
+      if (isCurrent(operation)) notice = 'Could not copy the branch name.';
     }
   }
 
@@ -197,12 +209,14 @@
   }
 
   function refreshBranches(branchId: string) {
+    if (!authState.isAuthenticated || !canPublish) return;
     rememberBranchCheck(branchId);
     notice = '';
     reload++;
   }
 
   function archived(branchId: string) {
+    if (!authState.isAuthenticated || !canPublish) return;
     const branch = branches.find((item) => item.id === branchId);
     if (!branch) return;
     rememberBranchCheck(branchId);
@@ -211,6 +225,7 @@
   }
 
   function protectionUpdated(branchId: string, protectedState: boolean) {
+    if (!authState.isAuthenticated || !canPublish) return;
     const branch = branches.find((item) => item.id === branchId);
     if (!branch) return;
     actions = { ...actions, [branchId]: { counts: actions[branchId]?.counts ?? null, protected: protectedState } };
@@ -229,20 +244,21 @@
     event.preventDefault();
     const repoID = repo?.id;
     const selected = branches.find((branch) => branch.id === source);
-    if (!repoID || !selected || creating) return;
+    const operation = abort;
+    if (!isCurrent(operation) || !repoID || !selected || creating || !writable || !canPublish) return;
     creating = true;
     createError = '';
     try {
       const branch = await publishRepositoryBranch(repoID, newName.trim(), selected);
-      if (repo?.id !== repoID) return;
+      if (!isCurrent(operation) || repo?.id !== repoID || !writable || !canPublish) return;
       branches = [branch, ...branches.filter((item) => item.id !== branch.id)];
       notice = `Created ${branchName(branch)}.`;
       createDialog?.close();
       search = '';
       await goto(`${viewHref('all', '')}&published=${encodeURIComponent(branch.id)}`);
     } catch (cause) {
-      if (repo?.id === repoID) createError = cause instanceof Error ? cause.message : 'Unable to publish branch.';
-    } finally { creating = false; }
+      if (isCurrent(operation) && repo?.id === repoID) createError = cause instanceof Error ? cause.message : 'Unable to publish branch.';
+    } finally { if (isCurrent(operation)) creating = false; }
   }
 </script>
 
