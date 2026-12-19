@@ -117,3 +117,33 @@ func TestClosedPipeDoesNotRetryOrPersist(t *testing.T) {
 		t.Fatal("sent to missing receiver")
 	}
 }
+
+func TestFullPipeDropsPromptly(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("Linux FIFO")
+	}
+	path := filepath.Join(t.TempDir(), "notify")
+	file, err := openPipe(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	done := make(chan bool, 1)
+	go func() {
+		for range 100000 {
+			if Send([]string{path, repoID, branchID}) != nil {
+				done <- true
+				return
+			}
+		}
+		done <- false
+	}()
+	select {
+	case dropped := <-done:
+		if !dropped {
+			t.Fatal("overload was not bounded")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("local notifier stalled waiting on an overloaded reader")
+	}
+}
