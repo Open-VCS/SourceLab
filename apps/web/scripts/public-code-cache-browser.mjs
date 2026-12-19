@@ -1,7 +1,4 @@
-import { chromium, expect as playwrightExpect } from '@playwright/test';
-
-// Real native reads can span a retry or a short visibility fence under CI load.
-const expect = playwrightExpect.configure({ timeout: 20_000 });
+import { chromium, expect } from '@playwright/test';
 
 const [origin, repository, repoId, branch, revision, feature, mode] = process.argv.slice(2);
 const browser = await chromium.launch({
@@ -98,7 +95,8 @@ async function checkCodeAndBranches() {
         response.status() === 200;
     });
     await page.goto(url.href);
-    await expect(page.getByRole('button', { name: 'after-b.txt', exact: true })).toBeVisible();
+    // Cold native reads may span a legitimate retry when the short TTL expires.
+    await expect(page.getByRole('button', { name: 'after-b.txt', exact: true })).toBeVisible({ timeout: 20_000 });
     const response = await tree;
     const root = await response.json();
     expect(root.verified_revision ?? root.revision).toBe(revision);
