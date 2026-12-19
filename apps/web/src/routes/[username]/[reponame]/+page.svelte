@@ -161,7 +161,9 @@ function loadRootTree(repoId: string, ref: string | undefined, readScope?: strin
   // also runs for refreshes, license lookup and branch navigation.
   const webOverview = pendingOverviewRead && untrack(isDefaultOverview);
   if (webOverview) pendingOverviewRead = false;
-  const response = fetchTree(repoId, undefined, ref, readScope ? { webOverview, codeBranch: readScope } : { webOverview });
+  const response = readScope ? fetchTree(repoId, undefined, ref, { webOverview, codeBranch: readScope })
+    : webOverview ? fetchTree(repoId, undefined, ref, { webOverview: true })
+    : fetchTree(repoId, undefined, ref);
   const request = { repository: target, scope, actor, ref, codeBranch: readScope, response };
   pendingRootTree = request;
   function complete(tree?: TreeResponse) {
