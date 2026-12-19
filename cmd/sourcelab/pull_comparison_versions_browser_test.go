@@ -96,6 +96,8 @@ func TestOfficialPullComparisonVersionsBrowser(t *testing.T) {
 	drillJSON(t, owner, http.MethodPost, pullEndpoint+"/refresh-source", map[string]string{"head_revision": head}, nil, http.StatusConflict)
 	drillJSON(t, owner, http.MethodPost, pullEndpoint+"/refresh-source", map[string]string{"head_revision": updated}, nil, http.StatusOK)
 	policy("1") // lowering the limit cannot prune versions or block merging the current pins.
+	// Exercise normal open-PR review before the separate merge and post-merge checks.
+	runBrowser("open")
 	runBrowser("versions")
 	var history struct{ Versions []pullversion.Version }
 	drillJSON(t, owner, http.MethodGet, "/api/v1/user/work/pulls/"+pull.ID+"/comparison-versions", nil, &history, http.StatusOK)
