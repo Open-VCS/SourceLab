@@ -54,7 +54,7 @@ func newTestDB(t *testing.T) *sql.DB {
 		`CREATE TABLE ci_deployment_targets (repository_id TEXT NOT NULL)`,
 		`CREATE TABLE username_aliases (name_key TEXT PRIMARY KEY, user_id TEXT NOT NULL)`,
 		`CREATE TABLE users (id TEXT PRIMARY KEY, username TEXT NOT NULL UNIQUE, email TEXT NOT NULL, password_hash TEXT NOT NULL, created_at TEXT NOT NULL, suspended BOOLEAN NOT NULL DEFAULT FALSE)`,
-		`CREATE TABLE teams (id TEXT PRIMARY KEY, pull_max_commits INTEGER NOT NULL DEFAULT 0, pause_new_issues BOOLEAN NOT NULL DEFAULT FALSE, pause_managed_mirrors BOOLEAN NOT NULL DEFAULT FALSE, default_repository_issues_enabled BOOLEAN NULL, minimum_web_merge_approvals INTEGER NOT NULL DEFAULT 0, default_repository_visibility TEXT, require_private_repositories BOOLEAN NOT NULL DEFAULT FALSE, slug TEXT NOT NULL UNIQUE, name TEXT NOT NULL, created_at TEXT NOT NULL)`,
+		`CREATE TABLE teams (id TEXT PRIMARY KEY, pull_max_commits INTEGER NOT NULL DEFAULT 0, pause_new_issues BOOLEAN NOT NULL DEFAULT FALSE, pause_managed_mirrors BOOLEAN NOT NULL DEFAULT FALSE, pause_managed_deletion BOOLEAN NOT NULL DEFAULT FALSE, default_repository_issues_enabled BOOLEAN NULL, minimum_web_merge_approvals INTEGER NOT NULL DEFAULT 0, default_repository_visibility TEXT, require_private_repositories BOOLEAN NOT NULL DEFAULT FALSE, slug TEXT NOT NULL UNIQUE, name TEXT NOT NULL, created_at TEXT NOT NULL)`,
 		`CREATE TABLE memberships (id TEXT PRIMARY KEY, team_id TEXT NOT NULL, user_id TEXT NOT NULL, role TEXT NOT NULL, created_at TEXT NOT NULL)`,
 		`CREATE TABLE access_groups (id TEXT PRIMARY KEY, team_id TEXT)`,
 		`CREATE TABLE access_group_members (access_group_id TEXT, membership_id TEXT)`,

@@ -12,6 +12,14 @@ It defaults to `true`. While disabled, SourceLab rejects all new delete
 requests, including retries, before marking a repository as deleting or
 calling Lore. It does not undo a deletion already admitted.
 
+A shared Team owner can additionally choose **Deletion policy → Pause managed
+deletion** on the Team page. The pause applies to repositories currently in
+that Team's projects, regardless of repository owner, administrator or access
+group. Personal namespaces and unrelated Teams are unaffected. Choose **Inherit
+instance default** to remove the Team pause; this cannot lift an instance pause.
+The repository settings show which scope is blocking deletion. Neither pause
+changes native privileges or stops an already-admitted deletion.
+
 This is a SourceLab admission policy, not a lock on native Lore
 administration. It does not remove native privileges or rewrite official
 Lore authorization rules.
@@ -28,7 +36,7 @@ If the native repository still exists, restore connectivity or the repository
 owner's native access and retry the same confirmed deletion. If SourceLab
 recorded a successful native deletion but could not finish its database
 cleanup, the retry continues local cleanup without calling Lore again.
-Instance deletion policy and repository permissions still apply.
+Current instance and Team deletion policies and repository permissions still apply.
 
 If the settings page is no longer available, the existing repository DELETE
 API accepts the repository ID and name confirmation from an authorized caller.

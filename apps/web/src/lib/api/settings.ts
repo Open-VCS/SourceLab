@@ -62,6 +62,7 @@ export const repositorySettingsSchema = z.object({
   storage: repositoryStorageSchema,
   default_branch_supported: z.boolean(),
   team_requires_private: z.boolean().optional(),
+  managed_deletion_pause_scope: z.enum(['team', 'instance']).optional(),
   managed_deletion_allowed: z.boolean().optional(),
   issue_intake: z.object({
     repository_paused: z.boolean(),

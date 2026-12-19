@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Open-VCS/SourceLab/internal/repositoryacl"
+	"github.com/Open-VCS/SourceLab/internal/teamcreation"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -57,11 +58,52 @@ type managedDeleteConfirmation struct {
 	slug  string
 }
 
+// Scope is the current project's owning shared Team, never a collaborator or an access group.
+// A missing project or Team returns NULL, not an implicit permission to delete.
+const teamDeletionPausedSQL = `(SELECT CASE WHEN teams.pause_managed_deletion=TRUE AND ` +
+	teamcreation.SharedNamespacePredicate + ` THEN TRUE ELSE FALSE END
+ FROM projects p JOIN teams ON teams.id=p.team_id WHERE p.id=r.project_id)`
+
+func (s *Server) deletionPauseScope(teamPaused bool) string {
+	if s.configuration.ReadOnlyMode() || !s.configuration.AllowManagedRepositoryDeletion() {
+		return "instance"
+	}
+	if teamPaused {
+		return "team"
+	}
+	return ""
+}
+
+func (s *Server) managedDeletionScope(db *gorm.DB, id string) (string, error) {
+	if scope := s.deletionPauseScope(false); scope != "" {
+		return scope, nil
+	}
+	var paused bool
+	args := append(teamcreation.SharedNamespaceArguments(), id)
+	if err := db.Raw("SELECT "+teamDeletionPausedSQL+" FROM repositories r WHERE r.id=?", args...).Row().Scan(&paused); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return "", &apiError{http.StatusNotFound, "repository not found"}
+		}
+		return "", &apiError{http.StatusServiceUnavailable, "could not verify repository deletion policy"}
+	}
+	return s.deletionPauseScope(paused), nil
+}
+
+func deletionPauseError(scope string) error {
+	if scope == "" {
+		return nil
+	}
+	if scope == "team" {
+		return &apiError{http.StatusForbidden, "Team policy pauses repository deletion through SourceLab; you can still archive it"}
+	}
+	return &apiError{http.StatusForbidden, "instance policy pauses repository deletion through SourceLab; you can still archive it"}
+}
+
 // Read the actor, roles, and locked repository in one ordinary statement.
 // Do not lock users, Teams or memberships: Team reporting can hold those
 // locks while waiting for this repository. On the fenced path this snapshot
 // is the authorization decision, not a guarantee against later revocation.
-const managedDeleteAuthoritySQL = `SELECT r.slug, r.owner_id,
+const managedDeleteAuthoritySQL = `SELECT r.slug, r.owner_id, ` + teamDeletionPausedSQL + `,
 	(SELECT c.role FROM repository_collaborators c WHERE c.repository_id=r.id AND c.user_id=actor.id LIMIT 1),
 	(SELECT m.role FROM projects p JOIN memberships m ON m.team_id=p.team_id
 	 WHERE p.id=r.project_id AND m.user_id=actor.id ORDER BY m.created_at LIMIT 1)
@@ -70,14 +112,14 @@ const managedDeleteAuthoritySQL = `SELECT r.slug, r.owner_id,
 
 func (s *Server) authorizeManagedDeletion(ctx context.Context, db *gorm.DB, repo *repository, confirmation managedDeleteConfirmation) error {
 	const denied = "insufficient permissions to delete repository"
-	if s.configuration.ReadOnlyMode() || !s.configuration.AllowManagedRepositoryDeletion() {
-		return &apiError{http.StatusForbidden, "instance policy pauses repository deletion through SourceLab; you can still archive it"}
+	if err := deletionPauseError(s.deletionPauseScope(false)); err != nil {
+		return err
 	}
+	var paused bool
 	var slug, owner string
 	var direct, team sql.NullString
-	err := db.WithContext(ctx).Raw(managedDeleteAuthoritySQL,
-		confirmation.actor, repo.ID, repo.OwnerID, repo.StorageID, nativeDeleteIdentity(repo), repo.ProvisioningState).
-		Row().Scan(&slug, &owner, &direct, &team)
+	args := append(teamcreation.SharedNamespaceArguments(), confirmation.actor, repo.ID, repo.OwnerID, repo.StorageID, nativeDeleteIdentity(repo), repo.ProvisioningState)
+	err := db.WithContext(ctx).Raw(managedDeleteAuthoritySQL, args...).Row().Scan(&slug, &owner, &paused, &direct, &team)
 	if errors.Is(err, sql.ErrNoRows) {
 		return &apiError{http.StatusForbidden, denied}
 	}
@@ -89,6 +131,9 @@ func (s *Server) authorizeManagedDeletion(ctx context.Context, db *gorm.DB, repo
 	if owner != confirmation.actor && !repositoryacl.DirectAllows(direct.String, permAdministerRepository) &&
 		!repositoryacl.MembershipAllows(team.String, permAdministerRepository) {
 		return &apiError{http.StatusForbidden, denied}
+	}
+	if err := deletionPauseError(s.deletionPauseScope(paused)); err != nil {
+		return err
 	}
 	if confirmation.slug != slug {
 		return &apiError{http.StatusUnprocessableEntity, "enter the full repository name to confirm deletion"}

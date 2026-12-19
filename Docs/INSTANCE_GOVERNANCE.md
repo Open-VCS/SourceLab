@@ -10,6 +10,13 @@ values separately. A reset removes a local contribution; it does not
 copy the current parent value. Enforce restrictions at the operation
 boundary, including workers, not only in forms.
 
+## Managed repository deletion
+
+An instance-wide pause takes precedence over the owning shared Team's pause.
+A Team can reset to inheritance, not grant an exception. This governs new
+SourceLab deletion requests and retries; archive and native authorization are
+unchanged. See [Repository deletion policy](MANAGED_REPOSITORY_DELETION.md).
+
 ## Pull request approval minimums
 
 - **Instance Settings → Repositories:** minimum independent approvals

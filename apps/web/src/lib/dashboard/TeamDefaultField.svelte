@@ -3,7 +3,7 @@
 
   let {
     teamId, title, description, label, noun, options, fetchDefault, updateDefault, formatPolicy,
-    setting = "default", restriction,
+    setting = "default", restriction, unavailable,
   }: {
     teamId: string;
     title: string;
@@ -14,6 +14,7 @@
     options: readonly { value: Snapshot['default']; label: string }[];
     fetchDefault: (id: string) => Promise<Snapshot>;
     updateDefault: (id: string, value: Snapshot['default'], restricted?: boolean) => Promise<Snapshot>;
+    unavailable?: (snapshot: Snapshot) => string | undefined;
     restriction?: { label: string; enabled: (snapshot: Snapshot) => boolean };
     formatPolicy: (snapshot: Snapshot) => { instance: string; effective: string };
   } = $props();
@@ -84,6 +85,8 @@
   {#if !loading && !snapshot && error}<button type="button" onclick={() => void load(teamId)}>Retry</button>{/if}
   {#if snapshot}
     {@const policy = formatPolicy(snapshot)}
+    {@const reason = unavailable?.(snapshot)}
+    {#if reason}<p>{reason}</p>{:else}
     <GovernancePolicyForm {saving} onsave={save}>
       <label for={`${id}-choice`}>{label}</label>
       <select id={`${id}-choice`} bind:value={choice} disabled={saving} onchange={() => { saved = false; }}>
@@ -97,6 +100,7 @@
       {#if saved}<p role="status">Team {noun} {setting} saved.</p>{/if}
       {#if dirty && !saving}<p role="status">Unsaved {noun} {setting}</p>{/if}
     </GovernancePolicyForm>
+    {/if}
   {/if}
 </section>
 

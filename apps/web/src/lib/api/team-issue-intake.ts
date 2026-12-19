@@ -1,6 +1,5 @@
 import { z } from 'zod';
-import { mutationHeaders } from './csrf';
-import { requestJson } from './request';
+import { teamPausePolicyClient } from './team-pause-policy';
 
 const schema = z.object({
   policy: z.enum(['inherit', 'paused']),
@@ -10,11 +9,4 @@ const schema = z.object({
 
 export type TeamIssueIntake = z.infer<typeof schema>;
 
-const path = (id: string) => `/api/v1/teams/${encodeURIComponent(id)}/issue-intake`;
-export async function getTeamIssueIntake(id: string): Promise<TeamIssueIntake> {
-  return schema.parse(await requestJson(path(id), { cache: 'no-store' }));
-}
-
-export async function updateTeamIssueIntake(id: string, value: TeamIssueIntake['default']): Promise<TeamIssueIntake> {
-  return schema.parse(await requestJson(path(id), { method: 'PUT', headers: mutationHeaders(), body: JSON.stringify({ policy: value }) }));
-}
+export const { read: getTeamIssueIntake, save: updateTeamIssueIntake } = teamPausePolicyClient('issue-intake', schema);

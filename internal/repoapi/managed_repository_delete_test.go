@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
+	"github.com/Open-VCS/SourceLab/internal/accountnamespace"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -246,6 +248,136 @@ func TestManagedRepositoryDeletePreflightCredentialIsRequired(t *testing.T) {
 				t.Fatalf("credential preflight = %d native_calls=%d: %s", rec.Code, f.calls.Load(), rec.Body)
 			}
 			f.assertPreserved(t, "active")
+		})
+	}
+}
+
+// An initial pause, a pause during credential acquisition, and a retry with a
+// persisted native receipt all reject new admissions without discarding data.
+func TestManagedDeletionTeamPauseAdmission(t *testing.T) {
+	for _, mode := range []string{"initial", "credential", "pending", "receipt", "metadata", "governed", "legacy retry"} {
+		t.Run(mode, func(t *testing.T) {
+			f := newManagedDeletionFixture(t)
+			const pause = "UPDATE teams SET pause_managed_deletion=TRUE"
+			state := "active"
+			switch mode {
+			case "pending":
+				state = managedDeletePending
+			case "receipt":
+				state = managedDeleteReceipt + ordinaryDeletionTestNative
+			case "legacy retry":
+				state = "deleting"
+			}
+			f.exec(t, "UPDATE repositories SET provisioning_state=? WHERE id=?", state, f.id)
+			if mode == "governed" || mode == "legacy retry" {
+				f.exec(t, "INSERT INTO access_group_repository_lineage (repository_id) VALUES (?)", f.id)
+			}
+			if mode == "credential" {
+				f.onToken = func() (string, error) { f.exec(t, pause); return "fixture-token", nil }
+			} else {
+				f.exec(t, pause)
+			}
+			mux := f.server(func(int32) (string, error) { return completeEvent, nil })
+			if mode == "metadata" {
+				mux = http.NewServeMux()
+				RegisterWithOptions(mux, f.db, testUserID, nil, Options{Root: f.root})
+			}
+			rec := request(t, mux, http.MethodDelete, f.path, f.owner, f.confirm)
+			if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "Team policy") || f.calls.Load() != 0 {
+				t.Fatalf("delete=%d %s; native calls=%d", rec.Code, rec.Body, f.calls.Load())
+			}
+			f.assertPreserved(t, state)
+			if mode == "credential" || mode == "receipt" {
+				f.onToken = nil
+				f.exec(t, "UPDATE teams SET pause_managed_deletion=FALSE")
+				rec = request(t, mux, http.MethodDelete, f.path, f.owner, f.confirm)
+				wantCalls := int32(1)
+				if mode == "receipt" {
+					wantCalls = 0
+				}
+				if rec.Code != http.StatusNoContent || f.calls.Load() != wantCalls {
+					t.Fatalf("resume=%d %s native=%d want %d", rec.Code, rec.Body, f.calls.Load(), wantCalls)
+				}
+				f.assertRemoved(t)
+			}
+		})
+	}
+}
+
+// Call the admission boundary directly as if the earlier HTTP preflight had already
+// passed. Both the original metadata/governed reservation and its retry must
+// consult current policy before marking, invoking native commands or cleaning up.
+func TestLegacyManagedDeletionRechecksTeamPolicyAtReservation(t *testing.T) {
+	for _, state := range []string{"active", "deleting"} {
+		for _, governed := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/governed=%t", state, governed), func(t *testing.T) {
+				f := newManagedDeletionFixture(t)
+				var options Options
+				options.Root = f.root
+				if governed {
+					options.RemoteBaseURL = "lores://127.0.0.1:41337"
+					f.exec(t, "INSERT INTO access_group_repository_lineage (repository_id) VALUES (?)", f.id)
+				}
+				server := RegisterWithOptions(http.NewServeMux(), f.db, testUserID, nil, options)
+				f.exec(t, "UPDATE repositories SET provisioning_state=? WHERE id=?", state, f.id)
+				repo, err := server.findRepository(t.Context(), f.id)
+				if err != nil || repo == nil {
+					t.Fatalf("load fixture: %v", err)
+				}
+				f.exec(t, "UPDATE teams SET pause_managed_deletion=TRUE")
+				err = server.deleteRepositoryEverywhere(t.Context(), repo, managedDeleteConfirmation{actor: f.owner, slug: repo.Slug})
+				var api *apiError
+				if !errors.As(err, &api) || api.status != 403 || !strings.Contains(api.message, "Team policy") {
+					t.Fatalf("admission error: %v", err)
+				}
+				f.assertPreserved(t, state)
+			})
+		}
+	}
+}
+
+func TestManagedDeletionCannotVerifyOwningTeam(t *testing.T) {
+	f := newManagedDeletionFixture(t)
+	f.exec(t, "UPDATE projects SET team_id='no-such-team'")
+	mux := f.server(func(int32) (string, error) { return completeEvent, nil })
+	rec := request(t, mux, http.MethodDelete, f.path, f.owner, f.confirm)
+	if rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), "could not verify repository deletion policy") || f.calls.Load() != 0 {
+		t.Fatalf("missing owning Team: status=%d native=%d %s", rec.Code, f.calls.Load(), rec.Body)
+	}
+	f.assertPreserved(t, "active")
+}
+
+func TestManagedDeletionPauseOnlyFollowsOwningSharedTeam(t *testing.T) {
+	for _, mode := range []string{"personal", "different team", "current project changed", "already admitted"} {
+		t.Run(mode, func(t *testing.T) {
+			f := newManagedDeletionFixture(t)
+			switch mode {
+			case "personal":
+				f.exec(t, "UPDATE teams SET slug=?,pause_managed_deletion=TRUE", accountnamespace.DefaultNamespaceSlug(f.owner))
+			case "different team":
+				f.exec(t, "INSERT INTO teams(id,slug,name,created_at,pause_managed_deletion) VALUES ('other','other','Other',?,TRUE)", nowTimestamp())
+			case "current project changed":
+				f.exec(t, "INSERT INTO teams(id,slug,name,created_at,pause_managed_deletion) VALUES ('other','other','Other',?,TRUE)", nowTimestamp())
+				f.onToken = func() (string, error) { f.exec(t, "UPDATE projects SET team_id='other'"); return "fixture-token", nil }
+			}
+			mux := f.server(func(int32) (string, error) {
+				if mode == "already admitted" {
+					f.exec(t, "UPDATE teams SET pause_managed_deletion=TRUE")
+				}
+				return completeEvent, nil
+			})
+			rec := request(t, mux, http.MethodDelete, f.path, f.owner, f.confirm)
+			if mode == "current project changed" {
+				if rec.Code != 403 || f.calls.Load() != 0 {
+					t.Fatalf("changed scope=%d %s calls=%d", rec.Code, rec.Body, f.calls.Load())
+				}
+				f.assertPreserved(t, "active")
+				return
+			}
+			if rec.Code != 204 || f.calls.Load() != 1 {
+				t.Fatalf("delete=%d %s calls=%d", rec.Code, rec.Body, f.calls.Load())
+			}
+			f.assertRemoved(t)
 		})
 	}
 }

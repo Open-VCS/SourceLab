@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, waitFor, within } from '@testing-library/svelte';
 import { afterEach, expect, it, vi } from 'vitest';
+import TeamDeletionPolicy from '../src/lib/dashboard/TeamDeletionPolicy.svelte';
 import TeamIssueDefaults from '../src/lib/dashboard/TeamIssueDefaults.svelte';
 import TeamIssueIntake from '../src/lib/dashboard/TeamIssueIntake.svelte';
 import TeamMirroringPolicy from '../src/lib/dashboard/TeamMirroringPolicy.svelte';
@@ -20,6 +21,7 @@ it('keeps saved Team policies inspectable but blocks edits and resets until the 
     'issue-defaults': { default: 'disabled', instance_enabled: true, effective_enabled: false },
     'visibility-defaults': { default: 'private', require_private: true, instance_visibility: 'private', effective_visibility: 'private' },
     'issue-intake': { policy: 'paused', instance_intake: 'open', effective_intake: 'paused' },
+    'deletion-policy': { applicable: true, policy: 'paused', instance_deletion: 'open', effective_deletion: 'paused' },
     'mirroring-policy': { policy: 'inherit', instance_mirroring: 'open', effective_mirroring: 'open' },
     'repository-quota': { applicable: true, local: 3, instance: 20, effective: 3, used: 1 },
   };
@@ -41,8 +43,9 @@ it('keeps saved Team policies inspectable but blocks edits and resets until the 
   render(TeamVisibilityDefaults, { props });
   render(TeamIssueIntake, { props });
   render(TeamMirroringPolicy, { props });
+  render(TeamDeletionPolicy, { props });
   render(TeamRepositoryQuota, { props });
-  const labels = ['Default issue setting', 'Default repository visibility', 'Require private repositories', 'New issue intake policy', 'Managed mirroring policy', 'Team repository limit'];
+  const labels = ['Default issue setting', 'Default repository visibility', 'Require private repositories', 'New issue intake policy', 'Managed mirroring policy', 'Managed deletion policy', 'Team repository limit'];
   const controls = await Promise.all(labels.map((label) => issues.findByLabelText(label)));
   controls.push(issues.getByRole('button', { name: 'Use inherited limit' }));
   const assertLocked = () => {
@@ -54,7 +57,7 @@ it('keeps saved Team policies inspectable but blocks edits and resets until the 
   assertLocked();
   mode = 'read-only';
   await fireEvent.click(within(issues.getByRole('region', { name: 'Managed repository quota' })).getByRole('button', { name: 'Retry' }));
-  await waitFor(() => expect(issues.getAllByText(/while this instance is read-only/)).toHaveLength(5));
+  await waitFor(() => expect(issues.getAllByText(/while this instance is read-only/)).toHaveLength(6));
   assertLocked();
   expect(writes).toEqual([]);
   mode = 'writable';
