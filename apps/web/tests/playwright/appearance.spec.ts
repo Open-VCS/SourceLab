@@ -73,9 +73,12 @@ for (const width of [320, 390, 1440]) {
       ...profile, name, landing_mode: 'product_showcase', themes: { ...profile.themes, enforced: false },
     } }));
     const picker = page.locator('header').getByRole('combobox', { name: 'Theme', exact: true });
+    const brand = page.getByRole('link', { name: `${name} home` });
     const root = page.locator('html');
     const body = page.locator('body');
     await page.goto('/sign-in');
+    // The visitor policy comes from the same response as the instance brand.
+    await expect(brand).toBeVisible({ timeout: 30_000 });
     await expect(picker).toBeInViewport();
     await expect(picker).toHaveValue('');
     await expect(root).toHaveAttribute('data-theme', 'dark');
@@ -86,7 +89,7 @@ for (const width of [320, 390, 1440]) {
     await expect(body).toHaveCSS('background-color', 'rgb(244, 246, 238)');
     await picker.selectOption('dark');
     await expect(body).toHaveCSS('background-color', 'rgb(15, 26, 21)');
-    await page.getByRole('link', { name: name + ' home' }).click();
+    await brand.click();
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Code together. Own the forge.');
     await expect(picker).toHaveValue('dark');
     await page.reload();
