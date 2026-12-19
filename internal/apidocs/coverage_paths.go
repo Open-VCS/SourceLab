@@ -69,6 +69,50 @@ const coverageSpecPaths = `
     "/api/v1/admin/access-groups": {
       "get": {"tags": ["admin"], "summary": "List instance access groups and their ownership state", "operationId": "listInstanceTeams", "parameters": [{"name": "q", "in": "query", "required": false, "schema": {"type": "string", "maxLength": 128}}, {"name": "after", "in": "query", "required": false, "schema": {"type": "string", "format": "uuid"}}], "responses": {"200": {"description": "Access group page with items and next_after."}, "400": {"description": "Invalid search or page cursor."}, "401": {"description": "Authentication required."}, "403": {"description": "Administrator access required."}}}
     },
+    "/api/v1/admin/access-groups/{access_group_id}/history": {
+      "get": {
+        "tags": ["admin"],
+        "summary": "List recorded administrative changes to an access group",
+        "operationId": "getInstanceAccessGroupHistory",
+        "description": "Requires an active instance administrator. Returns only renames, ownership transfers and repairs recorded through instance administration for this exact access group, newest first. Ordinary Team-level changes are not included. No historical names, owner memberships, contact information or repository contents are returned. Available in read-only mode.",
+        "security": [{"sessionCookie": []}],
+        "parameters": [
+          {"name": "access_group_id", "in": "path", "required": true, "description": "UUID of the access group.", "schema": {"type": "string", "format": "uuid"}},
+          {"name": "before", "in": "query", "description": "Use next_before from the previous page for the same access group. Omit it for the newest changes.", "schema": {"type": "string", "format": "uuid"}}
+        ],
+        "responses": {
+          "200": {
+            "description": "Up to 25 entries for the selected group. An empty group history returns an empty items array.",
+            "headers": {"Cache-Control": {"schema": {"type": "string", "example": "private, no-store"}}},
+            "content": {"application/json": {"schema": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["items", "next_before"],
+              "properties": {
+                "items": {"type": "array", "maxItems": 25, "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["id", "action", "occurred_at", "actor_id", "actor_username"],
+                  "properties": {
+                    "id": {"type": "string", "format": "uuid", "description": "Stable audit entry ID; used to break timestamp ties."},
+                    "action": {"type": "string", "enum": ["rename", "transfer_owner", "repair_owner"]},
+                    "occurred_at": {"type": "string", "format": "date-time", "description": "When the recorded change occurred, in UTC."},
+                    "actor_id": {"type": "string", "format": "uuid", "description": "Stable ID of the administrator who made the change, even if the account was since removed."},
+                    "actor_username": {"type": "string", "nullable": true, "description": "Current username, not a historical label. Null for missing accounts or legacy email-shaped usernames."}
+                  }
+                }},
+                "next_before": {"type": "string", "format": "uuid", "nullable": true, "description": "Cursor scoped to this access group. Null if there are no older entries."}
+              }
+            }}}
+          },
+          "400": {"description": "The cursor is not a UUID or does not identify a recorded, supported change in this access group.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "401": {"description": "An authenticated web session is required.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "403": {"description": "Instance administrator access is required.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "404": {"description": "The access group ID is malformed or the group does not exist.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "500": {"description": "Unable to read access group history.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+        }
+      }
+    },
     "/api/v1/admin/access-groups/{access_group_id}/owners": {
       "get": {"tags": ["admin"], "summary": "List active owner candidates for an instance access group", "operationId": "instanceTeamOwnerOptions", "parameters": [{"name": "access_group_id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}], "responses": {"200": {"description": "Owner candidates and the current access group revision."}, "401": {"description": "Authentication required."}, "403": {"description": "Administrator access required."}, "404": {"description": "Access group not found."}}}
     },
