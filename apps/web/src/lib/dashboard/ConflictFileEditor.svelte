@@ -52,14 +52,14 @@
     <div><h3>{draft.manualOnly ? 'Compare whole files' : `Conflict ${draft.current + 1} of ${hunks.length}`}</h3>
     {#if !draft.manualOnly && draft.manual === null}<small>Result line {hunkLine(draft, draft.current) + 1}</small>{/if}</div>
     {#if hunks.length > 1}
-      <div class="settings-actions" aria-label="Navigate conflicts">
+      <div class="settings-actions">
         <button type="button" disabled={draft.current === 0} onclick={() => setCurrent(draft.current - 1)}>Previous conflict</button>
         <button type="button" disabled={draft.current + 1 === hunks.length} onclick={() => setCurrent(draft.current + 1)}>Next conflict</button>
       </div>
     {/if}
   </div>
   {#if draft.manualOnly}<p>This preview does not identify individual conflict lines. Compare the complete files and review the result manually.</p>{/if}
-  <div class="sides" role="group" aria-label={draft.manualOnly ? 'Whole file choices' : 'Choices for this conflict'}>
+  <fieldset class="sides" aria-label={draft.manualOnly ? 'Whole file choices' : 'Choices for this conflict'}>
     {#each sides as side}
       {@const selected = draft.manual === null && draft.choices[draft.current] === side}
       <button class="side" class:selected type="button" aria-pressed={selected}
@@ -70,7 +70,7 @@
         <span class="choice">{selected ? `✓ Accepted ${side}` : draft.manualOnly ? `Use ${side} file` : `Accept ${side}`}</span>
       </button>
     {/each}
-  </div>
+  </fieldset>
 {/if}
 <div class="hunk-heading">
   <label for="{uid}-result">{remaining ? 'Result preview' : 'Resolved content'} for {file.path}</label>
@@ -102,7 +102,7 @@
   .hunk-heading { margin: var(--space-3) 0 var(--space-2); }
   .hunk-heading h3, .hunk-heading p, .hunk-heading label { margin: 0; }
   h3 { font: 600 var(--type-body) var(--font-ui); }
-  .sides { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: var(--space-2); }
+  .sides { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: var(--space-2); min-inline-size: 0; border: 0; margin: 0; padding: 0; }
   button.side { width: 100%; min-width: 0; display: flex; align-items: stretch; flex-direction: column; gap: var(--space-2); text-align: left; white-space: normal; padding: var(--space-2); }
   .side-heading { justify-content: flex-start; }
   .side-heading code, .hunk-heading label { overflow-wrap: anywhere; }
