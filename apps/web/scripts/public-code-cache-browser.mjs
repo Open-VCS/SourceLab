@@ -69,7 +69,9 @@ async function checkPrivateBranches() {
   const requests = [];
   page.on('request', request => requests.push(new URL(request.url())));
   await page.goto(branchesURL.href);
-  await expect(page.getByRole('alert').filter({ hasText: /repository(?: ['"][^'"]+['"])? (?:not found|unavailable)/i }).first()).toBeVisible();
+  const rejection = page.getByRole('main').getByRole('alert');
+  await expect(rejection).toBeVisible();
+  await expect(rejection).toContainText('not found');
   await expect(page.getByRole('link', { name: defaultBranchName })).toHaveCount(0);
   await expect(page.getByRole('link', { name: featureName })).toHaveCount(0);
   expect(requests.filter(url => url.pathname === catalogPath || perBranchRequest.test(url.pathname))).toEqual([]);
