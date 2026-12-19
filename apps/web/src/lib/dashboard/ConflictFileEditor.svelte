@@ -1,6 +1,8 @@
 <script lang="ts">
   import HighlightedSource from '$lib/components/HighlightedSource.svelte';
   import { tick } from 'svelte';
+  import MergeConflictWorkspace from './MergeConflictWorkspace.svelte';
+  import { conflictRanges } from './conflict-ranges';
   import type { ConflictPreview } from '$lib/api/pull-conflicts';
   import { assembled, choose, conflicts, hunkLine, unresolved, type Draft } from './conflict-draft';
 
@@ -10,6 +12,7 @@
   } = $props();
   const sides = ['source', 'target'] as const;
   const uid = $props.id();
+  const ranges = $derived(conflictRanges(file));
   const hunks = $derived(conflicts(draft));
   const hunk = $derived(hunks[draft.current]);
   const output = $derived(assembled(draft));
@@ -65,6 +68,11 @@
     {/if}
   </div>
   {#if draft.manualOnly}<p>This preview does not identify individual conflict lines. Compare the complete files and review the result manually.</p>{/if}
+  {#if ranges[draft.current]}
+    <MergeConflictWorkspace {file} {draft} {locked} {source} {target} {ranges} navigate={setCurrent}
+      select={(index, side) => update(choose({ ...draft, current: index }, index, side))} />
+  {:else}
+  {#if !draft.manualOnly}<p>These alternatives cannot be placed uniquely in both files. Showing the exact conflict text instead.</p>{/if}
   <fieldset class="sides" aria-label={draft.manualOnly ? 'Whole file choices' : 'Choices for this conflict'}>
     {#each sides as side}
       {@const selected = draft.manual === null && draft.choices[draft.current] === side}
@@ -77,6 +85,7 @@
       </button>
     {/each}
   </fieldset>
+  {/if}
 {/if}
 <div class="hunk-heading">
   <h3 id="{uid}-result-label">{remaining ? 'Result preview' : 'Resolved content'} for {file.path}</h3>

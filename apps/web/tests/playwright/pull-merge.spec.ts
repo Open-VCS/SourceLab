@@ -1075,7 +1075,7 @@ const srcGuard = 'if guard {\r\n  log()\r\n}\r\n';
 const tgtGuard = 'log()\r\n';
 const sourceOnly = 'enableSourceMetrics()\r\n';
 const targetOnly = 'enableTracing()\r\n';
-const separator = 'doWork()\r\n'.repeat(8);
+const separator = `doWork()\r\n\t// ${'long context '.repeat(72)}\r\n${'doWork()\r\n'.repeat(6)}`;
 const files = [
   { path: 'internal/jobs.go',
     source: intro + sourceOnly + srcGuard + separator + 'return true',
@@ -1084,8 +1084,8 @@ const files = [
       { kind: 'clean', text: intro + sourceOnly },
       { kind: 'conflict', source: srcGuard, target: tgtGuard },
       { kind: 'clean', text: separator },
-      { kind: 'conflict', source: 'return true', target: 'return false' },
-      { kind: 'clean', text: '\r\n' + targetOnly },
+      { kind: 'conflict', source: 'return true', target: 'return false\r\n' },
+      { kind: 'clean', text: targetOnly },
     ],
   },
   { path: 'README.md', source: 'Hello\n', target: '# Hello\n',
@@ -1134,15 +1134,57 @@ for (const width of [390, 1440]) {
     await expect(save).toBeDisabled();
     const result = editor.getByRole('region', { name: /(?:Result preview|Resolved content)/ });
     await expect(result).toHaveAccessibleName(/Result preview/);
+    await expect(save).toBeInViewport();
     if (width === 390) {
-      await expect(save).toBeInViewport();
       await editor.evaluate(el => el.scrollTop = el.scrollHeight);
       await expect(save).toBeInViewport();
       await editor.evaluate(el => el.scrollTop = 0);
     }
     await expect(result).toContainText(/<<<<<<< Source [^\n]*\nif guard/);
     const keyword = editor.getByRole('button', { name: 'Accept source for conflict 1' }).locator('.hljs-keyword');
+    const sourcePane = editor.getByRole('region', {name:'Source', exact:true});
+    const targetPane = editor.getByRole('region', {name:'Target', exact:true});
+    await expect(sourcePane).toContainText('enableSourceMetrics()');
+    await expect(targetPane).not.toContainText('enableSourceMetrics()');
+    await expect(targetPane).toContainText('shared context');
+    await expect(sourcePane).not.toContainText('enableTracing()');
+    // One long source line scrolls within the pane, never the dialog.
+    await expect.poll(() => sourcePane.evaluate(el => el.scrollWidth - el.clientWidth)).toBeGreaterThan(200);
+    await sourcePane.evaluate(el => {el.scrollLeft = 190;});
+    await expect.poll(() => sourcePane.evaluate(el => el.scrollLeft)).toBe(190);
+    expect(await editor.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await sourcePane.evaluate(el => {el.scrollLeft = 0;});
     await expect(keyword).toHaveText('if');
+    if (width === 1440) {
+      // Both ribbon endpoints match the actual changed rows. This fixture
+      // deliberately has a three-line source change and a one-line target.
+      await expect.poll(() => editor.evaluate(el => {
+        const svg = el.querySelector('.links svg');
+        const path = svg?.querySelector('path[data-hunk="0"]');
+        const bounds = [...el.querySelectorAll('.block[data-hunk="0"]')].map(n => n.getBoundingClientRect());
+        const numbers = path?.getAttribute('d')?.match(/-?[\d.]+/g)?.map(Number);
+        if (!svg || !numbers || bounds.length !== 2) return false;
+        const [lhs, rhs] = bounds;
+        if (!lhs || !rhs || lhs.height <= rhs.height) return false;
+        const top = svg.getBoundingClientRect().top;
+        return [lhs.top,lhs.bottom,rhs.top,rhs.bottom].every((y,i) =>
+          Math.abs(y - top - (numbers[[1,15,7,9].at(i) ?? -1] ?? Infinity)) <= 1);
+      })).toBe(true);
+      const arrow = editor.getByRole('button', {name:'Use source block 1'});
+      await arrow.focus();
+      await page.keyboard.press('Enter');
+      await expect(editor.getByRole('button', {name:'Accept source for conflict 1'})).toHaveAttribute('aria-pressed','true');
+    }
+    await expect.poll(() => editor.evaluate(el => {
+      const result = el.querySelector('.result')?.getBoundingClientRect();
+      const footer = el.querySelector('footer')?.getBoundingClientRect();
+      // Initial workspace exposes more than two actual lines of populated
+      // result, not just its title behind a sticky footer.
+      return Boolean(result && footer && Math.min(result.bottom, footer.top) - result.top >= 40);
+    })).toBe(true);
+    if (process.env.SOURCELAB_CONFLICT_SCREENSHOTS) {
+      await page.screenshot({path:`${process.env.SOURCELAB_CONFLICT_SCREENSHOTS}/workspace-${width}.png`});
+    }
     await expect(keyword).toHaveCSS('color', await themeToken(page, 'color', '--color-signal-1'));
     await expect(result.locator('.hljs-keyword').first()).toHaveText('package');
     await expect(result.locator('.hljs-comment').first()).toContainText('shared context');
@@ -1155,6 +1197,8 @@ for (const width of [390, 1440]) {
     await editor.getByRole('button', { name: 'Next conflict' }).click();
     const second = editor.getByRole('button', { name: 'Accept target for conflict 2' });
     const targetKeyword = second.locator('.hljs-keyword');
+    await expect(second).toBeInViewport();
+    await expect(second.locator('.number')).toHaveText('44');
     await expect(targetKeyword).toHaveText('return');
     await expect(targetKeyword).toHaveCSS('color', await themeToken(page, 'color', '--color-signal-1'));
     if (process.env.SOURCELAB_CONFLICT_SCREENSHOTS) {
@@ -1168,8 +1212,8 @@ for (const width of [390, 1440]) {
     await expect(save).toBeDisabled();
     await editor.getByLabel('Conflicted file').selectOption({ label: files[1].path });
     await editor.getByRole('button', { name: 'Accept target for conflict 1' }).click();
-    await expect(editor.locator('.chunk [data-language="text"]')).toHaveCount(2);
-    await expect(editor.locator('.chunk [class^="hljs-"]')).toHaveCount(0);
+    await expect(editor.locator('.pane [data-language="text"]')).toHaveCount(2);
+    await expect(editor.locator('.pane [class^="hljs-"]')).toHaveCount(0);
     await editor.getByRole('button', { name: 'Edit entire result' }).click();
     const content = editor.getByRole('textbox', { name: /(?:Result preview|Resolved content)/ });
     await expect(content).toHaveValue('# Hello\n');
@@ -1226,7 +1270,10 @@ for (const policy of ['ineligible', 'read-only'] as const) {
         name: 'SourceLab', default_repository_visibility: 'private', allow_public_registration: true, read_only: true,
       } }));
     }
-    await page.goto(location);
+    // Resolve the checked report before inspecting its controls; the initial
+    // static shell is not evidence about a signed-in caller's permissions.
+    const [report] = await Promise.all([page.waitForResponse(conflictsURL), page.goto(location)]);
+    expect(report.ok()).toBe(true);
     const panel = page.getByRole('region', { name: 'Lore merge conflicts' });
     await expect(panel).toContainText('2 conflicted files');
     await expect(panel.getByRole('button', { name: 'Resolve conflicts' })).toHaveCount(0);
@@ -1244,4 +1291,22 @@ test('production surface: unsupported conflict previews show the server error an
   const editor = page.getByRole('dialog');
   await expect(editor.getByRole('alert')).toContainText('binary file');
   await expect(editor.getByRole('button', { name: 'Save resolutions' })).toHaveCount(0);
+});
+
+test('an ambiguous native hunk uses its exact alternate text without inventing ribbons or line numbers', async ({page}) => {
+  await resolutionWorkspace(page);
+  await page.route(conflictsURL, route => route.fulfill({json:{
+    state:'conflicting',base_revision:target,head_revision:source,count:1,paths:['repeats.go'],can_resolve:true,detail:'Pinned ambiguous file.',
+  }}));
+  await page.route(resolverURL, route => route.fulfill({json:{base_revision:target,head_revision:source,files:[{
+    path:'repeats.go', source:'go()\ngo()\n',target:'stop()\n',segments:[{kind:'conflict',source:'go()\n',target:'stop()\n'}]
+  }]}}));
+  await page.goto(location);
+  await page.getByRole('button', {name:'Resolve conflicts'}).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByText(/cannot be placed uniquely/)).toBeVisible();
+  await expect(dialog.getByRole('group', {name:'Merge workspace'})).toHaveCount(0);
+  await dialog.getByRole('button',{name:'Accept source for conflict 1'}).click();
+  await expect(dialog.getByRole('region',{name:/Resolved content/})).toHaveText('go()');
+  await expect(dialog.getByRole('button', {name:'Mark file resolved'})).toBeEnabled();
 });
