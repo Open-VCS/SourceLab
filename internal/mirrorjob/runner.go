@@ -88,7 +88,7 @@ var ErrRepositoryPaused = errors.New("managed mirroring is paused for this repos
 
 type Runner struct {
 	DB   *gorm.DB
-	Wake <-chan struct{}
+	Wake chan struct{}
 	// Paused prevents due jobs being claimed without rewriting their schedules.
 	Paused func() bool
 	// RespectScopedPause checks restrictions in the application repository and Team schema.

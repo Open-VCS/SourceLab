@@ -18,6 +18,11 @@ import (
 const BranchTipChanged = "branch.tip_changed"
 const maxBranches = 512
 
+const (
+	branchPollInterval = time.Minute
+	branchHintCooldown = 3 * time.Second
+)
+
 type BranchTip struct {
 	ID               string `json:"id"`
 	Revision         string `json:"revision"`
@@ -28,7 +33,7 @@ type Tip struct{ ID, Revision string }
 type BranchSubscription struct {
 	EndpointID   string `gorm:"primaryKey;size:36"`
 	RepositoryID string `gorm:"not null;size:36;index"`
-	NativeID     string `gorm:"not null;size:64"`
+	NativeID     string `gorm:"not null;size:64;index"`
 	ActorID      string `gorm:"not null;size:36"`
 	Epoch        string `gorm:"not null;size:36"`
 	Lease        string `gorm:"not null;size:36"`
@@ -108,7 +113,7 @@ func (s *Service) ScanBranchOnce(ctx context.Context) (bool, error) {
 	}
 	key := uuid.NewString()
 	claimed := db.Model(&BranchSubscription{}).Where("endpoint_id=? AND epoch=? AND next_scan <= ?", sub.EndpointID, sub.Epoch, now).
-		Updates(map[string]any{"next_scan": now + 60, "lease": key})
+		Updates(map[string]any{"next_scan": now + int64(branchPollInterval/time.Second), "lease": key})
 	if claimed.Error != nil || claimed.RowsAffected != 1 {
 		return false, claimed.Error
 	}
@@ -186,7 +191,14 @@ func (s *Service) ScanBranchOnce(ctx context.Context) (bool, error) {
 		if err != nil {
 			return err
 		}
-		return tx.Model(&cur).Update("baseline", string(raw)).Error
+		updates := map[string]any{"baseline": string(raw)}
+		// A successful scan is now idle. Errors, capacity exhaustion and
+		// revoked access keep the ordinary retry deadline; a hint must not
+		// replace the in-flight lease or accelerate retries.
+		if !full {
+			updates["lease"] = ""
+		}
+		return tx.Model(&cur).Updates(updates).Error
 	})
 }
 
@@ -211,6 +223,41 @@ func (s *Service) branchDeliveryAllowed(ctx context.Context, db *gorm.DB, e Endp
 	}
 	return s.branchFence(ctx, db, sub)
 }
+
+// NotifyNativePush only advances the next authorized observation. It never
+// establishes a baseline or enqueues a delivery from the hint. The reader's
+// authoritative API lists all tips for the subscribed repository.
+func (s *Service) NotifyNativePush(ctx context.Context, nativeID, branchID string) {
+	if s == nil || s.branchRead == nil || s.branchFence == nil || !hexValue(nativeID, 32) || !hexValue(branchID, 32) {
+		return
+	}
+	now := s.now().Unix()
+	cooldown := int64(branchHintCooldown / time.Second)
+	// An idle subscription's next_scan is normally lastClaim + pollInterval.
+	// After this reduction its deadline is at most now + cooldown, so repeated
+	// hints cannot shorten it again. A push while a scan is active may be
+	// missed; ordinary polling remains the recovery mechanism.
+	distance := int64(branchPollInterval/time.Second) - cooldown
+	sub := s.db.WithContext(ctx).Model(&BranchSubscription{}).Where("native_id = ? AND lease = ''", nativeID)
+	r := sub.Session(&gorm.Session{}).Where("next_scan > ? AND next_scan <= ?", now+cooldown, now+int64(branchPollInterval/time.Second)).
+		UpdateColumn("next_scan", gorm.Expr("CASE WHEN next_scan > ? THEN next_scan - ? ELSE ? END", now+distance, distance, now))
+	if r.Error != nil {
+		return
+	}
+	if r.RowsAffected == 0 {
+		// Newly created and already-due subscriptions still deserve a wake.
+		// Do not wake the observer for arbitrary non-subscribed repositories.
+		var idle []string
+		if err := sub.Where("next_scan <= ?", now+cooldown).Limit(1).Pluck("endpoint_id", &idle).Error; err != nil || len(idle) == 0 {
+			return
+		}
+	}
+	select {
+	case s.branchWake <- struct{}{}:
+	default:
+	}
+}
+
 func (s *Service) RunBranchObserver(ctx context.Context, onError func()) {
 	if s == nil || s.branchRead == nil {
 		return
@@ -218,9 +265,13 @@ func (s *Service) RunBranchObserver(ctx context.Context, onError func()) {
 	timer := time.NewTimer(0)
 	defer timer.Stop()
 	for {
+		wait := 10 * time.Second
 		select {
 		case <-ctx.Done():
 			return
+		case <-s.branchWake:
+			// A just-scanned subscription may still be coalescing a burst.
+			wait = branchHintCooldown
 		case <-timer.C:
 		}
 		for i := 0; i < 2 && ctx.Err() == nil; i++ {
@@ -232,6 +283,6 @@ func (s *Service) RunBranchObserver(ctx context.Context, onError func()) {
 				break
 			}
 		}
-		timer.Reset(10 * time.Second)
+		timer.Reset(wait)
 	}
 }

@@ -106,6 +106,7 @@ type Service struct {
 	deliveryPaused func() bool
 	branchFence    BranchFence
 	branchRead     BranchReader
+	branchWake     chan struct{}
 	db             *gorm.DB
 	aead           cipher.AEAD
 	post           postDelivery
@@ -120,7 +121,7 @@ func New(db *gorm.DB, master []byte) *Service {
 	h.Write([]byte("SourceLab repository webhooks v1"))
 	block, _ := aes.NewCipher(h.Sum(nil))
 	aead, _ := cipher.NewGCM(block)
-	return &Service{db: db, aead: aead, post: publicPost(), now: time.Now}
+	return &Service{db: db, aead: aead, post: publicPost(), now: time.Now, branchWake: make(chan struct{}, 1)}
 }
 
 // PauseDeliveryWhen installs the live admission policy before the worker starts.
