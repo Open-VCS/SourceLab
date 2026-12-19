@@ -285,6 +285,30 @@ const coverageSpecPaths = `
       "get": {"tags": ["teams"], "summary": "Inspect the Team policy for managed repository mirroring", "operationId": "getTeamMirroringPolicy", "parameters": [{"$ref": "#/components/parameters/TeamNamespaceID"}], "responses": {"200": {"description": "Team setting, instance restriction and effective managed mirroring policy."}, "401": {"description": "Authentication required."}, "403": {"description": "Active team owner required."}}},
       "put": {"tags": ["teams"], "summary": "Pause managed mirroring for the Team or inherit the instance policy", "operationId": "updateTeamMirroringPolicy", "parameters": [{"$ref": "#/components/parameters/TeamNamespaceID"}, {"$ref": "#/components/parameters/CSRFToken"}], "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "required": ["policy"], "additionalProperties": false, "properties": {"policy": {"type": "string", "enum": ["inherit", "paused"]}}}}}}, "responses": {"200": {"description": "Updated mirroring policy. Destinations, mappings and job history are preserved."}, "401": {"description": "Authentication required."}, "403": {"description": "Active team owner required."}, "422": {"description": "Invalid mirroring policy."}}}
     },
+    "/api/v1/teams/{team_id}/deletion-policy": {
+      "get": {
+        "tags": ["teams"], "summary": "Inspect the Team policy for managed repository deletion", "operationId": "getTeamDeletionPolicy",
+        "parameters": [{"$ref": "#/components/parameters/TeamNamespaceID"}],
+        "responses": {
+          "200": {"description": "policy is the local choice (inherit or paused); instance_deletion and effective_deletion are open or paused. When applicable is false, the personal namespace has no Team override.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/TeamManagedDeletionPolicy"}}}},
+          "401": {"description": "Authentication required."},
+          "403": {"description": "Active Team owner required."},
+          "404": {"description": "Invalid Team ID."}
+        }
+      },
+      "put": {
+        "tags": ["teams"], "summary": "Pause managed repository deletion for a shared Team or restore inheritance", "operationId": "updateTeamDeletionPolicy",
+        "parameters": [{"$ref": "#/components/parameters/TeamNamespaceID"}, {"$ref": "#/components/parameters/CSRFToken"}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "required": ["policy"], "additionalProperties": false, "properties": {"policy": {"$ref": "#/components/schemas/TeamPauseOverride"}}}}}},
+        "responses": {
+          "200": {"description": "Saved policy, instance_deletion, effective_deletion and applicable. Restoring inheritance cannot override an instance pause.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/TeamManagedDeletionPolicy"}}}},
+          "401": {"description": "Authentication required."},
+          "403": {"description": "Active Team owner, valid CSRF protection and a writable instance required."},
+          "404": {"description": "Invalid Team ID."},
+          "422": {"description": "Invalid request body or policy, or this namespace is not a shared Team."}
+        }
+      }
+    },
     "/api/v1/teams/{team_id}/merge-governance": {
       "get": {"tags": ["teams"], "summary": "Read team merge governance", "operationId": "getTeamMergeGovernance", "parameters": [{"$ref": "#/components/parameters/TeamNamespaceID"}], "responses": {"200": {"description": "Local, inherited and effective approval minimums, exact source revision rules, discussion and Code Owner requirements, source branch retention, and external check context lists."}, "401": {"description": "Authentication required."}, "403": {"description": "Team management permission required."}, "404": {"description": "Team not found."}}},
       "put": {"tags": ["teams"], "summary": "Set Team web-merge rules", "operationId": "updateTeamMergeGovernance", "parameters": [{"$ref": "#/components/parameters/TeamNamespaceID"}, {"$ref": "#/components/parameters/CSRFToken"}], "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "minProperties": 1, "additionalProperties": false, "properties": {"minimum_approvals": {"type": "integer", "minimum": 0, "maximum": 20}, "require_merge_head_revision": {"type": "boolean", "description": "Require an exact source revision; false inherits the instance rule."}, "retain_merge_source_branch": {"type": "boolean", "description": "Keep the source branch during a SourceLab merge. False inherits the instance rule."}, "require_resolved_merge_threads": {"type": "boolean", "description": "Require all published inline review discussions to be resolved; false inherits the instance rule."}, "require_code_owner_approval": {"type": "boolean", "description": "Require Code Owner approval coverage; false inherits the instance rule."}, "required_check_contexts": {"type": "array", "uniqueItems": true, "maxItems": 20, "items": {"type": "string", "maxLength": 80}, "description": "Team-added contexts. An empty array removes only the Team requirements."}}}}}}, "responses": {"200": {"description": "Updated governance view."}, "400": {"description": "Malformed request."}, "401": {"description": "Authentication required."}, "403": {"description": "Team management permission required."}, "404": {"description": "Team not found."}, "422": {"description": "Approval count outside 0–20."}}}
