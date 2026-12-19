@@ -357,6 +357,15 @@ test('a disabled native watcher stops retrying and falls back to the original Co
   expect(fixture.checks()).toBe(2);
 });
 
+async function nextCodeCatalogPoll(page: Page) {
+  const response = page.waitForResponse(result => new URL(result.url()).pathname.endsWith('/branch-catalog'));
+  await page.clock.fastForward(15_100);
+  await (await response).finished();
+  // Route interception observes request/response before the component's
+  // finally handler has scheduled its next clock tick.
+  await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+}
+
 test('a quiet native watch leaves idle catalog work unchanged and a missed hook still updates Code', async ({ page }) => {
   await page.clock.install();
   const fixture = await codeFixture(page, undefined, true);
@@ -364,11 +373,11 @@ test('a quiet native watch leaves idle catalog work unchanged and a missed hook 
   await page.goto(`${path}?path=src`);
   await expect(page.getByRole('button', { name: 'before.txt', exact: true })).toBeVisible();
   await expect.poll(fixture.checks).toBe(1);
-  await page.clock.fastForward(15_100);
+  await nextCodeCatalogPoll(page);
   await expect.poll(fixture.checks).toBe(2);
   expect(fixture.catalogIncludes).toEqual(['', '']);
   fixture.advanceMain(); // No push signal is emitted.
-  await page.clock.fastForward(15_100);
+  await nextCodeCatalogPoll(page);
   await expect(page.getByRole('button', { name: 'after.txt', exact: true })).toBeVisible();
   await expect(page.getByText('README New main push', { exact: true })).toBeVisible();
   expect(fixture.catalogIncludes).toEqual(['', '', '']);
@@ -379,10 +388,9 @@ test('a delayed catalog cannot undo the verified new tree and only overlapping p
   const fixture = await codeFixture(page, undefined, true);
   const signal = Promise.withResolvers<void>();
   const listening = Promise.withResolvers<void>();
-  let holdSignal = false;
   let sent = false;
   await page.route(`${api}/branches/main/updates**`, async route => {
-    if (!holdSignal || sent) return route.fulfill({ status: 204 });
+    if (sent) return route.fulfill({ status: 204 });
     sent = true;
     listening.resolve();
     await signal.promise;
@@ -397,15 +405,17 @@ test('a delayed catalog cannot undo the verified new tree and only overlapping p
     await page.goto(`${path}?path=src`);
     await expect(page.getByRole('button', { name: 'before.txt', exact: true })).toBeVisible();
     await expect.poll(fixture.checks).toBe(1);
-    await page.clock.runFor(5_000);
-    holdSignal = true;
-    await page.clock.runFor(1_500);
+    await page.clock.runFor(1_100);
     await listening.promise;
     fixture.holdNextCatalog(snapshotRead.resolve, catalog.promise);
-    await page.clock.runFor(9_200);
-    await snapshotRead.promise; // A still-pending, pre-push catalog snapshot.
+    // A foreground wake calls the same fallback refresh without waiting for a
+    // whole 15-second interval while the test is deliberately holding a hint.
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await snapshotRead.promise;
     fixture.advanceMain();
+    const delivered = page.waitForResponse(response => new URL(response.url()).pathname.endsWith('/updates') && response.ok());
     signal.resolve();
+    expect((await delivered).status()).toBe(200);
     const after = page.getByRole('button', { name: 'after.txt', exact: true });
     await expect(after).toBeVisible();
     await expect(page.getByText('README New main push', { exact: true })).toBeVisible();
@@ -417,10 +427,10 @@ test('a delayed catalog cannot undo the verified new tree and only overlapping p
     await expect(after).toBeVisible();
     expect(fixture.treeRequests).toHaveLength(exactTreeCount);
     expect(fixture.catalogIncludes).toEqual(['', '']);
-    await page.clock.fastForward(15_100);
+    await nextCodeCatalogPoll(page);
     await expect.poll(fixture.checks).toBe(3);
     expect(fixture.catalogIncludes.at(-1)).toBe('main');
-    await page.clock.fastForward(15_100);
+    await nextCodeCatalogPoll(page);
     await expect.poll(fixture.checks).toBe(4);
     expect(fixture.catalogIncludes.at(-1)).toBe('');
     await expect(after).toBeVisible();
