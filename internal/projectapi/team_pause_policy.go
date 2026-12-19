@@ -23,7 +23,7 @@ type teamPauseSetting struct {
 	sharedOnly                                   bool
 }
 
-func (a teamPauseAPI) register(mux *http.ServeMux) {
+func (a teamPauseAPI) register(handleFunc func(string, func(http.ResponseWriter, *http.Request))) {
 	settings := []teamPauseSetting{
 		{"issue-intake", "pause_new_issues", "intake", "issue intake", "change_issue_intake",
 			func() bool { return a.server.configuration.NewIssueRestriction() != "" }, false},
@@ -35,8 +35,8 @@ func (a teamPauseAPI) register(mux *http.ServeMux) {
 	for _, setting := range settings {
 		path := "/api/v1/teams/{team_id}/" + setting.path
 		handle := func(w http.ResponseWriter, r *http.Request) { a.handle(w, r, setting) }
-		mux.HandleFunc("GET "+path, handle)
-		mux.HandleFunc("PUT "+path, handle)
+		handleFunc("GET "+path, handle)
+		handleFunc("PUT "+path, handle)
 	}
 }
 

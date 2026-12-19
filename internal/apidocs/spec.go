@@ -775,7 +775,8 @@ const openAPISpecJSON = `{
             }
           },
           "default_branch_supported": { "type": "boolean", "description": "False because stock Lore v0.15.0 exposes no supported default-branch API." },
-          "managed_deletion_allowed": { "type": "boolean", "description": "False when instance policy pauses deletion through SourceLab or the instance is read-only." },
+          "managed_deletion_allowed": { "type": "boolean", "description": "True if the instance and owning shared Team allow managed deletion and the instance is writable. Caller authorization is checked separately." },
+          "managed_deletion_pause_scope": { "type": "string", "enum": ["instance", "team"], "description": "Omitted when no policy pauses managed deletion. Instance policy or read-only mode takes precedence over the owning shared Team pause." },
           "team_requires_private": { "type": "boolean", "default": false, "description": "If true, the owning Team blocks changes from private to public. Existing public repositories are unchanged." },
           "issue_intake": {
             "type": "object",
@@ -786,6 +787,21 @@ const openAPISpecJSON = `{
               "effective_restriction": { "type": "string", "description": "Current reason new issues are paused, if any." }
             }
           }
+        }
+      },
+      "TeamPauseOverride": {
+        "type": "string",
+        "enum": ["inherit", "paused"],
+        "description": "Local Team choice. Inherit removes the Team pause; it never lifts an instance restriction."
+      },
+      "TeamManagedDeletionPolicy": {
+        "type": "object",
+        "required": ["policy", "instance_deletion", "effective_deletion", "applicable"],
+        "properties": {
+          "policy": { "$ref": "#/components/schemas/TeamPauseOverride" },
+          "instance_deletion": { "type": "string", "enum": ["open", "paused"], "description": "Instance managed-deletion setting, independent of read-only mode." },
+          "effective_deletion": { "type": "string", "enum": ["open", "paused"], "description": "Paused if the instance or applicable Team setting pauses managed deletion. Open is not a permission grant; read-only mode and repository authorization still apply." },
+          "applicable": { "type": "boolean", "description": "True for shared Teams. For a personal namespace the policy is inherit and cannot be changed." }
         }
       },
       "TeamRepositoryVisibility": {
@@ -3263,7 +3279,7 @@ const openAPISpecJSON = `{
           "204": { "description": "Repository deleted." },
           "400": { "description": "Malformed body.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "401": { "description": "Authentication required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
-          "403": { "description": "Insufficient permissions or instance policy has paused SourceLab repository deletion.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "403": { "description": "Insufficient permissions, read-only instance, or managed repository deletion paused by the instance or owning shared Team.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "404": { "description": "Repository not found.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "422": { "description": "The confirmation name does not match.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "502": { "description": "Native Lore deletion failed; the repository row is preserved for retry.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
