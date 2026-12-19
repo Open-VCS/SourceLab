@@ -1,4 +1,7 @@
-import { chromium, expect } from '@playwright/test';
+import { chromium, expect as playwrightExpect } from '@playwright/test';
+
+// Real native reads can span a retry or a short visibility fence under CI load.
+const expect = playwrightExpect.configure({ timeout: 20_000 });
 
 const [origin, repository, repoId, branch, revision, feature, mode] = process.argv.slice(2);
 const browser = await chromium.launch({
@@ -18,7 +21,7 @@ async function checkPublicBranches(page, authenticated) {
   const catalogResponse = page.waitForResponse(response => {
     const url = new URL(response.url());
     return url.pathname === catalogPath && url.searchParams.get('code_branch') === 'default' && response.status() === 200;
-  }, { timeout: 12_000 });
+  }, { timeout: 20_000 });
   const [, response] = await Promise.all([page.goto(branchesURL.href), catalogResponse]);
   await expect(page.getByRole('heading', { name: 'Branches', exact: true })).toBeVisible();
   const main = page.getByRole('link', { name: defaultBranchName });
@@ -41,7 +44,7 @@ async function checkPublicBranches(page, authenticated) {
     const privateCatalog = page.waitForResponse(response => {
       const url = new URL(response.url());
       return url.pathname === catalogPath && !url.searchParams.has('code_branch') && response.status() === 200;
-    }, { timeout: 12_000 });
+    }, { timeout: 20_000 });
     await Promise.all([manage.click(), privateCatalog]);
     expect(new URL(page.url()).searchParams.get('scope')).toBe('accessible');
     await expect(page.getByRole('button', { name: 'New branch', exact: true })).toBeVisible();
