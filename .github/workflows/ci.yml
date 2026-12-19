@@ -270,7 +270,8 @@ jobs:
             apps/web/src/lib/api/{branches,lore,repos}.ts apps/web/src/lib/repositories/public-code.ts \
             apps/web/scripts/{native-code-live-browser,public-code-cache-browser}.mjs \
             ':(top,literal)apps/web/src/routes/[username]/[reponame]/+page.svelte' \
-            ':(top,literal)apps/web/src/routes/[username]/[reponame]/RepositoryBrowser.svelte'; then
+            ':(top,literal)apps/web/src/routes/[username]/[reponame]/RepositoryBrowser.svelte' \
+            ':(top,literal)apps/web/src/routes/[username]/[reponame]/branches'; then
             code_live=true
           fi
           if ! "$activity" && ! "$conflicts" && ! "$code_live"; then echo "No relevant native browser changes."; exit 0; fi

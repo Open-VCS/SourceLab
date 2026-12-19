@@ -75,14 +75,29 @@ func TestOfficialLoreSharedPublicCodeCache(t *testing.T) {
 	})
 	t.Log("stock push B warmed an exact, pinned root before any browser or API Code read")
 
-	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, "node", script, d.webURL, repo.Native, repo.ID, branch, next)
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("real public Code navigation failed: %v\n%s", err, out)
-	} else {
-		t.Log(string(out))
+	// Stock Lore uses the same default branch identifier in independent
+	// repositories. Push an additional branch to exercise a truly foreign ID.
+	mirrorCLI(t, cli, dir, home, d.ca, "branch", "create", "fixture-source-only", "--scope", "default")
+	mirrorCLI(t, cli, dir, home, d.ca, "branch", "switch", "fixture-source-only")
+	foreign := mirrorField(t, mirrorCLI(t, cli, dir, home, d.ca, "branch", "info"), "branchInfo", "id")
+	if len(foreign) != 32 || foreign == branch {
+		t.Fatal("fixture failed to create a distinct native branch")
 	}
+	push(foreign, "source-only.txt", "Should stay in the source repository\n", "Foreign public Code branch fixture")
+	mirrorCLI(t, cli, dir, home, d.ca, "branch", "switch", branch)
+
+	runBrowser := func(mode string) {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(t.Context(), 55*time.Second)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, "node", script, d.webURL, repo.Native, repo.ID, branch, next, foreign, mode)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("real public Code and Branches navigation (%s) failed: %v\n%s", mode, err, out)
+		} else {
+			t.Log(string(out))
+		}
+	}
+	runBrowser("public")
 
 	guest := newSessionClient(t, d.webURL)
 	outsider := newSessionClient(t, d.webURL)
@@ -163,17 +178,6 @@ func TestOfficialLoreSharedPublicCodeCache(t *testing.T) {
 		t.Fatal("explicit old revision silently followed the current branch")
 	}
 
-	// Stock Lore uses the same default branch identifier in independent
-	// repositories. Push an additional branch to exercise a truly foreign ID.
-	mirrorCLI(t, cli, dir, home, d.ca, "branch", "create", "fixture-source-only", "--scope", "default")
-	mirrorCLI(t, cli, dir, home, d.ca, "branch", "switch", "fixture-source-only")
-	foreign := mirrorField(t, mirrorCLI(t, cli, dir, home, d.ca, "branch", "info"), "branchInfo", "id")
-	if len(foreign) != 32 || foreign == branch {
-		t.Fatal("fixture failed to create a distinct native branch")
-	}
-	push(foreign, "source-only.txt", "Should stay in the source repository\n", "Foreign public Code branch fixture")
-	mirrorCLI(t, cli, dir, home, d.ca, "branch", "switch", branch)
-
 	other := d.create(t, "another-public-code-cache")
 	otherAPI := "/api/v1/repos/" + other.ID
 	setVisibility(otherAPI, "public")
@@ -207,6 +211,11 @@ func TestOfficialLoreSharedPublicCodeCache(t *testing.T) {
 		}
 	}
 	expect(guest, otherAPI+"/tree?code_branch="+foreign, 404)
+	if status, body := d.owner.request(t, http.MethodPatch, otherAPI, map[string]bool{"archived": true}); status != 200 {
+		t.Fatalf("archive separate public fixture: HTTP %d (%s)", status, body)
+	}
+	expect(guest, otherAPI+"/branch-catalog"+code, 200, otherCatalog.DefaultID)
+	expect(guest, otherAPI+"/tree"+code, 200, otherRevision, "README.md")
 
 	// Break only this disposable helper's FIFO. No restart or write to database
 	// clocks is allowed: the public reader must recover by its ordinary TTL.
@@ -242,6 +251,7 @@ func TestOfficialLoreSharedPublicCodeCache(t *testing.T) {
 		}
 	}
 	expect(d.owner, base+"/permissions", 200, `"can_admin":true`)
+	runBrowser("private")
 }
 
 func waitPublicCode(t *testing.T, duration time.Duration, description string, ok func() bool) {
