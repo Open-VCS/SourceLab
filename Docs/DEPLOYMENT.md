@@ -121,7 +121,10 @@ The identifier is matched case-insensitively against usernames and email
 addresses. The command prompts for the new password twice with terminal echo
 disabled, refuses an empty or mismatched value, and reports only success or
 failure. Passwords are never accepted as arguments or environment variables.
-Existing browser sessions for the account are invalidated.
+The reset ends all browser sessions for the account. It does not revoke
+independent access tokens or disable the account’s authenticator. See
+[password recovery options](ACCOUNT_CREDENTIALS.md#if-you-forget-your-password)
+for the difference from replacing a password in Administration.
 
 Run it from an interactive terminal (`-it` for Docker). For a native
 deployment, build `./cmd/sourcelabctl` and run it with the same environment
