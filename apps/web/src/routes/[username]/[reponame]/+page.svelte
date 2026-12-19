@@ -161,7 +161,7 @@ function loadRootTree(repoId: string, ref: string | undefined, readScope?: strin
   // also runs for refreshes, license lookup and branch navigation.
   const webOverview = pendingOverviewRead && untrack(isDefaultOverview);
   if (webOverview) pendingOverviewRead = false;
-  const response = fetchTree(repoId, undefined, ref, { webOverview, codeBranch: readScope });
+  const response = fetchTree(repoId, undefined, ref, readScope ? { webOverview, codeBranch: readScope } : { webOverview });
   const request = { repository: target, scope, actor, ref, codeBranch: readScope, response };
   pendingRootTree = request;
   function complete(tree?: TreeResponse) {
@@ -278,8 +278,12 @@ $effect(() => {
   if (!loadHistory && !loadReadme) return;
   sidebarPending = true;
   const requestPin = newPin ? ref : retry?.revision ?? ref;
-  const historyRequest = loadHistory ? fetchHistory(repoId, 20, requestPin, codeBranch) : undefined;
-  const readmeRequest = loadReadme ? fetchReadme(repoId, requestPin, { codeBranch }) : undefined;
+  const historyRequest = loadHistory
+    ? codeBranch ? fetchHistory(repoId, 20, requestPin, codeBranch) : fetchHistory(repoId, 20, requestPin)
+    : undefined;
+  const readmeRequest = loadReadme
+    ? codeBranch ? fetchReadme(repoId, requestPin, { codeBranch }) : fetchReadme(repoId, requestPin)
+    : undefined;
   void Promise.allSettled([historyRequest, readmeRequest]).then(([historyResult, readmeResult]) => {
     if (!current) return;
     sidebarPending = false;
@@ -314,7 +318,8 @@ $effect(() => {
   const pin = activeDirectory?.revision;
   if (!repoId || !key || !path || !pin) return;
   const abort = new AbortController();
-  void fetchReadme(repoId, pin, { path, signal: abort.signal, codeBranch }).then((value) => {
+  const options = { path, signal: abort.signal };
+  void fetchReadme(repoId, pin, codeBranch ? { ...options, codeBranch } : options).then((value) => {
     if (abort.signal.aborted) return;
     if (!value.path.startsWith(`${path}/`) || value.path.lastIndexOf('/') !== path.length || value.revision !== pin) {
       throw new Error('README did not match the requested folder and revision.');
@@ -390,7 +395,8 @@ $effect(() => {
       // Ordinary fallback reads keep their original cost. Reconcile a
       // possibly lagging catalog only while it overlaps a verified push.
       const branch = !sharedBranch && performance.now() < verifyCatalogUntil ? branchId ?? nativeDefault : '';
-      const catalog = await fetchBranchCatalog(repoId, branch, signal, sharedBranch);
+      const catalog = sharedBranch ? await fetchBranchCatalog(repoId, branch, signal, sharedBranch)
+        : await fetchBranchCatalog(repoId, branch, signal);
       // An earlier catalog cannot overwrite a more recent exact native wake.
       if (!stillViewing() || started !== appliedUpdates) return;
       if (catalog.default_id !== nativeDefault) {

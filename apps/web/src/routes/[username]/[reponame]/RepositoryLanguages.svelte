@@ -22,8 +22,9 @@ $effect(() => {
   void retry;
   result = null;
   failure = false;
-  void fetchRepositoryLanguages(repoId, revision, controller.signal, codeBranch)
-    .then((next) => {
+  const request = codeBranch ? fetchRepositoryLanguages(repoId, revision, controller.signal, codeBranch)
+    : fetchRepositoryLanguages(repoId, revision, controller.signal);
+  void request.then((next) => {
       if (!controller.signal.aborted) result = next;
     })
     .catch(() => {

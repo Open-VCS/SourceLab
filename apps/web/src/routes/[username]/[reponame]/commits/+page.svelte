@@ -52,7 +52,8 @@ $effect(() => {
       if (data.provisioning_state !== 'active') return;
       const sharedBranch = publicCodeBranch(data, revisionParam, branch);
       if (supportsSharedPublicCode(data, revisionParam) && !sharedBranch) throw new Error('This branch is unavailable.');
-      const history = await fetchHistory(data.id, 200, selected, sharedBranch);
+      const history = sharedBranch ? await fetchHistory(data.id, 200, selected, sharedBranch)
+        : selected ? await fetchHistory(data.id, 200, selected) : await fetchHistory(data.id, 200);
       if (stale) return;
       commits = history.entries;
       total = history.total ?? history.entries.length;

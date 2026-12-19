@@ -203,9 +203,12 @@ const loadTree = async (path: string, background = false): Promise<void> => {
     const exact = revision ?? new URLSearchParams(window.location.search).get('revision');
     const ref = exact ?? liveRevision;
     const readScope = exact == null ? codeBranch : undefined;
+    const folder = path || undefined;
     const response = !path && loadRootTree
       ? await loadRootTree(repoId, ref, readScope)
-      : await fetchTree(repoId, path || undefined, ref, { codeBranch: readScope });
+      : readScope
+        ? await fetchTree(repoId, folder, ref, { codeBranch: readScope })
+        : ref ? await fetchTree(repoId, folder, ref) : await fetchTree(repoId, folder);
     if (request !== requestNumber) return;
     if (readScope && ref && response.verified_revision !== ref.toLowerCase()) {
       throw new Error('The public tree did not match this branch revision. Return to live Code and try again.');
@@ -258,8 +261,10 @@ const loadFile = async (
   const fullPin = ref && /^[a-f0-9]{64}$/i.test(ref) ? ref.toLowerCase() : undefined;
   try {
     const response = !contentsOnly && !hasLineIntent && fullPin
-      ? await fetchFileOrAssetMetadata(repoId, path, fullPin, sharedBranch)
-      : await fetchFile(repoId, path, ref, undefined, sharedBranch);
+      ? sharedBranch ? await fetchFileOrAssetMetadata(repoId, path, fullPin, sharedBranch)
+        : await fetchFileOrAssetMetadata(repoId, path, fullPin)
+      : sharedBranch ? await fetchFile(repoId, path, ref, undefined, sharedBranch)
+        : await fetchFile(repoId, path, ref);
     if (request !== requestNumber) return;
     if (sharedBranch && (response.path !== path || (fullPin && response.revision !== fullPin))) {
       throw new Error('The public file did not match this branch revision. Return to live Code and try again.');
@@ -430,7 +435,10 @@ $effect(() => {
   finderLoading = true;
   finderError = false;
   const timer = window.setTimeout(() => {
-    void findRepositoryFiles(repoId, needle, revision ?? liveRevision, codeBranch).then((result) => {
+    const ref = revision ?? liveRevision;
+    const request = codeBranch ? findRepositoryFiles(repoId, needle, ref, codeBranch)
+      : findRepositoryFiles(repoId, needle, ref);
+    void request.then((result) => {
       if (!current) return;
       finderResults = result.items;
       finderTruncated = result.truncated;
