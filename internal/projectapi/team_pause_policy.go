@@ -110,10 +110,11 @@ func (a teamPauseAPI) handle(w http.ResponseWriter, r *http.Request, setting tea
 		return nil
 	})
 	if err != nil {
+		var invalid *apiError
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			writeError(w, errPermissionDenied("only active team owners can manage "+setting.label+" policy"))
-		} else if !applicable {
-			writeError(w, errInvalidOperation("repository deletion policy applies only to shared Teams"))
+		} else if errors.As(err, &invalid) {
+			writeError(w, invalid)
 		} else {
 			writeInternal(w, err)
 		}

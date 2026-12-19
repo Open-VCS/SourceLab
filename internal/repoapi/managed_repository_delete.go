@@ -59,8 +59,10 @@ type managedDeleteConfirmation struct {
 }
 
 // Scope is the current project's owning shared Team, never a collaborator or an access group.
-const teamDeletionPausedSQL = `EXISTS (SELECT 1 FROM projects p JOIN teams ON teams.id=p.team_id
-  WHERE p.id=r.project_id AND teams.pause_managed_deletion=TRUE AND ` + teamcreation.SharedNamespacePredicate + `)`
+// A missing project or Team returns NULL, not an implicit permission to delete.
+const teamDeletionPausedSQL = `(SELECT CASE WHEN teams.pause_managed_deletion=TRUE AND ` +
+	teamcreation.SharedNamespacePredicate + ` THEN TRUE ELSE FALSE END
+ FROM projects p JOIN teams ON teams.id=p.team_id WHERE p.id=r.project_id)`
 
 func (s *Server) deletionPauseScope(teamPaused bool) string {
 	if s.configuration.ReadOnlyMode() || !s.configuration.AllowManagedRepositoryDeletion() {

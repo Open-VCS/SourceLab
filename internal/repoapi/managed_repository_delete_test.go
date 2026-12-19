@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"github.com/Open-VCS/SourceLab/internal/accountnamespace"
 	"net/http"
 	"net/http/httptest"
@@ -301,6 +302,49 @@ func TestManagedDeletionTeamPauseAdmission(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Call the admission boundary directly as if the earlier HTTP preflight had already
+// passed. Both the original metadata/governed reservation and its retry must
+// consult current policy before marking, invoking native commands or cleaning up.
+func TestLegacyManagedDeletionRechecksTeamPolicyAtReservation(t *testing.T) {
+	for _, state := range []string{"active", "deleting"} {
+		for _, governed := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/governed=%t", state, governed), func(t *testing.T) {
+				f := newManagedDeletionFixture(t)
+				var options Options
+				options.Root = f.root
+				if governed {
+					options.RemoteBaseURL = "lores://127.0.0.1:41337"
+					f.exec(t, "INSERT INTO access_group_repository_lineage (repository_id) VALUES (?)", f.id)
+				}
+				server := RegisterWithOptions(http.NewServeMux(), f.db, testUserID, nil, options)
+				f.exec(t, "UPDATE repositories SET provisioning_state=? WHERE id=?", state, f.id)
+				repo, err := server.findRepository(t.Context(), f.id)
+				if err != nil || repo == nil {
+					t.Fatalf("load fixture: %v", err)
+				}
+				f.exec(t, "UPDATE teams SET pause_managed_deletion=TRUE")
+				err = server.deleteRepositoryEverywhere(t.Context(), repo, managedDeleteConfirmation{actor: f.owner, slug: repo.Slug})
+				var api *apiError
+				if !errors.As(err, &api) || api.status != 403 || !strings.Contains(api.message, "Team policy") {
+					t.Fatalf("admission error: %v", err)
+				}
+				f.assertPreserved(t, state)
+			})
+		}
+	}
+}
+
+func TestManagedDeletionCannotVerifyOwningTeam(t *testing.T) {
+	f := newManagedDeletionFixture(t)
+	f.exec(t, "UPDATE projects SET team_id='no-such-team'")
+	mux := f.server(func(int32) (string, error) { return completeEvent, nil })
+	rec := request(t, mux, http.MethodDelete, f.path, f.owner, f.confirm)
+	if rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), "could not verify repository deletion policy") || f.calls.Load() != 0 {
+		t.Fatalf("missing owning Team: status=%d native=%d %s", rec.Code, f.calls.Load(), rec.Body)
+	}
+	f.assertPreserved(t, "active")
 }
 
 func TestManagedDeletionPauseOnlyFollowsOwningSharedTeam(t *testing.T) {

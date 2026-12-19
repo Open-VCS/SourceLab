@@ -57,7 +57,7 @@ it('keeps saved Team policies inspectable but blocks edits and resets until the 
   assertLocked();
   mode = 'read-only';
   await fireEvent.click(within(issues.getByRole('region', { name: 'Managed repository quota' })).getByRole('button', { name: 'Retry' }));
-  await waitFor(() => expect(issues.getAllByText(/while this instance is read-only/)).toHaveLength(5));
+  await waitFor(() => expect(issues.getAllByText(/while this instance is read-only/)).toHaveLength(6));
   assertLocked();
   expect(writes).toEqual([]);
   mode = 'writable';

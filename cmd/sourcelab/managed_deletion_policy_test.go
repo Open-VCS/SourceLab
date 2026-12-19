@@ -47,11 +47,26 @@ func TestOfficialManagedRepositoryDeletionPauseIsLive(t *testing.T) {
 		}
 	}
 	set(false)
+	// Both may be paused, but clearing the narrower Team setting cannot enable deletion.
+	teamPolicy := "/api/v1/teams/" + mirrorTeamNamespaceID + "/deletion-policy"
+	for _, value := range []string{"paused", "inherit"} {
+		var view struct {
+			Policy     string
+			Instance   string `json:"instance_deletion"`
+			Effective  string `json:"effective_deletion"`
+			Applicable bool
+		}
+		drillJSON(t, d.owner, http.MethodPut, teamPolicy, map[string]string{"policy": value}, &view, 200)
+		if view.Policy != value || !view.Applicable || view.Instance != "paused" || view.Effective != "paused" {
+			t.Fatalf("instance pause after Team %s: %+v", value, view)
+		}
+	}
 	status, raw := d.owner.request(t, http.MethodGet, path+"/settings?include_storage=false", nil)
 	var settings struct {
-		Allowed *bool `json:"managed_deletion_allowed"`
+		Allowed *bool  `json:"managed_deletion_allowed"`
+		Scope   string `json:"managed_deletion_pause_scope"`
 	}
-	if status != http.StatusOK || json.Unmarshal(raw, &settings) != nil || settings.Allowed == nil || *settings.Allowed {
+	if status != http.StatusOK || json.Unmarshal(raw, &settings) != nil || settings.Allowed == nil || *settings.Allowed || settings.Scope != "instance" {
 		t.Fatalf("settings did not expose the paused policy: %d %s", status, raw)
 	}
 	req := map[string]string{"confirm": "keep-until-policy-allows"}

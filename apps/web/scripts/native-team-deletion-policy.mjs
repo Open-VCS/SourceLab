@@ -1,3 +1,4 @@
+import { join } from 'node:path';
 import { chromium, expect } from '@playwright/test';
 
 const [baseURL, width, team, repo, slug] = process.argv.slice(2);
@@ -18,7 +19,7 @@ try {
     await select.selectOption(value);
     await page.getByRole('button', { name: 'Save managed deletion policy' }).click();
     await expect(page.getByText('Team managed deletion policy saved.')).toBeVisible();
-    await expect(page.getByText('Effective team policy: ' + (value === 'paused' ? 'paused.' : 'open.'))).toBeVisible();
+    await expect(page.getByText(`Effective team policy: ${value === 'paused' ? 'paused' : 'open'}.`)).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   }
   await choose('paused');
@@ -27,7 +28,13 @@ try {
   await expect(del).toBeDisabled();
   await expect(page.getByText('Team policy pauses repository deletion through SourceLab. You can still archive this repository.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Archive', exact: true })).toBeEnabled();
-  const blocked = await page.request.delete(`/api/v1/repos/${repo}`, { headers: { Origin: baseURL }, data: { confirm: slug } });
+  if (process.env.SOURCELAB_TEST_SCREENSHOT_DIR) {
+    await del.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: join(process.env.SOURCELAB_TEST_SCREENSHOT_DIR, `team-deletion-${width}.png`) });
+  }
+  const csrf = (await page.context().cookies(baseURL)).find(cookie => cookie.name === 'sourcelab_csrf');
+  expect(csrf).toBeDefined();
+  const blocked = await page.request.delete(`/api/v1/repos/${repo}`, { headers: { Origin: baseURL, 'X-CSRF-Token': csrf.value }, data: { confirm: slug } });
   expect(blocked.status()).toBe(403);
   expect((await blocked.json()).error).toContain('Team policy');
   await choose('inherit');
@@ -38,10 +45,10 @@ try {
   const confirm = dialog.getByRole('button', { name: 'Permanently delete' });
   await expect(confirm).toBeDisabled();
   await dialog.getByRole('textbox', { name: 'Repository name' }).fill(slug);
-  const [result] = await Promise.all([page.waitForResponse(res => res.request().method() === 'DELETE' && res.url().endsWith('/api/v1/repos/' + repo)), confirm.click()]);
+  const [result] = await Promise.all([page.waitForResponse(res => res.request().method() === 'DELETE' && res.url().endsWith(`/api/v1/repos/${repo}`)), confirm.click()]);
   expect(result.status()).toBe(204);
-  expect((await page.request.get('/api/v1/repos/' + repo + '/settings')).status()).toBe(404);
-  console.log(width + 'px: saved Team pause; real repository showed disabled deletion and enabled archive; direct DELETE denied. Reset restored exact-name confirmation; native deletion completed.');
+  expect((await page.request.get(`/api/v1/repos/${repo}/settings`)).status()).toBe(404);
+  console.log(`${width}px: saved Team pause; real repository showed disabled deletion and enabled archive; direct DELETE denied. Reset restored exact-name confirmation; native deletion completed.`);
 } finally {
   await browser.close();
 }
