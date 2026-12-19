@@ -71,7 +71,7 @@
               <p>Last checked: <time datetime={trend.observed_at}>{date.format(new Date(trend.observed_at))} UTC</time></p>
             {/if}
             {#if latest}
-              <p>Latest sample: <time datetime={latest.sampled_at}>{date.format(new Date(latest.sampled_at))} UTC</time>.</p>
+              <p>Latest sample: <time datetime={latest.sampled_at}>{date.format(new Date(latest.sampled_at))} UTC</time></p>
               {#if observedDay && latest.sampled_at.slice(0, 10) < observedDay}
                 <p role="status">No daily sample for {observedDay} UTC at the last check.</p>
               {/if}
@@ -124,6 +124,8 @@
   header a { color: var(--color-signal-1); justify-self: start; }
   .panel { min-width: 0; padding: var(--space-4); border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-panel); background: var(--color-surface-1); }
   .snapshot { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: var(--space-2); }
+  .snapshot p { font-size: .875rem; }
+  .snapshot time { display: inline-block; font-variant-numeric: tabular-nums; }
   button { min-height: 44px; padding: var(--space-2) var(--space-3); border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-2); }
   summary { cursor: pointer; font-weight: 600; }
   table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: .85rem; }
