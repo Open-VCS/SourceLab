@@ -34,6 +34,20 @@ try {
       await expect(alternative.locator('.hljs-string')).toHaveText(side === 'source' ? '"src10"' : '"tgt10"');
     }
     await expect(output.locator('.hljs-keyword').first()).toHaveText('const');
+    const workspace = editor.getByRole('group', {name:'Merge workspace'});
+    const sourcePane = workspace.getByRole('region', {name:'Source',exact:true});
+    const targetPane = workspace.getByRole('region', {name:'Target',exact:true});
+    await expect(workspace).toBeVisible();
+    await expect(sourcePane.getByRole('button',{name:'Accept source for conflict 1'}).locator('.number')).toHaveText('10');
+    await expect(targetPane.getByRole('button',{name:'Accept target for conflict 1'}).locator('.number')).toHaveText('10');
+    await expect(workspace.locator('.links svg')).toBeVisible({visible:width === 1440});
+    // Different pinned parents: the unrelated source edit is ONLY on its side.
+    await sourcePane.evaluate(p => {p.scrollTop = 0;});
+    await expect(sourcePane).toContainText('src2');
+    await expect(targetPane).not.toContainText('src2');
+    if (process.env.SOURCELAB_CONFLICT_SCREENSHOTS) {
+      await page.screenshot({path:`${process.env.SOURCELAB_CONFLICT_SCREENSHOTS}/native-meld-${width}.png`});
+    }
     await editor.getByRole('button', { name: 'Accept source for conflict 1' }).click();
     await expect(save).toBeDisabled();
     await editor.getByRole('button', { name: 'Next conflict' }).click();

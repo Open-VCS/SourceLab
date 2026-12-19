@@ -254,7 +254,7 @@ jobs:
           if changed .github/workflows/ci.yml config/lore.version scripts/lore-{release-archives,version}.sh \
             ':(top,glob)internal/repoapi/mirror_conflict*.go' internal/repoapi/pull_conflicts.go \
             cmd/sourcelab/mirror_browser_resolution_integration_test.go \
-            apps/web/src/lib/dashboard/{ConflictFileEditor.svelte,PullConflictResolver.svelte,PullConflictStatus.svelte,conflict-draft.ts} \
+            apps/web/src/lib/dashboard/{ConflictFileEditor.svelte,PullConflictResolver.svelte,PullConflictStatus.svelte,MergeCodePane.svelte,MergeConflictWorkspace.svelte,conflict-draft.ts,conflict-ranges.ts,merge-pane.ts} \
             apps/web/src/lib/components/{HighlightedSource,SyntaxTokens}.svelte \
             apps/web/src/lib/repositories/{syntax-highlight,syntax-language}.ts apps/web/src/app.css \
             apps/web/src/lib/api/pull-conflicts.ts apps/web/scripts/native-mirror-conflict-resolution.mjs \

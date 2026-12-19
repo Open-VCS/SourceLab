@@ -107,7 +107,7 @@
 <div class="settings-controls opener">
   <button type="button" onclick={open}>Resolve conflicts</button>
 </div>
-<dialog bind:this={dialog} use:dismissOnBackdrop aria-labelledby="{uid}-title" class="settings-controls settings-dialog overlay-glass resolver"
+<dialog bind:this={dialog} use:dismissOnBackdrop aria-labelledby="{uid}-title" class:workspace-open={Boolean(preview && !discarding)} class="settings-controls settings-dialog overlay-glass resolver"
   oncancel={dismiss} onclose={clear}>
   <h2 id="{uid}-title">Resolve conflicts</h2>
   {#if discarding}
@@ -149,6 +149,10 @@
   .resolver-footer { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--space-2); }
   .resolver-footer .settings-actions { margin-inline-start: auto; }
   .resolver-footer p { margin: 0; font: var(--type-meta) var(--font-ui); }
+  dialog.workspace-open { width: min(112rem, calc(100% - 1.5rem)); max-width: none; height: calc(100dvh - 1.5rem); max-height: none; box-sizing: border-box; background: var(--color-surface-1); }
+  @media (max-width: 44rem) {
+    dialog.workspace-open { width: 100%; height: 100dvh; max-height: 100dvh; border-radius: 0; }
+  }
   @media (max-width: 38rem) {
     .resolver-footer { position: sticky; z-index: 1; bottom: calc(-1 * var(--space-4)); margin-inline: calc(-1 * var(--space-4)); padding: var(--space-2) var(--space-4); border-top: var(--border-width) solid var(--color-line-2); background: var(--color-surface-3); }
     dialog.resolver { scroll-padding-block-end: 6rem; }
