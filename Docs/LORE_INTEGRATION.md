@@ -137,11 +137,11 @@ hosting the web UI alone is not sufficient. Keep the advertised native Lore
 endpoint and HTTPS browser URL reachable from the client, and trust the
 configured CA when using `lores://` with a private certificate.
 
-**Compatibility checks:** Stock Linux x86-64 Lore 0.15 is the managed server
-and primary tested CLI. Interactive private-repo listing, clone, push, and
-denied sign-in are exercised with stock CLI clients 0.15 and 0.14.0+2389 using
-native TLS; current-client coverage also exercises plaintext native loopback
-and HTTP/HTTPS auth listeners. A separate check drove the stock 0.14.0
+**Compatibility checks:** Normal CI tests the stock Linux x86-64 server and
+CLI from `config/lore.version`. Interactive sign-in, private repository
+listing, clone, push and permission denials are covered. The older 0.14 and
+0.15 interactive-client checks are available [on demand](#testing) rather
+than gating each build. A separate check drove the stock 0.14.0
 `liblore` interactive authentication and repository list calls used by
 Desktop against a real SourceLab browser approval. The packaged Desktop GUI,
 other platforms, and third-party reverse proxy configurations are not
@@ -338,7 +338,35 @@ Run the native suite with:
 scripts/test-go-lore.sh /absolute/path/to/lore
 ```
 
-Set `SOURCELAB_TEST_LORESERVER` and `SOURCELAB_TEST_LORE` to exercise authentication, clone, push, and denied operations against the real binaries. Mocks are useful for unit tests but do not prove the Lore integration works.
+To reproduce the CI CLI/server step, use the matching pinned server and CLI:
+
+```sh
+SOURCELAB_TEST_LORESERVER=/absolute/path/to/loreserver \
+  scripts/test-go-lore.sh --with-server /absolute/path/to/lore
+```
+
+The server, permission, repository API, CLI adapter and application tests run
+once each. Mirror transfers still run in a separate CI step. To additionally
+exercise interactive authentication with older clients on Linux x86-64, stage
+the checksum-pinned binaries and enable their subtests explicitly:
+
+```sh
+(
+set -e
+fixtures="$(mktemp -d)"
+trap 'rm -rf -- "$fixtures"' EXIT
+scripts/lore-compatibility-client.sh 0.14.0 "$fixtures/014"
+scripts/lore-compatibility-client.sh 0.15.0 "$fixtures/015"
+SOURCELAB_TEST_LORE_014="$fixtures/014/lore" \
+SOURCELAB_TEST_LORE_015="$fixtures/015/lore" \
+SOURCELAB_TEST_LORE=/absolute/path/to/lore \
+SOURCELAB_TEST_LORESERVER=/absolute/path/to/loreserver \
+  go test -count=1 -v -run '^TestOfficialLoreTLSDiscoveryPATClonePushAndScope$/^interactive-0[.](14|15)$' ./cmd/sourcelab
+)
+```
+
+Neither older CLI replaces the pinned primary CLI or server. Separate Runner
+qualification continues to use the client version shipped with that Runner.
 
 ### Instance policy for new device sign-ins
 
