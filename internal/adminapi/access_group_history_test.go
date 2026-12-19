@@ -73,4 +73,12 @@ func TestAccessGroupHistoryPagination(t *testing.T) {
 	for _, bad := range []string{"invalid", id(97), id(98), uuid.NewString()} {
 		fetch(bad, 400)
 	}
+	legacy := env.register("legacy-auditor", "legacy-auditor@example.test", "disposable-password")
+	exec("UPDATE users SET username=? WHERE id=?", "former.email@example.test", legacy.UserID)
+	exec("UPDATE admin_access_group_audit SET actor_id=? WHERE id=?", legacy.UserID, id(99))
+	withLegacy, _ := fetch("", 200)
+	if withLegacy[0].ActorID != legacy.UserID || withLegacy[0].ActorUsername != nil {
+		t.Fatal("email-shaped historical account handle was not redacted")
+	}
+
 }

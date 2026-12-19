@@ -22,8 +22,8 @@ audit write failure rolls back the corresponding change.
 
 **View history** on an access group shows the administrative renames, ownership
 transfers and ownership repairs recorded for that exact group, newest first.
-The administrator’s current username is shown when available; otherwise the
-recorded actor ID is shown. Historical names, previous/new owner identities,
+The administrator’s current username is shown when available. Missing accounts
+and legacy email-shaped usernames are represented by the recorded actor ID. Historical names, previous/new owner identities,
 email addresses and repository data are not displayed. No-op saves, ordinary
 Team-owner changes and actions predating these audit records are not inferred.
 This read-only view does not change permissions or audit retention.

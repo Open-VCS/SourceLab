@@ -46,8 +46,10 @@ func (s *server) instanceAccessGroupHistory(w http.ResponseWriter, r *http.Reque
 			Where("a.access_group_id = ? AND a.team_id = ?", id, group.TeamID).
 			Where("a.action IN ?", []string{"rename", "transfer_owner", "repair_owner"})
 	}
+	// Legacy installations may have email-shaped usernames. Keep them out
+	// of this projection just like missing accounts; the actor ID remains.
 	q := history().Joins("LEFT JOIN users u ON u.id = a.actor_id").
-		Select("a.id, a.action, a.occurred_at, a.actor_id, u.username AS actor_username")
+		Select("a.id, a.action, a.occurred_at, a.actor_id, CASE WHEN u.username NOT LIKE '%@%' THEN u.username END AS actor_username")
 	if before := r.URL.Query().Get("before"); before != "" {
 		if !isUUID(before) {
 			writeError(w, http.StatusBadRequest, "invalid access group history cursor")
