@@ -58,7 +58,7 @@ func TestOfficialLoreSharedPublicCodeCache(t *testing.T) {
 	if len(branch) != 32 {
 		t.Fatal("fixture not bound to a native branch ID")
 	}
-	push := func(path, body, message string) string {
+	push := func(branch, path, body, message string) string {
 		t.Helper()
 		mirrorWrite(t, filepath.Join(dir, path), []byte(body))
 		mirrorCLI(t, cli, dir, home, d.ca, "stage", path)
@@ -66,7 +66,7 @@ func TestOfficialLoreSharedPublicCodeCache(t *testing.T) {
 		mirrorCLI(t, cli, dir, home, d.ca, "push")
 		return mirrorField(t, mirrorCLI(t, cli, dir, home, d.ca, "--remote", "branch", "info", branch), "branchInfo", "latestRemote")
 	}
-	next := push("after-b.txt", "Authoritative native revision B\n", "Public Code fixture push B")
+	next := push(branch, "after-b.txt", "Authoritative native revision B\n", "Public Code fixture push B")
 	if next == old || len(next) != 64 {
 		t.Fatalf("stock Lore did not confirm a new revision: %q", next)
 	}
@@ -163,6 +163,17 @@ func TestOfficialLoreSharedPublicCodeCache(t *testing.T) {
 		t.Fatal("explicit old revision silently followed the current branch")
 	}
 
+	// Stock Lore uses the same default branch identifier in independent
+	// repositories. Push an additional branch to exercise a truly foreign ID.
+	mirrorCLI(t, cli, dir, home, d.ca, "branch", "create", "fixture-source-only", "--scope", "default")
+	mirrorCLI(t, cli, dir, home, d.ca, "branch", "switch", "fixture-source-only")
+	foreign := mirrorField(t, mirrorCLI(t, cli, dir, home, d.ca, "branch", "info"), "branchInfo", "id")
+	if len(foreign) != 32 || foreign == branch {
+		t.Fatal("fixture failed to create a distinct native branch")
+	}
+	push(foreign, "source-only.txt", "Should stay in the source repository\n", "Foreign public Code branch fixture")
+	mirrorCLI(t, cli, dir, home, d.ca, "branch", "switch", branch)
+
 	other := d.create(t, "another-public-code-cache")
 	otherAPI := "/api/v1/repos/" + other.ID
 	setVisibility(otherAPI, "public")
@@ -183,7 +194,19 @@ func TestOfficialLoreSharedPublicCodeCache(t *testing.T) {
 		}
 		return false
 	})
-	expect(guest, otherAPI+"/tree?code_branch="+branch, 404)
+	var otherCatalog struct {
+		DefaultID string `json:"default_id"`
+	}
+	if err := json.Unmarshal(expect(guest, otherAPI+"/branch-catalog"+code, 200), &otherCatalog); err != nil || otherCatalog.DefaultID == "" {
+		t.Fatalf("missing other repository's verified branch identity: %v", err)
+	}
+	if otherCatalog.DefaultID == branch {
+		body := expect(guest, otherAPI+"/tree?code_branch="+branch, 200, otherRevision, "README.md")
+		if strings.Contains(string(body), next) || strings.Contains(string(body), "after-b.txt") {
+			t.Fatalf("identical native branch IDs shared data across repositories: %s", body)
+		}
+	}
+	expect(guest, otherAPI+"/tree?code_branch="+foreign, 404)
 
 	// Break only this disposable helper's FIFO. No restart or write to database
 	// clocks is allowed: the public reader must recover by its ordinary TTL.
@@ -192,7 +215,7 @@ func TestOfficialLoreSharedPublicCodeCache(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.Chmod(fifo, 0600) })
-	last := push("after-c.txt", "Bytes after notification loss\n", "Public Code fixture lost-hook C")
+	last := push(branch, "after-c.txt", "Bytes after notification loss\n", "Public Code fixture lost-hook C")
 	if last == next || len(last) != 64 {
 		t.Fatal("native write did not finish while the hook was unavailable")
 	}
