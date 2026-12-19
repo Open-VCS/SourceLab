@@ -65,7 +65,7 @@ test('anonymous entry modes honor instance branding, theme and registration', as
 });
 
 for (const width of [320, 390, 1440]) {
-  test(`guest theme is usable and remembered at ${width}px`, async ({ page }) => {
+  test(`production surface: guest theme is usable and remembered at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 850 });
     await page.emulateMedia({ colorScheme: 'light' });
     const name = 'Northwind Game Development Studio';
@@ -102,7 +102,7 @@ for (const width of [320, 390, 1440]) {
   });
 }
 
-test('saved guest scheme never overrides instance enforcement or account settings', async ({ page }) => {
+test('production surface: saved guest scheme never overrides instance enforcement or account settings', async ({ page }) => {
   let enforced = false;
   let signedIn = false;
   const picker = page.locator('header').getByRole('combobox', { name: 'Theme', exact: true });
