@@ -60,15 +60,16 @@ func TestPublicCodeScopedVisibilityAndExactIdentity(t *testing.T) {
 	}
 	tokens := &publicCodeTestTokens{owner: seeds.OwnerID, repo: repo, native: native}
 	cli := &publicCodeTestCLI{fakeCLI: &fakeCLI{}}
+	listed, live := strings.Repeat("1", 64), revision
 	cli.runScoped = func(args []string) (string, error) {
 		var rows string
 		switch {
 		case strings.HasSuffix(strings.Join(args, " "), "repository info"):
 			rows = fmt.Sprintf("{\"tagName\":\"repositoryData\",\"data\":{\"id\":%q,\"defaultBranch\":%q}}\n", native, branch)
 		case strings.HasSuffix(strings.Join(args, " "), "branch list"):
-			rows = fmt.Sprintf("{\"tagName\":\"branchListBegin\",\"data\":{\"location\":\"remote\"}}\n{\"tagName\":\"branchListEntry\",\"data\":{\"location\":\"remote\",\"id\":%q,\"name\":\"main\",\"latest\":%q}}\n{\"tagName\":\"branchListEnd\",\"data\":{\"location\":\"remote\",\"count\":1}}\n", branch, strings.Repeat("1", 64))
+			rows = fmt.Sprintf("{\"tagName\":\"branchListBegin\",\"data\":{\"location\":\"remote\"}}\n{\"tagName\":\"branchListEntry\",\"data\":{\"location\":\"remote\",\"id\":%q,\"name\":\"main\",\"latest\":%q}}\n{\"tagName\":\"branchListEnd\",\"data\":{\"location\":\"remote\",\"count\":1}}\n", branch, listed)
 		case strings.HasSuffix(strings.Join(args, " "), "branch info "+branch):
-			rows = fmt.Sprintf("{\"tagName\":\"branchInfo\",\"data\":{\"id\":%q,\"name\":\"main\",\"latestRemote\":%q}}\n", branch, revision)
+			rows = fmt.Sprintf("{\"tagName\":\"branchInfo\",\"data\":{\"id\":%q,\"name\":\"main\",\"latestRemote\":%q}}\n", branch, live)
 		default:
 			return "", fmt.Errorf("unexpected operation %v", args)
 		}
@@ -124,6 +125,25 @@ func TestPublicCodeScopedVisibilityAndExactIdentity(t *testing.T) {
 	}
 	if _, err = s.publicCodeBytes(t.Context(), scope, pin, "tree", "", read); err == nil {
 		t.Fatal("suspended owner still read via old lease")
+	}
+	if _, err = db.Exec("UPDATE users SET suspended=FALSE WHERE id=?", seeds.OwnerID); err != nil {
+		t.Fatal(err)
+	}
+	// No FIFO or subscriber was installed. A completed stock inventory and
+	// branchInfo in which latestRemote is the zero hash are *positive* proof
+	// of an unborn branch. Neither absence nor a failed native command is.
+	listed, live = strings.Repeat("0", 64), strings.Repeat("0", 64)
+	s.publicCode.invalidate(branchUpdateKey{native, branch})
+	empty, err := s.publicCodeBranch(t.Context(), scope, "default")
+	if err != nil || empty.ID != branch || empty.Revision != "" {
+		t.Fatalf("unborn: %+v %v", empty, err)
+	}
+	// A stale zero list entry cannot mask a committed exact branch tip.
+	live = revision
+	s.publicCode.invalidate(branchUpdateKey{native, branch})
+	restored, err := s.publicCodeBranch(t.Context(), scope, "default")
+	if err != nil || restored.Revision != revision {
+		t.Fatalf("new first commit: %+v %v", restored, err)
 	}
 	if tokens.reads.Load() != tokens.releases.Load() {
 		t.Fatal("lease left active")

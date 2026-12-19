@@ -102,9 +102,16 @@ func trackedLanguage(name string) string {
 }
 
 func summarizeLanguages(events []loreEvent, revision string) (repositoryLanguages, error) {
+	return aggregateLanguages(revision, func(visit func(string, uint64) error) error {
+		_, err := walkTrackedFiles(events, revision, visit)
+		return err
+	})
+}
+
+func aggregateLanguages(revision string, walk func(func(string, uint64) error) error) (repositoryLanguages, error) {
 	result := repositoryLanguages{Revision: revision, Groups: []languageBytes{}}
 	counts := make(map[string]uint64)
-	_, err := walkTrackedFiles(events, revision, func(name string, size uint64) error {
+	err := walk(func(name string, size uint64) error {
 		language := trackedLanguage(name)
 		if size == 0 || language == "" {
 			return nil
@@ -145,6 +152,12 @@ func summarizeLanguages(events []loreEvent, revision string) (repositoryLanguage
 func (s *Server) getRepositoryLanguages(w http.ResponseWriter, r *http.Request) {
 	user, repo, ok := s.workbenchRepo(w, r)
 	if !ok || !s.requireLore(w, r) {
+		return
+	}
+	if view, ok := s.publicCodeHTTP(w, r, user, repo); !ok {
+		return
+	} else if view != nil {
+		s.servePublicLanguages(w, r, user, view)
 		return
 	}
 	revision := strings.ToLower(r.URL.Query().Get("revision"))

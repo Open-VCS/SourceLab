@@ -335,7 +335,7 @@ func (s *Server) getLastChanges(w http.ResponseWriter, r *http.Request) {
 	}
 	revision := strings.ToLower(r.URL.Query().Get("revision"))
 	dir := r.URL.Query().Get("path")
-	if !fullMergeHash(revision, 64) || (len(dir) > 4096 || dir != "" && !validRepositoryPath(dir)) {
+	if (!r.URL.Query().Has("code_branch") && !fullMergeHash(revision, 64)) || (len(dir) > 4096 || dir != "" && !validRepositoryPath(dir)) {
 		fail(w, r, http.StatusUnprocessableEntity, "an immutable revision and valid directory path are required")
 		return
 	}
@@ -352,6 +352,12 @@ func (s *Server) getLastChanges(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		offset = parsed
+	}
+	if view, ok := s.publicCodeHTTP(w, r, user, repo); !ok {
+		return
+	} else if view != nil {
+		s.servePublicLastChanges(w, r, user, view, dir, cursor, offset)
+		return
 	}
 	key := lastChangeKey{repo.StorageID, revision, dir}
 	if cached, ok := s.lastChangeCache.get(key); ok {

@@ -126,6 +126,12 @@ func (s *Server) findWorkbenchFiles(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, http.StatusUnprocessableEntity, "provide a file name or path and a valid revision")
 		return
 	}
+	if view, ok := s.publicCodeHTTP(w, r, user, repo); !ok {
+		return
+	} else if view != nil {
+		s.servePublicFinder(w, r, user, view, needle)
+		return
+	}
 	dir, err := s.repositoryWorkspace(r.Context(), repo)
 	if err != nil {
 		fail(w, r, http.StatusInternalServerError, "repository storage is unavailable")
