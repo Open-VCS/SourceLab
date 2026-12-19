@@ -8,21 +8,18 @@ const browser = await chromium.launch({
 const catalogPath = `/api/v1/repos/${repoId}/branch-catalog`;
 const perBranchRequest = new RegExp(`^/api/v1/repos/${repoId}/branches/[^/]+/(tip|actions|updates|protection|archive|snapshot)$`);
 const featureName = /(^|\/)fixture-source-only$/;
-const branchesURL = new URL(`/${repository}/branches?view=all`, origin);
+const branchesURL = new URL(`/${repository}/branches`, origin);
 const defaultBranchName = /(^|\/)main$/;
 
 async function checkPublicBranches(page, authenticated) {
   const traffic = [];
   const onRequest = request => traffic.push(new URL(request.url()));
   page.on('request', onRequest);
-  const listing = new URL(branchesURL);
-  // A guest must not select the actor-specific catalog even with an explicit URL.
-  if (!authenticated) listing.searchParams.set('scope', 'accessible');
   const catalogResponse = page.waitForResponse(response => {
     const url = new URL(response.url());
     return url.pathname === catalogPath && url.searchParams.get('code_branch') === 'default' && response.status() === 200;
   }, { timeout: 12_000 });
-  const [, response] = await Promise.all([page.goto(listing.href), catalogResponse]);
+  const [, response] = await Promise.all([page.goto(branchesURL.href), catalogResponse]);
   await expect(page.getByRole('heading', { name: 'Branches', exact: true })).toBeVisible();
   const main = page.getByRole('link', { name: defaultBranchName });
   const secondary = page.getByRole('link', { name: featureName });
@@ -50,6 +47,14 @@ async function checkPublicBranches(page, authenticated) {
     await expect(page.getByRole('button', { name: 'New branch', exact: true })).toBeVisible();
     console.log('Signed-in owner reached the separate native branch management view and its New branch control.');
   } else {
+    // The literal Branches route above and an attempted actor-specific
+    // override must both keep the anonymous traffic on the shared catalog.
+    const forced = new URL(branchesURL);
+    forced.searchParams.set('scope', 'accessible');
+    await page.goto(forced.href);
+    await expect(secondary).toBeVisible();
+    expect(traffic.filter(url => url.pathname === catalogPath).every(url => url.searchParams.get('code_branch') === 'default')).toBe(true);
+    expect(traffic.filter(url => perBranchRequest.test(url.pathname))).toEqual([]);
     await expect(manage).toHaveCount(0);
     await expect(page.getByRole('link', { name: 'My accessible branches', exact: true })).toHaveCount(0);
     await secondary.click();
@@ -64,7 +69,7 @@ async function checkPrivateBranches() {
   const requests = [];
   page.on('request', request => requests.push(new URL(request.url())));
   await page.goto(branchesURL.href);
-  await expect(page.getByRole('alert').filter({ hasText: /repository (not found|unavailable)/i }).first()).toBeVisible();
+  await expect(page.getByRole('alert').filter({ hasText: /repository(?: ['"][^'"]+['"])? (?:not found|unavailable)/i }).first()).toBeVisible();
   await expect(page.getByRole('link', { name: defaultBranchName })).toHaveCount(0);
   await expect(page.getByRole('link', { name: featureName })).toHaveCount(0);
   expect(requests.filter(url => url.pathname === catalogPath || perBranchRequest.test(url.pathname))).toEqual([]);
