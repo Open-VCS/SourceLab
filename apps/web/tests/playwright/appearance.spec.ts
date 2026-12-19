@@ -64,6 +64,80 @@ test('anonymous entry modes honor instance branding, theme and registration', as
   ).toBeVisible();
 });
 
+for (const width of [320, 390, 1440]) {
+  test(`production surface: guest theme is usable and remembered at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 850 });
+    await page.emulateMedia({ colorScheme: 'light' });
+    const name = 'Northwind Game Development Studio';
+    await page.route('**/api/v1/instance', (route) => route.fulfill({ json: {
+      ...profile, name, landing_mode: 'product_showcase', themes: { ...profile.themes, enforced: false },
+    } }));
+    const picker = page.locator('header').getByRole('combobox', { name: 'Theme', exact: true });
+    const brand = page.getByRole('link', { name: `${name} home` });
+    const root = page.locator('html');
+    const body = page.locator('body');
+    await page.goto('/sign-in');
+    // The visitor policy comes from the same response as the instance brand.
+    await expect(brand).toBeVisible({ timeout: 30_000 });
+    await expect(picker).toBeInViewport();
+    await expect(picker).toHaveValue('');
+    await expect(root).toHaveAttribute('data-theme', 'dark');
+    await picker.press('Home');
+    await picker.press('l');
+    await expect(picker).toHaveValue('light');
+    await expect(picker.locator('..')).toHaveCSS('outline-style', 'solid');
+    await expect(body).toHaveCSS('background-color', 'rgb(244, 246, 238)');
+    await picker.selectOption('dark');
+    await expect(body).toHaveCSS('background-color', 'rgb(15, 26, 21)');
+    await brand.click();
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Code together. Own the forge.');
+    await expect(picker).toHaveValue('dark');
+    await page.reload();
+    await expect(picker).toHaveValue('dark');
+    await expect(body).toHaveCSS('background-color', 'rgb(15, 26, 21)');
+    await picker.selectOption('system');
+    await expect(body).toHaveCSS('background-color', 'rgb(244, 246, 238)');
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await expect(body).toHaveCSS('background-color', 'rgb(15, 26, 21)');
+    await picker.selectOption('');
+    await expect(root).toHaveAttribute('data-theme', 'dark');
+    await expect.poll(() => root.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  });
+}
+
+test('production surface: saved guest scheme never overrides instance enforcement or account settings', async ({ page }) => {
+  let enforced = false;
+  let signedIn = false;
+  const picker = page.locator('header').getByRole('combobox', { name: 'Theme', exact: true });
+  await page.route('**/api/v1/instance', (route) => route.fulfill({ json: {
+    ...profile, themes: { ...profile.themes, enforced },
+  } }));
+  await page.route('**/api/v1/auth/me', (route) => signedIn ? route.fulfill({ json: { user: {
+    id: '00000000-0000-4000-8000-000000000012', username: 'river', email: 'river@example.test',
+    appearance: { theme: '', scheme: 'dark', motion: '' },
+  } } }) : route.fulfill({ status: 401, json: { error: 'Unauthorized' } }));
+  const appearanceWrites: string[] = [];
+  page.on('request', (r) => { if (new URL(r.url()).pathname.endsWith('/user/appearance')) appearanceWrites.push(r.method()); });
+  await page.goto('/sign-in');
+  await picker.selectOption('light');
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+  enforced = true;
+  await page.reload();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Sign in to North Forge');
+  await expect(picker).toHaveCount(0);
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  enforced = false;
+  signedIn = true;
+  await page.goto('/@me/preferences');
+  await expect(page.getByLabel('Color scheme')).toHaveValue('dark');
+  await expect(picker).toHaveCount(0);
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  signedIn = false;
+  await page.goto('/sign-in');
+  await expect(picker).toHaveValue('light');
+  expect(appearanceWrites).toEqual([]);
+});
+
 test('instance enforcement supersedes an existing personal appearance', async ({
   page,
 }) => {

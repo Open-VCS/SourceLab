@@ -7,6 +7,7 @@
   import WorkIcon from '$lib/dashboard/WorkIcon.svelte';
   import { authState, initialiseAuth } from '$lib/auth.svelte';
   import { instanceInfo, refreshInstanceInfo } from '$lib/instance-info.svelte';
+  import GuestColorScheme from './GuestColorScheme.svelte';
   import BrandMark from './BrandMark.svelte';
   import { HeaderMenu } from './header-menu.svelte';
   import Icon from './Icon.svelte';
@@ -231,6 +232,7 @@
         </a>
         <UserMenu />
       {:else if authState.status === 'anonymous'}
+        <GuestColorScheme />
         <a class="auth-link auth-link--desktop" href={resolve('/sign-in')}>Sign in</a>
         {#if instanceInfo.canStartRegistration}
           <a class="auth-link auth-link--primary auth-link--desktop" href={resolve('/register')}>Register</a>
