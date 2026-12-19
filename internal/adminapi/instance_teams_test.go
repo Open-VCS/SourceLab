@@ -90,18 +90,60 @@ func TestInstanceTeamManagementAndOrdinaryOwnerSeparation(t *testing.T) {
 		env.count("SELECT COUNT(*) FROM admin_access_group_audit WHERE action='transfer_owner' AND previous_owner=? AND next_owner=?", origin, next) != 1 {
 		t.Fatal("audit missing")
 	}
+	hist := path + "/history"
+	for _, client := range []testClient{owner, member, outsider} {
+		expect("GET", hist, client, nil, 403)
+	}
+	expect("GET", hist, testClient{}, nil, 401)
+	expect("GET", adminTeamsPath+"/"+uuid.NewString()+"/history", admin, nil, 404)
+	expect("GET", adminTeamsPath+"/invalid/history", admin, nil, 404)
 	normal := "/api/v1/teams/" + org + "/access-groups/" + team + "/name"
 	expect("PATCH", normal, owner, map[string]string{"revision": result.Revision, "name": "NoLongerOwner"}, 403)
 	expect("PATCH", normal, member, map[string]string{"revision": result.Revision, "name": "OwnedTeam"}, 200)
+	noStore := env.request("GET", hist, admin, nil)
+	if noStore.Header().Get("Cache-Control") != "private, no-store" {
+		t.Fatal("admin history must not be cached")
+	}
+	history := string(noStore.Body.Bytes())
+	for _, value := range []string{admin.Email, origin, next, "Sound-Design", "OwnedTeam", "previous_owner", "next_owner", "membership_id"} {
+		if strings.Contains(history, value) {
+			t.Fatalf("history included non-projected data: %s", history)
+		}
+	}
+	var page struct {
+		Items []accessGroupHistoryEntry `json:"items"`
+	}
+	if err := json.Unmarshal([]byte(history), &page); err != nil || len(page.Items) != 2 {
+		t.Fatalf("administrative changes only: %v %s", err, history)
+	}
+	actions := map[string]bool{}
+	for _, item := range page.Items {
+		if item.ActorID != admin.UserID || item.ActorUsername == nil || *item.ActorUsername != admin.Username {
+			t.Fatalf("incorrect actor: %+v", item)
+		}
+		actions[item.Action] = true
+	}
+	if !actions["transfer_owner"] || !actions["rename"] {
+		t.Fatal("missing change")
+	}
 	// A legacy NULL owner is visible, never fabricated, and can be repaired
 	// only to a member already assigned to the same team.
 	legacy := uuid.NewString()
 	exec("INSERT INTO access_groups(id,team_id,name,name_key,revision) VALUES (?,?,'Legacy','legacy',?)", legacy, org, rev)
 	exec("INSERT INTO access_group_members(access_group_id,membership_id) VALUES (?,?)", legacy, next)
+	legacyHist := adminTeamsPath + "/" + legacy + "/history"
+	if got := string(expect("GET", legacyHist, admin, nil, 200)); !strings.Contains(got, `"items":[]`) {
+		t.Fatalf("expected empty history: %s", got)
+	}
+	expect("GET", legacyHist+"?before="+page.Items[0].ID, admin, nil, 400)
 	expect("PATCH", adminTeamsPath+"/"+legacy, admin, map[string]string{"revision": rev, "owner_membership_id": origin}, 409)
 	expect("PATCH", adminTeamsPath+"/"+legacy, admin, map[string]string{"revision": rev, "owner_membership_id": next}, 200)
 	if env.count("SELECT COUNT(*) FROM admin_access_group_audit WHERE action='repair_owner' AND access_group_id=?", legacy) != 1 {
 		t.Fatal("repair not audited")
+	}
+	raw = expect("GET", legacyHist, admin, nil, 200)
+	if err := json.Unmarshal(raw, &page); err != nil || len(page.Items) != 1 || page.Items[0].Action != "repair_owner" {
+		t.Fatalf("wrong repair history %v %s", err, raw)
 	}
 }
 

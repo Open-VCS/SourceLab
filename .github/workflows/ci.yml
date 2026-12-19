@@ -206,6 +206,7 @@ jobs:
           export SOURCELAB_TEST_INSTANCE_STATS_WEB="$PWD/apps/web/build"
           export SOURCELAB_TEST_INSTANCE_STATS_BROWSER="$PWD/apps/web/scripts/native-instance-stats-browser.mjs"
           go test -count=1 -v -run '^TestInstanceStatsBrowser$' ./cmd/sourcelab
+          SOURCELAB_TEST_ACCESS_GROUP_HISTORY_WEB="$PWD/apps/web/build" go test -count=1 -v -run '^TestAccessGroupHistoryBrowser$' ./cmd/sourcelab
 
       - name: Real SourceLab repository audit retention browser test
         working-directory: .
