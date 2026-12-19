@@ -7,6 +7,8 @@ import {
   fetchHistory,
   fetchReadme,
   fetchRepositoryBranches,
+  waitForBranchUpdate,
+  type RepositoryBranch,
   fetchRepositoryStar,
   fetchTree,
   type HistoryEntry,
@@ -43,6 +45,7 @@ const username = $derived(page.params.username);
 const reponame = $derived(page.params.reponame);
 const revision = $derived(page.url.searchParams.get('revision') ?? undefined);
 const selectedBranch = $derived(page.url.searchParams.get('branch') || null);
+const showingFile = $derived(page.url.searchParams.has('file'));
 const showingPulls = $derived(page.url.searchParams.get('view') === 'pulls');
 let loading = $state(true);
 let error = $state<string | null>(null);
@@ -61,6 +64,7 @@ let fileSelected = $state(false);
 let languageSource = $state<{ key: string; revision: string | null } | null>(null);
 let branches = $state<Awaited<ReturnType<typeof fetchRepositoryBranches>>['branches']>([]);
 let branchStatus = $state<'loading' | 'ready' | 'error'>('loading');
+let branchPushUpdates = $state(false);
 const codeViewKey = $derived(JSON.stringify([repository?.id, selectedBranch, revision, showingPulls]));
 const activeDirectory = $derived(directory?.scope === codeViewKey ? directory : null);
 const directoryReadmeKey = $derived(activeDirectory?.path && activeDirectory.revision
@@ -168,6 +172,7 @@ $effect(() => {
   lookupTimedOut = false;
   repository = null;
   branches = [];
+  branchPushUpdates = false;
   defaultTip = undefined;
   branchStatus = 'loading';
   star = null;
@@ -194,6 +199,7 @@ $effect(() => {
         void fetchRepositoryBranches(data.id).then((result) => {
           if (current) {
             branches = result.branches;
+            branchPushUpdates = result.push_updates === true;
             branchStatus = 'ready';
           }
         }).catch(() => { if (current) branchStatus = 'error'; });
@@ -289,58 +295,126 @@ $effect(() => {
   return () => abort.abort();
 });
 
-// Compare only native tips while a live directory is in view. Keep the
-// expensive content reads idle when the tip is unchanged.
+// The periodic native catalog stays as a fallback for absent, overloaded, or
+// missed push hints. Only verified changes to the visible tip read new content.
 $effect(() => {
-  if (repository?.provisioning_state !== 'active' || showingPulls || revision) return;
+  if (repository?.provisioning_state !== 'active' || showingPulls || revision || showingFile) return;
   const repoId = repository.id;
   const branchId = selectedBranch;
+  const watchPushes = branchPushUpdates && authState.isAuthenticated;
   const lifecycle = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let watchTimer: ReturnType<typeof setTimeout> | undefined;
+  let watch: AbortController | undefined;
   let running = false;
+  let nativeDefault = '';
+  let cursor = '';
+  let appliedUpdates = 0;
+  function stillViewing() {
+    const actual = new URLSearchParams(window.location.search);
+    return !lifecycle.signal.aborted && !document.hidden &&
+      !actual.has('revision') && !actual.has('file') && actual.get('branch') === branchId &&
+      actual.get('view') !== 'pulls';
+  }
+  function applyTip(list: RepositoryBranch[], tip?: RepositoryBranch) {
+    const visibleTip = untrack(() => languageSource?.key === codeViewKey ? languageSource.revision : null);
+    const oldTip = untrack(() => liveRevision);
+    branches = list;
+    branchStatus = 'ready';
+    if (!tip) return;
+    const previousTip = oldTip ?? visibleTip ?? untrack(() => latestCommit?.revision);
+    if (!branchId && tip.revision !== previousTip) {
+      defaultTip = { repositoryId: repoId, revision: tip.revision };
+    }
+    if (oldTip === tip.revision && visibleTip !== tip.revision) directoryRefresh++;
+    // Retry only unavailable sidebar reads, using the very same branch pin.
+    if (tip.revision === previousTip && !sidebarPending &&
+        untrack(() => sidebarFailures.history || sidebarFailures.readme)) sidebarRetry = { revision: tip.revision };
+  }
   function schedule() {
-    if (!document.hidden && !lifecycle.signal.aborted) timer = setTimeout(refresh, tipIntervalMs);
+    if (stillViewing()) timer = setTimeout(() => void refresh(), tipIntervalMs);
   }
   async function refresh() {
     clearTimeout(timer);
-    if (running || document.hidden || lifecycle.signal.aborted) return;
-    const location = new URLSearchParams(window.location.search);
-    if (location.has('revision') || location.has('file')) { schedule(); return; }
+    if (running || !stillViewing()) return;
     running = true;
+    const started = appliedUpdates;
     try {
       const signal = AbortSignal.any([lifecycle.signal, AbortSignal.timeout(10_000)]);
-      const catalog = await fetchBranchCatalog(repoId, '', signal);
-      if (lifecycle.signal.aborted) return;
-      const actual = new URLSearchParams(window.location.search);
-      if (actual.has('revision') || actual.has('file') || actual.get('branch') !== branchId) return;
-      const tip = catalog.branches.find((branch) => branch.id === (branchId ?? catalog.default_id));
-      const visibleTip = untrack(() => languageSource?.key === codeViewKey ? languageSource.revision : null);
-      const oldTip = untrack(() => liveRevision);
-      branches = catalog.branches;
-      branchStatus = 'ready';
-      if (!tip) return;
-      const previousTip = oldTip ?? visibleTip ?? untrack(() => latestCommit?.revision);
-      if (!branchId && tip.revision !== previousTip) {
-        defaultTip = { repositoryId: repoId, revision: tip.revision };
+      const branch = watchPushes ? branchId ?? nativeDefault : '';
+      const catalog = await fetchBranchCatalog(repoId, branch, signal);
+      // An earlier catalog cannot overwrite a more recent exact native wake.
+      if (!stillViewing() || started !== appliedUpdates) return;
+      if (catalog.default_id !== nativeDefault) {
+        nativeDefault = catalog.default_id;
+        if (!branchId) {
+          cursor = '';
+          watch?.abort();
+        }
       }
-      if (oldTip === tip.revision && visibleTip !== tip.revision) directoryRefresh++;
-      // The tree may already be current even though a sidebar read failed.
-      // Retry only those reads, using the same verified branch tip.
-      if (tip.revision === previousTip && !sidebarPending &&
-          untrack(() => sidebarFailures.history || sidebarFailures.readme)) sidebarRetry = { revision: tip.revision };
-
-    } catch { /* A failed check must not replace successfully loaded content. */ }
+      applyTip(catalog.branches, catalog.branches.find((row) => row.id === (branchId ?? nativeDefault)));
+      schedulePush();
+    } catch { /* Keep last visible content on transient errors. */ }
     finally { running = false; schedule(); }
   }
+  function schedulePush(delay = 1_000) {
+    if (!watchPushes || watch || (!branchId && !nativeDefault) || !stillViewing()) return;
+    clearTimeout(watchTimer);
+    watchTimer = setTimeout(() => void receivePush(), delay);
+  }
+  async function receivePush() {
+    if (watch || !stillViewing()) return;
+    const id = branchId ?? nativeDefault;
+    if (!id) return;
+    const operation = new AbortController();
+    watch = operation;
+    let retryDelay = 1_000;
+    try {
+      const signal = AbortSignal.any([lifecycle.signal, operation.signal, AbortSignal.timeout(12_000)]);
+      const update = await waitForBranchUpdate(repoId, id, cursor, signal);
+      if (signal.aborted || !stillViewing() || id !== (branchId ?? nativeDefault)) return;
+      if (update.kind === 'unavailable') {
+        branchPushUpdates = false;
+        return;
+      }
+      if (update.kind === 'busy') retryDelay = tipIntervalMs;
+      if (update.kind !== 'update' || update.branch.id !== id) return;
+      cursor = update.cursor;
+      appliedUpdates++;
+      const current = untrack(() => branches);
+      const updated = { ...update.branch, current: current.find((row) => row.id === id)?.current ?? false };
+      applyTip(current.some((row) => row.id === id)
+        ? current.map((row) => row.id === id ? updated : row)
+        : [...current, updated], updated);
+    } catch { /* The original catalog politely recovers when the bridge is down. */ }
+    finally {
+      watch = undefined;
+      schedulePush(retryDelay);
+    }
+  }
   function wake() {
-    if (document.hidden) clearTimeout(timer);
-    else void refresh();
+    if (document.hidden) {
+      clearTimeout(timer);
+      clearTimeout(watchTimer);
+      watch?.abort();
+    } else {
+      void refresh();
+      schedulePush(0);
+    }
   }
   document.addEventListener('visibilitychange', wake);
-  schedule();
+  // Find the authoritative default ID once when the transport is available.
+  // A selected branch already has its exact native ID from the picker.
+  if (watchPushes && !branchId) untrack(() => void refresh());
+  else {
+    schedule();
+    schedulePush(0);
+  }
   return () => {
     lifecycle.abort();
+    watch?.abort();
     clearTimeout(timer);
+    clearTimeout(watchTimer);
     document.removeEventListener('visibilitychange', wake);
   };
 });

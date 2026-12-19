@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { mutationHeaders } from './csrf';
 import { repositoryEndpoint, withQuery } from './repository-endpoint';
-import { requestJson } from './request';
+import { requestJson, requestResponse } from './request';
 
 export const repositoryBranchSchema = z.object({
   id: z.string().min(1),
@@ -21,7 +21,7 @@ const branchCatalogSchema = z.object({
 });
 
 export const fetchRepositoryBranches = async (repoId: string) =>
-  z.object({ branches: z.array(repositoryBranchSchema) }).parse(
+  z.object({ branches: z.array(repositoryBranchSchema), push_updates: z.boolean().optional() }).parse(
     await requestJson(repositoryEndpoint(repoId, 'branches'), { cache: 'no-store' }),
   );
 
@@ -32,6 +32,24 @@ export const fetchBranchCatalog = async (repoId: string, include = '', signal?: 
     withQuery(repositoryEndpoint(repoId, 'branch-catalog'), params),
     { cache: 'no-store', signal },
   ));
+};
+
+const branchUpdateSchema = z.object({ cursor: z.uuid(), branch: repositoryBranchSchema });
+
+export const waitForBranchUpdate = async (
+  repoId: string, branchId: string, cursor: string, signal: AbortSignal,
+) => {
+  const query = new URLSearchParams();
+  if (cursor) query.set('cursor', cursor);
+  const response = await requestResponse(
+    withQuery(repositoryEndpoint(repoId, `branches/${encodeURIComponent(branchId)}/updates`), query),
+    { cache: 'no-store', signal },
+  );
+  if (response.status === 204) return { kind: 'idle' } as const;
+  if (response.status === 429) return { kind: 'busy' } as const;
+  if ([401, 403, 404, 410].includes(response.status)) return { kind: 'unavailable' } as const;
+  if (!response.ok) throw new Error('Could not watch for native branch updates');
+  return { kind: 'update', ...branchUpdateSchema.parse(await response.json()) } as const;
 };
 
 const branchTipSchema = z.object({ revision: z.string(), summary: z.string(), committed_at: z.string() });

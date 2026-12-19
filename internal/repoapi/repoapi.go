@@ -69,16 +69,19 @@ type Options struct {
 	// SetCommitActivityShutdown provides the bounded drain for native and DB teardown.
 	SetCommitActivityShutdown func(func(context.Context) error)
 
-	RegistryIssuer           *ociregistry.Issuer
-	CodeSearch               *codesearch.Manager
-	OverviewTraffic          *overviewtraffic.Recorder
-	Mirrors                  *mirrorconfig.Config
-	MirrorBinary             string
-	MirrorManifest           func() *mirrorconfig.Config
-	MirrorWorkspace          string
-	MirrorSecretKey          []byte
-	SetMirrorRunner          func(mirrorjob.Runner)
-	SetWebhookWorker         func(*repositoryhook.Service)
+	RegistryIssuer   *ociregistry.Issuer
+	CodeSearch       *codesearch.Manager
+	OverviewTraffic  *overviewtraffic.Recorder
+	Mirrors          *mirrorconfig.Config
+	MirrorBinary     string
+	MirrorManifest   func() *mirrorconfig.Config
+	MirrorWorkspace  string
+	MirrorSecretKey  []byte
+	SetMirrorRunner  func(mirrorjob.Runner)
+	SetWebhookWorker func(*repositoryhook.Service)
+	// SetNativePushHandler binds the Code wake path to a managed native bridge.
+	SetNativePushHandler     func(func(context.Context, string, string))
+	NativePushAvailable      func() bool
 	SetMergeWorker           func(func(context.Context, func()))
 	SetCIWorker              func(func(context.Context))
 	SetRepositoryUsageWorker func(func(context.Context))
@@ -152,6 +155,8 @@ type Server struct {
 	issueRepositoryToken     func(userID, username, jti string, expiresAt time.Time) (string, error)
 	issueRunnerCheckoutToken func(context.Context, string) (string, error)
 	browseSyncs              browseSyncs
+	branchUpdates            *branchUpdates
+	nativePushAvailable      func() bool
 	languageCache            languageCache
 	usageMeasurements        repositoryUsageMeasurements
 	lastChangeCache          lastChangeCache
@@ -252,6 +257,11 @@ func RegisterWithOptions(
 		server.mirrorWake = make(chan struct{}, 1)
 		opts.SetMirrorRunner(mirrorjob.Runner{DB: server.orm, Open: server.openMirror, Wake: server.mirrorWake, Paused: server.mirrorPolicyPaused, RespectScopedPause: true})
 	}
+	if opts.SetNativePushHandler != nil && server.remote != "" && server.tokens != nil && server.lore != nil {
+		server.branchUpdates = newBranchUpdates()
+		server.nativePushAvailable = opts.NativePushAvailable
+		opts.SetNativePushHandler(server.NoteNativeBranchPush)
+	}
 	server.registerCodeSearch(mux)
 	server.registerMirrors(mux)
 	server.registerReviewSuggestions(mux)
@@ -327,6 +337,7 @@ func RegisterWithOptions(
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}/branches", server.listWorkbenchBranches)
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}/branch-catalog", server.branchCatalog)
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}/branches/{branch_id}/tip", server.branchTip)
+	mux.HandleFunc("GET /api/v1/repos/{repo_id}/branches/{branch_id}/updates", server.waitBranchUpdate)
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}/branches/{branch_id}/actions", server.branchActionInfo)
 	mux.HandleFunc("POST /api/v1/repos/{repo_id}/branches/{branch_id}/archive", server.archiveWorkbenchBranch)
 	mux.HandleFunc("PUT /api/v1/repos/{repo_id}/branches/{branch_id}/protection", server.setWorkbenchBranchProtection)

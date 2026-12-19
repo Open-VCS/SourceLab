@@ -15,7 +15,7 @@ const commits = {
   [otherHead]: 'New feature push',
 };
 
-async function codeFixture(page: Page, beforeRoot?: (revision: string) => Promise<void>) {
+async function codeFixture(page: Page, beforeRoot?: (revision: string) => Promise<void>, pushUpdates = false) {
   let main = mainBase;
   let feature = otherBase;
   let checks = 0;
@@ -47,8 +47,8 @@ async function codeFixture(page: Page, beforeRoot?: (revision: string) => Promis
     can_view: true, can_write: false, can_admin: false, can_create_issue: false,
     archived: false, issues_enabled: true, pulls_enabled: true,
   } }));
-  await page.route(`${api}/branches`, (route) => route.fulfill({ json: { branches: branches() } }));
-  await page.route(`${api}/branch-catalog`, (route) => {
+  await page.route(`${api}/branches`, (route) => route.fulfill({ json: { branches: branches(), push_updates: pushUpdates } }));
+  await page.route(`${api}/branch-catalog**`, (route) => {
     checks++;
     return route.fulfill({ json: { branches: branches(), default_id: 'main', can_publish: true } });
   });
@@ -321,4 +321,28 @@ test('production surface pins a first-load sidebar retry to the observed branch 
   await page.clock.fastForward(15_100);
   await expect(page.getByText('README Initial main snapshot', { exact: true })).toBeVisible();
   expect(fixture.readmePins).toEqual([null, mainBase]);
+});
+
+test('a disabled native watcher stops retrying and falls back to the original Code poll', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const fixture = await codeFixture(page, undefined, true);
+  await page.clock.install();
+  let waits = 0;
+  await page.route(`${api}/branches/main/updates**`, route => {
+    waits++;
+    return route.fulfill({ status: 410 });
+  });
+  await page.goto(`${path}?path=src`);
+  await expect(page.getByRole('button', { name: 'before.txt', exact: true })).toBeVisible();
+  await expect.poll(fixture.checks).toBe(1); // Only the opt-in bootstrap.
+  await page.clock.fastForward(1_100);
+  await expect.poll(() => waits).toBe(1);
+  await page.clock.runFor(2_000);
+  expect(waits).toBe(1);
+  fixture.advanceMain();
+  await page.clock.fastForward(15_100);
+  await expect(page.getByRole('button', { name: 'after.txt', exact: true })).toBeVisible();
+  await expect(page.getByText('README New main push', { exact: true })).toBeVisible();
+  expect(waits).toBe(1);
+  expect(fixture.checks()).toBe(2);
 });
