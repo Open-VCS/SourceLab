@@ -26,6 +26,15 @@ SourceLab icon. SourceLab accepts images up to 64 KiB decoded and 512 pixels
 on each side; URLs, SVGs, and other formats are not accepted. A nonempty
 `SOURCELAB_INSTANCE_ICON` overrides the TOML value.
 
+## Color scheme for visitors
+
+Signed-out visitors can use **Theme** in the site header to choose **Light**,
+**Dark**, or **System** (follow the device). **Instance default** clears their
+choice. The selection stays in that browser and does not change account
+preferences when the visitor signs in. If an administrator enables **Enforce
+theme and color scheme**, the instance scheme applies and the guest picker
+is hidden.
+
 ## Configuration change history
 
 In **Server settings**, expand **Configuration change history** to see which
