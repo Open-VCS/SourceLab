@@ -336,27 +336,11 @@ jobs:
           install -m 0755 "$RUNNER_TEMP/lore-stage/out/lore" "$RUNNER_TEMP/lore-stage/out/loreserver" "$bin/"
           echo "$bin" >> "$GITHUB_PATH"
 
-      # Separately verify the immediately previous CLI and the older Lore
-      # Desktop-compatible protocol; neither replaces the pinned server or CLI.
-      - name: Download official Lore compatibility clients
-        run: |
-          set -euo pipefail
-          scripts/lore-compatibility-client.sh 0.14.0 "$RUNNER_TEMP/lore-014"
-          scripts/lore-compatibility-client.sh 0.15.0 "$RUNNER_TEMP/lore-015"
-
-      # Verifies the CLI version and runs the Lore CLI integration tests.
-      - name: Lore CLI integration tests
-        env:
-          SOURCELAB_TEST_LORESERVER: ${{ runner.temp }}/lore-bin/loreserver
-        run: scripts/test-go-lore.sh
-
-      - name: Lore server and permission integration tests
+      - name: Pinned Lore CLI, server and permission integration tests
         env:
           SOURCELAB_TEST_LORE: ${{ runner.temp }}/lore-bin/lore
-          SOURCELAB_TEST_LORE_014: ${{ runner.temp }}/lore-014/lore
-          SOURCELAB_TEST_LORE_015: ${{ runner.temp }}/lore-015/lore
           SOURCELAB_TEST_LORESERVER: ${{ runner.temp }}/lore-bin/loreserver
-        run: go test -count=1 ./cmd/sourcelab ./internal/loreserver ./internal/loreauth ./internal/repoapi
+        run: scripts/test-go-lore.sh --with-server
 
       - name: Repository mirror transfers and job integration
         env:

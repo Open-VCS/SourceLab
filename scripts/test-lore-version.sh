@@ -88,3 +88,32 @@ for legacy in 0.14.0 0.15.0; do
     grep -Fxq "https://github.com/EpicGames/lore/releases/download/v$legacy/lore-v$legacy-x86_64-unknown-linux-gnu.tar.gz" "$LORE_TEST_CALLS"
     test ! -e "$tmp/legacy"
 done
+
+# Assert the package selection without running the expensive native suite here.
+# Standalone use must keep its original pair; the hosted gate runs each package
+# once in a single invocation and cannot silently omit server fixtures.
+cat > "$tmp/bin/lore" <<'CLI'
+#!/bin/sh
+test "$1" = --version || exit 1
+printf 'lore %s+fixture\n' "$LORE_TEST_VERSION"
+CLI
+cat > "$tmp/bin/go" <<'GO'
+#!/bin/sh
+test "$SOURCELAB_TEST_LORE" = "$LORE_TEST_CLI" || exit 1
+printf '%s\n' "$*" >> "$LORE_TEST_CALLS"
+GO
+export LORE_TEST_VERSION="$expected" LORE_TEST_CLI="$tmp/bin/lore"
+: > "$LORE_TEST_CALLS"
+"$tmp/scripts/test-go-lore.sh" "$LORE_TEST_CLI"
+SOURCELAB_TEST_LORESERVER="$tmp/bin/loreserver" \
+    "$tmp/scripts/test-go-lore.sh" --with-server "$LORE_TEST_CLI"
+if SOURCELAB_TEST_LORESERVER="$tmp/missing" \
+    "$tmp/scripts/test-go-lore.sh" --with-server "$LORE_TEST_CLI"; then
+    printf 'server suite accepted a missing loreserver\n' >&2
+    exit 1
+fi
+cat > "$tmp/expected" <<'CALLS'
+test -count=1 -v ./internal/lore ./cmd/sourcelab
+test -count=1 -v ./internal/lore ./cmd/sourcelab ./internal/loreserver ./internal/loreauth ./internal/repoapi
+CALLS
+diff -u "$tmp/expected" "$LORE_TEST_CALLS"
