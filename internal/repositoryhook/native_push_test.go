@@ -2,6 +2,7 @@ package repositoryhook
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -100,11 +101,31 @@ func TestNativePushReschedulesOnlyIdleSubscribersAndCollectsAuthoritativeTips(t 
 	if ok, err := s.ScanBranchOnce(t.Context()); ok || err != nil {
 		t.Fatalf("burst bypassed debounce: %t %v", ok, err)
 	}
-	clock.Store(now + 3)
+	// Start the actual observer with no work permitted yet. Wait for its
+	// initial poll to miss, so startup cannot masquerade as a hook wake.
+	<-s.branchWake
+	polled := make(chan struct{}, 1)
+	if err := db.Callback().Query().After("gorm:query").Register("test:observer-idle", func(tx *gorm.DB) {
+		if tx.Statement.Table == (BranchSubscription{}).TableName() && errors.Is(tx.Error, gorm.ErrRecordNotFound) {
+			select {
+			case polled <- struct{}{}:
+			default:
+			}
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan struct{})
 	go func() { defer close(done); s.RunBranchObserver(ctx, nil) }()
 	t.Cleanup(func() { cancel(); <-done })
+	select {
+	case <-polled:
+	case <-time.After(3 * time.Second):
+		t.Fatal("observer did not perform initial poll")
+	}
+	clock.Store(now + 3)
+	s.NotifyNativePush(t.Context(), native, branch)
 	select {
 	case <-started:
 	case <-time.After(3 * time.Second):
