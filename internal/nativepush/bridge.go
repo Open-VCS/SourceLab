@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Open-VCS/SourceLab/internal/uuidutil"
@@ -51,6 +52,7 @@ var ErrUnsupported = errors.New("native push IPC unsupported on this platform")
 
 type Receiver struct {
 	Path      string
+	available atomic.Bool
 	pipe      *os.File
 	directory string
 	cancel    context.CancelFunc
@@ -83,13 +85,19 @@ func Listen(parent context.Context, consume func(context.Context, string, string
 	}
 	ctx, cancel := context.WithCancel(parent)
 	r := &Receiver{Path: path, pipe: pipe, directory: dir, cancel: cancel, wake: make(chan struct{}, 1), pending: make(map[hint]struct{})}
+	r.available.Store(true)
 	r.wg.Add(2)
 	go func() { defer r.wg.Done(); r.read() }()
 	go func() { defer r.wg.Done(); r.dispatch(ctx, consume) }()
 	return r, nil
 }
 
+// Available reports whether the process-local reader still accepts hints.
+// A healthy reader does not guarantee delivery: all consumers retain polling.
+func (r *Receiver) Available() bool { return r != nil && r.available.Load() }
+
 func (r *Receiver) Close() {
+	r.available.Store(false)
 	r.cancel()
 	r.pipe.Close()
 	r.wg.Wait()
@@ -97,6 +105,7 @@ func (r *Receiver) Close() {
 }
 
 func (r *Receiver) read() {
+	defer r.available.Store(false)
 	reader := bufio.NewReaderSize(r.pipe, frameSize+1)
 	oversize := false
 	for {

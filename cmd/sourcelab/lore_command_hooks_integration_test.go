@@ -145,7 +145,11 @@ dir=$(cd "$2" && pwd -P)
 case "$dir" in "$data"/config/run-*) ;; *) exit 64 ;; esac
 config="$dir/$4.toml"
 [ -f "$config" ]
-cat "$root/command-hook-overlay.toml" >> "$config"
+# Stock permits only one post handler per hook point. For this contract
+# fixture replace the final, fixed production table with the instrumented
+# pre/post entries. A separate test exercises the unmodified generated hook.
+sed '/^\[hooks.command\]$/,$d' "$config" > "$dir/fixture-base.tmp"
+cat "$dir/fixture-base.tmp" "$root/command-hook-overlay.toml" > "$config"
 exec "$stock" "$@"
 `), 0o700); err != nil {
 		t.Fatal(err)
@@ -159,7 +163,7 @@ func TestOfficialLoreCommandHooks(t *testing.T) {
 		t.Skip("official stock Lore binaries not supplied")
 	}
 	if runtime.GOOS == "windows" {
-		t.Skip("this disposable supervisor fixture requires a Unix exec shim; no production hooks are enabled")
+		t.Skip("this disposable supervisor fixture requires a Unix exec shim")
 	}
 	requirePinnedLoreTools(t, binary, server)
 	for _, name := range []string{"LORE_TOKEN", "LORE_ACCESS_TOKEN", "LORE_IDENTITY_TOKEN", "LORE_TLS_INSECURE", "LORE_INSECURE", "SOURCELAB_LORE_TLS_INSECURE"} {

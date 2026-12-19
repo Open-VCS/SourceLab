@@ -700,6 +700,21 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 			lore.TrustCA(rootCAFile)
 		}
 	}
+	var notifyNative func(context.Context, string, string)
+	consumersReady := make(chan struct{})
+	bridge := managedPostPush(ctx, &loreConfig, cfg.configuration.ReadOnlyMode(), opts.stderr, func(ctx context.Context, repo, branch string) {
+		select {
+		case <-consumersReady:
+			notifyNative(ctx, repo, branch)
+		default: // No consumer or managed child yet. The regular pollers recover.
+		}
+	})
+	var notifyCode func(context.Context, string, string)
+	var bindCode func(func(context.Context, string, string))
+	if bridge != nil {
+		defer bridge.Close()
+		bindCode = func(handler func(context.Context, string, string)) { notifyCode = handler }
+	}
 	supervisor, err := loreserver.New(loreConfig)
 	if err != nil {
 		return err
@@ -769,6 +784,8 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 		MirrorSecretKey:          signingKeyPEM,
 		MirrorBinary:             cli.BinaryPath(),
 		SetWebhookWorker:         func(w *repositoryhook.Service) { hookWorker = w },
+		SetNativePushHandler:     bindCode,
+		NativePushAvailable:      bridge.Available,
 		SetMergeWorker:           func(run func(context.Context, func())) { runMerges = run },
 		SetCIWorker:              func(run func(context.Context)) { runCI = run },
 		SetRepositoryUsageWorker: func(run func(context.Context)) { runRepositoryUsage = run },
@@ -781,6 +798,17 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 		IssueRunnerCheckoutToken: authService.IssueRunnerCheckoutToken,
 		SetRunnerCheckoutLookup:  runnerCheckout.bind,
 	}, cfg.configuration)
+	// Capture the initialized scheduler by value before any operational log
+	// callbacks are attached and publish consumers before permitting pushes.
+	notifyMirror := mirrorRunner.NotifyNativePush
+	notifyNative = func(ctx context.Context, repo, branch string) {
+		if notifyCode != nil {
+			notifyCode(ctx, repo, branch)
+		}
+		hookWorker.NotifyNativePush(ctx, repo, branch)
+		notifyMirror(ctx, repo, branch)
+	}
+	close(consumersReady)
 	closeCommitActivity := func() error {
 		stop := stopCommitActivity
 		stopCommitActivity = nil

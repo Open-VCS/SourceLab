@@ -100,7 +100,23 @@ branch events are suppressed. On observed loss of access the baseline is
 cleared; an eligible administrator can resave the event subscription to
 rebind it. An HTTP request already admitted cannot be canceled retroactively.
 
-Under light load each subscribed endpoint is due once a minute. The worker
+On a writable Linux SourceLab instance supervising its pinned stock Lore server,
+a successful native `BranchPush` wakes the existing observer. SourceLab sends
+only the native repository and branch IDs through a private, per-start local
+FIFO. The requested revision is **not** a trusted tip: the observer still
+checks the current remote revision using the subscribing administrator’s
+scoped credential. This is a post hook, not a condition for accepting a push.
+No public listener, script, token, or extra container configuration is needed.
+
+The same hint lets an authorized, signed-in Code view recheck the selected
+live branch (not a pinned revision). An eligible outbound mirror that is
+**already due** can wake its existing worker. This does not shorten a mirror’s
+configured interval, change direction, bypass a pause/retry/lease, or start CI.
+Read-only mode and unsupported platforms do not install the helper.
+
+Repeated hints can coalesce and unavailable/busy helpers can drop them.
+Regular polling continues without a hook: under light load each subscribed
+endpoint is due once a minute. The worker
 is globally bounded within each process, and busy instances can take
 longer. A listing is accepted only when complete, with at most 32 branch entries, each independently verified to discard stale
 listing metadata. Larger listings and transient native errors leave the previous
