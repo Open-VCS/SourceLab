@@ -214,6 +214,8 @@ func (o OTLPConfig) Configured() bool {
 // Config is the complete supervisor configuration. Zero values select the
 // documented defaults; use ConfigFromEnv to apply SourceLab environment names.
 type Config struct {
+	nativePushProgram, nativePushPath string
+
 	// Binary is the path or PATH-resolved name of the stock loreserver.
 	Binary string
 	// DataRoot is the persistent directory for generated config and stores.

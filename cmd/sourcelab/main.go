@@ -52,6 +52,7 @@ import (
 	"github.com/Open-VCS/SourceLab/internal/mirrorbridge"
 	"github.com/Open-VCS/SourceLab/internal/mirrorconfig"
 	"github.com/Open-VCS/SourceLab/internal/mirrorjob"
+	"github.com/Open-VCS/SourceLab/internal/nativepush"
 	"github.com/Open-VCS/SourceLab/internal/overviewtraffic"
 	"github.com/Open-VCS/SourceLab/internal/packageblob"
 	"github.com/Open-VCS/SourceLab/internal/previewplugins"
@@ -337,6 +338,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	}
 
 	switch command {
+	case nativepush.Command:
+		return nativepush.Send(args[1:])
 	case "verify":
 		return cmdVerify(ctx, args[1:], stdout)
 	case "probe-package-s3":
