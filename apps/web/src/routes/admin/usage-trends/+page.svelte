@@ -6,7 +6,7 @@
   import UsageTrendChart from '$lib/components/UsageTrendChart.svelte';
 
   initialiseAuth();
-  const date = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' });
+  const date = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'medium', timeZone: 'UTC' });
   const number = new Intl.NumberFormat();
   let trend = $state<UsageTrend>();
   let error = $state('');
@@ -50,7 +50,7 @@
   <header>
     {#if authState.isAdmin}<a href={resolve('/admin/stats')}>Stats and usage</a>{/if}
     <h1 id="usage-trends-heading">Usage trends</h1>
-    <p>Daily counts of accounts, repositories, and access groups recorded by this instance.</p>
+    <p>Daily counts of accounts, repositories, and access groups recorded by this instance. Refreshing checks the stored history without collecting a new sample.</p>
   </header>
   {#if authState.isLoading}
     <p role="status">Checking your session…</p>
@@ -65,13 +65,18 @@
     {/if}
     {#if trend}
       <div class="snapshot">
-        {#if latest}
+        {#if trend.observed_at || latest}
           <div>
-            <p>Latest sample: <time datetime={latest.sampled_at}>{date.format(new Date(latest.sampled_at))} UTC</time>.</p>
-            {#if observedDay && latest.sampled_at.slice(0, 10) < observedDay}
-              <p role="status">No daily sample for {observedDay} UTC at the last check.</p>
+            {#if trend.observed_at}
+              <p>Last checked: <time datetime={trend.observed_at}>{date.format(new Date(trend.observed_at))} UTC</time></p>
             {/if}
-            <p>Showing {number.format(trend.samples.length)} {trend.samples.length === 1 ? 'sample' : 'samples'} from the last {trend.retention_days} UTC dates. Gaps represent dates with no sample.</p>
+            {#if latest}
+              <p>Latest sample: <time datetime={latest.sampled_at}>{date.format(new Date(latest.sampled_at))} UTC</time>.</p>
+              {#if observedDay && latest.sampled_at.slice(0, 10) < observedDay}
+                <p role="status">No daily sample for {observedDay} UTC at the last check.</p>
+              {/if}
+              <p>Showing {number.format(trend.samples.length)} {trend.samples.length === 1 ? 'sample' : 'samples'} from the last {trend.retention_days} UTC dates. Gaps represent dates with no sample.</p>
+            {/if}
           </div>
         {/if}
         <button type="button" disabled={refreshing} onclick={() => { generation += 1; }}>Refresh trends</button>
