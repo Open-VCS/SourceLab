@@ -24,7 +24,7 @@
 <div class="split-review" bind:this={view}>
   <header class="split-header">
     {#if changes.length}
-      <div class="change-nav" role="group" aria-label={`Navigate changes in ${path}`}>
+      <fieldset class="change-nav" aria-label={`Navigate changes in ${path}`}>
         <label>Change
           <select aria-label="Choose change" value={selected} onchange={(event) => jump(Number(event.currentTarget.value))}>
             {#each changes as change (change.change)}
@@ -34,7 +34,7 @@
         </label>
         <button type="button" aria-label="Previous change" title="Previous change" disabled={selected <= 1} onclick={() => jump(selected - 1)}><Icon name="arrow-left" /></button>
         <button type="button" aria-label="Next change" title="Next change" disabled={selected === changes.length} onclick={() => jump(selected + 1)}><Icon name="arrow-right" /></button>
-      </div>
+      </fieldset>
     {/if}
     <div class="columns pane-headings">
       <span>Before {#if base}<code title={base}>{base.slice(0, 8)}</code>{/if}</span>
@@ -80,7 +80,7 @@
   .split-review { --gutter: clamp(1.125rem, 3%, 2.25rem); --rule: var(--border-width) solid var(--color-line-1); }
   .columns { display: grid; grid-template-columns: minmax(0, 1fr) var(--gutter) minmax(0, 1fr); }
   .split-header { position: sticky; top: 0; z-index: 2; background: var(--color-surface-1); font: var(--type-caption) var(--font-ui); }
-  .change-nav { display: flex; gap: var(--space-1); align-items: center; padding: var(--space-1) var(--space-2); border-bottom: var(--rule); }
+  .change-nav { margin: 0; border: 0; min-width: 0; display: flex; gap: var(--space-1); align-items: center; padding: var(--space-1) var(--space-2); border-bottom: var(--rule); }
   .change-nav label { display: inline-flex; align-items: center; gap: var(--space-2); margin-inline-end: auto; font-weight: 600; }
   .change-nav select, .change-nav button { min-height: 1.875rem; border: var(--rule); border-radius: var(--radius-control); background: var(--color-surface-2); color: var(--color-ink-1); font: inherit; }
   .change-nav button { display: grid; place-items: center; min-width: 2rem; }
@@ -92,7 +92,7 @@
   .block { --tint: var(--color-ink-3); scroll-margin-block-start: 5rem; }
   .block.insertion { --tint: var(--color-diff-add); }
   .block.deletion { --tint: var(--color-status-error); }
-  .block.selected { --tint: var(--color-status-info); }
+  .block.selected { --tint: var(--color-diff-selected); }
   .across, .diff-pair { grid-column: 1 / -1; }
   .diff-pair { display: grid; grid-template-columns: subgrid; }
   .diff-pane { min-width: 0; display: flex; }

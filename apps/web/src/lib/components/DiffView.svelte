@@ -265,5 +265,11 @@
   .diff-line--hunk { color: var(--color-signal-1); background: var(--color-surface-3); }
   .diff-line--meta { color: var(--color-ink-3); }
   .diff-binary, .diff-truncated { margin: 0; padding: var(--space-3) var(--space-4); color: var(--color-ink-3); font: var(--type-caption) var(--font-ui); }
+  @media (max-width: 640px) {
+    .diff-body .diff-line { white-space: pre-wrap; }
+    .diff-body .diff-line code { min-width: 0; overflow-wrap: anywhere; padding-right: var(--space-2); }
+    .diff-body .diff-number { width: 2.9em; flex-basis: 2.9em; }
+    .diff-body .diff-marker { width: 1.3em; flex-basis: 1.3em; }
+  }
   .diff-truncated { border-top: var(--border-width) solid var(--color-line-1); }
 </style>

@@ -199,6 +199,10 @@ for (const [width, colorScheme] of [[390, 'dark'], [1440, 'light']] as const) {
     const unified = page.getByRole('button', { name: 'Unified' });
     await expect(width === 1440 ? split : unified).toHaveAttribute('aria-pressed', 'true');
     const codeFile = page.getByRole('region', { name: 'src/game.cpp', exact: true });
+    if (width === 390) {
+      const body = codeFile.locator('.diff-body');
+      expect(await body.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    }
     const screenshot = testInfo.outputPath(`default-review-${width}.png`);
     await codeFile.screenshot({ path: screenshot });
     await testInfo.attach('Default review layout', { path: screenshot, contentType: 'image/png' });

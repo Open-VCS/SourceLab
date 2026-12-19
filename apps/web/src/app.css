@@ -28,6 +28,7 @@
   --color-status-attention: light-dark(#7a4905, #e9b872);
   --color-status-error: light-dark(#a02c37, #f07878);
   --color-status-info: light-dark(#275e86, #8bb8e8);
+  --color-diff-selected: light-dark(#275e86, #8bb8e8);
   --color-diff-add: light-dark(#216e39, #80d5a0);
   --glass-tint: light-dark(rgb(249 253 253 / 70%), rgb(13 25 32 / 56%));
   --glass-exposure: 1;
