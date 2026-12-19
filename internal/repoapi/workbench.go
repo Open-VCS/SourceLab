@@ -55,6 +55,9 @@ func (s *Server) listWorkbenchBranches(w http.ResponseWriter, r *http.Request) {
 	if !ok || !s.requireLore(w, r) {
 		return
 	}
+	if s.publicWorkbenchCatalog(w, r, user, repo, false) {
+		return
+	}
 	dir, err := s.repositoryWorkspace(r.Context(), repo)
 	if err != nil {
 		fail(w, r, http.StatusInternalServerError, "repository storage is unavailable")

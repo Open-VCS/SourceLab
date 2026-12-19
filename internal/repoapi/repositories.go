@@ -72,6 +72,7 @@ type updateRepositoryRequest struct {
 }
 
 type repositoryResponse struct {
+	PublicCodeCache   bool     `json:"public_code_cache,omitempty"`
 	TemplateAvailable bool     `json:"template_available,omitempty"`
 	ID                string   `json:"id"`
 	ProjectID         string   `json:"project_id"`
@@ -93,6 +94,7 @@ type repositoryResponse struct {
 
 func (s *Server) repositoryResponseFor(repo *repository, owner string) repositoryResponse {
 	response := repositoryResponse{
+		PublicCodeCache:   s.publicCode != nil && repo.isPublic() && !repo.Archived && repo.isUserVisible() && repo.LoreRepositoryID != nil && validLoreRepositoryID(*repo.LoreRepositoryID),
 		TemplateAvailable: repo.TemplateSharingGeneration != "" && repo.isPublic() && s.validStatusRepository(repo),
 		ID:                repo.ID,
 		ProjectID:         repo.ProjectID,
