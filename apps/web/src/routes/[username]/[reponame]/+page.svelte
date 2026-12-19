@@ -310,6 +310,7 @@ $effect(() => {
   let nativeDefault = '';
   let cursor = '';
   let appliedUpdates = 0;
+  let verifyCatalogUntil = 0;
   function stillViewing() {
     const actual = new URLSearchParams(window.location.search);
     return !lifecycle.signal.aborted && !document.hidden &&
@@ -341,7 +342,9 @@ $effect(() => {
     const started = appliedUpdates;
     try {
       const signal = AbortSignal.any([lifecycle.signal, AbortSignal.timeout(10_000)]);
-      const branch = watchPushes ? branchId ?? nativeDefault : '';
+      // Ordinary fallback reads keep their original cost. Reconcile a
+      // possibly lagging catalog only while it overlaps a verified push.
+      const branch = performance.now() < verifyCatalogUntil ? branchId ?? nativeDefault : '';
       const catalog = await fetchBranchCatalog(repoId, branch, signal);
       // An earlier catalog cannot overwrite a more recent exact native wake.
       if (!stillViewing() || started !== appliedUpdates) return;
@@ -381,6 +384,7 @@ $effect(() => {
       if (update.kind !== 'update' || update.branch.id !== id) return;
       cursor = update.cursor;
       appliedUpdates++;
+      verifyCatalogUntil = performance.now() + 2 * tipIntervalMs;
       const current = untrack(() => branches);
       const updated = { ...update.branch, current: current.find((row) => row.id === id)?.current ?? false };
       applyTip(current.some((row) => row.id === id)
