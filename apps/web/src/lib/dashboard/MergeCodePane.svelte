@@ -39,7 +39,7 @@
   }
   export function reveal(index: number) {
     const block = pane.blocks.find(b => b.hunk === index);
-    if (block) scrollToPixel(Math.max(0, (block.top - 3) * lineHeight));
+    if (block) scrollToPixel(Math.max(0, (block.top - (height < 8 * lineHeight ? 1 : 3)) * lineHeight));
   }
   function moved(element: HTMLElement) {
     top = element.scrollTop;
@@ -93,7 +93,7 @@
   .pane-head strong { font: 650 var(--type-meta) var(--font-ui); }
   .pane-head code { color: var(--color-ink-2); font: var(--type-caption) var(--font-mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .pane-head small { margin-inline-start: auto; flex-shrink: 0; font: var(--type-caption) var(--font-ui); color: var(--color-ink-3); }
-  .scroll { height: var(--pane-height); overflow: auto; scrollbar-gutter: stable; position: relative; font: var(--type-code) var(--font-mono); background: var(--color-surface-1); }
+  .scroll { height: var(--pane-height); overflow: auto; scrollbar-width: thin; position: relative; font: var(--type-code) var(--font-mono); background: var(--color-surface-1); }
   .scroll:focus-visible { outline: 2px solid var(--color-signal-1); outline-offset: -2px; }
   .space { position: relative; min-width: 100%; }
   .visible { position: absolute; inset-inline-start: 0; min-width: 100%; width: max-content; }

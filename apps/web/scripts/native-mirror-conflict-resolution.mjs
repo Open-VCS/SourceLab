@@ -41,13 +41,16 @@ try {
     await expect(sourcePane.getByRole('button',{name:'Accept source for conflict 1'}).locator('.number')).toHaveText('10');
     await expect(targetPane.getByRole('button',{name:'Accept target for conflict 1'}).locator('.number')).toHaveText('10');
     await expect(workspace.locator('.links svg')).toBeVisible({visible:width === 1440});
+    if (process.env.SOURCELAB_CONFLICT_SCREENSHOTS) {
+      await page.screenshot({path:`${process.env.SOURCELAB_CONFLICT_SCREENSHOTS}/native-meld-${width}.png`});
+    }
     // Different pinned parents: the unrelated source edit is ONLY on its side.
     await sourcePane.evaluate(p => {p.scrollTop = 0;});
     await expect(sourcePane).toContainText('src2');
     await expect(targetPane).not.toContainText('src2');
-    if (process.env.SOURCELAB_CONFLICT_SCREENSHOTS) {
-      await page.screenshot({path:`${process.env.SOURCELAB_CONFLICT_SCREENSHOTS}/native-meld-${width}.png`});
-    }
+    // Explicit navigation brings even a virtualized hunk back into reach.
+    await editor.getByRole('button', { name: 'Next conflict' }).click();
+    await editor.getByRole('button', { name: 'Previous conflict' }).click();
     await editor.getByRole('button', { name: 'Accept source for conflict 1' }).click();
     await expect(save).toBeDisabled();
     await editor.getByRole('button', { name: 'Next conflict' }).click();

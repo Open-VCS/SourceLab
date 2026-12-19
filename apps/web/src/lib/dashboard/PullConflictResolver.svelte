@@ -117,7 +117,7 @@
       <button type="button" onclick={() => dialog.close()}>Discard edits</button>
     </div>
   {:else}
-    <p>Save the resolved files to <code>{pull.source_branch}</code>. This does not merge the pull request or change <code>{pull.target_branch}</code>.</p>
+    <p>Saves to <code>{pull.source_branch}</code>. The pull request stays open; <code>{pull.target_branch}</code> is unchanged.</p>
     {#if error}<p role="alert">{error}</p>{/if}
     {#if loading}<p role="status">Loading conflicted files…</p>{/if}
     <form onsubmit={(event) => { event.preventDefault(); void save(); }}>
@@ -147,6 +147,10 @@
   .opener, .resolver > p, .resolver > form, .resolver > .settings-actions { margin-top: var(--space-2); }
   dialog.resolver { width: min(60rem, calc(100% - 2rem)); }
   .resolver-footer { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--space-2); }
+  .workspace-open .resolver-footer {
+    position: sticky; z-index: 1; bottom: calc(-1 * var(--space-6)); margin-inline: calc(-1 * var(--space-6));
+    padding: var(--space-2) var(--space-6); border-top: var(--border-width) solid var(--color-line-2); background: var(--color-surface-3);
+  }
   .resolver-footer .settings-actions { margin-inline-start: auto; }
   .resolver-footer p { margin: 0; font: var(--type-meta) var(--font-ui); }
   dialog.workspace-open { width: min(112rem, calc(100% - 1.5rem)); max-width: none; height: calc(100dvh - 1.5rem); max-height: none; box-sizing: border-box; background: var(--color-surface-1); }
@@ -154,7 +158,7 @@
     dialog.workspace-open { width: 100%; height: 100dvh; max-height: 100dvh; border-radius: 0; }
   }
   @media (max-width: 38rem) {
-    .resolver-footer { position: sticky; z-index: 1; bottom: calc(-1 * var(--space-4)); margin-inline: calc(-1 * var(--space-4)); padding: var(--space-2) var(--space-4); border-top: var(--border-width) solid var(--color-line-2); background: var(--color-surface-3); }
+    .workspace-open .resolver-footer { bottom: calc(-1 * var(--space-4)); margin-inline: calc(-1 * var(--space-4)); padding-inline: var(--space-4); }
     dialog.resolver { scroll-padding-block-end: 6rem; }
   }
 </style>
