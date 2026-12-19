@@ -235,7 +235,7 @@
       <p role="status">{failed ? 'Showing last successful snapshot, collected ' : 'Collected '}<time datetime={snapshot.sampled_at}>{date.format(new Date(snapshot.sampled_at))} UTC</time>.</p>
       {#if snapshot.email_summary}
         <p>Counts are for retained records only. Relay acceptance is not confirmation of inbox delivery.</p>
-        {#if snapshot.email_summary.paused_reason}<p role="status">{snapshot.email_summary.paused_reason}</p>{/if}
+        {#if !failed && snapshot.email_summary.paused_reason}<p role="status">{snapshot.email_summary.paused_reason}</p>{/if}
         <dl aria-label="Watched issue email status">
           {#each Object.entries(emailStatuses) as [state, label] (state)}
             <div><dt>{label}</dt><dd>{snapshot.email_summary.counts[state] ?? 0}</dd></div>

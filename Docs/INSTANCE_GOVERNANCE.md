@@ -132,7 +132,7 @@ Set **Enable issues in new repositories** under **Administration → Repository 
 Search or filter within a queue, then use **Next page** and **Previous page**.
 Use the named Status options to find a mirror outcome, or choose **Enter an exact
 status code** to filter for a code from an older installation or log.
-Refresh returns to the first page. Pipeline schedules show the time of the last recorded scheduling decision
+Refresh keeps the current page; changing the queue or applying filters returns to the first page. Pipeline schedules show the time of the last recorded scheduling decision
 separately from the next due time. A retry without a recorded outcome does
 not update the decision time. The listing reflects the live queue, so
 new or rescheduled jobs can move between pages. Unfinished pipeline and
