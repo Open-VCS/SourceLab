@@ -12,6 +12,7 @@
 
   import { branchActivity, branchAge, branchName, newBranchPullHref, branchViews, detailBatchSize, filterBranches, overviewSize, type BranchView } from '$lib/repositories/branches';
 
+  import { publicCodeBranch } from '$lib/repositories/public-code';
   import { useRepositoryWorkspace } from '$lib/repositories/workspace.svelte';
 
   initialiseAuth();
@@ -24,6 +25,9 @@
   const requestedView = $derived(page.url.searchParams.get('view'));
   const view = $derived(branchViews.find((item) => item === requestedView) ?? 'overview');
   const query = $derived(page.url.searchParams.get('q') ?? '');
+  // The accessible view can include caller-specific native metadata and
+  // branch actions; a guest cannot opt out of the public catalog.
+  const accessible = $derived(authState.isAuthenticated && page.url.searchParams.get('scope') === 'accessible');
   let search = $state('');
   $effect(() => { search = query; });
   let repo = $state<Repository | null>(null);
@@ -31,6 +35,9 @@
   let branches = $state<RepositoryBranch[]>([]);
   let defaultID = $state('');
   let canPublish = $state(false);
+  let sharedView = $state(false);
+  const hasPublicView = $derived(!!publicCodeBranch(repo, undefined, undefined));
+  const canLoadDetails = $derived(authState.isAuthenticated && !sharedView);
   let loading = $state(true);
   let loadError = $state('');
   let reload = $state(0);
@@ -60,15 +67,20 @@
   let shown = $state(30);
   $effect(() => { void view; void query; shown = 30; });
 
-  function viewHref(next: BranchView, filter = query): string {
+  function viewHref(next: BranchView, filter = query, useAccessible = accessible): string {
     const params = new URLSearchParams();
     if (next !== 'overview') params.set('view', next);
+    if (useAccessible) params.set('scope', 'accessible');
     if (filter) params.set('q', filter);
     return `${repoHref}/branches${params.size ? `?${params}` : ''}`;
   }
 
   function browseHref(branch: RepositoryBranch): string {
-    return `${repoHref}?${new URLSearchParams({ branch: branch.id, revision: branch.revision })}`;
+    // Public rows describe the live branch. Do not hand a guest an explicitly
+    // historical URL that needs a separate native permission/read path.
+    const params = new URLSearchParams({ branch: branch.id });
+    if (!sharedView) params.set('revision', branch.revision);
+    return `${repoHref}?${params}`;
   }
   function pullHref(branch: RepositoryBranch, target: RepositoryBranch): string {
     return newBranchPullHref(repoHref, branch.id, target.id);
@@ -78,7 +90,7 @@
   }
 
   async function loadTips(id: string, rows: RepositoryBranch[]) {
-    if (!abort || fetching || !rows.length) return;
+    if (!canLoadDetails || !abort || fetching || !rows.length) return;
     const signal = abort.signal;
     fetching = true;
     // One command at a time: these reads share Lore's workspace lock.
@@ -107,6 +119,7 @@
     const owner = username;
     const name = slug;
     const signedIn = authState.isAuthenticated;
+    const selectedAccessible = accessible;
     const controller = new AbortController();
     abort = controller;
     const { signal } = controller;
@@ -117,6 +130,15 @@
     actions = {};
     attempted = [];
     fetching = false;
+    sharedView = false;
+    canPublish = false;
+    defaultID = '';
+    copied = '';
+    notice = '';
+    creating = false;
+    createError = '';
+    newName = '';
+    source = '';
     repo = null;
     permissions = null;
     void (async () => {
@@ -128,13 +150,18 @@
           if (!signal.aborted) permissions = result;
         }).catch(() => {});
         if (data.provisioning_state !== 'active') return;
-        const checkBranch = page.url.searchParams.get('check_branch') ?? page.url.searchParams.get('published') ?? '';
-        const result = await fetchBranchCatalog(data.id, checkBranch);
+        const publicScope = !selectedAccessible ? publicCodeBranch(data, undefined, undefined) : undefined;
+        sharedView = !!publicScope;
+        const checkBranch = signedIn && !publicScope
+          ? page.url.searchParams.get('check_branch') ?? page.url.searchParams.get('published') ?? ''
+          : '';
+        const result = publicScope ? await fetchBranchCatalog(data.id, '', signal, publicScope)
+          : await fetchBranchCatalog(data.id, checkBranch);
         if (signal.aborted) return;
         branches = result.branches;
         defaultID = result.default_id;
-        canPublish = result.can_publish;
-        void loadTips(data.id, filterBranches(result.branches, page.url.searchParams.get('q') ?? '').sort((a, b) =>
+        canPublish = signedIn && !publicScope && result.can_publish;
+        if (signedIn && !publicScope) void loadTips(data.id, filterBranches(result.branches, page.url.searchParams.get('q') ?? '').sort((a, b) =>
           Number(b.id === result.default_id) - Number(a.id === result.default_id) || branchActivity(b) - branchActivity(a)));
       } catch (cause) {
         if (!signal.aborted) loadError = cause instanceof Error ? cause.message : 'Branches could not be loaded.';
@@ -143,13 +170,19 @@
     return () => controller.abort();
   });
 
+  function isCurrent(operation: AbortController | undefined): boolean {
+    return !!operation && operation === abort && !operation.signal.aborted;
+  }
+
   async function copy(branch: RepositoryBranch) {
+    const operation = abort;
     try {
       await navigator.clipboard.writeText(branchName(branch));
+      if (!isCurrent(operation)) return;
       copied = branch.id;
       notice = `Copied ${branchName(branch)}.`;
     } catch {
-      notice = 'Could not copy the branch name.';
+      if (isCurrent(operation)) notice = 'Could not copy the branch name.';
     }
   }
 
@@ -176,12 +209,14 @@
   }
 
   function refreshBranches(branchId: string) {
+    if (!authState.isAuthenticated || !canPublish) return;
     rememberBranchCheck(branchId);
     notice = '';
     reload++;
   }
 
   function archived(branchId: string) {
+    if (!authState.isAuthenticated || !canPublish) return;
     const branch = branches.find((item) => item.id === branchId);
     if (!branch) return;
     rememberBranchCheck(branchId);
@@ -190,6 +225,7 @@
   }
 
   function protectionUpdated(branchId: string, protectedState: boolean) {
+    if (!authState.isAuthenticated || !canPublish) return;
     const branch = branches.find((item) => item.id === branchId);
     if (!branch) return;
     actions = { ...actions, [branchId]: { counts: actions[branchId]?.counts ?? null, protected: protectedState } };
@@ -208,20 +244,21 @@
     event.preventDefault();
     const repoID = repo?.id;
     const selected = branches.find((branch) => branch.id === source);
-    if (!repoID || !selected || creating) return;
+    const operation = abort;
+    if (!isCurrent(operation) || !repoID || !selected || creating || !writable || !canPublish) return;
     creating = true;
     createError = '';
     try {
       const branch = await publishRepositoryBranch(repoID, newName.trim(), selected);
-      if (repo?.id !== repoID) return;
+      if (!isCurrent(operation) || repo?.id !== repoID || !writable || !canPublish) return;
       branches = [branch, ...branches.filter((item) => item.id !== branch.id)];
       notice = `Created ${branchName(branch)}.`;
       createDialog?.close();
       search = '';
       await goto(`${viewHref('all', '')}&published=${encodeURIComponent(branch.id)}`);
     } catch (cause) {
-      if (repo?.id === repoID) createError = cause instanceof Error ? cause.message : 'Unable to publish branch.';
-    } finally { creating = false; }
+      if (isCurrent(operation) && repo?.id === repoID) createError = cause instanceof Error ? cause.message : 'Unable to publish branch.';
+    } finally { if (isCurrent(operation)) creating = false; }
   }
 </script>
 
@@ -246,7 +283,8 @@
                 {:else if canPublish && actions[branch.id]?.protected === null}<span class="badge" title="Lore did not confirm protection for this branch">Protection unavailable</span>{/if}
               </div>
               <div class="revision">
-                <a href={browseHref(branch)} aria-label={`Browse revision ${branch.revision.slice(0, 8)}`}>{branch.revision.slice(0, 8)}</a>
+                {#if sharedView}<code title={branch.revision}>{branch.revision.slice(0, 8)}</code>
+                {:else}<a href={browseHref(branch)} aria-label={`Browse revision ${branch.revision.slice(0, 8)}`}>{branch.revision.slice(0, 8)}</a>{/if}
                 {#if tips[branch.id]?.summary}<span>· {tips[branch.id]?.summary}</span>{/if}
                 {#if committedAt}
                   <time datetime={committedAt}>{date.format(new Date(committedAt))}</time>
@@ -256,7 +294,7 @@
               </div>
             </div>
             <div class="row-actions">
-              {#if repo}
+              {#if repo && !sharedView}
                 <BranchRowActions {branch} repoId={repo.id} details={actions[branch.id]}
                 browseHref={browseHref(branch)}
                 compareHref={defaultBranch && defaultID !== branch.id && branch.revision !== defaultBranch.revision ? compareHref(branch, defaultBranch) : undefined}
@@ -274,7 +312,7 @@
           </li>
         {/each}
       </ul>
-      {#if more && items.length > overviewSize}<a class="more" href={viewHref(more)}>Show more {labels[more].toLowerCase()} branches</a>
+      {#if more && items.length > overviewSize}<a class="more" href={viewHref(more)}>{more === 'all' ? 'View all branches' : `Show more ${labels[more].toLowerCase()} branches`}</a>
       {:else if !more && items.length > shown}<button class="more" type="button" onclick={() => { shown += 30; }}>Show more branches</button>{/if}
     {:else}<p class="empty">{query ? 'No matching branches.' : 'No branches to show.'}</p>{/if}
   </section>
@@ -286,7 +324,13 @@
   <section aria-labelledby="branches-title">
       <header>
         <h1 id="branches-title"><Icon name="branch" /> Branches</h1>
-        {#if writable && canPublish && branches.length > 0}<button type="button" class="button primary" onclick={openCreate}><Icon name="plus" /> New branch</button>{/if}
+        <div class="header-actions">
+          {#if hasPublicView && authState.isAuthenticated}
+            {#if accessible}<a class="button" href={viewHref(view, query, false)}>Public branches</a>
+            {:else}<a class="button" href={viewHref(view, query, true)}>{writable || (permissions?.can_admin && !repo.archived) ? 'Manage branches' : 'My accessible branches'}</a>{/if}
+          {/if}
+          {#if writable && canPublish && branches.length > 0}<button type="button" class="button primary" onclick={openCreate}><Icon name="plus" /> New branch</button>{/if}
+        </div>
       </header>
       {#if repo.provisioning_state !== 'active'}
         <p class="empty">Branches will be available once repository provisioning finishes.</p>
@@ -300,6 +344,7 @@
         </nav>
         <form class="search" action={`${repoHref}/branches`} onsubmit={(event) => { event.preventDefault(); void goto(viewHref(view, search.trim()), { reset: false }); }}>
           {#if view !== 'overview'}<input type="hidden" name="view" value={view} />{/if}
+          {#if accessible}<input type="hidden" name="scope" value="accessible" />{/if}
           <input type="search" aria-label="Filter by branch name" name="q" bind:value={search} placeholder="Filter by branch name" maxlength="128" />
           <button type="submit" class="button" aria-label="Search branches"><Icon name="search" /></button>
           {#if query}<a class="button" href={viewHref(view, '')}>Clear</a>{/if}
@@ -311,17 +356,20 @@
             {#if view === 'overview'}
               {@render rows('Active branches', active, 'active')}
               {@render rows('Stale branches', stale, 'stale')}
+              {#if sharedView && unknown.length > 0}{@render rows('Other branches', unknown, 'all')}{/if}
             {:else if view === 'active'}{@render rows('Active branches', active)}
             {:else if view === 'stale'}{@render rows('Stale branches', stale)}
             {:else}{@render rows('All branches', matching)}{/if}
-            {#if view !== 'all' && unknown.length > 0}
+            {#if !sharedView && view !== 'all' && unknown.length > 0}
               <p class="note">{unknown.length} {unknown.length === 1 ? 'branch has' : 'branches have'} no known activity date. <a href={viewHref('all')}>View all branches</a></p>
             {/if}
             {#if fetching}<p role="status" class="note">Loading branch details…</p>
-            {:else if unattempted.length > 0}
+            {:else if canLoadDetails && unattempted.length > 0}
               <button class="button load-details" type="button" onclick={() => { if (repo) void loadTips(repo.id, unattempted); }}>Load more branch details</button>
             {/if}
-            <p class="note">Branches without activity for 90 days are stale. The default branch is always active.</p>
+            <p class="note">{sharedView
+              ? 'Branches without a verified activity date are listed separately in the overview. The default branch is always active.'
+              : 'Branches without activity for 90 days are stale. The default branch is always active.'}</p>
           </div>
         {/if}
       {/if}
@@ -340,7 +388,7 @@
 {/if}
 
 <style>
-  header, .name, .revision, .row-actions, .search, .tabs, .dialog-actions { display: flex; align-items: center; gap: var(--space-2); }
+  header, .header-actions, .name, .revision, .row-actions, .search, .tabs, .dialog-actions { display: flex; align-items: center; gap: var(--space-2); }
   header { justify-content: space-between; flex-wrap: wrap; gap: var(--space-3); margin: var(--space-3) 0; }
   h1 { display: flex; align-items: center; gap: var(--space-2); margin: 0; font: 700 var(--type-title) var(--font-ui); }
   .tabs { flex-wrap: wrap; padding-inline: var(--space-1); border-bottom: var(--border-width) solid var(--color-line-2); }
@@ -357,7 +405,7 @@
   ul { margin: 0; padding: 0; list-style: none; background: var(--color-surface-1); }
   li { display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-3); border-top: var(--border-width) solid var(--color-line-1); }
   .branch-main { min-width: 0; display: grid; gap: 1px; }
-  .name, .revision, .row-actions { flex-wrap: wrap; }
+  .header-actions, .name, .revision, .row-actions { flex-wrap: wrap; }
   .branch-label { display: inline-flex; align-items: center; gap: var(--space-1); min-width: 0; }
   .name a { color: var(--color-ink-1); font: 600 var(--type-meta) var(--font-mono); overflow-wrap: anywhere; }
   .revision { color: var(--color-ink-3); font: var(--type-caption) var(--font-ui); overflow-wrap: anywhere; }

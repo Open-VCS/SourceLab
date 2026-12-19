@@ -200,3 +200,78 @@ test('an access denial clears an already-open public Code view rather than retai
   await expect(page.getByRole('button', { name: 'before.txt', exact: true })).toHaveCount(0);
   expect(fixture.reads.slice(shown)).toEqual([{ resource:'branch-catalog', branch:'default', revision:null }]);
 });
+
+test('guest Branches uses the shared catalog and opens a live non-default branch', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const fixture = await publicCodeFixture(page, false, true);
+  await page.goto(originPath + '/branches?scope=accessible');
+  await expect(page.getByText('Public repository content is being prepared. Try again shortly.')).toBeVisible();
+  await expect(page.getByText('No branches yet.', { exact: false })).toHaveCount(0);
+  expect(fixture.reads).toEqual([{ resource: 'branch-catalog', branch: 'default', revision: null }]);
+  fixture.warm();
+  await page.getByRole('button', { name: 'Try again' }).click();
+  const mainLink = page.getByRole('link', { name: 'default/main', exact: true });
+  const featureLink = page.getByRole('link', { name: 'shared/feature', exact: true });
+  await expect(mainLink).toBeVisible();
+  await expect(page.getByText('Default', { exact: true })).toBeVisible();
+  await expect(featureLink).toHaveAttribute('href', originPath + '?branch=' + feature);
+  await expect(page.getByRole('link', { name: /Manage branches|My accessible branches/ })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /New branch|Load more branch details/ })).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+  await featureLink.click();
+  await expect(page.getByRole('button', { name: 'before.txt', exact: true })).toBeVisible();
+  await expect(page).toHaveURL(new RegExp('branch=' + feature + '$'));
+  expect(fixture.reads).toEqual(expect.arrayContaining([
+    { resource: 'branch-catalog', branch: feature, revision: null },
+    { resource: 'tree', branch: feature, revision: before },
+  ]));
+  expect(fixture.reads.some(({ branch }) => branch === null)).toBe(false);
+});
+
+test('signed-in Branches shares the public list until explicit management is requested', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-write']);
+  const fixture = await publicCodeFixture(page, true);
+  let personalCatalogReads = 0;
+  let personalDetailReads = 0;
+  const personalBranch = { id: 'f'.repeat(32), name: 'Personal workspace', category: '', revision: before, current: true };
+  await page.route('**' + apiPath + '/branch-catalog*', (route) => {
+    const query = new URL(route.request().url()).searchParams;
+    if (query.has('code_branch')) return route.fallback();
+    personalCatalogReads++;
+    return route.fulfill({ json: { branches: [personalBranch], default_id: personalBranch.id, can_publish: true } });
+  });
+  await page.route('**' + apiPath + '/branches/*/tip?*', (route) => {
+    personalDetailReads++;
+    return route.fulfill({ json: { revision: before, summary: 'Personal commit', committed_at: '2026-12-18T00:00:00Z' } });
+  });
+  await page.route('**' + apiPath + '/branches/*/actions?*', (route) => {
+    personalDetailReads++;
+    return route.fulfill({ json: { counts: null, protected: false } });
+  });
+  await page.goto(originPath + '/branches');
+  await expect(page.getByRole('link', { name: 'shared/feature', exact: true })).toBeVisible();
+  await expect(page.getByText('Personal workspace', { exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'New branch', exact: true })).toHaveCount(0);
+  expect(fixture.reads).toEqual([{ resource: 'branch-catalog', branch: 'default', revision: null }]);
+  expect(personalCatalogReads).toBe(0);
+  expect(personalDetailReads).toBe(0);
+  await page.getByRole('link', { name: 'Manage branches', exact: true }).click();
+  await expect(page.getByRole('link', { name: 'Personal workspace', exact: true })).toHaveAttribute(
+    'href', originPath + '?branch=' + personalBranch.id + '&revision=' + before,
+  );
+  await expect(page.getByRole('button', { name: 'New branch', exact: true })).toBeVisible();
+  await expect(page.getByText('Personal commit', { exact: false })).toBeVisible();
+  expect(personalCatalogReads).toBe(1);
+  expect(personalDetailReads).toBeGreaterThan(0);
+  await page.getByRole('button', { name: 'Copy Personal workspace', exact: true }).click();
+  const personalNotice = page.getByRole('status').filter({ hasText: 'Copied Personal workspace.' });
+  await expect(personalNotice).toBeVisible();
+  await page.getByRole('link', { name: 'Public branches', exact: true }).click();
+  await expect(page.getByRole('link', { name: 'shared/feature', exact: true })).toBeVisible();
+  await expect(page.getByText('Personal workspace', { exact: true })).toHaveCount(0);
+  await expect(personalNotice).toHaveCount(0);
+  expect(fixture.reads.filter(({resource}) => resource === 'branch-catalog')).toEqual([
+    { resource: 'branch-catalog', branch: 'default', revision: null },
+    { resource: 'branch-catalog', branch: 'default', revision: null },
+  ]);
+});
