@@ -22,8 +22,11 @@ separate histories. The daily calendar follows the server clock, so hosts
 sharing a database should use synchronised clocks.
 
 **Refresh trends** reads the stored observations; it does not trigger a
-collection. The page shows the latest sample time and notes when that sample
-predates the server's UTC date at the last successful check (`observed_at`).
+collection. **Last checked** is the server time of the last successful history
+read, even if there are no samples. **Latest sample** is when the newest
+observation was collected. Refreshing can advance the first without changing
+the second. Older servers that do not return `observed_at` show no check
+time. The page notes when the latest sample predates the server's UTC date.
 This does not diagnose a collector failure. If a refresh fails, the previous
 results remain labelled as such. Losing access clears the results.
 

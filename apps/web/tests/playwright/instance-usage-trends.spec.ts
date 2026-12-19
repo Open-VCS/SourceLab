@@ -11,6 +11,7 @@ for (const width of [1440, 390]) {
     let requests = 0;
     const lastSample = '2026-12-12T23:59:00Z';
     const checked = '2026-12-13T00:01:00Z';
+    const nextCheck = '2026-12-13T20:00:00Z';
     await page.route('**/api/v1/admin/usage-trends', (route) => {
       requests++;
       if (requests === 1) return route.fulfill({ json: { samples: [], retention_days: 365 } });
@@ -20,7 +21,7 @@ for (const width of [1440, 390]) {
       const current = requests >= 4;
       return route.fulfill({
         json: {
-          observed_at: current ? '2026-12-13T20:00:00Z' : checked,
+          observed_at: current ? nextCheck : checked,
           samples: [
             { sampled_at: '2026-12-09T12:00:00Z', users: 10, repositories: 4, access_groups: 1 },
             { sampled_at: '2026-12-10T12:00:00Z', users: 11, repositories: 5, access_groups: 2 },
@@ -33,6 +34,9 @@ for (const width of [1440, 390]) {
     });
     await page.goto('/admin/usage-trends');
     await expect(page.getByRole('heading', { name: 'No daily samples yet' })).toBeVisible();
+    const lastChecked = page.getByText(/Last checked:/).locator('time');
+    // Older servers may omit observed_at. Never substitute the client clock.
+    await expect(lastChecked).toHaveCount(0);
     const refresh = page.getByRole('button', { name: 'Refresh trends' });
     await expect(refresh).toBeVisible({ timeout: 2500 });
     await refresh.click();
@@ -43,6 +47,7 @@ for (const width of [1440, 390]) {
     const latest = page.getByText(/Latest sample:/).locator('time');
     const missing = page.getByText(/No daily sample for/);
     await expect(latest).toHaveAttribute('datetime', lastSample);
+    await expect(lastChecked).toHaveAttribute('datetime', checked);
     await expect(missing).toContainText('2026-12-13');
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
     await page.getByText('Exact daily counts', { exact: true }).click();
@@ -52,6 +57,7 @@ for (const width of [1440, 390]) {
     await expect(page.getByRole('alert')).toContainText('Trends temporarily unavailable');
     await expect(page.getByRole('alert')).toContainText('Showing the last successful results');
     await expect(latest).toHaveAttribute('datetime', lastSample);
+    await expect(lastChecked).toHaveAttribute('datetime', checked);
     await expect(missing).toBeVisible();
     await expect(row).toBeVisible();
     await refresh.click();
@@ -59,6 +65,7 @@ for (const width of [1440, 390]) {
     await expect(refresh).toBeEnabled();
     await expect(row).toBeVisible();
     await expect(latest).toHaveAttribute('datetime', checked);
+    await expect(lastChecked).toHaveAttribute('datetime', nextCheck);
     await expect(missing).toHaveCount(0);
     await expect(accessGroups).toContainText('0 at latest sample');
     expect(requests).toBe(4);
@@ -66,6 +73,7 @@ for (const width of [1440, 390]) {
     await expect(page.getByRole('alert')).toContainText('Administrator access required');
     await expect(row).toHaveCount(0);
     await expect(latest).toHaveCount(0);
+    await expect(lastChecked).toHaveCount(0);
     await expect(accessGroups).toHaveCount(0);
     await page.getByRole('button', { name: 'Try again' }).click();
     await expect(accessGroups).toBeVisible();
