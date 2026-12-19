@@ -11,9 +11,10 @@
   import AppHeader from '$lib/components/AppHeader.svelte';
   import InstanceAnnouncements from '$lib/components/InstanceAnnouncements.svelte';
 
-  import { applyAppearance } from '$lib/appearance.svelte';
+  import { applyAppearance, observeGuestScheme } from '$lib/appearance.svelte';
   import { instanceInfo } from '$lib/instance-info.svelte';
   $effect(applyAppearance);
+  onMount(observeGuestScheme);
 
   function requirePolicy() {
     if (!/^\/terms\/?$/.test(window.location.pathname)) void goto(resolve('/terms'), { replaceState: true });

@@ -1,6 +1,6 @@
 <script lang="ts">
   import SettingsPanel from '$lib/components/SettingsPanel.svelte';
-  import { appearancePolicy } from '$lib/appearance.svelte';
+  import { appearancePolicy, colorSchemes } from '$lib/appearance.svelte';
   import { authState, updateSignedInUser } from '$lib/auth.svelte';
   import { saveAppearance, type Appearance } from '$lib/api/auth';
 
@@ -42,7 +42,7 @@
       </select>
       <label for="scheme">Color scheme</label>
       <select id="scheme" bind:value={scheme} disabled={busy}>
-        <option value="">Instance default</option><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option>
+        {#each colorSchemes as option (option.value)}<option value={option.value}>{option.label}</option>{/each}
       </select>
     {:else}<p>{policy.active.name} · Set by administrator</p>{/if}
     {#if policy.animated}
