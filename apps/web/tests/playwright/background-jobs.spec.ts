@@ -398,3 +398,49 @@ for (const width of [1440, 390]) {
     await expect(mirror('team-paused').locator('[data-state="git_tls_failed"]')).toBeVisible();
   });
 }
+
+test('production surface: watched issue email distinguishes a stale sample from current delivery policy', async ({ page }) => {
+  test.skip(test.info().project.name === 'api', 'Browser fixture test');
+  await page.route('**/api/v1/auth/me', (route) => route.fulfill({ json: {
+    user: { id: '00000000-0000-4000-8000-000000000001', username: 'operator', email: 'operator@example.test', is_admin: true },
+  } }));
+  const initial = '2026-12-19T10:00:00Z';
+  const updated = '2026-12-19T10:05:00Z';
+  const disabled = 'Email notifications are disabled by the deployment operator.';
+  const unconfigured = 'An operator must configure the SMTP relay.';
+  let status = 200;
+  let recovered = false;
+  await page.route('**/api/v1/admin/background-jobs?*', (route) => {
+    if (status !== 200) return route.fulfill({ status, json: { error: 'request rejected' } });
+    const email = new URL(route.request().url()).searchParams.get('queue') === 'issue_email';
+    return route.fulfill({ json: {
+      jobs: [], has_more: false, sampled_at: recovered ? updated : initial,
+      ...(email ? { email_summary: {
+        counts: { queued: recovered ? 3 : 2 }, oldest_pending_unix: 0, paused_reason: recovered ? unconfigured : disabled,
+      } } : {}),
+    } });
+  });
+
+  await page.goto('/admin/background-jobs');
+  await page.getByLabel('Queue', { exact: true }).selectOption('issue_email');
+  const queued = page.getByLabel('Watched issue email status').getByText('Queued', { exact: true }).locator('..').locator('dd');
+  await expect(queued).toHaveText('2');
+  await expect(page.getByText(disabled, { exact: true })).toBeVisible();
+
+  status = 503;
+  await page.getByRole('button', { name: 'Refresh jobs' }).click();
+  await expect(page.getByRole('alert')).toHaveText('Could not load the selected queue page.');
+  const stale = page.getByText('Showing last successful snapshot, collected', { exact: false });
+  await expect(stale.locator('time')).toHaveAttribute('datetime', initial);
+  await expect(queued).toHaveText('2');
+  await expect(page.getByText(disabled, { exact: true })).toHaveCount(0);
+
+  recovered = true;
+  status = 200;
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(queued).toHaveText('3');
+  await expect(stale).toHaveCount(0);
+  await expect(page.locator('time')).toHaveAttribute('datetime', updated);
+  await expect(page.getByText(unconfigured, { exact: true })).toBeVisible();
+  await expect(page.getByText(disabled, { exact: true })).toHaveCount(0);
+});

@@ -6,8 +6,9 @@ and webhook delivery records. Choose the queue, find a repository by name or
 enter an exact job, repository, or runner ID, and optionally filter by status.
 **Refresh jobs** reads a new snapshot from the durable queues. If refreshing
 the same queue, filters and page fails, the page shows the previous snapshot
-and is labelled with its original collection time. It is cleared if access
-is denied or the view changes.
+with its original collection time. For watched issue email, the saved counts
+remain visible, but the page does not report a current pause reason until a
+refresh succeeds. The snapshot is cleared if access is denied or the view changes.
 
 The snapshot is read-only and returns up to 25 entries. Most queues show the
 newest jobs; mirrors and pipeline schedules show the earliest saved due time first (disabled mirrors
