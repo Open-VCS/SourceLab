@@ -74,7 +74,9 @@ async function checkCommit(page, onFeature = false) {
   await expect(page.getByRole('heading', { name: new RegExp(title) })).toBeVisible();
   await expect(page.getByRole('region', {name: onFeature ? 'source-only.txt' : 'after-b.txt', exact: true}).locator('.diff-line--add code')).toHaveText(onFeature ? 'Should stay in the source repository' : 'Authoritative native revision B');
   await expect(page.getByRole('button', {name: 'Reload changes'})).toHaveCount(0);
-  await page.getByRole('link', {name: /^Open parent commit/}).click();
+  const parentRead = page.waitForResponse(r => new URL(r.url()).pathname.endsWith('/commit-details'));
+  const [parentResponse] = await Promise.all([parentRead, page.getByRole('link', {name: /^Open parent commit/}).click()]);
+  expect(parentResponse.status(), await parentResponse.text()).toBe(200);
   await expect(page.getByRole('heading', {name: 'Changes',exact:true})).toBeVisible();
   if (onFeature) {
     await expect(page.getByRole('region', {name:'after-b.txt',exact:true})).toBeVisible();
