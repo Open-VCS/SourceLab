@@ -102,6 +102,20 @@ export async function fetchWorkAccess(filter: WorkAccessFilter, offset = 0) {
   );
 }
 
+const publicPull = pullDetail.pick({
+  id: true, number: true, title: true, description: true, state: true, draft: true,
+  occurred_at: true, source_branch: true, target_branch: true, base_revision: true, head_revision: true,
+});
+
+export async function fetchPublicPull(repo: string, repositoryHref: string, id: string): Promise<WorkPullDetail> {
+  const row = publicPull.parse(await requestJson(`/api/v1/public/repositories/${encodeURIComponent(repo)}/pulls/${encodeURIComponent(id)}`, {
+    cache: 'no-store', errorLabel: 'Repository pull request API',
+  }));
+  return { ...row, kind: 'pull', repository: repositoryHref.slice(1), repository_id: repo,
+    repository_href: repositoryHref, href: `${repositoryHref}/pulls/${encodeURIComponent(id)}`,
+    can_manage_people: false, assignees: [], reviewers: [] };
+}
+
 export async function fetchWorkPull(id: string): Promise<WorkPullDetail> {
   return pullDetail.parse(
     await requestJson(`${endpoint}/pulls/${encodeURIComponent(id)}`, {
@@ -415,7 +429,7 @@ const discussionKind = z.enum(['comment', 'review']);
 const discussionVerdict = z.enum(['comment', 'approve', 'request_changes']);
 const discussionEvent = z.object({
   id: z.string().min(1),
-  author_id: z.string(),
+  author_id: z.string().optional(),
   author: z.string(),
   body: z.string(),
   kind: discussionKind,
@@ -442,9 +456,9 @@ export type PullDiscussionEvent = z.infer<typeof discussionEvent>;
 export type PullDiscussionPage = z.infer<typeof discussionPage>;
 export type PullDiscussionDraft = Pick<PullDiscussionEvent, 'kind' | 'body' | 'verdict'> & { head_revision?: string };
 
-export async function fetchPullDiscussion(id: string, offset = 0): Promise<PullDiscussionPage> {
+export async function fetchPullDiscussion(id: string, offset = 0, publicRepoId?: string): Promise<PullDiscussionPage> {
   return discussionPage.parse(await requestJson(
-    `${endpoint}/pulls/${encodeURIComponent(id)}/discussion?offset=${offset}`,
+    `${publicRepoId ? `/api/v1/public/repositories/${encodeURIComponent(publicRepoId)}` : endpoint}/pulls/${encodeURIComponent(id)}/discussion?offset=${offset}`,
     { cache: 'no-store', errorLabel: 'Pull request discussion API' },
   ));
 }
