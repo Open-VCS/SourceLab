@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixture';
 
 const repoId = '00000000-0000-4000-8000-000000000042';
 const packageId = '00000000-0000-4000-8000-000000000055';

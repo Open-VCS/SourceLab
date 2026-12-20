@@ -11,6 +11,7 @@ import (
 	"github.com/Open-VCS/SourceLab/internal/civariable"
 	"github.com/Open-VCS/SourceLab/internal/loreauth"
 	"github.com/Open-VCS/SourceLab/internal/revisionstatus"
+	"github.com/Open-VCS/sourcelab-runner/pipeline"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -114,13 +115,34 @@ func (s *Server) FindRunnerCheckout(ctx context.Context, lease string) (loreauth
 		if err := tx.Where("lease=? AND state='running' AND finished=0 AND lease_until>?", lease, now).Take(&run).Error; err != nil {
 			return err
 		}
+		if run.DAGApprovalProtocol && run.DAGApprovalID != "" {
+			if err := cijob.LockDeploymentPolicyRepository(ctx, tx, run.RepositoryID, run.NativeID); err != nil {
+				return err
+			}
+		}
 		var worker cijob.SharedPoolRunner
 		if err := tx.Where("id=? AND revoked_at=0 AND expires_at>?", run.RunnerID, now).Take(&worker).Error; err != nil {
 			return err
 		}
+		if run.DAGApprovalProtocol {
+			_, actor, proof, err := s.approvedCIPoolAttemptAuthority(ctx, tx, worker, run, now, true)
+			if err != nil {
+				return err
+			}
+			grant = loreauth.RunnerCheckoutGrant{Lease: lease, ActorID: actor, RepositoryID: run.RepositoryID, NativeID: run.NativeID, LeaseUntil: time.Unix(proof.Until, 0)}
+			return nil
+		}
+		if run.DAGRole == ciCacheJob {
+			if err := s.authorizeCacheLifecycle(tx, &run, now); err != nil {
+				return err
+			}
+		}
 		if _, currentID, err := s.ciSharedRunScope(ctx, tx, worker, run, run.GrantID, false); err != nil {
 			return err
 		} else if currentID != run.GrantID {
+			return errStatusScope
+		}
+		if run.DAGRole == "" && !permitsExistingSerialLease(run.SerialApprovalPolicy) {
 			return errStatusScope
 		}
 		grant = loreauth.RunnerCheckoutGrant{
@@ -164,6 +186,8 @@ func (s *Server) ciSharedWorker(w http.ResponseWriter, r *http.Request) {
 		OS               string `json:"os,omitempty"`
 		Arch             string `json:"arch,omitempty"`
 		VariablesVersion int    `json:"variables_version,omitempty"`
+		PipelineProtocol string `json:"pipeline_protocol,omitempty"`
+		PipelineOutput   string `json:"pipeline_output,omitempty"`
 	}
 	if !decodeStatusRequest(w, r, &in) {
 		return
@@ -182,15 +206,86 @@ func (s *Server) ciSharedWorker(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if in.PipelineProtocol != "" && (in.Action != "claim" || in.PipelineProtocol != ciDAGProtocol || worker.Executor != "docker" || worker.OS != "linux") {
+		fail(w, r, http.StatusUnprocessableEntity, "unsupported pipeline job protocol")
+		return
+	}
+
+	if in.PipelineOutput != "" && (in.PipelineOutput != ciDAGOutputCapability || in.PipelineProtocol != ciDAGProtocol || in.Action != "claim") {
+		fail(w, r, http.StatusUnprocessableEntity, "unsupported pipeline output protocol")
+		return
+	}
+
+	if in.Action == "claim" && in.Executor == worker.Executor && in.OS == worker.OS && in.Arch == worker.Arch {
+		s.prepareHistoricalSerialRuns(ctx, db, sharedSerialPoolCandidates(db, worker, now, in.VariablesVersion), func(ctx context.Context, run cijob.PoolRun) bool {
+			_, _, err := s.ciSharedRunScope(ctx, db.WithContext(ctx), worker, run, "", false)
+			return err == nil
+		})
+	}
+	headers := r.Header.Values(pipeline.DAGApprovalHeader)
+	approvalAware := len(headers) == 1 && headers[0] == pipeline.DAGApprovalHeaderValue
+	var verifiedApproval cijob.PoolRun
+	if approvalAware && in.Action != "claim" {
+		var candidate cijob.PoolRun
+		err := db.Where("id=? AND runner_id=? AND lease=?", in.ID, worker.ID, in.Lease).Take(&candidate).Error
+		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+			statusMutationError(w, r, err, "shared runner queue unavailable")
+			return
+		}
+		if candidate.DAGApprovalProtocol {
+			if in.VariablesVersion != 0 {
+				fail(w, r, http.StatusConflict, "job lease no longer valid")
+				return
+			}
+			if !(in.Action == "finish" && candidate.Finished != 0 && candidate.State == in.Result) {
+				if err := s.verifyApprovedCIPoolAttemptTip(ctx, db, worker, candidate, time.Now().Unix()); err != nil {
+					if errors.Is(err, errStatusScope) || errors.Is(err, gorm.ErrRecordNotFound) {
+						fail(w, r, http.StatusConflict, "job lease no longer valid")
+					} else {
+						statusMutationError(w, r, err, "could not verify pipeline approval")
+					}
+					return
+				}
+				verifiedApproval = candidate
+			}
+		}
+	}
+	cacheImage := r.Header.Get(pipeline.CacheImageHeader)
+	cacheVersion := r.Header.Get(pipeline.CacheClaimHeader)
+	if cacheImage != "" || cacheVersion != "" {
+		if in.Action != "claim" || cacheVersion != "1" || !fullMergeHash(cacheImage, 64) ||
+			cacheImage != strings.ToLower(cacheImage) || in.PipelineProtocol != ciDAGProtocol ||
+			worker.Scope != ciSharedRepository || in.PipelineOutput != "" {
+			fail(w, r, http.StatusUnprocessableEntity, "unsupported pipeline cache capability")
+			return
+		}
+	}
+
+	var policyRepo, policyNative string
+	if in.Action == "claim" && approvalAware && in.PipelineProtocol == ciDAGProtocol &&
+		worker.Scope == ciSharedRepository && worker.Executor == "docker" && worker.OS == "linux" &&
+		in.Executor == worker.Executor && in.OS == worker.OS && in.Arch == worker.Arch {
+		policyRepo, policyNative = worker.ScopeID, worker.NativeID
+	} else if verifiedApproval.DAGApprovalID != "" {
+		policyRepo, policyNative = verifiedApproval.RepositoryID, verifiedApproval.NativeID
+	}
 	var run cijob.PoolRun
 	var path string
 	var checkoutRepo *repository
 	err = db.Transaction(func(tx *gorm.DB) error {
 		now := time.Now().Unix()
+		// The target policy guard comes before worker or DAG-parent locks.
+		// Repository administration and runner revocation take the same order.
+		if policyRepo != "" {
+			if err := cijob.LockDeploymentPolicyRepository(ctx, tx, policyRepo, policyNative); err != nil {
+				return err
+			}
+		}
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id=? AND revoked_at=0 AND expires_at>?", id, now).Take(&worker).Error; err != nil {
 			return err
 		}
-		if !revisionstatus.Matches(secret, worker.Digest) {
+		if !revisionstatus.Matches(secret, worker.Digest) || policyRepo != "" &&
+			(worker.Scope != ciSharedRepository || worker.ScopeID != policyRepo || worker.NativeID != policyNative) {
 			return errStatusScope
 		}
 		if err := s.ciSharedAuthority(ctx, tx, worker); err != nil {
@@ -200,7 +295,28 @@ func (s *Server) ciSharedWorker(w http.ResponseWriter, r *http.Request) {
 			if in.Executor != worker.Executor || in.OS != worker.OS || in.Arch != worker.Arch {
 				return &apiError{http.StatusConflict, "runner executor capability does not match registration"}
 			}
+			if s.ciRunnerClaimsPaused() {
+				return nil
+			}
 			var err error
+			if in.PipelineProtocol == ciDAGProtocol && worker.Scope == ciSharedRepository {
+				if approvalAware && policyRepo != "" {
+					run, err = s.claimApprovedCIPoolDAG(ctx, tx, worker, now)
+					if err != nil || run.ID != "" {
+						return err
+					}
+				}
+				if cacheImage != "" {
+					run, err = s.claimCIPoolDAGMode(ctx, tx, worker, now, 0, "", false, cacheImage)
+					if err != nil || run.ID != "" {
+						return err
+					}
+				}
+				run, err = s.claimCIPoolDAG(ctx, tx, worker, now, in.VariablesVersion, in.PipelineOutput)
+				if err != nil || run.ID != "" {
+					return err
+				}
+			}
 			run, err = s.claimSharedRun(ctx, tx, worker, now, in.VariablesVersion)
 			return err
 		}
@@ -211,6 +327,27 @@ func (s *Server) ciSharedWorker(w http.ResponseWriter, r *http.Request) {
 				return stale
 			}
 			return err
+		}
+		if run.DAGApprovalProtocol {
+			if !approvalAware || in.VariablesVersion != 0 {
+				return stale
+			}
+			if in.Action == "finish" && run.Finished != 0 && run.State == in.Result {
+				return nil
+			}
+			repo, err := s.applyApprovedCIPoolLifecycle(ctx, tx, worker, verifiedApproval, run, in.ciPoolAction, now)
+			if repo != nil {
+				path, checkoutRepo = repo.LoreRemoteName, repo
+			}
+			return err
+		}
+		if run.DAGRole == ciCacheJob {
+			if in.Action == "finish" && run.Finished != 0 && run.State == in.Result {
+				return nil
+			}
+			if err := s.authorizeCacheLifecycle(tx, &run, now); err != nil {
+				return err
+			}
 		}
 		repo, currentGrant, err := s.ciSharedRunScope(ctx, tx, worker, run, run.GrantID, true)
 		if err != nil {
@@ -229,14 +366,28 @@ func (s *Server) ciSharedWorker(w http.ResponseWriter, r *http.Request) {
 			Where("id=? AND runner_id=? AND lease=? AND finished=0 AND lease_until>?", in.ID, worker.ID, in.Lease, now)
 		switch in.Action {
 		case "checkout":
+			if run.DAGRole == "" && !permitsExistingSerialLease(run.SerialApprovalPolicy) {
+				return stale
+			}
 			if run.VariableProtocol != in.VariablesVersion {
 				return stale
 			}
 			path, checkoutRepo = repo.LoreRemoteName, repo
 			return nil
 		case "heartbeat":
-			return active.Update("lease_until", min(now+ciLeaseSeconds, worker.ExpiresAt)).Error
+			until := min(now+ciLeaseSeconds, worker.ExpiresAt)
+			if isCIPoolDAGJob(run.DAGRole) {
+				if err := mutateCIPoolDAGAttempt(ctx, tx, run, in.Action, "", now, until); err != nil {
+					return err
+				}
+			}
+			return active.Update("lease_until", until).Error
 		case "finish":
+			if isCIPoolDAGJob(run.DAGRole) {
+				if err := mutateCIPoolDAGAttempt(ctx, tx, run, in.Action, in.Result, now, 0); err != nil {
+					return err
+				}
+			}
 			result := active.Updates(map[string]any{"state": in.Result, "finished": now})
 			if result.Error == nil && result.RowsAffected != 1 {
 				return stale
@@ -244,7 +395,10 @@ func (s *Server) ciSharedWorker(w http.ResponseWriter, r *http.Request) {
 			return result.Error
 		}
 		return stale
-	})
+	}, cijob.RepositoryAdmissionOptions(db, in.Action == "claim" || verifiedApproval.ID != "")...)
+	if writeDeploymentTargetBusy(w, r, err) {
+		return
+	}
 	if errors.Is(err, errStatusScope) || errors.Is(err, gorm.ErrRecordNotFound) {
 		deny()
 		return
@@ -260,26 +414,60 @@ func (s *Server) ciSharedWorker(w http.ResponseWriter, r *http.Request) {
 	var token string
 	var variables *[]civariable.Payload
 	if in.Action == "checkout" {
-		payload, variableErr := s.checkoutCIVariables(ctx, db, run, checkoutRepo)
-		if variableErr != nil {
-			statusMutationError(w, r, variableErr, "could not resolve CI/CD variables")
-			return
-		}
-		if run.VariableProtocol == ciVariableProtocol {
-			if payload == nil {
-				payload = []civariable.Payload{}
+		if run.DAGRole == ciCacheJob {
+			select {
+			case statusVerificationSlots <- struct{}{}:
+				defer func() { <-statusVerificationSlots }()
+			default:
+				fail(w, r, http.StatusTooManyRequests, "Lore verification is busy")
+				return
 			}
-			variables = &payload
+			protection, pinErr := s.inspectCIBranchPin(ctx, checkoutRepo, run.ActorID, run.Branch, run.Revision)
+			if pinErr != nil || protection == nil || *protection != run.DAGCacheProtected {
+				fail(w, r, http.StatusConflict, "cached pipeline pin or protection changed")
+				return
+			}
+		}
+		if !run.DAGApprovalProtocol {
+			payload, variableErr := s.checkoutCIVariables(ctx, db, run, checkoutRepo)
+			if variableErr != nil {
+				statusMutationError(w, r, variableErr, "could not resolve CI/CD variables")
+				return
+			}
+			if run.VariableProtocol == ciVariableProtocol {
+				if payload == nil {
+					payload = []civariable.Payload{}
+				}
+				variables = &payload
+			}
 		}
 		// The issuer independently resolves the live lease through the
 		// database. Never mint while a dispatch transaction is open.
 		token, err = s.issueRunnerCheckoutToken(ctx, run.Lease)
+		if writeDeploymentTargetBusy(w, r, err) {
+			return
+		}
 		if err != nil || token == "" {
 			deny()
 			return
 		}
 	}
+	protocol := ""
+	if run.DAGRole == ciDAGJob {
+		protocol = ciDAGProtocol
+	} else if run.DAGRole == ciCacheJob {
+		protocol = pipeline.CacheProtocol
+	}
+	if run.DAGApprovalProtocol {
+		protocol = pipeline.DAGApprovalProtocol
+	}
 	writeJSON(w, http.StatusOK, struct {
+		PipelineProtocol string                `json:"pipeline_protocol,omitempty"`
+		PipelineApproval string                `json:"pipeline_approval,omitempty"`
+		OutputCapability string                `json:"output_capability,omitempty"`
+		PipelineJob      string                `json:"pipeline_job,omitempty"`
+		CacheKeyDigest   string                `json:"cache_key_digest,omitempty"`
+		PipelineDigest   string                `json:"pipeline_digest,omitempty"`
 		ID               string                `json:"id"`
 		Lease            string                `json:"lease"`
 		RepositoryID     string                `json:"repository_id"`
@@ -290,7 +478,7 @@ func (s *Server) ciSharedWorker(w http.ResponseWriter, r *http.Request) {
 		LoreToken        string                `json:"lore_token,omitempty"`
 		VariablesVersion int                   `json:"variables_version,omitempty"`
 		Variables        *[]civariable.Payload `json:"variables,omitempty"`
-	}{run.ID, run.Lease, run.RepositoryID, run.NativeID, run.Branch, run.Revision, path, token, run.VariableProtocol, variables})
+	}{protocol, run.DAGApprovalID, run.DAGOutputCapability, run.DAGJob, run.DAGCacheKey, run.DAGDigest, run.ID, run.Lease, run.RepositoryID, run.NativeID, run.Branch, run.Revision, path, token, run.VariableProtocol, variables})
 }
 
 func (s *Server) claimSharedRun(ctx context.Context, tx *gorm.DB, worker cijob.SharedPoolRunner, now int64, variableProtocol int) (cijob.PoolRun, error) {
@@ -298,16 +486,8 @@ func (s *Server) claimSharedRun(ctx context.Context, tx *gorm.DB, worker cijob.S
 	if err := tx.Model(&cijob.PoolRun{}).Where("runner_id=? AND finished=0 AND lease_until>?", worker.ID, now).Count(&active).Error; err != nil || active != 0 {
 		return cijob.PoolRun{}, err
 	}
-	candidates := tx.Where("finished=0 AND lease_until<=? AND actor_id<>''", now)
-	if variableProtocol != ciVariableProtocol {
-		candidates = candidates.Where(ciWithoutManagedVariables)
-	}
-	if worker.Scope == ciSharedRepository {
-		candidates = candidates.Where("repository_id=? AND native_id=?", worker.ScopeID, worker.NativeID)
-	} else {
-		candidates = candidates.Where("EXISTS (SELECT 1 FROM ci_pool_share_grants AS g WHERE g.repository_id=ci_pool_runs.repository_id AND g.native_id=ci_pool_runs.native_id AND g.scope=? AND g.scope_id=?)", worker.Scope, worker.ScopeID)
-	}
-	candidates = candidates.Where("(executor='' OR executor=?) AND (os='' OR os=?) AND (arch='' OR arch=?)", worker.Executor, worker.OS, worker.Arch)
+	candidates := sharedSerialPoolCandidates(tx, worker, now, variableProtocol).
+		Where("serial_approval_policy=?", ciSerialApprovalPolicy)
 	var created int64 = -1
 	cursor := ""
 	for ctx.Err() == nil {
@@ -328,12 +508,31 @@ func (s *Server) claimSharedRun(ctx context.Context, tx *gorm.DB, worker cijob.S
 			if err != nil {
 				return cijob.PoolRun{}, err
 			}
-			q := tx.Model(&cijob.PoolRun{}).Where("id=? AND finished=0 AND lease_until<=?", run.ID, now)
+			q := tx.Model(&cijob.PoolRun{}).Where("id=? AND finished=0 AND lease_until<=? AND serial_approval_policy=?", run.ID, now, ciSerialApprovalPolicy)
 			if run.Attempts >= ciPoolMaxAttempts {
 				if err := q.Updates(map[string]any{"state": "cancelled", "finished": now, "lease": "", "lease_until": 0}).Error; err != nil {
 					return cijob.PoolRun{}, err
 				}
 				continue
+			}
+			available, err := cijob.RepositoryHasCapacity(tx, run.RepositoryID, now)
+			if err != nil {
+				return cijob.PoolRun{}, err
+			}
+			if !available {
+				continue
+			}
+			if s.ciRunnerClaimsPaused() {
+				return cijob.PoolRun{}, nil
+			}
+			// The candidate may have waited at the capacity fence; confirm
+			// the actor and exact consent still authorize it before leasing.
+			_, _, err = s.ciSharedRunScope(ctx, tx, worker, run, grant, false)
+			if errors.Is(err, errStatusScope) || errors.Is(err, gorm.ErrRecordNotFound) {
+				continue
+			}
+			if err != nil {
+				return cijob.PoolRun{}, err
 			}
 			run.RunnerID, run.GrantID, run.State, run.Lease = worker.ID, grant, "running", uuid.NewString()
 			run.LeaseUntil = min(now+ciLeaseSeconds, worker.ExpiresAt)

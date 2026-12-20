@@ -30,10 +30,14 @@ func (s Schedule) verifiedArchivePresence(j scheduleJournal) ArchivePresence {
 	// Do not probe locations from previous configurations, or use a journal
 	// entry as a pathname without matching the current destination and name.
 	destination := filepath.Join(s.Policy.StorageRoot, s.Policy.Destination)
-	for _, archive := range j.FullArchives {
-		if archive.Name != j.Archive || archive.Destination != destination ||
-			archive.Scope != s.Policy.Scope || !archive.validName() {
+	// A clock correction can reuse an archive name. Look up the most recent
+	// verification, not an older copy that happens to match the current mount.
+	for _, archive := range slices.Backward(j.FullArchives) {
+		if archive.Name != j.Archive || !archive.validName() {
 			continue
+		}
+		if archive.Destination != destination || archive.Scope != s.Policy.Scope {
+			return archiveNotChecked
 		}
 		dest, err := s.destination()
 		if err != nil {

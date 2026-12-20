@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { CompareFile } from '../src/lib/api/lore';
-import { reviewFileHref, reviewFileId, reviewPatchLines, splitReviewRows } from '../src/lib/repositories/review-patch';
+import { reviewFileHref, reviewFileId, reviewPatchLines, splitReviewRows, splitReviewSections } from '../src/lib/repositories/review-patch';
 
 describe('split review rows', () => {
   const file: CompareFile = {
@@ -23,6 +23,14 @@ describe('split review rows', () => {
     expect(patch.lines).toHaveLength(5);
     expect(patch.total).toBeGreaterThan(5);
     expect(splitReviewRows(patch.lines).at(-1)).toMatchObject({ kind: 'paired', base: { base: 3 } });
+  });
+
+  it('groups consecutive changes without absorbing context, metadata, or the next deletion', () => {
+    const patch = reviewPatchLines({ ...file, patch: '@@ -1,4 +1,4 @@\n-removed\n+added\n+more\n same\n-only old\n\\ No newline at end of file\n@@ -8,0 +8,1 @@\n+only new\n' });
+    const sections = splitReviewSections(patch.lines);
+    expect(sections.filter((s) => s.change).map(({ change, removed, added }) => [change, removed, added]))
+      .toEqual([[1, 1, 2], [2, 1, 0], [3, 0, 1]]);
+    expect(sections.flatMap((section) => section.rows)).toEqual(splitReviewRows(patch.lines));
   });
 
   it('creates distinct links and DOM ids for punctuation and percent-encoded paths', () => {

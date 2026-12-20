@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { mutationHeaders } from './csrf';
-import { requestJson } from './request';
+import { requestErrorWithStatus, requestJson } from './request';
 
 const configurationValueSchema = z.union([
   z.string(),
@@ -20,6 +20,7 @@ const configurationSettingSchema = z
     description: z.string().min(1),
     type: z.enum(['string', 'boolean', 'integer', 'list']),
     value: configurationValueSchema.optional(),
+    running_value: configurationValueSchema.optional(),
     default: configurationValueSchema.optional(),
     constraints: z.string().optional(),
     choices: z.array(z.string().min(1)).optional(),
@@ -35,6 +36,7 @@ const configurationSettingSchema = z
     (setting) =>
       !setting.sensitive ||
       (setting.value === undefined &&
+        setting.running_value === undefined &&
         setting.default === undefined &&
         !setting.editable),
     { message: 'Sensitive configuration must be redacted' },
@@ -52,10 +54,12 @@ export type InstanceConfiguration = z.infer<typeof instanceConfigurationSchema>;
 const configurationPath = '/api/v1/admin/configuration';
 
 export const fetchInstanceConfiguration =
-  async (): Promise<InstanceConfiguration> =>
+  async (signal?: AbortSignal): Promise<InstanceConfiguration> =>
     instanceConfigurationSchema.parse(
       await requestJson(configurationPath, {
         cache: 'no-store',
+        signal,
+        createError: requestErrorWithStatus,
         errorLabel: 'Instance configuration API',
       }),
     );
@@ -63,10 +67,13 @@ export const fetchInstanceConfiguration =
 export const updateInstanceConfiguration = async (
   revision: string,
   changes: Record<string, ConfigurationValue>,
+  signal?: AbortSignal,
 ): Promise<InstanceConfiguration> =>
   instanceConfigurationSchema.parse(
     await requestJson(configurationPath, {
       method: 'PATCH',
+      signal,
+      createError: requestErrorWithStatus,
       headers: mutationHeaders(),
       body: JSON.stringify({ revision, changes }),
       errorLabel: 'Instance configuration API',

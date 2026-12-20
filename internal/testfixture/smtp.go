@@ -34,6 +34,13 @@ type SMTPMessage struct {
 type SMTPRelayOptions struct {
 	Implicit, STARTTLS bool
 	RejectAuth         bool
+	// StartTLSReply overrides the TLS upgrade reply without negotiating TLS.
+	StartTLSReply string
+	// DataReply selects the reply after the complete SMTP DATA terminator.
+	// An empty reply drops the connection instead of acknowledging it.
+	DataReply func(SMTPMessage) string
+	// BeforeData runs after the relay has accepted the envelope, before DATA.
+	BeforeData func()
 	// ServerName, when set, replaces the loopback IP SAN to exercise rejection.
 	ServerName string
 }
@@ -123,6 +130,10 @@ func serveSMTPFixture(original net.Conn, config *tls.Config, options SMTPRelayOp
 			if !options.STARTTLS || secure {
 				return
 			}
+			if options.StartTLSReply != "" {
+				err = reply(options.StartTLSReply)
+				break
+			}
 			if reply("220 upgrade to TLS") != nil {
 				return
 			}
@@ -142,6 +153,9 @@ func serveSMTPFixture(original net.Conn, config *tls.Config, options SMTPRelayOp
 			message.To = line
 			err = reply("250 recipient OK")
 		case "DATA":
+			if options.BeforeData != nil {
+				options.BeforeData()
+			}
 			if reply("354 send message") != nil {
 				return
 			}
@@ -154,7 +168,14 @@ func serveSMTPFixture(original net.Conn, config *tls.Config, options SMTPRelayOp
 			case messages <- message:
 			default:
 			}
-			err = reply("250 accepted")
+			response := "250 accepted"
+			if options.DataReply != nil {
+				response = options.DataReply(message)
+			}
+			if response == "" {
+				return
+			}
+			err = reply(response)
 			if err != nil {
 				return
 			}

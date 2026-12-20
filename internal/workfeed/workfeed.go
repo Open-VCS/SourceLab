@@ -151,7 +151,7 @@ var issueComments = eventSource{
 var openedPulls = eventSource{
 	kind: "pull_request_opened", group: "pulls", table: "pull_requests p", eventID: "p.id", repositoryID: "p.repository_id",
 	actorID: "p.author_id", title: "p.title", occurredAt: "p.created_at", subjectID: "p.id",
-	condition: "e.pulls_enabled = TRUE",
+	condition: "e.pulls_enabled = TRUE AND p.state <> 'deleted'",
 }
 var mergedPulls = eventSource{
 	kind: "pull_request_merged", group: "pulls", table: "pull_requests p", eventID: "p.id", repositoryID: "p.repository_id",
@@ -167,7 +167,7 @@ func pullDiscussionSource(kind, group, condition string) eventSource {
 	return eventSource{
 		kind: kind, group: group, table: "pull_request_discussion d", join: "JOIN pull_requests p ON p.id = d.pull_request_id",
 		eventID: "d.id", repositoryID: "p.repository_id", actorID: "d.author_id", title: "p.title",
-		occurredAt: "d.occurred_at", subjectID: "p.id", condition: "e.pulls_enabled = TRUE AND " + condition,
+		occurredAt: "d.occurred_at", subjectID: "p.id", condition: "e.pulls_enabled = TRUE AND p.state <> 'deleted' AND " + condition,
 	}
 }
 

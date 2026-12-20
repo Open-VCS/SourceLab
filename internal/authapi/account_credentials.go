@@ -208,6 +208,11 @@ func (s *server) changeAccountCredentials(w http.ResponseWriter, r *http.Request
 		if result.RowsAffected != 1 {
 			return errAuthenticationRequired()
 		}
+		if updatedEmail != "" {
+			if err := store.InvalidateAccountEmailVerification(tx.orm, account.id); err != nil {
+				return err
+			}
+		}
 		if err := tx.deleteSessionsForUser(ctx, account.id); err != nil {
 			return err
 		}

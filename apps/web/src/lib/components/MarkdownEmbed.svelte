@@ -47,9 +47,9 @@
 </div>
 
 <style>
-  .markdown-embed { margin-block: 0 var(--space-4); padding: var(--space-3); box-sizing: border-box; min-width: 0; border: 1px solid var(--color-line-2); border-radius: var(--radius-panel); background: var(--color-surface-1); }
+  .markdown-embed { margin-block: 0 var(--space-4); padding: var(--space-3); box-sizing: border-box; min-width: 0; border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-panel); background: var(--color-surface-1); }
   .content { display: grid; gap: var(--space-2); min-width: 0; }
-  button { justify-self: start; padding: var(--space-2) var(--space-3); color: var(--color-ink-1); background: var(--color-surface-2); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); font: inherit; cursor: pointer; }
+  button { justify-self: start; padding: var(--space-2) var(--space-3); color: var(--color-ink-1); background: var(--color-surface-2); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); font: inherit; cursor: pointer; }
   button:hover { border-color: var(--color-signal-1); }
   span { color: var(--color-ink-2); font-size: .9rem; }
   .figma { aspect-ratio: auto; height: min(60vh, 35rem); }

@@ -1,5 +1,7 @@
 import { cleanup, fireEvent, render, within } from '@testing-library/svelte';
+import { SvelteURL } from 'svelte/reactivity';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { setIssueInstanceReadOnly } from './fixtures/issue-instance-policy';
 
 const repositoryId = '550e8400-e29b-41d4-a716-446655440001';
 const issueId = '550e8400-e29b-41d4-a716-446655440000';
@@ -87,13 +89,21 @@ const page = (items: Array<typeof openIssue>) => ({
 
 afterEach(() => {
   cleanup();
+  route.href = issuesURL;
   vi.clearAllMocks();
 });
 
-const gotoMock = vi.fn();
+const issuesURL = 'http://localhost/alice/demo-repository/issues';
+const route = new SvelteURL(issuesURL);
+const gotoMock = vi.fn(async (href: string | URL) => {
+  route.href = new URL(href, route).href;
+});
 const fetchRepositoryMock = vi.fn();
 const listIssuesMock = vi.fn();
 const getIssueMock = vi.fn();
+const getIssueHierarchyMock = vi.fn();
+const getIssueDependenciesMock = vi.fn();
+const getIssueDuplicatesMock = vi.fn();
 const listCommentsMock = vi.fn();
 const createCommentMock = vi.fn();
 const closeIssueMock = vi.fn();
@@ -103,6 +113,7 @@ const listRepositoryLabelsMock = vi.fn();
 const listRepositoryMilestonesMock = vi.fn();
 const searchAssigneeCandidatesMock = vi.fn();
 const replaceIssueLabelsMock = vi.fn();
+const recordViewedWorkMock = vi.fn();
 const replaceIssueAssigneesMock = vi.fn();
 const setIssueMilestoneMock = vi.fn();
 let mocksInstalled = false;
@@ -119,7 +130,7 @@ const installMocks = (): void => {
         reponame: 'demo-repository',
         issue_id: issueId,
       },
-      url: new URL('http://localhost/alice/demo-repository/issues'),
+      url: route,
     },
   }));
   vi.doMock('$lib/auth.svelte', () => ({
@@ -142,6 +153,7 @@ const installMocks = (): void => {
   vi.doMock('$lib/api/settings', () => ({
     fetchRepositoryPermissions: fetchPermissionsMock,
   }));
+  vi.doMock('$lib/dashboard/record-work-visit', () => ({ recordViewedWork: recordViewedWorkMock }));
   vi.doMock('$lib/api/issues', () => ({
     listRepositoryIssues: listIssuesMock,
     getRepositoryIssue: getIssueMock,
@@ -149,6 +161,22 @@ const installMocks = (): void => {
     createIssueComment: createCommentMock,
     closeRepositoryIssue: closeIssueMock,
     reopenRepositoryIssue: reopenIssueMock,
+  }));
+  vi.doMock('$lib/api/issue-dependencies', () => ({
+    getIssueDependencies: getIssueDependenciesMock,
+    changeIssueDependency: vi.fn(),
+  }));
+  vi.doMock('$lib/api/issue-fields', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('$lib/api/issue-fields')>()),
+    getIssueFields: vi.fn(async () => ({ fields: [], can_edit: false, restriction: '' })),
+  }));
+  vi.doMock('$lib/api/issue-duplicates', () => ({
+    getIssueDuplicates: getIssueDuplicatesMock,
+    changeIssueDuplicate: vi.fn(),
+  }));
+  vi.doMock('$lib/api/issue-hierarchy', () => ({
+    getIssueHierarchy: getIssueHierarchyMock,
+    changeSubIssue: vi.fn(),
   }));
   vi.doMock('$lib/api/labels', () => ({
     listRepositoryLabels: listRepositoryLabelsMock,
@@ -168,6 +196,7 @@ const renderListPage = async (
 ) => {
   installMocks();
   authMode = mode;
+  await setIssueInstanceReadOnly(false);
   fetchRepositoryMock.mockResolvedValue({ ...repository, ...overrides });
   listIssuesMock.mockResolvedValue(page([openIssue]));
   fetchPermissionsMock.mockResolvedValue({
@@ -201,20 +230,37 @@ const renderDetailPage = async (
   issue = openIssue,
   mode: AuthMode = 'authenticated',
   canWrite = true,
+  permissionOverrides: Record<string, boolean> = {},
 ) => {
   installMocks();
   authMode = mode;
+  await setIssueInstanceReadOnly(false);
   fetchRepositoryMock.mockResolvedValue(repository);
   fetchPermissionsMock.mockResolvedValue({
     can_view: true,
     can_write: canWrite,
     can_admin: canWrite,
     can_create_issue: canWrite,
+    can_comment_on_issue: canWrite,
     archived: false,
     issues_enabled: true,
     pulls_enabled: true,
+    ...permissionOverrides,
   });
   getIssueMock.mockResolvedValue(issue);
+  getIssueDuplicatesMock.mockResolvedValue({ canonical: null, duplicates: { items: [], total: 0, page: 1, per_page: 20, total_pages: 0 }, can_edit: authMode === 'authenticated' });
+  getIssueDependenciesMock.mockResolvedValue({
+    blocked_by: [],
+    blocks: [],
+    can_edit: mode === 'authenticated' && (permissionOverrides.can_write ?? canWrite),
+    limit: 100,
+  });
+  getIssueHierarchyMock.mockResolvedValue({
+    parent: null,
+    children: [],
+    can_edit: mode === 'authenticated' && (permissionOverrides.can_write ?? canWrite),
+    limit: 100,
+  });
   listCommentsMock.mockResolvedValue(pageComments([comment]));
   listRepositoryLabelsMock.mockResolvedValue([repositoryLabel]);
   listRepositoryMilestonesMock.mockResolvedValue([repositoryMilestone]);
@@ -251,6 +297,39 @@ describe('issues list page', () => {
       name: 'Repository navigation',
     });
     expect(within(nav).queryByRole('link', { name: 'Settings' })).toBeNull();
+  });
+
+  it('keeps an open new-issue draft when instance policy changes', async () => {
+    const view = await renderListPage();
+    const trigger = await view.findByRole('link', { name: 'New issue' });
+    const dialog = view.container.querySelector('dialog');
+    if (!dialog) throw new Error('Missing new-issue dialog');
+    // jsdom cannot open a native modal; browser coverage checks the real dialog.
+    dialog.showModal = () => { dialog.open = true; };
+
+    await fireEvent.click(trigger);
+    const form = within(dialog);
+    await fireEvent.input(await form.findByRole('textbox', { name: 'Title' }), {
+      target: { value: 'Unsent issue' },
+    });
+    await fireEvent.input(form.getByRole('textbox', { name: 'Description' }), {
+      target: { value: 'Keep the **draft**' },
+    });
+    await fireEvent.click(await form.findByRole('checkbox', { name: 'bug' }));
+
+    await setIssueInstanceReadOnly(true);
+    await form.findByText('This instance is read-only. New issues cannot be created.');
+    expect(dialog.open).toBe(true);
+    expect(view.queryByRole('link', { name: 'New issue' })).toBeNull();
+    expect(form.queryByRole('button', { name: 'Create issue' })).toBeNull();
+    const description = form.getByRole<HTMLTextAreaElement>('textbox', { name: 'Description' });
+    expect(description.readOnly).toBe(true);
+    expect(description.value).toBe('Keep the **draft**');
+
+    await setIssueInstanceReadOnly(false);
+    expect((await form.findByRole<HTMLInputElement>('textbox', { name: 'Title' })).value).toBe('Unsent issue');
+    expect(form.getByRole<HTMLTextAreaElement>('textbox', { name: 'Description' }).value).toBe('Keep the **draft**');
+    expect((await form.findByRole<HTMLInputElement>('checkbox', { name: 'bug' })).checked).toBe(true);
   });
 
   it('loads repository issues using the resolved repository id', async () => {
@@ -291,16 +370,27 @@ describe('issues list page', () => {
     const earlier = { ...openIssue, title: 'Older issue' };
     listIssuesMock.mockResolvedValue({ ...page([earlier]), page: 2, total: 27, total_pages: 2 });
 
-    await fireEvent.click(view.getByRole('button', { name: 'Next' }));
+    const next = view.getByRole('link', { name: 'Next' });
+    if (!(next instanceof HTMLAnchorElement)) throw new Error('Missing next page link');
+    expect(next.getAttribute('href')).toBe('/alice/demo-repository/issues?page=2');
+    // jsdom doesn't run the SvelteKit router. Follow the link through the reactive test URL.
+    next.addEventListener('click', (event) => {
+      event.preventDefault();
+      void gotoMock(next.href);
+    }, { once: true });
+    await fireEvent.click(next);
     expect(await view.findByRole('link', { name: 'Older issue' })).toBeTruthy();
     expect(view.getByText('Page 2 of 2')).toBeTruthy();
-    expect(view.getByRole('button', { name: 'Next' }).getAttribute('aria-disabled')).toBe('true');
+    expect(view.getByRole('link', { name: 'Page 2' }).getAttribute('aria-current')).toBe('page');
+    expect(view.queryByRole('link', { name: 'Next' })).toBeNull();
+    expect(view.getByText('Next').getAttribute('aria-disabled')).toBe('true');
     expect(listIssuesMock).toHaveBeenLastCalledWith(repositoryId, { state: 'open', page: 2 }, expect.any(AbortSignal));
 
     listIssuesMock.mockResolvedValue(page([closedIssue]));
     await fireEvent.click(view.getByRole('button', { name: 'Closed' }));
     expect(await view.findByRole('link', { name: closedIssue.title })).toBeTruthy();
     expect(view.queryByRole('navigation', { name: 'Issue pages' })).toBeNull();
+    expect(route.search).toBe('?state=closed');
     expect(listIssuesMock).toHaveBeenLastCalledWith(repositoryId, { state: 'closed' }, expect.any(AbortSignal));
     expect(listRepositoryLabelsMock).toHaveBeenCalledTimes(1);
     expect(listRepositoryMilestonesMock).toHaveBeenCalledTimes(1);
@@ -422,6 +512,7 @@ describe('issues list page', () => {
       target: { value: '  login  ' },
     });
     await fireEvent.click(view.getByRole('button', { name: 'Search' }));
+    expect(route.search).toBe('?q=login');
 
     await vi.waitFor(() =>
       expect(listIssuesMock).toHaveBeenLastCalledWith(
@@ -434,6 +525,75 @@ describe('issues list page', () => {
 });
 
 describe('issue detail page', () => {
+  it('shows a hierarchy load failure and retries without hiding the issue or discussion', async () => {
+    getIssueHierarchyMock.mockRejectedValueOnce(new Error('Issue relationships API returned 503'));
+    const view = await renderDetailPage();
+    const relationships = within(await view.findByRole('region', { name: 'Issue relationships' }));
+    expect((await relationships.findByRole('alert')).textContent).toContain('Could not load issue relationships.');
+    expect(relationships.queryByText('No sub-issues yet.')).toBeNull();
+    expect(view.getByRole('heading', { name: openIssue.title })).toBeTruthy();
+    expect(view.getByRole('region', { name: 'Comments' }).textContent).toContain(comment.body);
+
+    await fireEvent.click(relationships.getByRole('button', { name: /^Retry$/ }));
+    expect(await relationships.findByText('No sub-issues yet.')).toBeTruthy();
+    expect(relationships.queryByRole('alert')).toBeNull();
+    expect(getIssueHierarchyMock).toHaveBeenCalledTimes(2);
+    expect(getIssueHierarchyMock).toHaveBeenLastCalledWith(repositoryId, issueId, expect.any(AbortSignal));
+  });
+  it('respects comment access independently of intake and metadata controls', async () => {
+    const view = await renderDetailPage(openIssue, 'authenticated', false, { can_comment_on_issue: true });
+    await view.findByRole('heading', { name: openIssue.title });
+    expect(view.getByRole('button', { name: 'Close issue' })).toBeTruthy();
+    expect(view.getByRole('button', { name: 'Comment' })).toBeTruthy();
+    expect(view.queryByRole('link', { name: 'New issue' })).toBeNull();
+    expect(view.queryByLabelText('Search users to assign')).toBeNull();
+  });
+
+  it('does not fall back to write access after an explicit discussion denial', async () => {
+    const view = await renderDetailPage(openIssue, 'authenticated', true, { can_comment_on_issue: false });
+    await view.findByRole('heading', { name: openIssue.title });
+    expect(view.queryByLabelText('Add a comment')).toBeNull();
+    expect(view.queryByRole('button', { name: 'Close issue' })).toBeNull();
+    expect(view.getByLabelText('Search users to assign')).toBeTruthy();
+  });
+
+  it('renders public usernames without inventing missing authors or exposing comment identifiers', async () => {
+    const issue = { ...openIssue, author_username: 'alice' };
+    const view = await renderDetailPage(issue);
+    const description = await view.findByRole('region', { name: 'Issue description' });
+    expect(within(description).getByText('alice')).toBeTruthy();
+    const replies = view.getByRole('region', { name: 'Comments' });
+    expect(replies.textContent).toContain('A comment body');
+    expect(replies.textContent).not.toContain(commentId.slice(0, 7));
+    expect(replies.textContent).not.toContain('alice');
+  });
+
+  it('merges further pages, retries a failed request, and places the close among real comments', async () => {
+    const later = { ...comment, id: 'later', body: 'After close', created_at: '2026-07-27T14:00:00Z' };
+    const latest = { ...later, id: 'latest', body: 'New reply', created_at: '2026-07-27T15:00:00Z' };
+    listCommentsMock
+      .mockResolvedValueOnce({ ...pageComments([comment]), total: 2, total_pages: 2 })
+      .mockRejectedValueOnce(new Error('Could not fetch replies'))
+      .mockResolvedValueOnce({ ...pageComments([later, latest]), page: 2, total_pages: 2, total: 3 });
+    createCommentMock.mockResolvedValueOnce(latest);
+    const issue = { ...closedIssue, closed_at: '2026-07-27T12:00:00Z' };
+    const view = await renderDetailPage(issue);
+    const replies = await view.findByRole('region', { name: 'Comments' });
+    const more = () => within(replies).getByRole('button', { name: 'Load more comments' });
+    await fireEvent.input(view.getByLabelText('Add a comment'), { target: { value: latest.body } });
+    await fireEvent.click(view.getByRole('button', { name: 'Comment' }));
+    await view.findByText(latest.body);
+    await fireEvent.click(more());
+    expect(await view.findByText('Could not fetch replies')).toBeTruthy();
+    await fireEvent.click(more());
+    await view.findByText(later.body);
+    expect(listCommentsMock).toHaveBeenLastCalledWith(issueId, { page: 2, perPage: 100 });
+    expect(view.queryByText('Could not fetch replies')).toBeNull();
+    expect(view.getAllByText(latest.body)).toHaveLength(1);
+    expect(view.getByText('3 comments')).toBeTruthy();
+    expect(replies.textContent).toMatch(/A comment body.*Issue closed.*After close.*New reply/s);
+  });
+
   it('renders a public issue for anonymous visitors without comment or state controls', async () => {
     const view = await renderDetailPage(openIssue, 'anonymous');
 
@@ -453,6 +613,29 @@ describe('issue detail page', () => {
       view.getByRole('link', { name: 'Sign in' }).getAttribute('href'),
     ).toBe('/sign-in');
     expect(gotoMock).not.toHaveBeenCalled();
+  });
+
+  it('keeps existing issue content and the unsent reply when the instance becomes read-only', async () => {
+    const view = within((await renderDetailPage(issueWithRelations)).container);
+    const commentBox = await view.findByRole<HTMLTextAreaElement>('textbox', { name: 'Add a comment' });
+    await fireEvent.input(commentBox, { target: { value: '**Unsent** reply' } });
+    await setIssueInstanceReadOnly(true);
+
+    const retained = await view.findByRole<HTMLTextAreaElement>('textbox', { name: 'Unsent comment' });
+    expect(retained.readOnly).toBe(true);
+    expect(retained.value).toBe('**Unsent** reply');
+    expect(view.getByText('A comment body')).toBeTruthy();
+    expect(view.getByText('bob')).toBeTruthy();
+    expect(view.getByText('v1.0')).toBeTruthy();
+    expect(view.queryByRole('checkbox')).toBeNull();
+    expect(view.queryByRole('link', { name: 'New issue' })).toBeNull();
+    expect(view.queryByRole('button', { name: 'Close issue' })).toBeNull();
+    expect(view.queryByRole('button', { name: 'Add to to-do list' })).toBeNull();
+    expect(createCommentMock).not.toHaveBeenCalled();
+    expect(closeIssueMock).not.toHaveBeenCalled();
+
+    await setIssueInstanceReadOnly(false);
+    expect((await view.findByRole<HTMLTextAreaElement>('textbox', { name: 'Add a comment' })).value).toBe('**Unsent** reply');
   });
 
   it('renders the issue body and comments', async () => {
@@ -582,6 +765,8 @@ describe('issue detail page', () => {
     await view.findByRole('heading', { name: 'Test issue' });
     expect(view.queryByRole('checkbox')).toBeNull();
     expect(view.queryByLabelText('Change milestone')).toBeNull();
+    expect(view.queryByLabelText('Add a comment')).toBeNull();
+    expect(view.queryByRole('button', { name: 'Close issue' })).toBeNull();
   });
 
   it('removes a label through the replace endpoint', async () => {

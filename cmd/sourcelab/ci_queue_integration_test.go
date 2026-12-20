@@ -125,14 +125,40 @@ func TestOfficialLoreForgeOwnedRunnerQueue(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
+	jobPath := path + "/ci-runners/" + runner.ID + "/jobs"
+	assertListed := func(state string, attempts int) {
+		t.Helper()
+		var jobs []struct {
+			ID, Revision, State string
+			Branch              string `json:"branch_id"`
+			Attempts            int
+			Finished            int64 `json:"finished_at"`
+			Log                 bool  `json:"log_available"`
+			Artifact            bool  `json:"artifact_available"`
+		}
+		code, raw := d.owner.request(t, http.MethodGet, jobPath, nil)
+		if code != 200 || json.Unmarshal(raw, &jobs) != nil || len(jobs) != 1 {
+			t.Fatalf("expected one revision job, HTTP %d", code)
+		}
+		j := jobs[0]
+		if j.ID != a["id"] || j.Revision != first || j.Branch != branch || j.State != state || j.Attempts != attempts || j.Finished != 0 || j.Log || j.Artifact {
+			t.Fatalf("job list: got %s, %d assignments; want %s, %d with unchanged pin and no outputs", j.State, j.Attempts, state, attempts)
+		}
+		if strings.Contains(string(raw), a["lease"]) || strings.Contains(string(raw), runner.Token) {
+			t.Fatal("job list exposed a credential")
+		}
+	}
+	assertListed("running", 1)
 	if _, err = db.Exec("UPDATE ci_runner_jobs SET lease_until=1 WHERE id=?", a["id"]); err != nil {
 		t.Fatal(err)
 	}
+	assertListed("queued", 1)
 	oldLease := a["lease"]
 	code, body = machine(runner.Token, claim)
 	if code != 200 || json.Unmarshal(body, &a) != nil || a["revision"] != first || a["lease"] == oldLease {
 		t.Fatalf("expiry did not reassign same pin: %d %s", code, body)
 	}
+	assertListed("running", 2)
 	if code, _ = machine(runner.Token, map[string]string{"action": "heartbeat", "id": a["id"], "lease": a["lease"]}); code != 204 {
 		t.Fatalf("heartbeat rejected: %d", code)
 	}
@@ -228,7 +254,6 @@ func TestOfficialLoreForgeOwnedRunnerQueue(t *testing.T) {
 		t.Fatalf("outsider read ci output: %d", code)
 	}
 
-	jobPath := path + "/ci-runners/" + runner.ID + "/jobs"
 	if code, _ = outsider.request(t, http.MethodGet, jobPath, nil); code != 403 && code != 404 {
 		t.Fatalf("non-admin could list jobs: %d", code)
 	}
@@ -412,7 +437,7 @@ runner_token_file = %q
 lore_token_file = %q
 image = %q
 command = ["true"]
-%s`, filepath.Join(dir, "jobs"), proxy.URL, d.loreURL+"/"+repo.Native, d.webURL, lore, docker, ca, repo.ID, native, runnerSecret, loreSecret, image, publish)))
+%s`, filepath.Join(dir, "jobs"), proxy.URL, d.loreURL+"/"+repo.Native, d.webURL, runnerLoreFixture(t, lore), docker, ca, repo.ID, native, runnerSecret, loreSecret, image, publish)))
 	ctx, cancel := context.WithCancel(t.Context())
 	cmd := exec.CommandContext(ctx, binary, "-config", cfg)
 	cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr

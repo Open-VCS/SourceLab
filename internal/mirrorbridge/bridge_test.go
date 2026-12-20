@@ -2,6 +2,7 @@ package mirrorbridge
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -62,6 +63,9 @@ func TestLocalStockGitLoreRoundTrip(t *testing.T) {
 	write("obsolete/path", []byte("delete me\n"), 0o644)
 	write("-dash", []byte("literal name\n"), 0o644)
 	write("empty", nil, 0o644)
+	write("CaseFolder/ReadMe.md", []byte("same body\n"), 0o644)
+	write(".loreignore", []byte("excluded/\n"), 0o644)
+	write("excluded/already-tracked-in-git.txt", []byte("Git deliberately tracks this file\n"), 0o644)
 	localgit(sourceGit, "add", "--all")
 	localgit(sourceGit, "commit", "-qm", "First source")
 	first := localgit(sourceGit, "rev-parse", "HEAD")
@@ -75,6 +79,14 @@ func TestLocalStockGitLoreRoundTrip(t *testing.T) {
 	var priorLore, priorGit string
 	for i := range 2 {
 		if i == 1 {
+			if err := os.RemoveAll(filepath.Join(sourceGit, "CaseFolder")); err != nil {
+				t.Fatal(err)
+			}
+			write("casefolder/readme.md", []byte("same body\n"), 0o644)
+			if err := os.Remove(filepath.Join(sourceGit, "excluded/already-tracked-in-git.txt")); err != nil {
+				t.Fatal(err)
+			}
+			write("excluded/still-tracked-in-git.txt", []byte("A new tracked replacement\n"), 0o644)
 			write("the-bin", []byte{0, 255, 92, 13, 10, 128}, 0o644)
 			write("tools/run.sh", []byte("echo stock\n"), 0o644)
 			if err := os.RemoveAll(filepath.Join(sourceGit, "obsolete")); err != nil {
@@ -147,8 +159,8 @@ func TestLocalStockGitLoreRoundTrip(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(loreDir, "untracked"), []byte("not ours"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := LoreCandidate(ctx, exe, loreDir, priorLore, stale); err == nil {
-		t.Fatal("allowed dirty destination")
+	if _, err := LoreCandidate(ctx, exe, loreDir, priorLore, stale); !errors.Is(err, ErrLoreCandidatePinned) {
+		t.Fatalf("expected pinned checkout failure for dirty destination, got %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(loreDir, "untracked")); err != nil {
 		t.Fatal("dirty target file was removed")

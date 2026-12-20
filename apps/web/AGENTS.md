@@ -1,6 +1,6 @@
 ## OVERVIEW
 
-SvelteKit 2 frontend with Svelte 5 runes. It is built as static assets and
+SvelteKit 3 frontend with Svelte 5 runes. It is built as static assets and
 served by the Go backend from the same origin. Keep the UI thin: route
 components render state, while `src/lib/` owns contracts and reusable behavior.
 Read `src/lib/api/AGENTS.md` before changing API transport, schemas, or
@@ -64,5 +64,6 @@ mutations.
 - `vitest.api.config.ts` runs the Go API contract layer; Playwright covers
   the preview and API smoke path. `scripts/run-api-e2e.mjs` orchestrates
   those layers.
-- To see the frontend UI, start the dev server (`npm run dev`) and open it in
-  Playwright at `http://127.0.0.1:4173`.
+- To see the frontend UI, start the dev server (`npm run dev`) at
+  `http://127.0.0.1:5173`; the Playwright `preview` project starts its own Vite
+  server at `http://127.0.0.1:4173`.

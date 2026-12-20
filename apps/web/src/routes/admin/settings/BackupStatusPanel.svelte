@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { ReadTimeoutError } from '$lib/api/read-deadline';
   import { fetchAdminBackupStatus, type BackupStatus } from '$lib/api/admin-backups';
 
   let { revision, schedule = 'optional' }: { revision: string; schedule?: 'database' | 'optional' } = $props();
@@ -6,15 +7,21 @@
   const title = $derived(schedule === 'database' ? 'Database backup status' : 'Backup status');
   let status = $state<BackupStatus>();
   let loading = $state(true);
-  let error = $state(false);
+  let error = $state<string>();
   let refresh = $state(0);
 
   const outcomes: Record<BackupStatus['result'], string> = {
     never: 'No backup attempted',
-    running: 'Backup in progress',
+    running: 'No completion recorded',
     failed: 'Last attempt failed',
     verified: 'Last backup verified',
   };
+
+  const attemptOutcome = $derived(status?.result === 'running' && status.attempt_activity === 'lock_held'
+    ? 'Backup runner holds the lock'
+    : status?.result === 'running' && status.attempt_activity === 'no_runner'
+      ? 'Attempt ended without a recorded outcome'
+      : status ? outcomes[status.result] : '');
 
   const archivePresence: Record<NonNullable<BackupStatus['archive_presence']>, string> = {
     matches_record: 'Found at the configured destination. File metadata matches the verification record.',
@@ -40,10 +47,14 @@
     void refresh;
     const controller = new AbortController();
     loading = true;
-    error = false;
+    error = undefined;
     void fetchAdminBackupStatus(controller.signal, schedule)
       .then((result) => { if (!controller.signal.aborted) status = result; })
-      .catch(() => { if (!controller.signal.aborted) error = true; })
+      .catch((cause: unknown) => {
+        if (controller.signal.aborted) return;
+        status = undefined;
+        error = cause instanceof ReadTimeoutError ? cause.message : 'SourceLab couldn’t check backup status. Refresh to try again.';
+      })
       .finally(() => { if (!controller.signal.aborted) loading = false; });
     return () => controller.abort();
   });
@@ -55,15 +66,15 @@
     <button type="button" disabled={loading} onclick={() => { refresh += 1; }}>Refresh status</button>
   </div>
   {#if error}
-    <p role="status">SourceLab couldn’t check backup status. Refresh to try again.</p>
-  {:else if !status}
+    <p role="status">{error}</p>
+  {:else if loading || !status}
     <p role="status">Checking backup status…</p>
   {:else}
     <dl>
       <div><dt>Schedule</dt><dd>{status.enabled ? 'Enabled' : 'Disabled'}</dd></div>
       <div><dt>Backup method</dt><dd>{status.mode === 'incremental' ? 'Incremental (restic)' : 'Full archive (compressed tar)'}</dd></div>
       <div><dt>Runner</dt><dd>{status.runner === 'offline_host' ? 'Host scheduler (SourceLab stopped)' : 'SourceLab (online)'}</dd></div>
-      <div><dt>Outcome</dt><dd>{outcomes[status.result]}</dd></div>
+      <div><dt>Outcome</dt><dd>{attemptOutcome}</dd></div>
       <div><dt>Next scheduled time</dt><dd>{datetime(status.next_run_at, 'Not scheduled')}</dd></div>
       <div><dt>Last attempted</dt><dd>{datetime(status.last_attempt_at, 'Never')}</dd></div>
       <div><dt>Last verified</dt><dd>{datetime(status.last_success_at, 'Never')}</dd></div>
@@ -86,7 +97,7 @@
 </section>
 
 <style>
-  .backup-status { display: grid; gap: var(--space-3); padding: var(--space-4); border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); background: var(--color-surface-1); }
+  .backup-status { display: grid; gap: var(--space-3); padding: var(--space-4); border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-panel); background: var(--color-surface-1); }
   .heading { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--space-3); }
   h2, dl, dd, p { margin: 0; }
   h2 { color: var(--color-ink-1); font: 650 var(--type-subheading) var(--font-ui); }
@@ -95,6 +106,6 @@
   dt, p { color: var(--color-ink-2); }
   dt { font: var(--type-caption) var(--font-ui); }
   dd, p { font: var(--type-body) var(--font-ui); overflow-wrap: anywhere; }
-  button { min-height: 40px; padding-inline: var(--space-3); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-2); cursor: pointer; }
+  button { min-height: 40px; padding-inline: var(--space-3); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-2); cursor: pointer; }
   button:focus-visible { outline: 2px solid var(--color-signal-1); outline-offset: 3px; }
 </style>

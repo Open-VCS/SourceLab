@@ -1,4 +1,4 @@
-import { expect, type Locator, type Page, test } from '@playwright/test';
+import { expect, type Locator, type Page, test } from './fixture';
 
 const repository = {
   id: '00000000-0000-4000-8000-000000000042',
@@ -323,6 +323,29 @@ test('production surface contains the clone popover and settings dialog at 360px
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
 });
 
+test('production surface avoids scrolling the clone menu when it fits', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 360 });
+  await useWorkspace(page);
+  await page.goto('/river/sourcelab');
+  const trigger = page.getByRole('button', { name: 'Code', exact: true });
+  await expect(trigger).toBeVisible();
+  await page.addStyleTag({ content: 'body { min-height: 160vh; }' });
+  await trigger.evaluate((button) => window.scrollBy(0, button.getBoundingClientRect().top - 64));
+  await trigger.click();
+  const clone = page.getByRole('region', { name: 'Clone with Lore' });
+  await expectInsideViewport(page, clone);
+  await expect.poll(() => clone.evaluate((panel) => panel.scrollHeight - panel.clientHeight)).toBe(0);
+  const preferences = clone.getByRole('link', { name: 'Preferences' });
+  await expect(preferences).toBeInViewport();
+
+  await page.setViewportSize({ width: 1280, height: 270 });
+  await expect.poll(() => clone.evaluate((panel) => panel.scrollHeight - panel.clientHeight)).toBeGreaterThan(0);
+  await expectInsideViewport(page, clone);
+  await preferences.focus();
+  await expect(preferences).toBeInViewport();
+  expect(await clone.evaluate((panel) => panel.scrollTop)).toBeGreaterThan(0);
+});
+
 test('production surface scrolls keyboard focus within a short account menu', async ({
   page,
 }) => {
@@ -382,3 +405,95 @@ for (const theme of ['light', 'dark'] as const) {
     await expect(page).toHaveURL(/\/@me\/preferences$/);
   });
 }
+
+for (const [width, theme] of [[320, 'dark'], [390, 'light'], [1440, 'dark']] as const) {
+  test(`blocked clone clipboard access offers manual copy at ${width}px in ${theme}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 780 });
+    await page.emulateMedia({ colorScheme: theme });
+    await page.addInitScript(({ unavailable }) => {
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: unavailable ? undefined : {
+          writeText: () => Promise.reject(new DOMException('Clipboard permission denied', 'NotAllowedError')),
+        },
+      });
+    }, { unavailable: width === 390 });
+    await useWorkspace(page);
+    await page.goto('/river/sourcelab');
+
+    const trigger = page.getByRole('button', { name: 'Code', exact: true });
+    await trigger.press('Enter');
+    const clone = page.getByRole('region', { name: 'Clone with Lore' });
+    await clone.getByRole('tab', { name: 'Lore URL' }).press('End');
+    const command = clone.getByRole('textbox', { name: 'Lore CLI command' });
+    await clone.getByRole('button', { name: 'Copy to clipboard' }).press('Enter');
+
+    await expect(clone.getByRole('alert')).toContainText('Copy the text manually.');
+    await expect(command).toBeFocused();
+    await expect(command).toHaveValue(`lore clone ${repository.lore_remote_url}`);
+    expect(await command.evaluate((element: HTMLInputElement) => [element.selectionStart, element.selectionEnd]))
+      .toEqual([0, `lore clone ${repository.lore_remote_url}`.length]);
+    await expectInsideViewport(page, clone);
+
+    await clone.getByRole('tab', { name: 'Lore CLI' }).press('Home');
+    await expect(clone.getByRole('alert')).toHaveCount(0);
+    await expect(clone.getByRole('textbox', { name: 'Lore URL' })).toHaveValue(repository.lore_remote_url);
+    await page.keyboard.press('Escape');
+    await expect(clone).toBeHidden();
+    await expect(trigger).toBeFocused();
+  });
+}
+
+test('only the open clone method reports copy feedback when a request settles late', async ({ page }) => {
+  await page.addInitScript(() => {
+    let completeCopy: (allowed: boolean) => void = () => {};
+    const writes: string[] = [];
+    Object.assign(window, { completeCloneCopy: (allowed: boolean) => completeCopy(allowed), cloneCopyWrites: writes });
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: {
+        writeText: (value: string) => {
+          writes.push(value);
+          return new Promise<void>((resolve, reject) => {
+            completeCopy = (allowed) => {
+              if (allowed) resolve();
+              else reject(new DOMException('Clipboard permission denied', 'NotAllowedError'));
+            };
+          });
+        },
+      },
+    });
+  });
+  await useWorkspace(page);
+  await page.goto('/river/sourcelab');
+
+  const trigger = page.getByRole('button', { name: 'Code', exact: true });
+  await trigger.click();
+  const clone = page.getByRole('region', { name: 'Clone with Lore' });
+  const copy = clone.getByRole('button', { name: 'Copy to clipboard' });
+  await copy.click();
+  await clone.getByRole('tab', { name: 'Lore URL' }).press('End');
+  const finishCopy = (allowed: boolean) => page.evaluate(async (ok) => {
+    Reflect.get(window, 'completeCloneCopy')(ok);
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+  }, allowed);
+  await finishCopy(true);
+  expect(await clone.getByRole('button', { name: 'Copied', exact: true }).count()).toBe(0);
+  await expect(copy).toBeEnabled();
+  await expect(clone.getByRole('status')).toBeEmpty();
+  await copy.click();
+  await finishCopy(true);
+  await expect(clone.getByRole('status')).toHaveText('Copied to clipboard.');
+  await clone.getByRole('button', { name: 'Copied', exact: true }).click();
+  await page.mouse.click(1, 1);
+  await expect(clone).toBeHidden();
+  await trigger.click();
+  await finishCopy(false);
+  await expect(clone.getByRole('alert')).toHaveCount(0);
+  await expect(clone.getByRole('status')).toBeEmpty();
+  await expect(trigger).toBeFocused();
+  expect(await page.evaluate(() => Reflect.get(window, 'cloneCopyWrites'))).toEqual([
+    repository.lore_remote_url, `lore clone ${repository.lore_remote_url}`,
+    `lore clone ${repository.lore_remote_url}`,
+  ]);
+});

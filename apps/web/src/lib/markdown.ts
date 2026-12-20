@@ -7,11 +7,13 @@ import { unified } from 'unified';
 import { resolveRepositoryMarkdownImage, resolveRepositoryMarkdownLink, type RepositoryMarkdownContext } from './repositories/markdown-links';
 import { fragmentText, parseRepositoryHTML, repositoryHeadingId, trustedReadmeBadge } from './repositories/readme-html';
 
+export type RelativeMarkdownLink = (href: string) => string | null;
+
 export type HighlightFence = (source: string, tag: string) => ElementContent[] | undefined;
 
 const markdown = unified().use(remarkParse).use(remarkGfm).freeze();
 
-const safeHref = (raw: string, repository?: RepositoryMarkdownContext): string | null => {
+const safeHref = (raw: string, repository?: RepositoryMarkdownContext, relativeLink?: RelativeMarkdownLink): string | null => {
   const href = raw.trim();
   if (Array.from(href).some((char) => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127)) return null;
   if (repository && /^#L[0-9]+(?:-L[0-9]+)?$/.test(href)) {
@@ -20,17 +22,17 @@ const safeHref = (raw: string, repository?: RepositoryMarkdownContext): string |
   }
   if (/^(https?:\/\/|mailto:|#|\?)/i.test(href)) return href;
   if (href.startsWith('/') && !/^\/[\s/\\]/.test(href)) return href;
-  return repository ? resolveRepositoryMarkdownLink(href, repository) : null;
+  return repository ? resolveRepositoryMarkdownLink(href, repository) : relativeLink?.(href) ?? null;
 };
 
 // Prepare either trusted Markdown output or the explicitly allowlisted repository tree.
-function prepare(nodes: ElementContent[], noteLabelId: string, imageBudget: { remaining: number }, repository?: RepositoryMarkdownContext, anchors?: { scope: string; headings: Set<string> }): ElementContent[] {
+function prepare(nodes: ElementContent[], noteLabelId: string, imageBudget: { remaining: number }, repository?: RepositoryMarkdownContext, anchors?: { scope: string; headings: Set<string> }, relativeLink?: RelativeMarkdownLink): ElementContent[] {
   return nodes.flatMap((node): ElementContent[] => {
     if (node.type !== 'element') return [node];
-    node.children = prepare(node.children, noteLabelId, imageBudget, repository, anchors);
+    node.children = prepare(node.children, noteLabelId, imageBudget, repository, anchors, relativeLink);
     if (node.properties.id === 'footnote-label') node.properties.id = noteLabelId;
     if (node.tagName === 'a') {
-      const href = typeof node.properties.href === 'string' ? safeHref(node.properties.href, repository) : null;
+      const href = typeof node.properties.href === 'string' ? safeHref(node.properties.href, repository, relativeLink) : null;
       if (!href) return node.children;
       const hash = href.startsWith('#') ? fragmentText(href.slice(1)) : null;
       node.properties.href = hash && anchors?.headings.has(hash)
@@ -65,7 +67,7 @@ function prepare(nodes: ElementContent[], noteLabelId: string, imageBudget: { re
   });
 }
 
-function markdownTree(source: string, scope: string, repository?: RepositoryMarkdownContext, highlightFence?: HighlightFence): Root {
+function markdownTree(source: string, scope: string, repository?: RepositoryMarkdownContext, highlightFence?: HighlightFence, relativeLink?: RelativeMarkdownLink): Root {
   let highlightBudget = 96 * 1024;
   const tree = toHast(markdown.parse(source), {
     clobberPrefix: `markdown-${scope}-`,
@@ -90,9 +92,9 @@ function markdownTree(source: string, scope: string, repository?: RepositoryMark
   });
   if (tree.type !== 'root') return { type: 'root', children: [] };
   const imageBudget = { remaining: 16 };
-  if (repository) {
+  if (repository || relativeLink) {
     const { nodes, headings } = parseRepositoryHTML(tree, scope);
-    tree.children = prepare(nodes, `markdown-${scope}-footnote-label`, imageBudget, repository, { scope, headings });
+    tree.children = prepare(nodes, `markdown-${scope}-footnote-label`, imageBudget, repository, { scope, headings }, relativeLink);
   } else {
     tree.children = tree.children.flatMap((node) =>
       node.type === 'doctype' ? [] : prepare([node], `markdown-${scope}-footnote-label`, imageBudget),
@@ -101,14 +103,14 @@ function markdownTree(source: string, scope: string, repository?: RepositoryMark
   return tree;
 }
 
-export function markdownNodes(source: string, scope: string, repository?: RepositoryMarkdownContext, highlightFence?: HighlightFence): ElementContent[] {
-  return markdownTree(source, scope, repository, highlightFence).children.filter(
+export function markdownNodes(source: string, scope: string, repository?: RepositoryMarkdownContext, highlightFence?: HighlightFence, relativeLink?: RelativeMarkdownLink): ElementContent[] {
+  return markdownTree(source, scope, repository, highlightFence, relativeLink).children.filter(
     (node): node is ElementContent => node.type === 'element' || node.type === 'text',
   );
 }
 
 export { markdownNodes as repositoryMarkdownNodes };
 
-export function renderMarkdown(source: string, scope: string, repository?: RepositoryMarkdownContext, highlightFence?: HighlightFence): string {
-  return toHtml(markdownTree(source, scope, repository, highlightFence), { allowDangerousHtml: false });
+export function renderMarkdown(source: string, scope: string, repository?: RepositoryMarkdownContext, highlightFence?: HighlightFence, relativeLink?: RelativeMarkdownLink): string {
+  return toHtml(markdownTree(source, scope, repository, highlightFence, relativeLink), { allowDangerousHtml: false });
 }

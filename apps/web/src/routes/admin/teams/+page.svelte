@@ -1,14 +1,18 @@
 <script lang="ts">
   import { listAdminTeams, type DirectoryTeam } from '$lib/api/admin-team-directory';
+  import { isRequestAccessDenied } from '$lib/api/request';
   import { authState } from '$lib/auth.svelte';
+  import { resolve } from '$app/paths';
 
   const counts = new Intl.NumberFormat();
+  const searchLimit = 128;
   let query = $state('');
   let criteria = $state('');
   let teams = $state<DirectoryTeam[]>([]);
   let next = $state<string | null>(null);
   let loading = $state(true);
   let error = $state('');
+  let searchError = $state('');
   let request: AbortController | undefined;
 
   $effect(() => {
@@ -37,7 +41,13 @@
       }
       next = page.next_after;
     } catch (cause) {
-      if (!current.signal.aborted) error = cause instanceof Error ? cause.message : 'Could not load Teams.';
+      if (current.signal.aborted) return;
+      if (isRequestAccessDenied(cause)) {
+        // A failed later page must not leave already displayed admin-only data.
+        teams = [];
+        next = null;
+      }
+      error = cause instanceof Error ? cause.message : 'Could not load Teams.';
     } finally {
       if (!current.signal.aborted) loading = false;
     }
@@ -45,7 +55,13 @@
 
   function search(event: SubmitEvent) {
     event.preventDefault();
-    criteria = query.trim();
+    const value = query.trim();
+    if (Array.from(value).length > searchLimit) {
+      searchError = `Enter at most ${searchLimit} characters to search Teams.`;
+      return;
+    }
+    searchError = '';
+    criteria = value;
     void load(criteria, null);
   }
 </script>
@@ -65,10 +81,13 @@
   {:else}
     <form onsubmit={search}>
       <label>Find a Team
-        <input type="search" bind:value={query} maxlength="128" placeholder="Name or slug" />
+        <input type="search" bind:value={query} oninput={() => { searchError = ''; }}
+          aria-invalid={searchError ? true : undefined} aria-describedby={searchError ? 'team-search-error' : undefined}
+          placeholder="Name or slug" />
       </label>
       <button type="submit">Search</button>
     </form>
+    {#if searchError}<p id="team-search-error" role="alert">{searchError}</p>{/if}
     {#if error}
       <p role="alert">{error}</p>
       <button type="button" onclick={() => void load(criteria, next)}>Try again</button>
@@ -88,7 +107,9 @@
             <dl>
               <div><dt>Active members</dt><dd>{counts.format(team.active_member_count)}</dd></div>
               <div><dt>Active owners</dt><dd>{counts.format(team.active_owner_count)}</dd></div>
-              <div><dt>Repositories</dt><dd>{counts.format(team.repository_count)}</dd></div>
+              <div><dt>Repositories</dt><dd><a
+                href={`${resolve('/admin/repositories')}?${new URLSearchParams({ team_id: team.id })}`}
+                aria-label={`View repositories for ${team.name} (${team.slug})`}>{counts.format(team.repository_count)}</a></dd></div>
             </dl>
           </li>
         {/each}
@@ -106,10 +127,10 @@
   h1, h2, p, dl, dd { margin: 0; overflow-wrap: anywhere; }
   p, dt { color: var(--color-ink-2); }
   form { display: flex; flex-wrap: wrap; align-items: end; gap: var(--space-3); }
-  button, input { min-height: 44px; padding-inline: var(--space-3); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); background: var(--color-surface-1); color: var(--color-ink-1); }
+  button, input { min-height: 44px; padding-inline: var(--space-3); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); background: var(--color-surface-2); color: var(--color-ink-1); }
   button { justify-self: start; }
   ul { display: grid; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
-  li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-3); padding: var(--space-4); border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); background: var(--color-surface-1); }
+  li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-3); padding: var(--space-4); border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-panel); background: var(--color-surface-1); }
   h2 { font-size: var(--type-body); }
   dl { display: flex; flex-wrap: wrap; gap: var(--space-4); }
   dt { font-size: var(--type-caption); }

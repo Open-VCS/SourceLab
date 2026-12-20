@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { expect, test, type Request } from '@playwright/test';
+import { expect, test, type Request } from './fixture';
 
 const officialLore = process.env.SOURCELAB_TEST_LORE;
 const checkout = fileURLToPath(new URL('../../../..', import.meta.url));

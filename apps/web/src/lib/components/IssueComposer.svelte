@@ -9,7 +9,9 @@
     type Milestone,
     searchAssigneeCandidates,
   } from '$lib/api/labels';
+  import { fetchRepositoryMarkdownTemplate } from '$lib/repositories/markdown-template';
   import { authState } from '$lib/auth.svelte';
+  import { instanceInfo } from '$lib/instance-info.svelte';
   import MarkdownComposer from './MarkdownComposer.svelte';
 
   type Props = {
@@ -25,6 +27,7 @@
 
   let title = $state('');
   let body = $state('');
+  let template = $state<string>();
   let formError = $state('');
   let createdHref = $state('');
   let labels = $state<Label[]>([]);
@@ -43,13 +46,31 @@
   let assigneeSearching = $state(false);
   let searchGeneration = 0;
 
+  const writesEnabled = $derived(instanceInfo.repositoryWritesEnabled);
   const titleValid = $derived(title.trim().length > 0 && title.trim().length <= 255);
   const currentUser = $derived(authState.user?.id && authState.user?.username
     ? { id: authState.user.id, username: authState.user.username }
     : null);
 
   $effect(() => {
-    if (!canManage) return;
+    if (!writesEnabled) return;
+    const id = repositoryId;
+    const abort = new AbortController();
+    template = undefined;
+    void fetchRepositoryMarkdownTemplate(id, 'issue', abort.signal).then((content) => {
+      if (!abort.signal.aborted && id === repositoryId) template = content;
+    }).catch(() => {
+      // Templates are optional. Native storage outages must not prevent issues.
+    });
+    return () => abort.abort();
+  });
+
+  function applyTemplate() {
+    if (template && !body && !submitting && !createdHref) body = template;
+  }
+
+  $effect(() => {
+    if (!writesEnabled || !canManage) return;
     void retry;
     const id = repositoryId;
     let current = true;
@@ -105,7 +126,7 @@
 
   async function submit(event: SubmitEvent): Promise<void> {
     event.preventDefault();
-    if (!titleValid || submitting || createdHref) return;
+    if (!writesEnabled || !titleValid || submitting || createdHref) return;
     submitting = true;
     formError = '';
     try {
@@ -128,6 +149,7 @@
   }
 </script>
 
+{#if writesEnabled}
 <form onsubmit={submit}>
   <div class="fields" class:fields--metadata={canManage}>
     <div class="main-fields">
@@ -136,6 +158,10 @@
         <input type="text" bind:value={title} data-issue-title maxlength="255" required
           disabled={submitting} placeholder="Summarise the problem" />
       </label>
+      {#if template}
+        <button class="text-button template-action" type="button" disabled={submitting || !!body || !!createdHref} onclick={applyTemplate}
+          title={body ? 'Clear the description before applying the template' : undefined}>Use issue template</button>
+      {/if}
       <MarkdownComposer bind:value={body} label="Description"
         placeholder="Add context, steps to reproduce, or expected behaviour" disabled={submitting} />
     </div>
@@ -216,24 +242,36 @@
     </button>
   </footer>
 </form>
+{:else}
+  <div class="draft">
+    <p role="status">This instance is read-only. New issues cannot be created.</p>
+    {#if title || body}
+      <p>Your unsent draft is still here. You can copy it below.</p>
+      <label class="field"><span>Title</span><input type="text" value={title} readonly /></label>
+      <label class="field"><span>Description</span><textarea value={body} rows="4" readonly></textarea></label>
+    {/if}
+    {#if onCancel}<button type="button" disabled={submitting} class="draft-close" onclick={onCancel}>Close</button>{/if}
+  </div>
+{/if}
 
 <style>
-  form { display: grid; gap: var(--space-4); min-width: 0; }
+  form, .draft { display: grid; gap: var(--space-4); min-width: 0; }
   .fields { display: grid; gap: var(--space-5); min-width: 0; }
   .fields--metadata { grid-template-columns: minmax(0, 1fr) minmax(10rem, 26%); }
   .main-fields, .field { display: grid; align-content: start; min-width: 0; }
   .main-fields { gap: var(--space-4); }
   .field { gap: var(--space-2); font: 600 var(--type-meta) var(--font-ui); }
   aside { min-width: 0; }
-  fieldset { min-width: 0; border: 0; margin: 0 0 var(--space-3); padding: 0 0 var(--space-3); border-bottom: 1px solid var(--color-line-1); }
+  fieldset { min-width: 0; border: 0; margin: 0 0 var(--space-3); padding: 0 0 var(--space-3); border-bottom: var(--border-width) solid var(--color-line-1); }
   fieldset:last-child { border-bottom: 0; margin-bottom: 0; }
   legend { padding: 0; margin: 0 0 var(--space-2); color: var(--color-ink-1); font: 650 var(--type-meta) var(--font-ui); }
   p { margin: var(--space-1) 0; color: var(--color-ink-3); font: var(--type-caption) var(--font-ui); }
-  input:not([type="checkbox"]), select, button { box-sizing: border-box; min-width: 0; max-width: 100%; min-height: 36px; padding: var(--space-1) var(--space-2); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-1); font: var(--type-body) var(--font-ui); }
+  input:not([type="checkbox"]), select, button { box-sizing: border-box; min-width: 0; max-width: 100%; min-height: 36px; padding: var(--space-1) var(--space-2); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-1); font: var(--type-body) var(--font-ui); }
   input:not([type="checkbox"]), select { width: 100%; }
   button { cursor: pointer; }
   button:hover:not(:disabled) { border-color: var(--color-signal-1); }
   button:disabled { cursor: not-allowed; opacity: .55; }
+  .template-action, .draft-close { justify-self: start; }
   .text-button { padding: 0; margin-bottom: var(--space-1); min-height: 28px; border: 0; background: transparent; color: var(--color-signal-1); font: var(--type-caption) var(--font-ui); }
   .text-button:hover { text-decoration: underline; }
   .search { display: flex; align-items: stretch; gap: var(--space-1); }
@@ -244,7 +282,7 @@
   .chips { display: flex; flex-wrap: wrap; gap: var(--space-1); margin: var(--space-1) 0; padding: 0; list-style: none; }
   .chips button { min-height: 28px; overflow-wrap: anywhere; font: var(--type-caption) var(--font-ui); }
   .error { color: var(--color-status-error); }
-  footer { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); padding-top: var(--space-3); border-top: 1px solid var(--color-line-1); }
+  footer { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); padding-top: var(--space-3); border-top: var(--border-width) solid var(--color-line-1); }
   .sticky { position: sticky; bottom: calc(-1 * var(--space-5)); z-index: 1; padding-bottom: var(--space-2); background: var(--color-surface-2); }
   .primary { border-color: var(--color-signal-1); color: var(--color-surface-1); background: var(--color-signal-1); font-weight: 650; }
   :is(button, input, select):focus-visible { outline: 2px solid var(--color-signal-1); outline-offset: 2px; }

@@ -9,6 +9,8 @@ export const repositoryPermissionsSchema = z.object({
   can_write: z.boolean(),
   can_admin: z.boolean(),
   can_create_issue: z.boolean(),
+  can_comment_on_issue: z.boolean().optional(),
+  issue_creation_restriction: z.string().optional(),
   archived: z.boolean(),
   issues_enabled: z.boolean(),
   pulls_enabled: z.boolean(),
@@ -59,6 +61,14 @@ export const repositorySettingsSchema = z.object({
   collaborators: z.array(collaboratorSchema),
   storage: repositoryStorageSchema,
   default_branch_supported: z.boolean(),
+  team_requires_private: z.boolean().optional(),
+  managed_deletion_pause_scope: z.enum(['team', 'instance']).optional(),
+  managed_deletion_allowed: z.boolean().optional(),
+  issue_intake: z.object({
+    repository_paused: z.boolean(),
+    inherited_restriction: z.string().optional(),
+    effective_restriction: z.string().optional(),
+  }).optional(),
 });
 
 export type RepositoryPermissions = z.infer<typeof repositoryPermissionsSchema>;
@@ -78,6 +88,7 @@ export type RepositorySettingsUpdate = {
   topics?: string[];
   visibility?: 'public' | 'private';
   issues_enabled?: boolean;
+  pause_new_issues?: boolean;
   pulls_enabled?: boolean;
 };
 

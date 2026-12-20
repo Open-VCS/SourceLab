@@ -1,0 +1,10 @@
+/* Expand one real link across a list row. Keep independent controls above it. */
+.stretched-row { position: relative; isolation: isolate; }
+.stretched-row__link::after { position: absolute; inset: 0; z-index: 1; content: ''; }
+.stretched-row__link:focus-visible { outline: none; }
+.stretched-row__link:focus-visible::after {
+  outline: 2px solid var(--color-signal-1);
+  outline-offset: -2px;
+  border-radius: var(--radius-control);
+}
+.stretched-row__action { position: relative; z-index: 2; }

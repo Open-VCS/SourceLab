@@ -2,6 +2,7 @@ package adminapi
 
 import (
 	"context"
+	"github.com/Open-VCS/SourceLab/internal/teamcreation"
 	"net/http"
 	"time"
 
@@ -55,7 +56,8 @@ func (s *server) getResourceStats(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, struct {
 		ResourceUsage *instanceusage.Snapshot `json:"resource_usage"`
-	}{s.resourceSnapshot()})
+		ObservedAt    time.Time               `json:"observed_at"`
+	}{s.resourceSnapshot(), s.now().UTC()})
 }
 
 func (s *server) getStats(w http.ResponseWriter, r *http.Request) {
@@ -77,13 +79,13 @@ func (s *server) getStats(w http.ResponseWriter, r *http.Request) {
 		{"users", `COUNT(*) AS users, COUNT(CASE WHEN is_admin = ? THEN 1 END) AS admins,
 			COUNT(CASE WHEN is_admin = ? AND suspended = ? THEN 1 END) AS active_admins,
 			COUNT(CASE WHEN suspended = ? THEN 1 END) AS suspended_users`, []any{true, true, false, true}, []any{&stats.Users, &stats.Admins, &stats.ActiveAdmins, &stats.SuspendedUsers}},
-		{"teams", "COUNT(CASE WHEN " + sharedTeamPredicate + " THEN 1 END)", sharedTeamArguments(), []any{&stats.Teams}},
+		{"teams", "COUNT(CASE WHEN " + teamcreation.SharedNamespacePredicate + " THEN 1 END)", teamcreation.SharedNamespaceArguments(), []any{&stats.Teams}},
 		{"access_groups", "COUNT(*)", nil, []any{&stats.AccessGroups}},
 		{"repositories", `COUNT(*) AS repositories, COUNT(CASE WHEN visibility = ? THEN 1 END) AS public_repositories,
 			COUNT(CASE WHEN visibility = ? THEN 1 END) AS private_repositories,
 			COUNT(CASE WHEN archived = ? THEN 1 END) AS archived_repositories`, []any{"public", "private", true}, []any{&stats.Repositories, &stats.PublicRepositories, &stats.PrivateRepositories, &stats.ArchivedRepositories}},
 		{"issues", "COUNT(*) AS issues, COUNT(CASE WHEN state = ? THEN 1 END) AS open_issues", []any{"open"}, []any{&stats.Issues, &stats.OpenIssues}},
-		{"pull_requests", "COUNT(*) AS pull_requests, COUNT(CASE WHEN state = ? THEN 1 END) AS open_pull_requests", []any{"open"}, []any{&stats.PullRequests, &stats.OpenPullRequests}},
+		{"pull_requests", "COUNT(CASE WHEN state <> ? THEN 1 END) AS pull_requests, COUNT(CASE WHEN state = ? THEN 1 END) AS open_pull_requests", []any{"deleted", "open"}, []any{&stats.PullRequests, &stats.OpenPullRequests}},
 		{"repository_packages", "COUNT(*) AS active_package_versions, COALESCE(SUM(size_bytes), 0) AS package_payload_bytes", nil, []any{&stats.ActivePackageVersions, &stats.PackagePayloadBytes}},
 	}
 	for _, q := range queries {

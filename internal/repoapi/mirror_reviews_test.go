@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -31,6 +32,49 @@ import (
 	"github.com/Open-VCS/SourceLab/internal/workqueue"
 	"github.com/google/uuid"
 )
+
+func TestClosedTwoWayReviewBaseline(t *testing.T) {
+	db := newPullSettingsDB(t)
+	seed := seedBase(t, db)
+	repoID, _ := insertActiveRepository(t, db, seed, "private")
+	orm, err := store.OpenGORMFromDB(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	job := mirrorjob.Job{
+		ID: uuid.NewString(), Direction: mirrorpolicy.TwoWay, RepositoryID: repoID, LocalBranch: strings.Repeat("a", 32),
+		IntentLocal: strings.Repeat("b", 64), IntentPeer: strings.Repeat("c", 40),
+	}
+	job.ReviewedPeerRevision = job.IntentPeer
+	job.IntentKey = mirrorjob.ReviewIntentKey(job.ID, "", job.IntentLocal, job.IntentPeer, "")
+	job.ReviewID = mirrorIdentity("review", job.IntentKey).String()
+	if _, err := db.Exec(`INSERT INTO pull_requests
+		(id,repository_id,author_id,title,description,state,source_branch,target_branch,created_at,updated_at,
+		 source_branch_id,target_branch_id,base_revision,head_revision)
+		VALUES (?,?,?,'Mirror','','closed','feature','main',?,?,?,?,?,?)`,
+		job.ReviewID, repoID, seed.OwnerID, nowTimestamp(), nowTimestamp(), strings.Repeat("d", 32),
+		job.LocalBranch, job.IntentLocal, strings.Repeat("e", 64)); err != nil {
+		t.Fatal(err)
+	}
+	reviews := localMirrorReviews{localMirrorEndpoint{server: &Server{orm: orm}, repositoryID: repoID, branch: job.LocalBranch}}
+	check := func(current string, replace bool, wantReview, wantSnapshot string) {
+		t.Helper()
+		closed, previous, snapshot, err := reviews.replacementBaseline(t.Context(), job, current)
+		if err != nil || closed != replace || previous != wantReview || snapshot != wantSnapshot {
+			t.Fatalf("unexpected replacement baseline: closed=%t review=%q snapshot=%q err=%v", closed, previous, snapshot, err)
+		}
+	}
+	check(job.IntentLocal, false, "", "") // A closed ordinary pull is not a mirror receipt.
+	if err := orm.Create(&mirrorjob.ResolutionRecord{PullID: job.ReviewID, PeerRevision: job.IntentPeer}).Error; err != nil {
+		t.Fatal(err)
+	}
+	check(job.IntentLocal, true, "", "") // First divergence; no earlier merge to reuse.
+	job.IntentPreviousReview, job.IntentPreviousPeerSnapshot = uuid.NewString(), strings.Repeat("f", 64)
+	check(job.IntentLocal, true, job.IntentPreviousReview, job.IntentPreviousPeerSnapshot)
+	check(strings.Repeat("0", 64), true, "", "") // A later Lore tip cannot use the old merge receipt.
+	job.ReviewedPeerRevision = strings.Repeat("1", 40)
+	check(job.IntentLocal, false, "", "") // Never substitute an unrelated peer revision.
+}
 
 func TestOfficialMirrorResolveKeepsIndependentChanges(t *testing.T) {
 	f := newNativeMergeTrial(t)
@@ -124,6 +168,13 @@ func TestOfficialMirrorResolveKeepsIndependentChanges(t *testing.T) {
 	if err := db.QueryRow("SELECT COUNT(*) FROM pull_requests WHERE repository_id=?", repoID).Scan(&count); err != nil || count != 1 {
 		t.Fatal(count, err)
 	}
+	var title, description string
+	var number, sequence int64
+	if err := db.QueryRow("SELECT p.title,p.description,p.work_number,r.last_pull_request_number FROM pull_requests p JOIN repositories r ON r.id=p.repository_id WHERE p.id=?", first.ID).
+		Scan(&title, &description, &number, &sequence); err != nil || number != 1 || sequence != number ||
+		title != "Review diverged mirror branches" || !strings.Contains(description, "Divergence does not necessarily mean the same files conflict.") {
+		t.Fatalf("mirror review copy and retry: %q / %q, number=%d high-water=%d (%v)", title, description, number, sequence, err)
+	}
 	if rev, err := reviews.MergedRevision(ctx, first.ID); rev != "" || err != nil {
 		t.Fatal(rev, err)
 	}
@@ -160,9 +211,52 @@ func TestOfficialMirrorResolveKeepsIndependentChanges(t *testing.T) {
 	if _, err := endpoint.Publish(ctx, local.Revision, peer); err == nil {
 		t.Fatal("stale Lore update published")
 	}
-	published, err := endpoint.Publish(ctx, merged, peer)
+	// A transport error before the real push does not move the target. A
+	// lost response after the real push is recovered only by its exact tip.
+	probe := &mirrorPushReceiptFixture{CLI: cli}
+	server.lore = probe
+	if _, err := endpoint.Publish(ctx, merged, peer); !errors.Is(err, mirrorjob.ErrLocalPushUnconfirmed) {
+		t.Fatalf("unapplied push returned %v", err)
+	}
+	// A shared checkout retains a local head after a separate merge. Verify
+	// the destination from a fresh clone rather than comparing that head.
+	untouched := f.clone("verify-unapplied-push", "main")
+	if tip := f.get(untouched, "main", false).Latest; tip != merged {
+		t.Fatalf("failed push changed the branch: got %s, want %s", tip, merged)
+	}
+	wrapper := coldMirrorStageBinary(t, f.bin, merged)
+	repo, _, token, err := endpoint.access(ctx, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old, err := endpoint.pinnedRead(ctx, repo, merged)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir, cleanup, err := endpoint.pinnedClone(ctx, repo, token, endpoint.branch, merged)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanup()
+	localEnv := cli.MirrorReadEnvironment(filepath.Dir(dir), "")
+	_, err = mirrorbridge.LoreCandidateFromSnapshot(ctx, wrapper, dir, merged, peer, old, mirrorbridge.LoreCandidateEnvironment{Local: localEnv})
+	if !errors.Is(err, mirrorbridge.ErrLoreCandidateStage) || mirrorbridge.StageDiagnostic(err).Code != 80 {
+		t.Fatalf("cold offline stage did not reproduce native error 80: %v, %+v", err, mirrorbridge.StageDiagnostic(err))
+	}
+	if tip := f.get(untouched, "main", false).Latest; tip != merged {
+		t.Fatalf("stage failure changed the branch: got %s, want %s", tip, merged)
+	}
+	t.Log("stock Lore reproduced error 80 with the branch unchanged")
+	probe.apply = true
+	recoveryEndpoint := endpoint
+	recoveryEndpoint.binary = wrapper
+	published, err := recoveryEndpoint.Publish(ctx, merged, peer)
+	server.lore = &cli
 	if err != nil || published == merged {
-		t.Fatal(published, err)
+		t.Fatalf("cold checkout did not recover: %s: %v (%+v)", published, err, mirrorbridge.StageDiagnostic(err))
+	}
+	if probe.attempts != 2 {
+		t.Fatalf("expected exactly one push attempt per publication, got %d", probe.attempts)
 	}
 	verified, err := endpoint.Read(ctx)
 	if err != nil {
@@ -176,8 +270,106 @@ func TestOfficialMirrorResolveKeepsIndependentChanges(t *testing.T) {
 	if !strings.Contains(dump, `"name":"empty/nested/"`) {
 		t.Fatal("publishing the Git snapshot removed a native empty directory")
 	}
+	t.Log("stock Lore recovered the stage from the approved remote and published the verified candidate once")
 	checkScheduledGitLoreMirror(t, f, endpoint, db, seed.OutsiderID, "")
 
+}
+
+func coldMirrorStageBinary(t *testing.T, native, revision string) string {
+	t.Helper()
+	// Simulate a checkout whose immutable cache became cold after its
+	// working files and pin were verified. The wrapper changes only this
+	// test's disposable clone, then runs the actual Epic binary.
+	shellQuote := func(value string) string {
+		return "'" + strings.ReplaceAll(value, "'", "'\"'\"'") + "'"
+	}
+	quotedCommand := func(name string) string {
+		t.Helper()
+		path, err := exec.LookPath(name)
+		if err != nil {
+			t.Fatalf("cold stage fixture requires %s: %v", name, err)
+		}
+		return shellQuote(path)
+	}
+	quotedNative := shellQuote(native)
+	grep, mkdir, mv := quotedCommand("grep"), quotedCommand("mkdir"), quotedCommand("mv")
+	wrapper := filepath.Join(t.TempDir(), "cold-stage-lore")
+	proof := wrapper + ".proof"
+	t.Cleanup(func() {
+		if t.Failed() {
+			if data, err := os.ReadFile(proof); err == nil {
+				t.Logf("cold stage fixture: %s", data)
+			}
+		}
+	})
+	script := `#!/bin/sh
+set -eu
+proof=` + shellQuote(proof) + `
+offline_stage_lacks_fragment() {
+  ` + quotedNative + ` --json --offline --dry-run --no-gc --non-interactive stage --force --case rename . > .lore/cold-test.json 2>&1 || :
+  ` + grep + ` -q '"tagName":"complete".*"errorCode":80[,}]' .lore/cold-test.json
+}
+for arg do
+  if [ "$arg" = stage ]; then
+    printf '%s\n' 'inspecting stock Lore stage' >> "$proof"
+    exec 2>> "$proof"
+    # Either clone may already be missing the required fragment. Inspect
+    # actual stock Lore output before changing anything, not its cache layout.
+    if offline_stage_lacks_fragment; then
+      printf '%s\n' 'offline cold checkout confirmed by stock Lore' >> "$proof"
+      break
+    fi
+    ` + mkdir + ` .lore/immutable-cold-test
+    # Keep the pinned revision itself and test one shard at a time. Lore
+    # can recreate a moved shard during a dry-run, so set that temporary
+    # replacement aside before restoring the original after a miss.
+    found=no
+    for shard in .lore/immutable/index/??; do
+      [ -d "$shard" ] || continue
+      [ "${shard##*/}" != "` + revision[:2] + `" ] || continue
+      ` + mv + ` "$shard" .lore/immutable-cold-test/
+      if offline_stage_lacks_fragment; then
+        found=yes
+        printf '%s\n' 'removed cached shard; stock Lore confirmed missing fragment' >> "$proof"
+        break
+      fi
+      if [ -d "$shard" ]; then
+        ` + mv + ` "$shard" ".lore/immutable-cold-test/recreated-${shard##*/}"
+      fi
+      ` + mv + ` ".lore/immutable-cold-test/${shard##*/}" "$shard"
+    done
+    if [ "$found" != yes ]; then
+      printf '%s\n' 'could not induce a missing fragment without removing the pinned revision shard' >> "$proof"
+      exit 1
+    fi
+    break
+  fi
+done
+exec ` + quotedNative + ` "$@"
+`
+	if err := os.WriteFile(wrapper, []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	return wrapper
+}
+
+type mirrorPushReceiptFixture struct {
+	lore.CLI
+	apply    bool
+	attempts int
+}
+
+func (f *mirrorPushReceiptFixture) RunMirrorTransfer(ctx context.Context, dir, token string, args ...string) error {
+	if len(args) < 2 || args[len(args)-2] != "push" {
+		return f.CLI.RunMirrorTransfer(ctx, dir, token, args...)
+	}
+	f.attempts++
+	if f.apply {
+		if err := f.CLI.RunMirrorTransfer(ctx, dir, token, args...); err != nil {
+			return err
+		}
+	}
+	return errors.New("simulated lost push response")
 }
 
 func TestOfficialMirrorReplaysLoreCommitsToGit(t *testing.T) {
@@ -597,6 +789,23 @@ func checkScheduledGitLoreMirror(t *testing.T, f nativeMergeTrial, local localMi
 		if err != nil || len(replayRange) != 3 || replayRange[0].Message != "--first Git replay" || replayRange[1].Message != "second Git replay" || replayRange[2].Message != "third Git replay" {
 			t.Fatalf("wrong reverse replay titles/order: %+v %v (history=%+v)", replayRange, err, nativeHistory)
 		}
+		// This branch uses the genuine Git HTTP/LFS replay, not the test
+		// author's attribution. The published pins must be independently
+		// readable by the same parser used for repository Activity.
+		var nativeID string
+		if err := sqlDB.QueryRow("SELECT lore_repository_id FROM repositories WHERE id=?", local.repositoryID).Scan(&nativeID); err != nil {
+			t.Fatal(err)
+		}
+		activityEvents := replayFixtureActivityEvidence(t, nativeHistory)
+		activityRows, err := readActivityHistoryPage(activityEvents, nativeID, published.CommonLocalRevision)
+		if err != nil {
+			t.Fatalf("actual replay history was not Activity-readable: %v", err)
+		}
+		for _, revision := range replayRange {
+			if nativeRow, ok := activityRows[revision.ID]; !ok || nativeRow.millis <= 0 {
+				t.Fatalf("missing native revision fed by genuine Git replay: %s", revision.ID)
+			}
+		}
 		for _, check := range []struct{ pin, file, want string }{
 			{replayRange[0].ID, "reverse-lfs.txt", "intermediate Git LFS payload"},
 			{replayRange[1].ID, "reverse.md", "ordinary Git blob"},
@@ -677,6 +886,15 @@ func checkScheduledGitLoreMirror(t *testing.T, f nativeMergeTrial, local localMi
 					}
 				}
 			}
+			if newName == "peer-after-review.txt" {
+				// Only Git changes this file. Lore already has its first
+				// version through the previous mirror review.
+				for i, file := range val.Files {
+					if file.Path == "git-second.txt" {
+						val.Files[i] = mirrorbridge.File{Path: file.Path, Executable: file.Executable, Data: []byte("later Git version")}
+					}
+				}
+			}
 			if _, err := ep.Publish(ctx, val.Revision, *val); err != nil {
 				t.Fatal(err)
 			}
@@ -697,8 +915,12 @@ func checkScheduledGitLoreMirror(t *testing.T, f nativeMergeTrial, local localMi
 			if got["common.txt"] != "local conflict" {
 				t.Fatalf("native conflict resolution not propagated: %v", got)
 			}
-			for _, name := range []string{"git-incoming.md", "local-second.txt", "git-second.txt"} {
-				if got[name] != name {
+			for _, name := range []string{"git-incoming.md", "local-second.txt", "git-second.txt", "peer-after-review.txt", "peer-after-repair.txt"} {
+				want := name
+				if name == "git-second.txt" {
+					want = "later Git version"
+				}
+				if got[name] != want {
 					t.Fatalf("missing resolved change %s in Git: %v", name, got)
 				}
 			}
@@ -889,7 +1111,141 @@ func checkScheduledGitLoreMirror(t *testing.T, f nativeMergeTrial, local localMi
 		versions[1].Reason != pullversion.Opened || versions[1].Head != oldPin || versions[1].Base != versions[0].Base {
 		t.Fatalf("incorrect mirror comparison versions: %+v", versions)
 	}
-	synced := run("synced") // only the verified resolution may go back to Git
+	// The reviewed Git pin is no longer current when the scheduled
+	// worker resumes. It must never publish the old resolution over the
+	// new peer commit or link back to the already merged PR.
+	gitSide("peer-after-review.txt")
+	latePeer := strings.TrimSpace(gitOutput(bare, "rev-parse", "refs/heads/main"))
+	mergedPin := f.get(fresh, "main", true).Latest
+	if !fullMergeHash(mergedPin, 64) {
+		t.Fatalf("expected original merge on Lore, got %q", mergedPin)
+	}
+	followup := run("awaiting_resolution")
+	if followup.ReviewID == "" || followup.ReviewID == pending.ReviewID || followup.IntentLocal != mergedPin ||
+		followup.ReviewedPeerRevision != latePeer || followup.CommonLocalRevision != pulled.CommonLocalRevision ||
+		f.get(fresh, "main", true).Latest != mergedPin ||
+		strings.TrimSpace(gitOutput(bare, "rev-parse", "refs/heads/main")) != latePeer {
+		t.Fatalf("new review did not preserve both tips and the last common base: %+v", followup)
+	}
+	var oldState, oldMerge string
+	if err := sqlDB.QueryRow("SELECT state,merged_revision FROM pull_requests WHERE id=?", pending.ReviewID).
+		Scan(&oldState, &oldMerge); err != nil || oldState != "merged" || oldMerge != mergedPin {
+		t.Fatalf("original review changed: %s %s %v", oldState, oldMerge, err)
+	}
+	if retry := run("awaiting_resolution"); retry.ReviewID != followup.ReviewID {
+		t.Fatalf("retry created a duplicate review: %+v", retry)
+	}
+
+	// Simulate an installation upgrading after it already generated a
+	// stale-base review. A normal retry must not close or rewrite it.
+	oldKey := mirrorjob.ReviewIntentKey(job.ID, pulled.CommonLocalRevision, mergedPin, latePeer, "")
+	legacyPeer, cleanPeer, err := mirrorjob.OpenGitEndpoint(ctx, root, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanPeer()
+	legacyIncoming, err := legacyPeer.Read(ctx)
+	if err != nil || legacyIncoming == nil {
+		t.Fatal(err)
+	}
+	legacyDigest, err := legacyIncoming.DigestContext(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mergedSnapshot, err := local.Read(ctx)
+	if err != nil || mergedSnapshot.Revision != mergedPin {
+		t.Fatalf("read merged pin: %+v %v", mergedSnapshot, err)
+	}
+	mergedDigest, err := mergedSnapshot.DigestContext(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	priorProvider := localMirrorReviews{local}
+	stale, err := priorProvider.Ensure(ctx, mirrorjob.Conflict{
+		Key: oldKey, CommonLocal: pulled.CommonLocalRevision,
+		Local:    mirrorpolicy.Tip{Revision: mergedPin, Snapshot: mergedDigest},
+		Peer:     mirrorpolicy.Tip{Revision: latePeer, Snapshot: legacyDigest},
+		Incoming: *legacyIncoming, Direction: mirrorpolicy.TwoWay,
+	})
+	if err != nil || stale.ID == followup.ReviewID {
+		t.Fatalf("create legacy follow-up: %+v %v", stale, err)
+	}
+	if err := db.Model(&mirrorjob.Job{}).Where("id=?", job.ID).Updates(map[string]any{
+		"review_id": stale.ID, "intent_key": oldKey, "intent_previous_review": "", "intent_previous_peer_snapshot": "",
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if stillOpen := run("awaiting_resolution"); stillOpen.ReviewID != stale.ID {
+		t.Fatalf("open stale review was changed without explicit closure: %+v", stillOpen)
+	}
+	if closed := request(t, mux, http.MethodPatch, "/api/v1/user/work/pulls/"+stale.ID+"/state", local.actor, map[string]string{"state": "closed"}); closed.Code != http.StatusNoContent {
+		t.Fatalf("close legacy review: %d %s", closed.Code, closed.Body)
+	}
+	gitSide("peer-after-repair.txt")
+	repairPeer := strings.TrimSpace(gitOutput(bare, "rev-parse", "refs/heads/main"))
+	repaired := run("awaiting_resolution")
+	if repaired.ReviewID == stale.ID || repaired.ReviewID == followup.ReviewID || repaired.ReviewedPeerRevision != repairPeer ||
+		repaired.IntentPreviousReview != pending.ReviewID || f.get(fresh, "main", true).Latest != mergedPin ||
+		strings.TrimSpace(gitOutput(bare, "rev-parse", "refs/heads/main")) != repairPeer {
+		t.Fatalf("legacy review was not replaced with a new exact review: %+v", repaired)
+	}
+	followup = repaired
+
+	closedID := followup.ReviewID
+	statePath := "/api/v1/user/work/pulls/" + closedID + "/state"
+	assertReviewView := func(id, want string) {
+		t.Helper()
+		rec := request(t, mux, http.MethodGet, path, local.actor, nil)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("mirror listing: %d %s", rec.Code, rec.Body)
+		}
+		listing := decode[struct{ Mirrors []mirrorView }](t, rec)
+		if len(listing.Mirrors) != 1 || listing.Mirrors[0].ReviewID != id || listing.Mirrors[0].Status != want {
+			t.Fatalf("expected exact review %s with status %s: %+v", id, want, listing.Mirrors)
+		}
+	}
+	localPin := f.get(fresh, "main", true).Latest
+	gitPin := strings.TrimSpace(gitOutput(bare, "rev-parse", "refs/heads/main"))
+	if rec := request(t, mux, http.MethodPatch, statePath, local.actor, map[string]string{"state": "closed"}); rec.Code != http.StatusNoContent {
+		t.Fatalf("close mirror review: %d %s", rec.Code, rec.Body)
+	}
+	assertReviewView("", "review_closed")
+	replacement := run("awaiting_resolution")
+	if replacement.ReviewID == "" || replacement.ReviewID == closedID ||
+		replacement.IntentLocal != localPin || replacement.ReviewedPeerRevision != gitPin ||
+		replacement.CommonLocalRevision != followup.CommonLocalRevision ||
+		replacement.IntentPreviousReview != followup.IntentPreviousReview || replacement.IntentPreviousPeerSnapshot != followup.IntentPreviousPeerSnapshot {
+		t.Fatalf("retry did not create a replacement pinned to the same tips: %+v", replacement)
+	}
+	assertReviewView(replacement.ReviewID, "awaiting_resolution")
+	if retry := run("awaiting_resolution"); retry.ReviewID != replacement.ReviewID {
+		t.Fatalf("retry created a duplicate review: %+v", retry)
+	}
+	var closedState string
+	if err := sqlDB.QueryRow("SELECT state FROM pull_requests WHERE id=?", closedID).Scan(&closedState); err != nil || closedState != "closed" {
+		t.Fatalf("original review changed: %q %v", closedState, err)
+	}
+	if f.get(fresh, "main", true).Latest != localPin || strings.TrimSpace(gitOutput(bare, "rev-parse", "refs/heads/main")) != gitPin {
+		t.Fatal("closing or replacing the review changed a target branch")
+	}
+	followup = replacement
+
+	// Resolve the fresh review independently, preserving both sides.
+	followupBranch := "mirror-sync-" + followup.IntentKey[:12]
+	followupResolver := f.clone("late-peer-review-resolver", followupBranch)
+	f.commit(followupResolver, "common.txt", "local conflict")
+	followupPath := "/api/v1/repos/" + local.repositoryID + "/pulls/" + followup.ReviewID
+	refreshed := request(t, mux, http.MethodPost, followupPath+"/refresh-mirror", local.actor, nil)
+	if refreshed.Code != http.StatusOK {
+		t.Fatalf("refresh fresh review: %d %s", refreshed.Code, refreshed.Body)
+	}
+	followupPin := decode[pullMergeResponse](t, refreshed).HeadRevision
+	discussion = "/api/v1/user/work/pulls/" + followup.ReviewID + "/discussion"
+	approve(followupPin, http.StatusCreated)
+	if merged := request(t, mux, http.MethodPost, followupPath+"/merge", local.actor, nil); merged.Code != http.StatusOK {
+		t.Fatalf("merge fresh review: %d %s", merged.Code, merged.Body)
+	}
+	synced := run("synced") // only the newly verified resolution may go back to Git
 	if synced.ReviewID != "" || synced.CommonLocalRevision == pulled.CommonLocalRevision {
 		t.Fatal(synced)
 	}
@@ -988,4 +1344,38 @@ func checkScheduledGitLoreMirror(t *testing.T, f nativeMergeTrial, local localMi
 		t.Fatal(later)
 	}
 
+}
+
+// This older integration creates a stock daemon with no authentication API.
+// Keep the history command’s original completion; omit only its confirmed,
+// downstream login diagnostic in this fixture. Product parsing rejects it.
+func replayFixtureActivityEvidence(t *testing.T, events []loreEvent) []loreEvent {
+	t.Helper()
+	result := make([]loreEvent, 0, len(events))
+	done := false
+	for _, event := range events {
+		if event.TagName == "complete" {
+			var terminal struct {
+				Status *int
+				Error  struct {
+					ErrorCode      int
+					Message        string
+					TraceLocations []struct{ File string }
+				}
+			}
+			if json.Unmarshal(event.Data, &terminal) != nil || terminal.Status == nil {
+				t.Fatal("missing native completion status")
+			}
+			if done && *terminal.Status == 9 && terminal.Error.ErrorCode == 9 &&
+				terminal.Error.Message == "Operation not supported: No authentication configured on server" &&
+				len(terminal.Error.TraceLocations) > 0 && strings.HasSuffix(terminal.Error.TraceLocations[0].File, "/login.rs") {
+				continue
+			}
+			if *terminal.Status == 0 {
+				done = true
+			}
+		}
+		result = append(result, event)
+	}
+	return result
 }

@@ -16,6 +16,13 @@ const repoHref = $derived(`/${encodeURIComponent(owner)}/${encodeURIComponent(sl
 const historyHref = $derived(`${repoHref}/commits`);
 const treeHref = $derived(`${repoHref}?${new URLSearchParams({revision})}`);
 
+function initialFileHref(file: string) {
+  const query = new URLSearchParams({ revision, file });
+  const slash = file.lastIndexOf('/');
+  if (slash > 0) query.set('path', file.slice(0, slash));
+  return `${repoHref}?${query}`;
+}
+
 let detail = $state<CommitChanges>();
 let repoId = $state('');
 let error = $state('');
@@ -115,7 +122,7 @@ $effect(() => {
           <p class="change-count">{detail.initial_files.length} added {detail.initial_files.length === 1 ? 'file' : 'files'}. Open a file to view its contents.</p>
           <ul class="initial-files">
             {#each detail.initial_files as name (name)}
-              <li><span>Added</span> <a href={`${repoHref}?${new URLSearchParams({revision, file: name})}`}>{name}</a></li>
+              <li><span>Added</span> <a href={initialFileHref(name)}>{name}</a></li>
             {/each}
           </ul>
         {:else}<p>No regular files were added.</p>{/if}
@@ -130,7 +137,7 @@ $effect(() => {
   a { color: var(--color-signal-1); text-underline-offset: var(--space-1); }
   a:focus-visible, button:focus-visible { outline: 2px solid var(--color-signal-1); outline-offset: 3px; }
   .back-link { display: inline-block; margin-bottom: var(--space-3); }
-  .panel, .initial-files { padding: var(--space-4); border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); background: var(--color-surface-1); }
+  .panel, .initial-files { padding: var(--space-4); border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-panel); background: var(--color-surface-1); }
   h1, h2 { margin: 0 0 var(--space-2); color: var(--color-ink-1); }
   h1 { white-space: pre-wrap; overflow-wrap: anywhere; font: 650 var(--type-title) var(--font-ui); }
   h2 { font: 650 var(--type-subheading) var(--font-ui); }
@@ -138,9 +145,9 @@ $effect(() => {
   .full-revision, .parent-revision { overflow-wrap: anywhere; color: var(--color-ink-2); font: var(--type-caption) var(--font-mono); }
   .parent-revision { color: var(--color-signal-1); }
   .commit-meta, nav, nav > span { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-3); align-items: baseline; }
-  .commit-meta { margin-top: var(--space-3); color: var(--color-ink-2); }
+  .commit-meta { margin-top: var(--space-3); overflow-wrap: anywhere; color: var(--color-ink-2); }
   .changes-header { margin-top: var(--space-4); }
-  nav > span { border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); padding: var(--space-2); }
+  nav > span { border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-panel); padding: var(--space-2); }
   nav a[aria-current] { font-weight: 650; }
   .initial-files { list-style: none; margin: var(--space-3) 0 0; }
   li { display: flex; gap: var(--space-3); align-items: baseline; overflow-wrap: anywhere; }

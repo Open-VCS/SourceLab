@@ -27,6 +27,8 @@ import (
 	"github.com/Open-VCS/SourceLab/internal/loreauth"
 	"github.com/Open-VCS/SourceLab/internal/mirrorconfig"
 	"github.com/Open-VCS/SourceLab/internal/mirrorjob"
+	"github.com/Open-VCS/SourceLab/internal/ociregistry"
+	"github.com/Open-VCS/SourceLab/internal/overviewtraffic"
 	"github.com/Open-VCS/SourceLab/internal/packageblob"
 	"github.com/Open-VCS/SourceLab/internal/repositoryhook"
 	"github.com/Open-VCS/SourceLab/internal/store"
@@ -62,14 +64,26 @@ func (f TokenProviderFunc) LoreAccessToken(ctx context.Context, userID string) (
 
 // Options configures the repository HTTP surface.
 type Options struct {
-	CodeSearch               *codesearch.Manager
-	Mirrors                  *mirrorconfig.Config
-	MirrorBinary             string
-	MirrorManifest           func() *mirrorconfig.Config
-	MirrorWorkspace          string
-	MirrorSecretKey          []byte
-	SetMirrorRunner          func(mirrorjob.Runner)
-	SetWebhookWorker         func(*repositoryhook.Service)
+	// ServiceContext cancels request-admitted background reads when the server shuts down.
+	ServiceContext context.Context
+	// SetCommitActivityShutdown provides the bounded drain for native and DB teardown.
+	SetCommitActivityShutdown func(func(context.Context) error)
+
+	RegistryIssuer   *ociregistry.Issuer
+	CodeSearch       *codesearch.Manager
+	OverviewTraffic  *overviewtraffic.Recorder
+	Mirrors          *mirrorconfig.Config
+	MirrorBinary     string
+	MirrorManifest   func() *mirrorconfig.Config
+	MirrorWorkspace  string
+	MirrorSecretKey  []byte
+	SetMirrorRunner  func(mirrorjob.Runner)
+	SetWebhookWorker func(*repositoryhook.Service)
+	// ManagedPublicCode opts into the bundled SourceLab-authenticated Lore 0.16 reader.
+	ManagedPublicCode bool
+	// SetNativePushHandler binds the Code wake path to a managed native bridge.
+	SetNativePushHandler     func(func(context.Context, string, string))
+	NativePushAvailable      func() bool
 	SetMergeWorker           func(func(context.Context, func()))
 	SetCIWorker              func(func(context.Context))
 	SetRepositoryUsageWorker func(func(context.Context))
@@ -85,6 +99,8 @@ type Options struct {
 	// official native transport and keeps web content on the same remote. Empty
 	// preserves standalone local repository behavior.
 	RemoteBaseURL string
+	// ManagedWorkspaceRemote is non-nil only for the shared-port upgrade.
+	ManagedWorkspaceRemote *lore.ManagedWorkspaceRemote
 	// Tokens supplies the caller's native credential when RemoteBaseURL is set.
 	// A loopback daemon without authentication may leave it nil; production
 	// deployments must supply it so Lore enforces the same permissions as the
@@ -102,6 +118,7 @@ type Options struct {
 
 	PackageBlobs      *packageblob.Store
 	PackageS3         *packageblob.S3Store
+	CIArtifactS3      *packageblob.S3Store
 	PackageMaxFile    int64
 	PackageMaxRepo    int64
 	PackageTimeout    time.Duration
@@ -110,11 +127,15 @@ type Options struct {
 
 // Server carries the dependencies for the repository HTTP surface.
 type Server struct {
+	managedWorkspaceRemote   *lore.ManagedWorkspaceRemote
+	registryIssuer           *ociregistry.Issuer
 	codeSearch               *codesearch.Manager
+	overviewTraffic          *overviewtraffic.Recorder
 	mergeQueueWorker         bool
 	hooks                    *repositoryhook.Service
 	packageBlobs             *packageblob.Store
 	packageS3                *packageblob.S3Store
+	ciArtifactS3             *packageblob.S3Store
 	packageMaxFile           int64
 	packageMaxRepo           int64
 	packageTimeout           time.Duration
@@ -136,9 +157,13 @@ type Server struct {
 	issueRepositoryToken     func(userID, username, jti string, expiresAt time.Time) (string, error)
 	issueRunnerCheckoutToken func(context.Context, string) (string, error)
 	browseSyncs              browseSyncs
+	branchUpdates            *branchUpdates
+	publicCode               *publicCodeCache
+	nativePushAvailable      func() bool
 	languageCache            languageCache
 	usageMeasurements        repositoryUsageMeasurements
 	lastChangeCache          lastChangeCache
+	commitActivity           *commitActivityCache
 	reviewFiles              reviewFilesCache
 }
 
@@ -186,12 +211,15 @@ func RegisterWithOptions(
 	opts Options,
 ) *Server {
 	server := &Server{
-		codeSearch:      opts.CodeSearch,
-		mirrorManifest:  opts.MirrorManifest,
-		mirrorWorkspace: opts.MirrorWorkspace,
-		mirrorKey:       deriveMirrorKey(opts.MirrorSecretKey),
-		ciVariableVault: civariable.NewVault(opts.MirrorSecretKey),
-		mirrors:         opts.Mirrors, mirrorBinary: opts.MirrorBinary,
+		managedWorkspaceRemote: opts.ManagedWorkspaceRemote,
+		registryIssuer:         opts.RegistryIssuer,
+		codeSearch:             opts.CodeSearch,
+		overviewTraffic:        opts.OverviewTraffic,
+		mirrorManifest:         opts.MirrorManifest,
+		mirrorWorkspace:        opts.MirrorWorkspace,
+		mirrorKey:              deriveMirrorKey(opts.MirrorSecretKey),
+		ciVariableVault:        civariable.NewVault(opts.MirrorSecretKey),
+		mirrors:                opts.Mirrors, mirrorBinary: opts.MirrorBinary,
 		userID:                   userID,
 		lore:                     cli,
 		root:                     opts.Root,
@@ -203,9 +231,14 @@ func RegisterWithOptions(
 		issueRunnerCheckoutToken: opts.IssueRunnerCheckoutToken,
 		packageBlobs:             opts.PackageBlobs,
 		packageS3:                opts.PackageS3,
+		ciArtifactS3:             opts.CIArtifactS3,
 		packageMaxFile:           opts.PackageMaxFile,
 		packageMaxRepo:           opts.PackageMaxRepo,
 		packageTimeout:           opts.PackageTimeout,
+		commitActivity:           newCommitActivityCache(opts.ServiceContext),
+	}
+	if opts.SetCommitActivityShutdown != nil {
+		opts.SetCommitActivityShutdown(server.commitActivity.shutdown)
 	}
 	if db != nil {
 		orm, err := store.OpenGORMFromDB(db)
@@ -225,12 +258,21 @@ func RegisterWithOptions(
 
 	if (opts.Mirrors != nil || opts.MirrorWorkspace != "") && opts.SetMirrorRunner != nil {
 		server.mirrorWake = make(chan struct{}, 1)
-		opts.SetMirrorRunner(mirrorjob.Runner{DB: server.orm, Open: server.openMirror, Wake: server.mirrorWake, Paused: server.mirrorPolicyPaused})
+		opts.SetMirrorRunner(mirrorjob.Runner{DB: server.orm, Open: server.openMirror, Wake: server.mirrorWake, Paused: server.mirrorPolicyPaused, RespectScopedPause: true})
+	}
+	if opts.ManagedPublicCode && server.canRunRepositoryUsageWorker() {
+		server.publicCode = newPublicCodeCache(opts.ServiceContext)
+	}
+	if opts.SetNativePushHandler != nil && server.remote != "" && server.tokens != nil && server.lore != nil {
+		server.branchUpdates = newBranchUpdates()
+		server.nativePushAvailable = opts.NativePushAvailable
+		opts.SetNativePushHandler(server.NoteNativeBranchPush)
 	}
 	server.registerCodeSearch(mux)
 	server.registerMirrors(mux)
 	server.registerReviewSuggestions(mux)
 	server.registerRepositoryMetadata(mux)
+	server.registerLabelBots(mux)
 	server.registerPersonalProfiles(mux)
 	server.registerFileLocks(mux)
 	if server.configureMergeQueue(mux) && opts.SetMergeWorker != nil {
@@ -251,12 +293,14 @@ func RegisterWithOptions(
 	mux.HandleFunc("POST /api/v1/repos/{repo_id}/releases", server.publishRelease)
 	mux.HandleFunc("PATCH /api/v1/repos/{repo_id}/releases/{release_id}", server.editRelease)
 	server.hooks = repositoryhook.New(server.orm, opts.MirrorSecretKey)
+	server.hooks.PauseDeliveryWhen(func() bool { return instanceconfig.WebhookDeliveryPaused(server.configuration) })
 	server.configureBranchHooks()
 	if opts.SetWebhookWorker != nil {
 		opts.SetWebhookWorker(server.hooks)
 	}
 	server.registerWebhooks(mux)
 	server.registerSystemHooks(mux)
+	server.registerRepositoryTemplates(mux)
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}/audit-log", server.repositoryAuditLog)
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}/packages", server.listPackages)
 	mux.HandleFunc("POST /api/v1/repos/{repo_id}/packages", server.publishPackage)
@@ -272,6 +316,7 @@ func RegisterWithOptions(
 	mux.HandleFunc("PUT /api/v1/repos/{repo_id}/icon", server.putRepositoryIcon)
 	mux.HandleFunc("DELETE /api/v1/repos/{repo_id}/icon", server.deleteRepositoryIcon)
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}/usage", server.getRepositoryUsage)
+	mux.HandleFunc("GET /api/v1/repos/{repo_id}/activity", server.getRepositoryActivity)
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}/languages", server.getRepositoryLanguages)
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}/pull-settings", server.getPullSettings)
 	mux.HandleFunc("PATCH /api/v1/repos/{repo_id}/pull-settings", server.patchPullSettings)
@@ -285,6 +330,7 @@ func RegisterWithOptions(
 	mux.HandleFunc("GET /api/v1/user/repos", server.listUserRepositories)
 	mux.HandleFunc("GET /api/v1/users/search", server.searchRegisteredUsers)
 	mux.HandleFunc("GET /api/v1/search/repositories", server.searchRepositories)
+	mux.HandleFunc("GET /api/v1/search/work", server.searchWork)
 
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}/collaborators", server.listCollaborators)
 	mux.HandleFunc("POST /api/v1/repos/{repo_id}/collaborators", server.addCollaborator)
@@ -293,9 +339,11 @@ func RegisterWithOptions(
 
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}/last-changes", server.getLastChanges)
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}/tree", server.getTree)
+	mux.HandleFunc("GET /api/v1/repos/{repo_id}/overview-traffic", server.getOverviewTraffic)
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}/branches", server.listWorkbenchBranches)
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}/branch-catalog", server.branchCatalog)
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}/branches/{branch_id}/tip", server.branchTip)
+	mux.HandleFunc("GET /api/v1/repos/{repo_id}/branches/{branch_id}/updates", server.waitBranchUpdate)
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}/branches/{branch_id}/actions", server.branchActionInfo)
 	mux.HandleFunc("POST /api/v1/repos/{repo_id}/branches/{branch_id}/archive", server.archiveWorkbenchBranch)
 	mux.HandleFunc("PUT /api/v1/repos/{repo_id}/branches/{branch_id}/protection", server.setWorkbenchBranchProtection)
@@ -312,7 +360,16 @@ func RegisterWithOptions(
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}/raw", server.getRawFile)
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}/history", server.getHistory)
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}/compare", server.getCompare)
+	mux.HandleFunc("GET /api/v1/public/repositories/{repo_id}/pulls/{id}/compare", server.publicPullCompare)
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}/commit-details", server.getCommitChanges)
+	server.registerRegistryCredentials(mux)
+	if server.remote != "" && server.tokens != nil {
+		mux.HandleFunc("GET /api/v1/repos/{repo_id}/wiki", server.getWikiHome)
+		mux.HandleFunc("GET /api/v1/repos/{repo_id}/wiki-attachment", server.downloadWikiAttachment)
+		mux.HandleFunc("POST /api/v1/repos/{repo_id}/wiki", server.createWikiHome)
+		mux.HandleFunc("PUT /api/v1/repos/{repo_id}/wiki", server.updateWikiHome)
+		mux.HandleFunc("PATCH /api/v1/repos/{repo_id}/wiki", server.setWikiEnabled)
+	}
 	server.registerRevisionStatuses(mux)
 	server.registerCIQueue(mux)
 	if opts.SetRunnerCheckoutLookup != nil {
@@ -327,6 +384,8 @@ func RegisterWithOptions(
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}/pulls/{id}/merge", server.pullMergeStatus)
 	mux.HandleFunc("POST /api/v1/repos/{repo_id}/pulls/{id}/merge", server.mergePull)
 	mux.HandleFunc("POST /api/v1/repos/{repo_id}/pulls/{id}/refresh-mirror", server.refreshMirrorResolution)
+	mux.HandleFunc("GET /api/v1/repos/{repo_id}/pulls/{id}/resolve-conflicts", server.mirrorConflictEditor)
+	mux.HandleFunc("POST /api/v1/repos/{repo_id}/pulls/{id}/resolve-conflicts", server.mirrorConflictEditor)
 	mux.HandleFunc("POST /api/v1/repos/{repo_id}/pulls/{id}/refresh-source", server.refreshPullSource)
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}/pulls/{id}/source-status", server.pullSourceStatus)
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}/readme", server.getReadme)

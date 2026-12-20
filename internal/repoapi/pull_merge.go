@@ -23,13 +23,17 @@ type mergePullRecord struct {
 }
 
 type pullMergeResponse struct {
-	Checks           []mergeChecklistItem `json:"checks,omitempty"`
-	State            string               `json:"state"`
-	Reason           string               `json:"reason,omitempty"`
-	Revision         string               `json:"revision,omitempty"`
-	CanRefreshSource bool                 `json:"can_refresh_source,omitempty"`
-	CanRefreshMirror bool                 `json:"can_refresh_mirror,omitempty"`
-	HeadRevision     string               `json:"head_revision,omitempty"`
+	Checks                   []mergeChecklistItem `json:"checks,omitempty"`
+	State                    string               `json:"state"`
+	Reason                   string               `json:"reason,omitempty"`
+	Revision                 string               `json:"revision,omitempty"`
+	CanRefreshSource         bool                 `json:"can_refresh_source,omitempty"`
+	CanRefreshMirror         bool                 `json:"can_refresh_mirror,omitempty"`
+	HeadRevision             string               `json:"head_revision,omitempty"`
+	CanWaitForRequiredChecks bool                 `json:"can_wait_for_required_checks,omitempty"`
+	RetainSourceBranch       bool                 `json:"retain_source_branch,omitempty"`
+	SourceBranchDeleted      bool                 `json:"source_branch_deleted,omitempty"`
+	SourceBranchDeleteError  string               `json:"source_branch_delete_error,omitempty"`
 }
 
 func blockedMerge(reason string) pullMergeResponse {
@@ -61,7 +65,10 @@ var mergeApprovalCount = `(SELECT COUNT(DISTINCT d.author_id) ` +
 	mergeRelevantReviews + ` AND d.verdict = 'approve'
 	  AND (COALESCE(d.head_revision,'') = COALESCE(pull_requests.head_revision,'')
 	    OR (NOT EXISTS (SELECT 1 FROM mirror_resolution_reviews mr WHERE mr.pull_id = pull_requests.id)
-	      AND (NOT pull_requests.source_refreshed OR NOT rr.invalidate_approvals_on_source_refresh))))`
+	      AND (NOT pull_requests.source_refreshed OR (
+	        NOT rr.invalidate_approvals_on_source_refresh AND NOT ?
+	        AND NOT EXISTS (SELECT 1 FROM projects p JOIN teams t ON t.id=p.team_id
+	          WHERE p.id=rr.project_id AND t.require_refreshed_source_approval=TRUE))))))`
 
 const mergeApprovalsRequired = `(SELECT CASE
 	WHEN r.minimum_pull_approvals >= COALESCE(o.minimum_web_merge_approvals, 0) THEN r.minimum_pull_approvals
@@ -73,7 +80,19 @@ func (s *Server) instanceApprovalFloor() int {
 	return instanceconfig.MinimumWebMergeApprovals(s.configuration)
 }
 
-var mergeReviewPolicy = `NOT ` + mergeBlockingReviews + ` AND ` + mergeApprovalCount + ` >= ` + mergeApprovalsRequired + ` AND ` + mergeApprovalCount + ` >= ?`
+// Compare one approval count with the greatest of the two floors. A missing
+// repository floor remains NULL and does not satisfy the predicate.
+var mergeReviewPolicy = `NOT ` + mergeBlockingReviews + ` AND ` + mergeApprovalCount + ` >= CASE
+	WHEN ` + mergeApprovalsRequired + ` < ? THEN ? ELSE ` + mergeApprovalsRequired + ` END`
+
+func (s *Server) instanceReviewPolicyArgs() []any {
+	floor := s.instanceApprovalFloor()
+	return []any{s.instanceRequiresRefreshedSourceApproval(), floor, floor}
+}
+
+func (s *Server) instanceRequiresRefreshedSourceApproval() bool {
+	return instanceconfig.RequireRefreshedSourceApproval(s.configuration)
+}
 
 var mergeRepoPermission = `
 	EXISTS (SELECT 1 FROM repositories r JOIN users u ON u.id = ? AND u.suspended = FALSE
@@ -83,13 +102,23 @@ var mergeRepoPermission = `
 	)
 `
 
+var mergeDeleteBranchPolicy = `(? = FALSE OR (NOT ? AND EXISTS (
+	SELECT 1 FROM repositories delete_repository
+	JOIN users delete_actor ON delete_actor.id = ? AND delete_actor.suspended = FALSE
+	LEFT JOIN projects p ON p.id=delete_repository.project_id
+	LEFT JOIN teams o ON o.id=p.team_id
+	WHERE delete_repository.id = pull_requests.repository_id AND delete_repository.archived = FALSE
+	  AND delete_repository.provisioning_state = 'active' AND NOT ` + mergeSourceBranchRetention + `
+	  AND ` + repositoryacl.Canonical.SQL(repositoryacl.AdministerRepository, "delete_repository", "delete_actor.id") + `
+)))`
+
 func (s *Server) readMergePull(ctx context.Context, repoID, id string) (mergePullRecord, bool, error) {
 	var pull mergePullRecord
 	res := s.orm.WithContext(ctx).Raw(`SELECT id, state, title, source_branch, target_branch, draft,
 		COALESCE(source_branch_id,'') AS source_branch_id, COALESCE(target_branch_id,'') AS target_branch_id,
 		COALESCE(base_revision,'') AS base_revision, COALESCE(head_revision,'') AS head_revision,
 		COALESCE(merge_revision,'') AS merge_revision, COALESCE(merged_revision,'') AS merged_revision
-		FROM pull_requests WHERE id = ? AND repository_id = ?`, id, repoID).Scan(&pull)
+		FROM pull_requests WHERE id = ? AND repository_id = ? AND state <> 'deleted'`, id, repoID).Scan(&pull)
 	return pull, res.RowsAffected != 0, res.Error
 }
 
@@ -132,6 +161,8 @@ func (s *Server) pullForMerge(w http.ResponseWriter, r *http.Request) (string, *
 }
 
 type mergeInspection struct {
+	codeOwners                       codeOwnerEvidence
+	codeOwnerCheck                   mergeChecklistItem
 	source, target                   string
 	sourceAttempted, targetAttempted bool
 	status                           pullMergeResponse
@@ -217,10 +248,10 @@ func (s *Server) inspectPullMerge(ctx context.Context, user string, repo *reposi
 		check.status = blockedMerge("Mark this draft pull request ready for review before merging.")
 		return check, nil
 	}
-	var changes bool
+	var changes, discussionsPassed bool
 	var approved, required int
-	if err := s.orm.WithContext(ctx).Raw("SELECT "+mergeBlockingReviews+", "+mergeApprovalCount+", "+mergeApprovalsRequired+
-		" FROM pull_requests WHERE id = ?", pull.ID).Row().Scan(&changes, &approved, &required); err != nil {
+	if err := s.orm.WithContext(ctx).Raw("SELECT "+mergeBlockingReviews+", "+mergeApprovalCount+", "+mergeApprovalsRequired+", "+mergeDiscussionPolicy+
+		" FROM pull_requests WHERE id = ?", s.instanceRequiresRefreshedSourceApproval(), s.instanceRequiresResolvedDiscussions(), pull.ID).Row().Scan(&changes, &approved, &required, &discussionsPassed); err != nil {
 		return check, err
 	}
 	if changes {
@@ -232,6 +263,16 @@ func (s *Server) inspectPullMerge(ctx context.Context, user string, repo *reposi
 		check.status = blockedMerge(fmt.Sprintf("Independent approvals required: %d of %d received.", approved, required))
 		return check, nil
 	}
+	if !discussionsPassed {
+		check.status = blockedMerge(unresolvedMergeDiscussionDetail)
+		return check, nil
+	}
+	check.codeOwners, check.codeOwnerCheck = s.inspectCodeOwnerPolicy(ctx, user, repo.ID, pull)
+	if check.codeOwnerCheck.Status != checkPassed {
+		check.status = blockedMerge(check.codeOwnerCheck.Detail)
+		return check, nil
+	}
+
 	external := s.revisionChecklistItem(ctx, repo.ID, pull.HeadRevision)
 	if external.Status != checkPassed {
 		check.status = blockedMerge(external.Detail)
@@ -250,39 +291,110 @@ func (s *Server) pullMergeStatus(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	var status pullMergeResponse
 	if r.Header.Get("X-SourceLab-Merge-Checklist") == "1" {
-		writeJSON(w, http.StatusOK, s.inspectMergeChecklist(r.Context(), user, repo, pull))
-		return
+		status = s.inspectMergeChecklist(r.Context(), user, repo, pull)
+	} else {
+		check, err := s.inspectPullMerge(r.Context(), user, repo, pull)
+		if err != nil {
+			fail(w, r, 503, "unable to verify native Lore branches")
+			return
+		}
+		status = check.status
 	}
-	check, err := s.inspectPullMerge(r.Context(), user, repo, pull)
-	if err != nil {
-		fail(w, r, 503, "unable to verify native Lore branches")
-		return
+	if pull.State == "open" {
+		retain, err := s.retainMergeSourceBranch(r.Context(), repo.ID)
+		if err != nil {
+			fail(w, r, 503, "unable to verify the source branch retention policy")
+			return
+		}
+		status.RetainSourceBranch = retain
 	}
-	writeJSON(w, 200, check.status)
+	writeJSON(w, http.StatusOK, status)
 }
 
-func decodeExpectedMergeHead(body io.Reader) (string, error) {
+type mergeRequestOptions struct {
+	HeadRevision       string
+	DeleteSourceBranch bool
+}
+
+func decodeMergeRequest(body io.Reader) (mergeRequestOptions, error) {
 	if body == nil {
-		return "", nil
+		return mergeRequestOptions{}, nil
 	}
 	dec := json.NewDecoder(body)
 	var fields map[string]json.RawMessage
 	err := dec.Decode(&fields)
 	if errors.Is(err, io.EOF) {
-		return "", nil
+		return mergeRequestOptions{}, nil
 	}
-	if err != nil || fields == nil || len(fields) > 1 || !errors.Is(dec.Decode(new(any)), io.EOF) {
-		return "", errors.New("invalid merge request")
+	if err != nil || fields == nil || !errors.Is(dec.Decode(new(any)), io.EOF) {
+		return mergeRequestOptions{}, errors.New("invalid merge request")
 	}
-	if len(fields) == 0 {
-		return "", nil
+	for key := range fields {
+		if key != "head_revision" && key != "delete_source_branch" {
+			return mergeRequestOptions{}, errors.New("invalid merge request")
+		}
 	}
-	var revision string
-	if err := json.Unmarshal(fields["head_revision"], &revision); err != nil || !fullMergeHash(revision, 64) {
-		return "", errors.New("head_revision must be the full 64-character Lore source revision")
+	var out mergeRequestOptions
+	if raw, ok := fields["head_revision"]; ok {
+		if err := json.Unmarshal(raw, &out.HeadRevision); err != nil || !fullMergeHash(out.HeadRevision, 64) {
+			return mergeRequestOptions{}, errors.New("head_revision must be the full 64-character Lore source revision")
+		}
 	}
-	return revision, nil
+	if raw, ok := fields["delete_source_branch"]; ok {
+		var flag *bool
+		if err := json.Unmarshal(raw, &flag); err != nil || flag == nil {
+			return mergeRequestOptions{}, errors.New("delete_source_branch must be a boolean")
+		}
+		out.DeleteSourceBranch = *flag
+	}
+	return out, nil
+}
+
+func decodeExpectedMergeHead(body io.Reader) (string, error) {
+	options, err := decodeMergeRequest(body)
+	return options.HeadRevision, err
+}
+
+func (s *Server) deleteMergedSourceBranch(ctx context.Context, user string, repo *repository, pull mergePullRecord) (bool, string) {
+	if failure := s.checkMergeSourceDeletion(ctx, user, repo); failure != nil {
+		return false, failure.message
+	}
+	if !fullMergeHash(pull.SourceBranchID, 32) || !fullMergeHash(pull.HeadRevision, 64) {
+		return false, "the source branch revision is unavailable"
+	}
+	if failure := s.archiveNativeBranch(ctx, user, repo, pull.SourceBranchID, pull.HeadRevision, func(ctx context.Context) *apiError {
+		return s.checkMergeSourceRetention(ctx, repo.ID)
+	}); failure != nil {
+		return false, failure.message
+	}
+	return true, ""
+}
+
+func (s *Server) admitUnpinnedMerge(w http.ResponseWriter, r *http.Request, repoID string) bool {
+	owner := "instance"
+	if !instanceconfig.RequireMergeHeadRevision(s.configuration) {
+		var scopes struct {
+			RequireMergeHeadRevision bool
+			TeamHeadRevision         bool
+		}
+		res := s.orm.WithContext(r.Context()).Raw(`SELECT `+mergeHeadRevisionColumns+` `+mergeHeadRevisionScopes, repoID).Scan(&scopes)
+		if res.Error != nil || res.RowsAffected != 1 {
+			fail(w, r, http.StatusInternalServerError, "unable to verify merge source revision policy")
+			return false
+		}
+		switch {
+		case scopes.TeamHeadRevision:
+			owner = "team"
+		case scopes.RequireMergeHeadRevision:
+			owner = "repository"
+		default:
+			return true
+		}
+	}
+	fail(w, r, http.StatusPreconditionRequired, "this "+owner+" requires head_revision; reload the pull request and send its exact source revision")
+	return false
 }
 
 func (s *Server) mergePull(w http.ResponseWriter, r *http.Request) {
@@ -294,13 +406,22 @@ func (s *Server) mergePull(w http.ResponseWriter, r *http.Request) {
 	if r.Body != nil {
 		body = http.MaxBytesReader(w, r.Body, 256)
 	}
-	expected, err := decodeExpectedMergeHead(body)
+	options, err := decodeMergeRequest(body)
 	if err != nil {
 		fail(w, r, http.StatusBadRequest, err.Error())
 		return
 	}
-	if expected == "" && s.configuration != nil && s.configuration.Value(instanceconfig.RequireMergeHeadRevisionKey) == true {
-		fail(w, r, http.StatusPreconditionRequired, "this instance requires head_revision; reload the pull request and send its exact source revision")
+	expected, deleteSourceBranch := options.HeadRevision, options.DeleteSourceBranch
+	// If a candidate may already have landed, establish its result before
+	// checking the optional archive. Unconfirmed candidates still pass
+	// the full publication gate below; confirmed merges remain successful.
+	if deleteSourceBranch && pull.State != "merged" && pull.MergeRevision == "" {
+		if failure := s.checkMergeSourceDeletion(r.Context(), user, repo); failure != nil {
+			fail(w, r, failure.status, failure.message)
+			return
+		}
+	}
+	if expected == "" && !s.admitUnpinnedMerge(w, r, repo.ID) {
 		return
 	}
 	isMirror, err := s.isMirrorResolution(r.Context(), pull.ID)
@@ -337,7 +458,7 @@ func (s *Server) mergePull(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, http.StatusConflict, "the reviewed source revision changed; reload the pull request and review its current changes")
 		return
 	}
-	if s.mergeQueueWorker && !isMirror {
+	if s.mergeQueueWorker && !isMirror && pull.State != "merged" {
 		j, err := s.fetchMergeJob(ctx, repo.ID, pull.ID)
 		if err != nil {
 			fail(w, r, 503, "merge job status unavailable")
@@ -359,6 +480,11 @@ func (s *Server) mergePull(w http.ResponseWriter, r *http.Request) {
 	}
 	switch check.status.State {
 	case "merged":
+		if deleteSourceBranch {
+			archiveCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
+			check.status.SourceBranchDeleted, check.status.SourceBranchDeleteError = s.deleteMergedSourceBranch(archiveCtx, user, repo, pull)
+			cancel()
+		}
 		writeJSON(w, 200, check.status)
 		return
 	case "blocked":
@@ -366,7 +492,7 @@ func (s *Server) mergePull(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if check.confirmed {
-		s.finishPullMerge(w, r, user, repo.ID, pull, isMirror)
+		s.finishPullMerge(w, r, user, repo, pull, isMirror, deleteSourceBranch)
 		return
 	}
 	if pull.MergeRevision == "" {
@@ -397,13 +523,17 @@ func (s *Server) mergePull(w http.ResponseWriter, r *http.Request) {
 		}
 		queueFence := ""
 		if s.mergeQueueWorker {
-			queueFence = " AND NOT EXISTS (SELECT 1 FROM web_merge_jobs w WHERE w.pull_id=pull_requests.id AND w.state IN ('queued','preparing','publishing','indeterminate'))"
+			queueFence = " AND NOT EXISTS (SELECT 1 FROM web_merge_jobs w WHERE w.pull_id=pull_requests.id AND w.state IN ('queued','preparing','publishing','indeterminate','waiting_checks'))"
 		}
+		ownerSQL, ownerArgs := s.codeOwnerCondition(check.codeOwners)
+		claimArgs := append([]any{revision, pull.ID, repo.ID, pull.BaseRevision, pull.HeadRevision, pull.SourceBranchID, pull.TargetBranchID, user}, s.instanceMergePolicyArgs()...)
+		claimArgs = append(claimArgs, s.mergeDeleteBranchArgs(deleteSourceBranch, user)...)
+		claimArgs = append(claimArgs, ownerArgs...)
+
 		claim := s.orm.WithContext(ctx).Exec(`UPDATE pull_requests SET merge_revision = ?
 			WHERE id = ? AND repository_id = ? AND state = 'open' AND draft=FALSE AND COALESCE(merge_revision,'') = ''
 			AND base_revision = ? AND head_revision = ? AND source_branch_id = ? AND target_branch_id = ?
-			AND `+mergeRepoPermission+" AND "+mergeReviewPolicy+" AND "+mergeRevisionPolicy+queueFence,
-			revision, pull.ID, repo.ID, pull.BaseRevision, pull.HeadRevision, pull.SourceBranchID, pull.TargetBranchID, user, s.instanceApprovalFloor())
+			AND `+mergeRepoPermission+" AND "+mergeReviewPolicy+" AND "+mergeDiscussionPolicy+" AND "+mergeRevisionPolicy+" AND "+mergeDeleteBranchPolicy+" AND "+ownerSQL+queueFence, claimArgs...)
 		if claim.Error != nil {
 			fail(w, r, 500, "unable to reserve the verified merge revision")
 			return
@@ -432,15 +562,33 @@ func (s *Server) mergePull(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 503, pendingMerge("Native Lore credential unavailable. No push was attempted.", pull.MergeRevision))
 		return
 	}
-	var allowed, revisionChecksPassed bool
+	var allowed, discussionsPassed, revisionChecksPassed, codeOwnerPassed, deleteAllowed bool
+	ownerSQL, ownerArgs := s.codeOwnerCondition(check.codeOwners)
+	finalArgs := append([]any{user}, s.instanceMergePolicyArgs()...)
+	finalArgs = append(finalArgs, ownerArgs...)
+	finalArgs = append(finalArgs, s.mergeDeleteBranchArgs(deleteSourceBranch, user)...)
+	finalArgs = append(finalArgs, pull.ID, repo.ID, pull.MergeRevision, pull.HeadRevision, pull.BaseRevision, pull.SourceBranchID, pull.TargetBranchID)
 	// This statement is the final publication authorization. All policies,
 	// including exact-pin checks, are evaluated in one DB snapshot. Nothing
 	// mutable is read before initiating the push after authorization.
-	err = s.orm.WithContext(ctx).Raw("SELECT "+mergeRepoPermission+" AND "+mergeReviewPolicy+", "+mergeRevisionPolicy+
+	err = s.orm.WithContext(ctx).Raw("SELECT "+mergeRepoPermission+" AND "+mergeReviewPolicy+", "+mergeDiscussionPolicy+", "+mergeRevisionPolicy+", "+ownerSQL+", "+mergeDeleteBranchPolicy+
 		" FROM pull_requests WHERE id = ? AND repository_id = ? AND state = 'open' AND draft=FALSE AND merge_revision = ? AND head_revision = ? AND base_revision = ? AND source_branch_id = ? AND target_branch_id = ?",
-		user, s.instanceApprovalFloor(), pull.ID, repo.ID, pull.MergeRevision, pull.HeadRevision, pull.BaseRevision, pull.SourceBranchID, pull.TargetBranchID).Row().Scan(&allowed, &revisionChecksPassed)
+		finalArgs...).Row().Scan(&allowed, &discussionsPassed, &revisionChecksPassed, &codeOwnerPassed, &deleteAllowed)
 	if err != nil || !allowed {
 		fail(w, r, 403, "repository access or reviews changed before the push")
+		return
+	}
+	if !deleteAllowed {
+		fail(w, r, 403, "source branch deletion is no longer allowed; retry without deleting the source branch")
+		return
+	}
+
+	if !discussionsPassed {
+		writeJSON(w, http.StatusConflict, blockedMerge(unresolvedMergeDiscussionDetail))
+		return
+	}
+	if !codeOwnerPassed {
+		writeJSON(w, http.StatusConflict, blockedMerge("Code Owner policy or approvals changed before publication. No push was attempted."))
 		return
 	}
 
@@ -463,26 +611,32 @@ func (s *Server) mergePull(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 409, pendingMerge("Lore did not confirm this exact merge revision. Retry to reconcile it safely.", pull.MergeRevision))
 		return
 	}
-	s.finishPullMerge(w, r, user, repo.ID, pull, isMirror)
+	s.finishPullMerge(w, r, user, repo, pull, isMirror, deleteSourceBranch)
 }
 
-func (s *Server) finishPullMerge(w http.ResponseWriter, r *http.Request, user, repoID string, pull mergePullRecord, isMirror bool) {
+func (s *Server) finishPullMerge(w http.ResponseWriter, r *http.Request, user string, repo *repository, pull mergePullRecord, isMirror, deleteSourceBranch bool) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 5*time.Second)
 	defer cancel()
 	now := nowTimestamp()
 	result := s.orm.WithContext(ctx).Exec(`UPDATE pull_requests SET state = 'merged', merge_revision = NULL,
 		merged_revision = ?, merged_at = ?, merged_by = ?, updated_at = ?
 		WHERE id = ? AND repository_id = ? AND state = 'open' AND merge_revision = ?`,
-		pull.MergeRevision, now, user, now, pull.ID, repoID, pull.MergeRevision)
+		pull.MergeRevision, now, user, now, pull.ID, repo.ID, pull.MergeRevision)
 	if result.Error != nil || result.RowsAffected != 1 {
-		current, found, err := s.readMergePull(ctx, repoID, pull.ID)
+		current, found, err := s.readMergePull(ctx, repo.ID, pull.ID)
 		if err != nil || !found || current.State != "merged" || current.MergedRevision != pull.MergeRevision {
 			writeJSON(w, 503, pendingMerge("Lore confirmed the merge but SourceLab still needs to record it. Retry safely.", pull.MergeRevision))
 			return
 		}
 	}
 	_ = os.RemoveAll(s.preparedMergePath(pull.ID, pull.MergeRevision, isMirror))
-	writeJSON(w, 200, mergedPull(pull.MergeRevision))
+	response := mergedPull(pull.MergeRevision)
+	if deleteSourceBranch {
+		archiveCtx, archiveCancel := context.WithTimeout(context.WithoutCancel(r.Context()), 15*time.Second)
+		response.SourceBranchDeleted, response.SourceBranchDeleteError = s.deleteMergedSourceBranch(archiveCtx, user, repo, pull)
+		archiveCancel()
+	}
+	writeJSON(w, 200, response)
 }
 
 func (s *Server) mergeRoot(_ bool) string {

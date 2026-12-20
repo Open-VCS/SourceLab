@@ -2,7 +2,7 @@
 
 SourceLab can hand a test message to a relay configured by the operator. This
 does not verify account addresses, enable notification emails, or change how
-people sign in. A new installation sends nothing.
+people sign in. A new installation sends nothing. Optional [email verification](ACCOUNT_CREDENTIALS.md#verify-your-email) is disabled separately by default and sends mail only at a signed-in account’s request.
 
 Configure the relay in `sourcelab.toml`:
 
@@ -45,3 +45,24 @@ certificate hostname. For authentication errors, check the service credential
 and that the relay supports AUTH PLAIN after TLS. If acceptance could not be
 confirmed, check the relay logs and sender authorization. SourceLab does not
 display raw SMTP responses.
+
+## Watched issue email
+
+Set `smtp.email_notifications_enabled = true` in the deployment TOML
+(environment override: `SOURCELAB_SMTP_EMAIL_NOTIFICATIONS_ENABLED`). The default
+is false. SMTP configuration and mailbox verification do not automatically
+enable delivery. Each verified account separately opts in to
+[new issue emails](REPOSITORY_WATCH.md#new-issue-emails) in Preferences.
+
+Without a configured relay or while disabled, new issues continue to be created
+without queuing mail. A relay outage does not block issue creation. Pending
+delivery pauses while the operator disables delivery or the relay is
+unconfigured, and resumes only while the issue, watch, account, address and
+opt-in remain eligible and the 24-hour delivery window is still open. Normal
+pacing admits one attempt per two seconds instance-wide and one per 30 seconds
+per recipient. A definite temporary SMTP failure retries up to four times, after
+1 minute, 5 minutes, 30 minutes and 2 hours. A rejection that cannot be retried
+or delivery outside that window is recorded in Background jobs. SourceLab
+does not automatically resend a message if final acceptance might have
+already happened but could not be confirmed. A relay acknowledgement is
+not a guarantee of inbox delivery.

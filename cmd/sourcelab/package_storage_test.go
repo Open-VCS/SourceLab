@@ -14,7 +14,7 @@ import (
 func TestOpenPackageStoreKeepsLegacyAndFailsClosed(t *testing.T) {
 	root := t.TempDir()
 	dbURL := "sqlite://" + filepath.Join(root, "sourcelab.db")
-	db, err := openMigratedDatabase(t.Context(), dbURL)
+	db, err := openMigratedDatabase(t.Context(), config{databaseURL: dbURL})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,7 +102,7 @@ func TestPackageCleanupIsBoundedAndCanceled(t *testing.T) {
 func TestS3PackageStartupRejectsMissingConfiguration(t *testing.T) {
 	root := t.TempDir()
 	cfg := config{databaseURL: "sqlite://" + filepath.Join(root, "sourcelab.db"), packageRoot: filepath.Join(root, "packages")}
-	db, err := openMigratedDatabase(t.Context(), cfg.databaseURL)
+	db, err := openMigratedDatabase(t.Context(), cfg)
 	if err != nil {
 		t.Fatal(err)
 	}

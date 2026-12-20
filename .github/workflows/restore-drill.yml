@@ -1,0 +1,53 @@
+name: Offline restore drill
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/restore-drill.yml'
+      - 'scripts/test-source-restore-drill.sh'
+      - 'cmd/sourcelab/production_restore_drill_test.go'
+      - 'config/lore.version'
+      - 'scripts/lore-release-archives.sh'
+
+permissions:
+  contents: read
+
+jobs:
+  stock-lore-sqlite:
+    name: Recover a disposable stock Lore and SQLite instance
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          fetch-depth: 0 # The historical SourceLab commit is part of the fixture.
+          persist-credentials: false
+
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Install checksum-verified official Lore for both roles
+        run: |
+          set -euo pipefail
+          bash scripts/test-source-restore-drill.sh --stage-lore amd64 "$RUNNER_TEMP/restore-lore"
+
+      - name: Back up, upgrade, restore, and verify native recovery
+        env:
+          SOURCELAB_TEST_LORE: ${{ runner.temp }}/restore-lore/current/bin/lore
+          SOURCELAB_TEST_LORESERVER: ${{ runner.temp }}/restore-lore/current/bin/loreserver
+          SOURCELAB_DRILL_BASELINE_LORE: ${{ runner.temp }}/restore-lore/baseline/bin/lore
+          SOURCELAB_DRILL_BASELINE_LORESERVER: ${{ runner.temp }}/restore-lore/baseline/bin/loreserver
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/stock-lore-restore-drill.log"
+          started=$SECONDS
+          bash scripts/test-source-restore-drill.sh | tee "$log"
+          {
+            printf '### Disposable restore proof\n\n'
+            printf -- '- Elapsed: %s seconds (includes both builds)\n' "$((SECONDS - started))"
+            grep -E '^Drilling baseline |^Restore drill evidence: ' "$log" | sed 's/^/- /'
+            printf '\nScope: local stock Lore and SQLite only. This does not test a production backup or native S3/DynamoDB recovery.\n'
+          } >> "$GITHUB_STEP_SUMMARY"

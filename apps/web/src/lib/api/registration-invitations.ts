@@ -1,9 +1,10 @@
 import { z } from 'zod';
 import { mutationHeaders } from './csrf';
 import { readJsonWithDeadline } from './read-deadline';
-import { requestJson } from './request';
+import { requestErrorWithStatus, requestJson } from './request';
 
 const endpoint = '/api/v1/admin/registration-invitations';
+const options = { errorLabel: 'Registration invitations API', createError: requestErrorWithStatus };
 const inviteSchema = z.object({
   id: z.uuid(),
   email: z.string().min(1),
@@ -25,17 +26,15 @@ export type CreatedRegistrationInvite = z.infer<typeof createdSchema>;
 
 export async function listRegistrationInvites(before: string | null = null): Promise<RegistrationInviteList> {
   const path = before ? `${endpoint}?${new URLSearchParams({ before })}` : endpoint;
-  return listSchema.parse(await readJsonWithDeadline(path, {
-    errorLabel: 'Registration invitations API',
-  }, 'SourceLab did not respond to the invitation list request.'));
+  return listSchema.parse(await readJsonWithDeadline(path, options, 'SourceLab did not respond to the invitation list request.'));
 }
 export async function createRegistrationInvite(email: string): Promise<CreatedRegistrationInvite> {
   return createdSchema.parse(await requestJson(endpoint, {
-    method: 'POST', headers: mutationHeaders(), body: JSON.stringify({ email }), errorLabel: 'Registration invitations API',
+    ...options, method: 'POST', headers: mutationHeaders(), body: JSON.stringify({ email }),
   }));
 }
 export async function revokeRegistrationInvite(id: string): Promise<void> {
   await requestJson(`${endpoint}/${encodeURIComponent(id)}`, {
-    method: 'DELETE', headers: mutationHeaders(), errorLabel: 'Registration invitations API',
+    ...options, method: 'DELETE', headers: mutationHeaders(),
   });
 }

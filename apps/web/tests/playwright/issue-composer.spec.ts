@@ -1,4 +1,4 @@
-import { expect, type Page, test } from '@playwright/test';
+import { expect, type Page, test } from './fixture';
 
 const repositoryId = '10000000-0000-4000-8000-000000000001';
 const issueId = '10000000-0000-4000-8000-000000000002';
@@ -19,15 +19,15 @@ const milestone = {
   state: 'open', description: '', due_date: null, created_at: timestamp, closed_at: null,
 };
 const baseIssue = {
-  id: issueId, repository_id: repositoryId, title: 'Track navigation',
+  id: issueId, number: 1, repository_id: repositoryId, title: 'Track navigation',
   body: '**First step**', state: 'open', author_id: ownerId, author_username: owner.username,
   created_at: timestamp, updated_at: timestamp, assignees: [owner], labels: [label], milestone,
 };
 
-async function mockIssueApi(page: Page, canWrite: boolean) {
+async function mockIssueApi(page: Page, canWrite: boolean, readOnly = false) {
   const payloads: unknown[] = [];
   await page.route('**/api/v1/instance', (route) => route.fulfill({
-    json: { name: 'SourceLab', allow_public_registration: true, default_repository_visibility: 'private' },
+    json: { name: 'SourceLab', read_only: readOnly, allow_public_registration: true, default_repository_visibility: 'private' },
   }));
   await page.route('**/api/v1/auth/me', (route) => route.fulfill({ json: { user: owner } }));
   await page.route('**/api/v1/repos/by-path/river/aurora', (route) => route.fulfill({
@@ -38,7 +38,10 @@ async function mockIssueApi(page: Page, canWrite: boolean) {
     },
   }));
   await page.route(`${api}/permissions`, (route) => route.fulfill({
-    json: { can_view: true, can_create_issue: true, can_write: canWrite, can_admin: canWrite, archived: false, issues_enabled: true, pulls_enabled: true },
+    json: { can_view: true, can_create_issue: true, can_comment_on_issue: true, can_write: canWrite, can_admin: canWrite, archived: false, issues_enabled: true, pulls_enabled: true },
+  }));
+  await page.route(`**/api/v1/issues/${issueId}/comments?*`, (route) => route.fulfill({
+    json: { items: [], total: 0, page: 1, per_page: 20, total_pages: 0 },
   }));
   await page.route(`${api}/labels`, (route) => route.fulfill({ json: [label] }));
   await page.route(`${api}/milestones`, (route) => route.fulfill({ json: [milestone] }));
@@ -58,6 +61,72 @@ async function mockIssueApi(page: Page, canWrite: boolean) {
     json: { items: [], total: 0, page: 1, per_page: 20, total_pages: 0 },
   }));
   return payloads;
+}
+
+for (const width of [1440, 390]) {
+  test(`read-only mode keeps existing repository issues and board cards browsable at ${width}px without write controls`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 850 });
+    await mockIssueApi(page, true, true);
+    await page.route(`${api}/issues?*`, (route) => route.fulfill({ json: {
+      items: [baseIssue], total: 1, page: 1, per_page: 20, total_pages: 1,
+    } }));
+    await page.route(`${api}/issue-board`, (route) => route.fulfill({ json: {
+      revision: 1, enabled: true, archived: false, can_edit: true, limit: 100,
+      cards: [{ issue_id: issueId, title: baseIssue.title, state: 'open', lane: 'todo', position: 1 }],
+    } }));
+    const writes: string[] = [];
+    page.on('request', (request) => {
+      const path = new URL(request.url()).pathname;
+      if (path.startsWith('/api/v1/') && !['GET', 'HEAD', 'OPTIONS'].includes(request.method())) {
+        writes.push(`${request.method()} ${path}`);
+      }
+    });
+
+    let releaseInstance = () => {};
+    const instancePolicy = new Promise<void>((resolve) => { releaseInstance = resolve; });
+    await page.route('**/api/v1/instance', async (route) => {
+      await instancePolicy;
+      await route.fallback();
+    });
+    try {
+      await page.goto(`${repositoryPath}/issues`);
+      await expect(page.getByRole('link', { name: baseIssue.title, exact: true })).toBeVisible();
+      await expect(page.getByText(/^#1 opened /)).toBeVisible();
+      await expect(page.getByRole('link', { name: 'New issue', exact: true })).toHaveCount(0);
+    } finally {
+      releaseInstance();
+    }
+    await expect(page.getByText('Read-only mode.', { exact: true })).toBeVisible();
+    await expect(page.getByRole('searchbox', { name: 'Search issues' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'New issue', exact: true })).toHaveCount(0);
+    await page.getByRole('link', { name: baseIssue.title, exact: true }).click();
+    await expect(page.getByRole('heading', { name: baseIssue.title })).toBeVisible();
+    await expect(page.locator('#issue-number')).toHaveText('#1');
+    await expect(page.locator('h1')).toContainText(`${baseIssue.title} #1`);
+    await expect(page).toHaveURL(new RegExp(`/issues/${issueId}$`));
+    await expect(page.getByText('First step', { exact: true })).toBeVisible();
+    await expect(page.getByRole('complementary', { name: 'Issue metadata' }).getByText('Aurora 1.0 open', { exact: true })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'New issue', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('textbox', { name: 'Add a comment' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Close issue' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Add to to-do list' })).toHaveCount(0);
+    await expect(page.getByRole('searchbox', { name: 'Search users to assign' })).toHaveCount(0);
+    await expect(page.getByRole('checkbox', { name: 'Bug' })).toHaveCount(0);
+    await expect(page.getByRole('combobox', { name: 'Change milestone' })).toHaveCount(0);
+
+    await page.goto(`${repositoryPath}/issues/new`);
+    await expect(page.getByText('This instance is read-only. New issues cannot be created.')).toBeVisible();
+    await expect(page.getByRole('textbox', { name: 'Title' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Create issue' })).toHaveCount(0);
+
+    await page.goto(`${repositoryPath}/issues/board`);
+    await expect(page.getByText('This instance is read-only. You can still view the board.')).toBeVisible();
+    await expect(page.getByRole('searchbox', { name: 'Find an issue' })).toHaveCount(0);
+    await expect(page.getByRole('combobox', { name: /Move .* to column/ })).toHaveCount(0);
+    await page.getByRole('link', { name: baseIssue.title, exact: true }).click();
+    await expect(page.getByRole('heading', { name: baseIssue.title })).toBeVisible();
+    expect(writes).toEqual([]);
+  });
 }
 
 test('production surface opens a responsive issue modal with Markdown and metadata', async ({ page }) => {
@@ -104,6 +173,36 @@ test('production surface opens a responsive issue modal with Markdown and metada
     title: 'Track navigation', body: markdown, label_ids: [labelId],
     assignee_ids: [ownerId], milestone_id: milestoneId,
   })));
+});
+
+test.describe('Issue comments on touch screens', () => {
+  test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
+
+  test('previews and posts a formatted comment from the shared editor', async ({ page }) => {
+    await mockIssueApi(page, true);
+    await page.route(`**/api/v1/issues/${issueId}/comments`, (route) => {
+      expect(route.request().method()).toBe('POST');
+      expect(route.request().postDataJSON()).toEqual({ body: '**Touch review**' });
+      return route.fulfill({ status: 201, json: {
+        id: '10000000-0000-4000-8000-000000000007', issue_id: issueId,
+        body: '**Touch review**', created_at: timestamp,
+      } });
+    });
+    await page.goto(`${repositoryPath}/issues/${issueId}`);
+    const comments = page.getByRole('region', { name: /Comments/ });
+    const field = comments.getByRole('textbox', { name: 'Add a comment' });
+    await field.fill('Touch review');
+    await field.selectText();
+    await comments.getByRole('button', { name: 'Bold' }).tap();
+    await expect(field).toHaveValue('**Touch review**');
+    const toggle = comments.getByRole('button', { name: 'Preview' });
+    await toggle.tap();
+    await expect(comments.locator('strong')).toHaveText('Touch review');
+    await comments.getByRole('button', { name: 'Comment', exact: true }).tap();
+    await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+    await expect(field).toHaveValue('');
+    await expect(comments.getByRole('listitem').locator('strong')).toHaveText('Touch review');
+  });
 });
 
 test('production surface preserves the direct issue form without restricted metadata controls', async ({ page }) => {
@@ -191,7 +290,7 @@ test('production surface keeps the selected issue when an earlier detail respons
   await page.emulateMedia({ colorScheme: 'dark' });
   await mockIssueApi(page, true);
   const secondId = '10000000-0000-4000-8000-000000000007';
-  const second = { ...baseIssue, id: secondId, title: 'Second issue' };
+  const second = { ...baseIssue, id: secondId, number: 2, title: 'Second issue' };
   const firstPath = `${repositoryPath}/issues/${issueId}`;
   const secondPath = `${repositoryPath}/issues/${secondId}`;
   let releaseFirst!: () => void;
@@ -226,5 +325,118 @@ test('production surface keeps the selected issue when an earlier detail respons
     await expect(page.getByRole('heading', { name: baseIssue.title, exact: true })).toHaveCount(0);
   } finally {
     releaseFirst();
+  }
+});
+
+for (const width of [390, 1440]) {
+  test(`uses a pinned native issue template without replacing a draft at ${width}px`, async ({ page }, info) => {
+    test.skip(info.project.name !== 'preview', 'The browser test intercepts API responses.');
+    await page.setViewportSize({ width, height: 850 });
+    await page.emulateMedia({ colorScheme: width === 390 ? 'dark' : 'light' });
+    const payloads = await mockIssueApi(page, false);
+    const pin = 'a'.repeat(64);
+    const source = '## Repro steps\n\n- \n\n## Expected behaviour';
+    await page.route(`${api}/branch-catalog`, (route) => route.fulfill({
+      json: { default_id: 'native-default', can_publish: false, branches: [
+        { id: 'other', name: 'elsewhere', category: '', current: true, revision: 'b'.repeat(64) },
+        { id: 'native-default', name: 'main', category: '', current: false, revision: pin },
+      ] },
+    }));
+    await page.route(`${api}/file?*`, (route) => {
+      const params = new URL(route.request().url()).searchParams;
+      expect(params.get('path')).toBe('ISSUE_TEMPLATE.md');
+      expect(params.get('revision')).toBe(pin);
+      return route.fulfill({ json: { path: 'ISSUE_TEMPLATE.md', revision: pin, content: source, is_binary: false } });
+    });
+    const modal = width === 390;
+    await page.goto(`${repositoryPath}/issues${modal ? '' : '/new'}`);
+    if (modal) await page.getByRole('link', { name: 'New issue' }).click();
+    const composer = modal ? page.getByRole('dialog', { name: 'New issue' }) : page.getByRole('region', { name: 'Issue composer' });
+    const description = composer.getByRole('textbox', { name: 'Description' });
+    const action = composer.getByRole('button', { name: 'Use issue template' });
+    await expect(action).toBeEnabled();
+    await expect(description).toHaveValue('');
+    await description.fill('My existing draft');
+    await expect(action).toBeDisabled();
+    await expect(description).toHaveValue('My existing draft');
+    await description.fill('');
+    await action.click();
+    await expect(description).toHaveValue(source);
+    await composer.getByRole('textbox', { name: 'Title' }).fill('Template test');
+    await composer.getByRole('button', { name: 'Create issue' }).click();
+    await expect(composer.getByRole('alert')).toHaveText('Try again shortly');
+    await expect(description).toHaveValue(source);
+    expect(payloads).toEqual([{ title: 'Template test', body: source }]);
+  });
+}
+
+for (const [width, colorScheme] of [[320, 'dark'], [390, 'light'], [1440, 'dark']] as const) {
+  test(`issue deletion requires confirmation and supports a keyboard retry at ${width}px`, async ({ page }, info) => {
+    test.skip(info.project.name !== 'preview', 'Exercises the compiled dialog with controlled server responses.');
+    await page.setViewportSize({ width, height: 840 });
+    await page.emulateMedia({ colorScheme });
+    await mockIssueApi(page, false);
+    const pending = Promise.withResolvers<void>();
+    let deleteRequests = 0;
+    await page.route(`${api}/issues/${issueId}`, async (route) => {
+      if (route.request().method() === 'GET') {
+        await route.fulfill({ json: { ...baseIssue, can_close: true, can_delete: true } });
+      } else {
+        expect(route.request().method()).toBe('DELETE');
+        if (++deleteRequests === 1) {
+          await pending.promise;
+          await route.fulfill({ status: 503, json: { error: 'Could not delete the issue. Try again.' } });
+        } else {
+          await route.fulfill({ status: 204 });
+        }
+      }
+    });
+    await page.goto(`${repositoryPath}/issues/${issueId}`);
+    const trigger = page.getByRole('button', { name: 'Delete issue', exact: true });
+    const dialog = page.getByRole('dialog', { name: 'Delete issue?' });
+    const cancel = dialog.getByRole('button', { name: 'Cancel' });
+    await expect(page.getByRole('button', { name: 'Close issue', exact: true })).toBeVisible();
+    await trigger.press('Enter');
+    await expect(cancel).toBeFocused();
+    await cancel.press('Enter');
+    await expect(dialog).toBeHidden();
+    await expect(trigger).toBeFocused();
+    expect(deleteRequests).toBe(0);
+
+    await trigger.press('Enter');
+    const confirm = dialog.getByRole('button', { name: 'Delete issue', exact: true });
+    try {
+      await confirm.press('Enter');
+      await expect.poll(() => deleteRequests).toBe(1);
+      const deleting = dialog.getByRole('button', { name: 'Deleting…' });
+      await expect(deleting).toBeFocused();
+      await expect(deleting).toHaveAttribute('aria-disabled', 'true');
+      await page.keyboard.press('Enter');
+    } finally {
+      pending.resolve();
+    }
+    await expect(dialog.getByRole('alert')).toContainText('Try again.');
+    await expect(confirm).toBeFocused();
+    expect(deleteRequests).toBe(1);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(`${repositoryPath}/issues`);
+    await expect(dialog).toBeHidden();
+    expect(deleteRequests).toBe(2);
+  });
+}
+
+test('issue actions follow the server capabilities and stay unavailable in read-only mode', async ({ page }, info) => {
+  test.skip(info.project.name !== 'preview', 'Uses fixture capabilities.');
+  for (const readOnly of [false, true]) {
+    await mockIssueApi(page, true, readOnly);
+    await page.route(`${api}/issues/${issueId}`, (route) => route.fulfill({
+      json: { ...baseIssue, can_close: readOnly, can_delete: readOnly },
+    }));
+    await page.goto(`${repositoryPath}/issues/${issueId}`);
+    await expect(page.getByRole('heading', { name: baseIssue.title })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Close issue', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Delete issue', exact: true })).toHaveCount(0);
+    if (!readOnly) await expect(page.getByRole('textbox', { name: 'Add a comment' })).toBeVisible();
   }
 });

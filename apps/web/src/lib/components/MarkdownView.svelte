@@ -1,7 +1,7 @@
 <script lang="ts">
   import { tick } from 'svelte';
   import type { ElementContent } from 'hast';
-  import { type HighlightFence, renderMarkdown, markdownNodes } from '$lib/markdown';
+  import { type HighlightFence, type RelativeMarkdownLink, renderMarkdown, markdownNodes } from '$lib/markdown';
   import MarkdownEmbed from './MarkdownEmbed.svelte';
   import { markdownEmbedEnabled, refreshMarkdownEmbedPolicy } from '$lib/markdown-embed-policy.svelte';
   import { markdownEmbedPath, mayContainMarkdownEmbed, standaloneMarkdownEmbed } from '$lib/markdown-embeds';
@@ -9,8 +9,8 @@
   import { fragmentText, repositoryHeadingId, safeDOMAttributes } from '$lib/repositories/readme-html';
   import type { RepositoryMarkdownContext } from '$lib/repositories/markdown-links';
 
-  type Props = { readonly source: string; readonly compact?: boolean; readonly repository?: RepositoryMarkdownContext };
-  let { source, compact = false, repository }: Props = $props();
+  type Props = { readonly source: string; readonly compact?: boolean; readonly repository?: RepositoryMarkdownContext; readonly relativeLink?: RelativeMarkdownLink };
+  let { source, compact = false, repository, relativeLink }: Props = $props();
   const scope = $props.id();
   let highlighter = $state.raw<HighlightFence>();
   $effect(() => {
@@ -26,8 +26,8 @@
     repositoryId: previewPlugins.visible('raster') ? repository.repositoryId : undefined,
     allowTrustedBadges: previewPlugins.visible('raster'),
   } : undefined);
-  const nodes = $derived(context || mayContainMarkdownEmbed(source)
-    ? markdownNodes(source, scope, context, highlighter) : undefined);
+  const nodes = $derived(context || relativeLink || mayContainMarkdownEmbed(source)
+    ? markdownNodes(source, scope, context, highlighter, relativeLink) : undefined);
   const content = $derived.by(() => {
     let remaining = 4;
     return nodes?.map((node) => {
@@ -42,7 +42,7 @@
   });
   let body: HTMLElement;
   $effect(() => {
-    if (!context || !nodes?.length) return;
+    if (!(context || relativeLink) || !nodes?.length) return;
     const scrollToUnscopedHeading = () => {
       const hash = fragmentText(window.location.hash.slice(1));
       if (!hash) return;
@@ -93,19 +93,19 @@
   .compact > :global(:last-child) { margin-bottom: 0; }
   .markdown-body :global(.table-scroll) { overflow-x: auto; margin: 0 0 1em; }
   .markdown-body :global(table) { border-collapse: collapse; }
-  .markdown-body :global(th), .markdown-body :global(td) { text-align: start; min-width: 4rem; padding: var(--space-2) var(--space-3); border: 1px solid var(--color-line-2); }
+  .markdown-body :global(th), .markdown-body :global(td) { text-align: start; min-width: 4rem; padding: var(--space-2) var(--space-3); border: var(--border-width) solid var(--color-line-2); }
   .markdown-body :global(th) { background: var(--color-surface-3); }
   .markdown-body :global(h1), .markdown-body :global(h2), .markdown-body :global(h3), .markdown-body :global(h4), .markdown-body :global(h5), .markdown-body :global(h6) { margin: 1.5em 0 .55em; color: var(--color-ink-1); line-height: 1.25; }
   .markdown-body :global(h1) { margin-top: 0; font-size: 2rem; }
-  .markdown-body :global(h2) { padding-bottom: .35em; border-bottom: 1px solid var(--color-line-1); font-size: 1.5rem; }
+  .markdown-body :global(h2) { padding-bottom: .35em; border-bottom: var(--border-width) solid var(--color-line-1); font-size: 1.5rem; }
   .markdown-body :global(p) { margin: 0 0 1em; }
   .markdown-body :global(img) { max-width: 100%; height: auto; vertical-align: middle; }
   .markdown-body :global(a) { color: var(--color-signal-1); text-underline-offset: .2em; }
   .markdown-body :global(code), .markdown-body :global(pre) { font-family: var(--font-mono); }
-  .markdown-body :global(code) { padding: .12em .35em; border-radius: 4px; background: var(--color-surface-3); font-size: .9em; }
-  .markdown-body :global(pre) { overflow-x: auto; padding: var(--space-4); border: 1px solid var(--color-line-1); border-radius: var(--radius-control); background: var(--color-surface-1); }
+  .markdown-body :global(code) { padding: .12em .35em; border-radius: var(--radius-control); background: var(--color-surface-3); font-size: .9em; }
+  .markdown-body :global(pre) { overflow-x: auto; padding: var(--space-4); border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-control); background: var(--color-surface-1); }
   .markdown-body :global(pre code) { padding: 0; background: none; white-space: pre; }
   .markdown-body :global(blockquote) { margin: 0 0 1em; padding-left: var(--space-4); border-left: 3px solid var(--color-signal-1); color: var(--color-ink-2); }
   .markdown-body :global(ul), .markdown-body :global(ol) { padding-left: 1.5em; }
-  .markdown-body :global(hr) { border: 0; border-top: 1px solid var(--color-line-1); }
+  .markdown-body :global(hr) { border: 0; border-top: var(--border-width) solid var(--color-line-1); }
 </style>

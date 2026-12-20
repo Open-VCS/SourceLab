@@ -54,6 +54,10 @@ type Job struct {
 	IntentLocal              string                 `gorm:"size:128;not null"`
 	IntentPeerSnapshot       string                 `gorm:"size:64;not null;default:''"`
 	IntentPeer               string                 `gorm:"size:128;not null"`
+
+	// Separate review provenance from the last matching sync checkpoint.
+	IntentPreviousReview       string `gorm:"size:36;not null;default:''"`
+	IntentPreviousPeerSnapshot string `gorm:"size:64;not null;default:''"`
 }
 
 func (Job) TableName() string { return "repository_mirror_jobs" }
@@ -77,30 +81,71 @@ func Create(ctx context.Context, db *gorm.DB, job Job, now time.Time) (Job, erro
 	return entry, db.WithContext(ctx).Create(&entry).Error
 }
 
-// Claim uses a conditional update as the lease boundary. Two workers may read
+// claim uses a conditional update as the lease boundary. Two workers may read
 // the same due row, but only the winning worker receives its lease token.
-func claim(ctx context.Context, db *gorm.DB, now time.Time) (*Job, error) {
-	eligible := "enabled = ? AND next_due <= ? AND lease_until <= ?"
-	unix := now.Unix()
+func claim(ctx context.Context, db *gorm.DB, now time.Time, scopes ...func(*gorm.DB) *gorm.DB) (*Job, error) {
 	q := db.WithContext(ctx)
 	var job Job
-	r := q.Where(eligible, true, unix, unix).Order("next_due, id").Limit(1).Find(&job)
+	r := dueMirrors(q, now, scopes).Order("next_due, id").Limit(1).Find(&job)
 	if r.Error != nil || r.RowsAffected == 0 {
 		return nil, r.Error
 	}
+	return acquireDueMirror(q, job.ID, now, scopes)
+}
+
+func dueMirrors(db *gorm.DB, now time.Time, scopes []func(*gorm.DB) *gorm.DB) *gorm.DB {
+	unix := now.Unix()
+	return db.Where("enabled = ? AND next_due <= ? AND lease_until <= ?", true, unix, unix).Scopes(scopes...)
+}
+
+func acquireDueMirror(db *gorm.DB, id string, now time.Time, scopes []func(*gorm.DB) *gorm.DB) (*Job, error) {
 	token := uuid.NewString()
 	until := now.Add(leaseTime).Unix()
-	r = q.Model(&Job{}).Where("id = ?", job.ID).Where(eligible, true, unix, unix).
+	r := dueMirrors(db.Model(&Job{}).Where("id = ?", id), now, scopes).
 		Updates(map[string]any{"lease_until": until, "lease_token": token})
 	if r.Error != nil || r.RowsAffected == 0 {
 		return nil, r.Error
 	}
 	// Read the leased row again, so configuration or checkpoints changed
 	// between selection and acquisition cannot be used for this run.
-	if err := q.Where("id = ? AND lease_token = ?", job.ID, token).Take(&job).Error; err != nil {
+	var job Job
+	if err := db.Where("id = ? AND lease_token = ?", id, token).Take(&job).Error; err != nil {
 		return nil, err
 	}
 	return &job, nil
+}
+
+// mirrorRepositories resolves the current owning Team on every check. A
+// personal repository (or a project with no Team) still has its own policy.
+func mirrorRepositories(db *gorm.DB) *gorm.DB {
+	return withMirrorTeam(db.Table("repositories r"))
+}
+
+func withMirrorTeam(db *gorm.DB) *gorm.DB {
+	return db.Joins("LEFT JOIN projects p ON p.id = r.project_id").
+		Joins("LEFT JOIN teams t ON t.id = p.team_id")
+}
+
+func withoutScopedPausedMirrors(db *gorm.DB) *gorm.DB {
+	paused := mirrorRepositories(db.Session(&gorm.Session{NewDB: true})).Select("1").
+		Where("r.id = repository_mirror_jobs.repository_id").
+		Where("(r.pause_managed_mirrors = ? OR t.pause_managed_mirrors = ?)", true, true)
+	return db.Where("NOT EXISTS (?)", paused)
+}
+
+// ScopedPause exposes the saved restrictions without interpreting instance
+// policy, which is owned by the caller's authoritative configuration.
+type ScopedPause struct {
+	Team       bool
+	Repository bool
+}
+
+func RepositoryPauseState(ctx context.Context, db *gorm.DB, repositoryID string) (ScopedPause, error) {
+	var state ScopedPause
+	err := mirrorRepositories(db.WithContext(ctx)).
+		Select("COALESCE(t.pause_managed_mirrors, FALSE) AS team, r.pause_managed_mirrors AS repository").
+		Where("r.id = ?", repositoryID).Take(&state).Error
+	return state, err
 }
 
 func renewLease(ctx context.Context, db *gorm.DB, job Job, now time.Time) error {
@@ -147,8 +192,9 @@ func finish(ctx context.Context, db *gorm.DB, job Job, state checkpoint, now tim
 			"accepted_pull_peer_snapshot": state.acceptedPullPeer,
 			"reviewed_peer_revision":      state.reviewedPeer,
 			"intent_key":                  state.intentKey, "intent_local": state.intentLocal, "intent_peer": state.intentPeer,
-			"intent_peer_snapshot": state.intentPeerSnapshot,
-			"replay_peer":          state.replayPeer, "replay_candidate": state.replayCandidate, "replay_source": state.replaySource, "replay_digest": state.replayDigest,
+			"intent_peer_snapshot":   state.intentPeerSnapshot,
+			"intent_previous_review": state.previousReviewID, "intent_previous_peer_snapshot": state.previousPeerSnapshot,
+			"replay_peer": state.replayPeer, "replay_candidate": state.replayCandidate, "replay_source": state.replaySource, "replay_digest": state.replayDigest,
 		})
 	if r.Error != nil {
 		return r.Error
@@ -172,8 +218,11 @@ func ScheduleNow(ctx context.Context, db *gorm.DB, repoID, id string, now time.T
 
 func saveIntent(ctx context.Context, db *gorm.DB, job Job, state checkpoint, now time.Time) error {
 	res := db.WithContext(ctx).Model(&Job{}).
-		Where("id = ? AND lease_token = ? AND lease_until > ? AND intent_key = ?", job.ID, job.LeaseToken, now.Unix(), "").
+		Where("id = ? AND lease_token = ? AND lease_until > ? AND intent_key = ? AND review_id = ?",
+			job.ID, job.LeaseToken, now.Unix(), job.IntentKey, job.ReviewID).
 		Updates(map[string]any{"intent_key": state.intentKey, "intent_local": state.intentLocal, "intent_peer": state.intentPeer, "intent_peer_snapshot": state.intentPeerSnapshot,
+			"review_id": state.reviewID, "reviewed_peer_revision": state.reviewedPeer,
+			"intent_previous_review": state.previousReviewID, "intent_previous_peer_snapshot": state.previousPeerSnapshot,
 			"replay_peer": state.replayPeer, "replay_candidate": state.replayCandidate, "replay_source": state.replaySource, "replay_digest": state.replayDigest})
 	if res.Error != nil {
 		return res.Error

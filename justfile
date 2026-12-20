@@ -15,9 +15,13 @@ dev:
 smoke:
     node scripts/smoke.mjs
 
-# Run the Go, frontend, and preview test suites.
+# Run the Go, Tear, frontend, and preview test suites.
 test:
     node scripts/test.mjs
+
+# Run only the Tear model tests.
+test-tear:
+    bash scripts/test-tear-mirror.sh
 
 # Run the Go integration suite against an official Lore v0.15.0 CLI.
 test-lore:

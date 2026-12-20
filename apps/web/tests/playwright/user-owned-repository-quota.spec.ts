@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixture';
 
 test('real app: user-owned managed repository limit is live and actionable', async ({ browser, baseURL }, info) => {
   test.skip(info.project.name !== 'api', 'Requires SourceLab with compiled frontend and stock Lore.');

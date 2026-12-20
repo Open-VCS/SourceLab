@@ -10,7 +10,7 @@ type repositoryOpenCounts struct {
 }
 
 func (s *Server) repositoryNavigationCounts(w http.ResponseWriter, r *http.Request) {
-	user, repo, ok := s.workbenchRepo(w, r)
+	_, repo, ok := s.workbenchRepo(w, r)
 	if !ok {
 		return
 	}
@@ -24,9 +24,7 @@ func (s *Server) repositoryNavigationCounts(w http.ResponseWriter, r *http.Reque
 		}
 		counts.Issues = &count
 	}
-	// Pull requests, unlike issues, require a signed-in viewer even when
-	// the repository itself is public. A count must not expose them either.
-	if repo.PullsEnabled && user != "" {
+	if repo.PullsEnabled {
 		var count int64
 		if err := db.Table("pull_requests").Where("repository_id = ? AND state = ?", repo.ID, "open").Count(&count).Error; err != nil {
 			fail(w, r, http.StatusInternalServerError, "unable to count open pull requests")

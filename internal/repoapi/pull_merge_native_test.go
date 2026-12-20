@@ -4,18 +4,21 @@ import (
 	"context"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
 	"github.com/Open-VCS/SourceLab/internal/lore"
 	"github.com/Open-VCS/SourceLab/internal/loreserver"
+	"github.com/Open-VCS/SourceLab/internal/projectapi"
 	"github.com/Open-VCS/SourceLab/internal/store"
 	"github.com/Open-VCS/SourceLab/internal/testfixture"
 	"github.com/Open-VCS/SourceLab/internal/workqueue"
@@ -154,6 +157,10 @@ func TestOfficialRemotePlainPushRejectsMovedMergeTarget(t *testing.T) {
 }
 
 func TestOfficialRemoteWebMergeRecordsNativeResult(t *testing.T) {
+	t.Setenv("SOURCELAB_REQUIRE_RESOLVED_MERGE_THREADS", "")
+	t.Setenv("SOURCELAB_REQUIRE_REFRESHED_SOURCE_APPROVAL", "")
+	t.Setenv("SOURCELAB_REQUIRED_WEB_MERGE_CHECKS", "")
+	t.Setenv("SOURCELAB_REQUIRE_CODE_OWNER_APPROVAL", "")
 	f := newNativeMergeTrial(t)
 	db, err := store.Open(t.Context(), "sqlite:"+filepath.Join(t.TempDir(), "merge.db"))
 	if err != nil {
@@ -175,8 +182,26 @@ func TestOfficialRemoteWebMergeRecordsNativeResult(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	RegisterWithOptions(mux, db, testUserID, probe, Options{Configuration: manager, Root: f.root, RemoteBaseURL: strings.TrimSuffix(f.remoteURL, "/owner/native-merge")})
-	workqueue.RegisterManaged(mux, db, testUserID, true)
+	srv := RegisterWithOptions(mux, db, testUserID, probe, Options{Configuration: manager, Root: f.root, RemoteBaseURL: strings.TrimSuffix(f.remoteURL, "/owner/native-merge")})
+	projectapi.Register(mux, db, testUserID, manager)
+	instanceOwnerPolicy := func() bool { return instanceconfig.RequireCodeOwnerApproval(manager) }
+	var transientOwnerRead atomic.Bool
+	workqueue.RegisterManagedWithMergeActions(mux, db, testUserID, true, instanceOwnerPolicy, nil, func(ctx context.Context, actor, repo, base, head, source, target string) ([]string, bool, error) {
+		if transientOwnerRead.Swap(false) {
+			return nil, false, errors.New("simulated transient read failure for prepared owner display")
+		}
+		return srv.PreparedCodeOwnerUsernames(ctx, actor, repo, base, head, source, target)
+	})
+	workqueue.RegisterReviewThreads(mux, db, testUserID, nil, nil)
+	var afterOwnerEvidence func()
+	workqueue.RegisterCodeOwnerSuggestionsWithConfiguration(mux, db, testUserID, srv.CodeOwnerUsernames, nil, instanceOwnerPolicy,
+		func(ctx context.Context, actor, repo, base, head, source, target string) ([]string, bool, error) {
+			names, present, err := srv.PreparedCodeOwnerUsernames(ctx, actor, repo, base, head, source, target)
+			if afterOwnerEvidence != nil {
+				afterOwnerEvidence()
+			}
+			return names, present, err
+		})
 	t.Setenv("HOME", f.home)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(f.home, ".config"))
 	t.Setenv("XDG_DATA_HOME", filepath.Join(f.home, ".local", "share"))
@@ -195,7 +220,16 @@ func TestOfficialRemoteWebMergeRecordsNativeResult(t *testing.T) {
 		repoID, seed.ProjectID, storageID, seed.OwnerID, hex.EncodeToString(repoIdentity), nowTimestamp()); err != nil {
 		t.Fatal(err)
 	}
+	codeOwner := uuid.NewString()
+	if _, err := db.Exec("INSERT INTO users(id,username,email,password_hash,created_at) VALUES(?,'docs-owner','docs@fixture.test','hash',?)", codeOwner, nowTimestamp()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec("INSERT INTO repository_collaborators(id,repository_id,user_id,role,created_at) VALUES(?,?,?,'write',?)", uuid.NewString(), repoID, codeOwner, nowTimestamp()); err != nil {
+		t.Fatal(err)
+	}
+
 	f.commit(workspace, "base.txt", "base")
+	f.commit(workspace, "CODEOWNERS", "/src.txt @docs-owner\n")
 	target := f.get(workspace, "main", false)
 	f.run(workspace, "branch", "create", "feature", "--scope", "default")
 	f.run(workspace, "branch", "switch", "feature")
@@ -255,6 +289,36 @@ func TestOfficialRemoteWebMergeRecordsNativeResult(t *testing.T) {
 	if check := request(t, mux, http.MethodGet, endpoint, seed.OwnerID, nil); check.Code != http.StatusOK || decode[pullMergeResponse](t, check).State != "ready" {
 		t.Fatalf("approved readiness: %d %s", check.Code, check.Body)
 	}
+	earlyThread := uuid.NewString()
+	if _, err := db.Exec(`INSERT INTO pull_review_threads (id,pull_id,author_id,body,base,head,file_path,side,start_line,end_line,occurred_at)
+VALUES (?,?,?,'Please resolve before merging',?,?,'src.txt','head',1,1,?)`, earlyThread, id, seed.OwnerID, target.Latest, source.Latest, nowTimestamp()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec("UPDATE teams SET require_resolved_merge_threads=TRUE WHERE id=?", seed.TeamNamespaceID); err != nil {
+		t.Fatal(err)
+	}
+	reset := request(t, mux, http.MethodPatch, settingsPath, seed.OwnerID, map[string]bool{"require_resolved_merge_threads": false})
+	settings := decode[pullSettings](t, reset)
+	if reset.Code != http.StatusOK || settings.RequireResolvedMergeThreads || settings.MergeDiscussionPolicy == nil ||
+		*settings.MergeDiscussionPolicy != (mergeRequirementPolicy{TeamNamespace: true, Effective: true}) {
+		t.Fatalf("repository reset bypassed inherited discussion policy: %d %s", reset.Code, reset.Body)
+	}
+	for _, method := range []string{http.MethodGet, http.MethodPost} {
+		rec := request(t, mux, method, endpoint, seed.OwnerID, nil)
+		want := http.StatusOK
+		if method == http.MethodPost {
+			want = http.StatusConflict
+		}
+		if rec.Code != want || decode[pullMergeResponse](t, rec).Reason != unresolvedMergeDiscussionDetail {
+			t.Fatalf("%s bypassed unresolved discussion: %d %s", method, rec.Code, rec.Body)
+		}
+	}
+	if rec := request(t, mux, http.MethodPatch, "/api/v1/user/work/pulls/"+id+"/review-threads/"+earlyThread, seed.OwnerID, map[string]bool{"resolved": true}); rec.Code != http.StatusOK {
+		t.Fatalf("resolve discussion before reservation: %d %s", rec.Code, rec.Body)
+	}
+	if _, err := db.Exec("UPDATE teams SET require_resolved_merge_threads=FALSE WHERE id=?", seed.TeamNamespaceID); err != nil {
+		t.Fatal(err)
+	}
 	draftEndpoint := "/api/v1/user/work/pulls/" + id + "/draft"
 	if rec := request(t, mux, http.MethodPatch, draftEndpoint, seed.OwnerID, map[string]bool{"draft": true}); rec.Code != http.StatusNoContent {
 		t.Fatalf("convert to draft: %d %s", rec.Code, rec.Body)
@@ -312,6 +376,52 @@ func TestOfficialRemoteWebMergeRecordsNativeResult(t *testing.T) {
 		decode[pullMergeResponse](t, rec).State != "ready" {
 		t.Fatalf("opt-out did not keep older approval: %d %s", rec.Code, rec.Body)
 	}
+
+	teamPolicy := "/api/v1/teams/" + seed.TeamNamespaceID + "/merge-governance"
+	setTeamFresh := func(enabled bool) {
+		t.Helper()
+		rec := request(t, mux, http.MethodPut, teamPolicy, seed.OwnerID, map[string]bool{"require_refreshed_source_approval": enabled})
+		if rec.Code != http.StatusOK {
+			t.Fatalf("set Team fresh-approval requirement: %d %s", rec.Code, rec.Body)
+		}
+	}
+	verifyStaleBlocked := func() {
+		t.Helper()
+		get := request(t, mux, http.MethodGet, endpoint, seed.OwnerID, nil)
+		if get.Code != http.StatusOK || decode[pullMergeResponse](t, get).Reason != "Independent approvals required: 0 of 1 received." {
+			t.Fatalf("inherited fresh approval rule was not enforced: %d %s", get.Code, get.Body)
+		}
+		rec := request(t, mux, http.MethodPost, endpoint, seed.OwnerID, map[string]string{"head_revision": source.Latest})
+		if rec.Code != http.StatusConflict {
+			t.Fatalf("direct merge accepted the old approval: %d %s", rec.Code, rec.Body)
+		}
+		if f.get(workspace, "main", true).Latest != target.Latest {
+			t.Fatal("inherited fresh approval check unexpectedly changed the native target")
+		}
+	}
+	setTeamFresh(true)
+	verifyStaleBlocked()
+	setTeamFresh(false)
+	setInstanceFresh := func(enabled string) {
+		t.Helper()
+		if _, err := manager.Update(manager.Snapshot().Revision, map[string]json.RawMessage{instanceconfig.RequireRefreshedSourceApprovalKey: json.RawMessage(enabled)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	setInstanceFresh("true")
+	verifyStaleBlocked()
+	// The separate Code Owner checks below must remain independently observable.
+	setInstanceFresh("false")
+
+	if rec := request(t, mux, http.MethodPatch, settingsPath, seed.OwnerID, map[string]bool{"require_code_owner_approval": true}); rec.Code != http.StatusOK {
+		t.Fatalf("enable Code Owner approval: %d %s", rec.Code, rec.Body)
+	}
+	if rec := request(t, mux, http.MethodGet, endpoint, seed.OwnerID, nil); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "must approve this source revision") {
+		t.Fatalf("old Code Owner approval passed: %d %s", rec.Code, rec.Body)
+	}
+	if rec := request(t, mux, http.MethodPatch, settingsPath, seed.OwnerID, map[string]bool{"require_code_owner_approval": false}); rec.Code != http.StatusOK {
+		t.Fatalf("reset Code Owner approval for existing workflow checks: %d %s", rec.Code, rec.Body)
+	}
 	if rec := request(t, mux, http.MethodPatch, settingsPath, seed.OwnerID, map[string]bool{"invalidate_approvals_on_source_refresh": true}); rec.Code != http.StatusOK {
 		t.Fatalf("restore fresh approvals: %d %s", rec.Code, rec.Body)
 	}
@@ -319,6 +429,8 @@ func TestOfficialRemoteWebMergeRecordsNativeResult(t *testing.T) {
 		VALUES (?,?,?,'Approved updated source','review','approve',?,?)`, uuid.NewString(), id, seed.OutsiderID, nowTimestamp(), source.Latest); err != nil {
 		t.Fatal(err)
 	}
+
+	setInstanceFresh("true") // A new exact-head approval satisfies the inherited rule.
 
 	checks := map[string]any{"required_check_contexts": []string{"ci/build"}}
 	if rec := request(t, mux, http.MethodPatch, settingsPath, seed.OutsiderID, checks); rec.Code != http.StatusForbidden {
@@ -389,6 +501,198 @@ func TestOfficialRemoteWebMergeRecordsNativeResult(t *testing.T) {
 		t.Fatalf("restore policy: %d %s", rec.Code, rec.Body)
 	}
 
+	for _, inherited := range []struct {
+		add    func()
+		remove func()
+	}{
+		{
+			add: func() {
+				if _, err := db.Exec(`INSERT INTO team_required_revision_checks (team_id,status_context) VALUES (?,'ci/team-late')`, seed.TeamNamespaceID); err != nil {
+					t.Fatal(err)
+				}
+			},
+			remove: func() {
+				if _, err := db.Exec(`DELETE FROM team_required_revision_checks WHERE team_id=?`, seed.TeamNamespaceID); err != nil {
+					t.Fatal(err)
+				}
+			},
+		},
+		{
+			add: func() {
+				if _, err := manager.Update(manager.Snapshot().Revision, map[string]json.RawMessage{instanceconfig.RequiredWebMergeChecksKey: json.RawMessage(`["ci/instance-late"]`)}); err != nil {
+					t.Fatal(err)
+				}
+			},
+			remove: func() {
+				if _, err := manager.Update(manager.Snapshot().Revision, map[string]json.RawMessage{instanceconfig.RequiredWebMergeChecksKey: json.RawMessage(`[]`)}); err != nil {
+					t.Fatal(err)
+				}
+			},
+		},
+	} {
+		remainingBranchReads = 3
+		probe.beforePushAuthorization = func() {
+			remainingBranchReads--
+			if remainingBranchReads == 0 {
+				probe.beforePushAuthorization = nil
+				inherited.add()
+			}
+		}
+		assertBlocked("No push was attempted")
+		if remainingBranchReads != 0 {
+			t.Fatal("did not simulate late inherited check before final authorization")
+		}
+		inherited.remove()
+	}
+
+	// A thread published while policy was off must block a prepared merge if
+	// the team enforces resolution before the final publication check.
+	thread := uuid.NewString()
+	if _, err := db.Exec(`INSERT INTO pull_review_threads (id,pull_id,author_id,body,base,head,file_path,side,start_line,end_line,occurred_at)
+VALUES (?,?,?,'Unresolved discussion',?,?,'src.txt','head',1,1,?)`, thread, id, seed.OwnerID, target.Latest, source.Latest, nowTimestamp()); err != nil {
+		t.Fatal(err)
+	}
+	remainingBranchReads = 3
+	probe.beforePushAuthorization = func() {
+		remainingBranchReads--
+		if remainingBranchReads == 0 {
+			probe.beforePushAuthorization = nil
+			if _, err := db.Exec("UPDATE teams SET require_resolved_merge_threads=TRUE WHERE id=?", seed.TeamNamespaceID); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	assertBlocked(unresolvedMergeDiscussionDetail)
+	if remainingBranchReads != 0 {
+		t.Fatal("did not simulate late discussion policy")
+	}
+	threadURL := "/api/v1/user/work/pulls/" + id + "/review-threads/" + thread
+	if rec := request(t, mux, http.MethodPatch, threadURL, seed.OwnerID, map[string]bool{"resolved": true}); rec.Code != http.StatusOK {
+		t.Fatalf("resolve discussion on prepared candidate: %d %s", rec.Code, rec.Body)
+	}
+	if rec := request(t, mux, http.MethodPatch, threadURL, seed.OwnerID, map[string]bool{"resolved": false}); rec.Code != http.StatusConflict {
+		t.Fatalf("reopen during reservation: %d %s", rec.Code, rec.Body)
+	}
+
+	// Each scope can tighten the rule after preflight and before native
+	// publication. None of these checks may move the native target.
+	updateOwnerRule := func(table, id string, required bool) {
+		t.Helper()
+		if _, err := db.Exec("UPDATE "+table+" SET require_code_owner_approval=? WHERE id=?", required, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, policy := range []struct {
+		enable func()
+		reset  func()
+	}{
+		{func() { updateOwnerRule("repositories", repoID, true) }, func() { updateOwnerRule("repositories", repoID, false) }},
+		{func() { updateOwnerRule("teams", seed.TeamNamespaceID, true) }, func() { updateOwnerRule("teams", seed.TeamNamespaceID, false) }},
+		{func() {
+			if _, err := manager.Update(manager.Snapshot().Revision, map[string]json.RawMessage{instanceconfig.RequireCodeOwnerApprovalKey: json.RawMessage("true")}); err != nil {
+				t.Fatal(err)
+			}
+		}, nil},
+	} {
+		remainingBranchReads = 3
+		probe.beforePushAuthorization = func() {
+			remainingBranchReads--
+			if remainingBranchReads == 0 {
+				probe.beforePushAuthorization = nil
+				policy.enable()
+			}
+		}
+		assertBlocked("Code Owner policy or approvals changed")
+		if remainingBranchReads != 0 {
+			t.Fatal("late owner policy probe did not run")
+		}
+		if policy.reset != nil {
+			policy.reset()
+		}
+	}
+	var candidate string
+	if err := db.QueryRow("SELECT merge_revision FROM pull_requests WHERE id=?", id).Scan(&candidate); err != nil {
+		t.Fatal(err)
+	}
+	recoverURL := "/api/v1/user/work/pulls/" + id + "/prepared-code-owner-approval"
+	approval := map[string]string{"base_revision": target.Latest, "head_revision": source.Latest, "merge_revision": candidate}
+	wrong := map[string]string{"base_revision": target.Latest, "head_revision": target.Latest, "merge_revision": candidate}
+	if rec := request(t, mux, http.MethodPost, recoverURL, codeOwner, wrong); rec.Code != http.StatusConflict {
+		t.Fatalf("stale recovery: %d %s", rec.Code, rec.Body)
+	}
+	if _, err := db.Exec("UPDATE users SET suspended=TRUE WHERE id=?", codeOwner); err != nil {
+		t.Fatal(err)
+	}
+	if rec := request(t, mux, http.MethodPost, recoverURL, codeOwner, approval); rec.Code != http.StatusNotFound {
+		t.Fatalf("suspended recovery: %d %s", rec.Code, rec.Body)
+	}
+	if _, err := db.Exec("UPDATE users SET suspended=FALSE WHERE id=?", codeOwner); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := db.Exec("UPDATE pull_requests SET state='closed' WHERE id=?", id); err != nil {
+		t.Fatal(err)
+	}
+	if rec := request(t, mux, http.MethodPost, recoverURL, codeOwner, approval); rec.Code != http.StatusNotFound {
+		t.Fatalf("closed recovery: %d %s", rec.Code, rec.Body)
+	}
+	if _, err := db.Exec("UPDATE pull_requests SET state='open' WHERE id=?", id); err != nil {
+		t.Fatal(err)
+	}
+	if rec := request(t, mux, http.MethodPost, "/api/v1/user/work/pulls/"+id+"/discussion", codeOwner,
+		map[string]string{"kind": "review", "verdict": "request_changes", "head_revision": source.Latest}); rec.Code != http.StatusForbidden {
+		t.Fatalf("ordinary review reopened after reservation: %d %s", rec.Code, rec.Body)
+	}
+
+	afterOwnerEvidence = func() {
+		if _, err := db.Exec("DELETE FROM repository_collaborators WHERE repository_id=? AND user_id=?", repoID, codeOwner); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if rec := request(t, mux, http.MethodPost, recoverURL, codeOwner, approval); rec.Code != http.StatusConflict {
+		t.Fatalf("revoked after native evidence: %d %s", rec.Code, rec.Body)
+	}
+	afterOwnerEvidence = nil
+	if _, err := db.Exec("INSERT INTO repository_collaborators(id,repository_id,user_id,role,created_at) VALUES(?,?,?,'write',?)", uuid.NewString(), repoID, codeOwner, nowTimestamp()); err != nil {
+		t.Fatal(err)
+	}
+	otherReviewer := uuid.NewString()
+	if _, err := db.Exec("INSERT INTO users(id,username,email,password_hash,created_at) VALUES(?,'other-reviewer','other@fixture.test','hash',?)", otherReviewer, nowTimestamp()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec("INSERT INTO repository_collaborators(id,repository_id,user_id,role,created_at) VALUES(?,?,?,'write',?)", uuid.NewString(), repoID, otherReviewer, nowTimestamp()); err != nil {
+		t.Fatal(err)
+	}
+	for _, actor := range []string{otherReviewer, codeOwner} {
+		rec := request(t, mux, http.MethodGet, "/api/v1/user/work/pulls/"+id+"/discussion", actor, nil)
+		view := decode[struct {
+			Offer       map[string]string `json:"prepared_owner_approval"`
+			Unavailable bool              `json:"prepared_owner_unavailable"`
+		}](t, rec)
+		if rec.Code != http.StatusOK || view.Unavailable || (view.Offer != nil) != (actor == codeOwner) {
+			t.Fatalf("prepared owner action offered to wrong reviewer: %d %s", rec.Code, rec.Body)
+		}
+		if actor == codeOwner && (view.Offer["head_revision"] != source.Latest || view.Offer["base_revision"] != target.Latest || view.Offer["merge_revision"] != candidate) {
+			t.Fatal("prepared action returned mismatched revision pins")
+		}
+	}
+	if rec := request(t, mux, http.MethodPost, recoverURL, otherReviewer, approval); rec.Code != http.StatusForbidden {
+		t.Fatalf("non-owner approval: %d %s", rec.Code, rec.Body)
+	}
+	runOwnerBrowser(t, mux, otherReviewer, "other-reviewer", id, os.Getenv("SOURCELAB_TEST_PREPARED_OWNER_BROWSER"), "non-owner")
+	transientOwnerRead.Store(true)
+	if !runOwnerBrowser(t, mux, codeOwner, "docs-owner", id, os.Getenv("SOURCELAB_TEST_PREPARED_OWNER_BROWSER")) {
+		if rec := request(t, mux, http.MethodPost, recoverURL, codeOwner, approval); rec.Code != http.StatusNoContent {
+			t.Fatalf("pinned recovery: %d %s", rec.Code, rec.Body)
+		}
+	}
+	if rec := request(t, mux, http.MethodPost, recoverURL, codeOwner, approval); rec.Code != http.StatusConflict {
+		t.Fatalf("duplicate recovery: %d %s", rec.Code, rec.Body)
+	}
+	if rec := request(t, mux, http.MethodGet, endpoint, seed.OwnerID, nil); rec.Code != http.StatusOK || decode[pullMergeResponse](t, rec).State != "pending" {
+		t.Fatalf("exact recovery could not resume: %d %s", rec.Code, rec.Body)
+	}
+
 	// The old reviewed pin is rejected even with the policy off. Switching
 	// it on live also rejects pinless callers, including an otherwise valid
 	// retry of the already prepared candidate.
@@ -411,6 +715,18 @@ func TestOfficialRemoteWebMergeRecordsNativeResult(t *testing.T) {
 	if got := f.get(workspace, "main", true).Latest; got != target.Latest {
 		t.Fatal("rejected requests changed the native target")
 	}
+	// The source refresh left the managed workspace on feature. Even a
+	// remote archive cannot be issued from Lore's current branch.
+	assertWorkspace := func() {
+		t.Helper()
+		if !hasMergeBranch(parseLoreEvents(f.run(workspace, "--offline", "branch", "list")), source.ID, source.Latest) {
+			t.Fatal("the managed workspace must stay on the reviewed source")
+		}
+		if data, err := os.ReadFile(filepath.Join(workspace, "source-followup.txt")); err != nil || string(data) != "new source content" {
+			t.Fatalf("managed workspace contents changed: %q (%v)", data, err)
+		}
+	}
+	assertWorkspace()
 	for _, test := range []struct {
 		method, user string
 		code         int
@@ -418,10 +734,21 @@ func TestOfficialRemoteWebMergeRecordsNativeResult(t *testing.T) {
 		{http.MethodGet, "", http.StatusUnauthorized},
 		{http.MethodGet, seed.OwnerID, http.StatusOK}, {http.MethodPost, seed.OwnerID, http.StatusOK},
 	} {
-		rec := request(t, mux, test.method, endpoint, test.user, map[string]string{"head_revision": source.Latest})
+		rec := request(t, mux, test.method, endpoint, test.user, map[string]any{"head_revision": source.Latest, "delete_source_branch": true})
 		if rec.Code != test.code {
 			t.Fatalf("%s merge = %d %s", test.method, rec.Code, rec.Body)
 		}
+		if test.method == http.MethodPost {
+			result := decode[pullMergeResponse](t, rec)
+			if result.State != "merged" || !result.SourceBranchDeleted || result.SourceBranchDeleteError != "" {
+				t.Fatalf("merge did not confirm the requested archive: %s", rec.Body)
+			}
+		}
+	}
+	assertWorkspace()
+	archivedSource := f.run(workspace, "--remote", "branch", "info", source.ID)
+	if !strings.Contains(archivedSource, `"archived":true`) || !strings.Contains(archivedSource, source.Latest) {
+		t.Fatalf("merge did not archive the source branch while keeping its history: %s", archivedSource)
 	}
 	var state, revision string
 	if err := db.QueryRow("SELECT state, merged_revision FROM pull_requests WHERE id = ?", id).Scan(&state, &revision); err != nil {

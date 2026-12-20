@@ -81,6 +81,7 @@ const adminTeamsPath = "/api/v1/admin/access-groups"
 
 func (s *server) registerInstanceTeams(mux *http.ServeMux) {
 	mux.HandleFunc("GET "+adminTeamsPath, s.listInstanceTeams)
+	mux.HandleFunc("GET "+adminTeamsPath+"/{access_group_id}/history", s.instanceAccessGroupHistory)
 	mux.HandleFunc("GET "+adminTeamsPath+"/{access_group_id}/owners", s.instanceTeamOwnerOptions)
 	mux.HandleFunc("PATCH "+adminTeamsPath+"/{access_group_id}", s.updateInstanceTeam)
 }

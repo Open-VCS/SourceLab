@@ -70,10 +70,6 @@ func (s *Server) ciUploadJobOutput(w http.ResponseWriter, r *http.Request) {
 		statusMutationError(w, r, err, "job outputs temporarily unavailable")
 		return
 	}
-	if r.ContentLength < 1 || r.ContentLength > limit {
-		fail(w, r, 413, "job output must fit its declared size limit")
-		return
-	}
 	select {
 	case ciOutputSlots <- struct{}{}:
 		defer func() { <-ciOutputSlots }()
@@ -81,20 +77,10 @@ func (s *Server) ciUploadJobOutput(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, 429, "job output transfer busy; retry later")
 		return
 	}
-	controller := http.NewResponseController(w)
-	if controller.SetReadDeadline(time.Now().Add(15*time.Second)) == nil {
-		defer func() { _ = controller.SetReadDeadline(time.Time{}) }()
-	}
-	content, err := io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
-	if err != nil || int64(len(content)) != r.ContentLength {
-		fail(w, r, 400, "incomplete job output")
+	content, ok := readCIOutputBody(w, r, kind, limit)
+	if !ok {
 		return
 	}
-	if kind == "log" {
-		content = cleanCIOutputText(content)
-	}
-	hash := sha256.Sum256(content)
-	digest := hex.EncodeToString(hash[:])
 	now := time.Now().Unix()
 	err = db.Transaction(func(tx *gorm.DB) error {
 		if _, err := s.ciScope(ctx, tx, runner, true); err != nil {
@@ -106,27 +92,7 @@ func (s *Server) ciUploadJobOutput(w http.ResponseWriter, r *http.Request) {
 		if err := ciOutputJob(tx, runner.ID, jobID, lease, now, &job); err != nil {
 			return err
 		}
-		var existing cijob.Output
-		err := tx.Select("digest").Where("job_id=? AND kind=?", jobID, kind).Take(&existing).Error
-		if err == nil {
-			if existing.Digest == digest {
-				return nil
-			}
-			return &apiError{409, "this lease already published different output"}
-		}
-		if !errors.Is(err, gorm.ErrRecordNotFound) {
-			return err
-		}
-		var used int64
-		if err := tx.Model(&cijob.Output{}).Where("repository_id=? AND expires_at>?", runner.RepositoryID, now).
-			Select("COALESCE(SUM(size_bytes),0)").Scan(&used).Error; err != nil {
-			return err
-		}
-		if int64(len(content))+used > ciOutputRepositoryQuota {
-			return &apiError{413, "repository job output quota reached"}
-		}
-		return tx.Create(&cijob.Output{JobID: job.ID, Kind: kind, RepositoryID: runner.RepositoryID, Lease: lease,
-			SizeBytes: int64(len(content)), Digest: digest, ExpiresAt: now + ciOutputTTL, Content: content}).Error
+		return persistCIOutput(tx, cijob.Output{JobID: job.ID, Kind: kind, RepositoryID: runner.RepositoryID, Lease: lease, Content: content}, now)
 	})
 	if errors.Is(err, errStatusScope) {
 		fail(w, r, 403, "runner no longer has access")
@@ -205,9 +171,60 @@ func (s *Server) ciReadJobOutput(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, 503, "job output temporarily unavailable")
 		return
 	}
+	writeCIOutput(w, out)
+}
+
+func readCIOutputBody(w http.ResponseWriter, r *http.Request, kind string, limit int64) ([]byte, bool) {
+	if r.ContentLength < 1 || r.ContentLength > limit {
+		fail(w, r, 413, "job output must fit its declared size limit")
+		return nil, false
+	}
+	controller := http.NewResponseController(w)
+	if controller.SetReadDeadline(time.Now().Add(15*time.Second)) == nil {
+		defer func() { _ = controller.SetReadDeadline(time.Time{}) }()
+	}
+	content, err := io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
+	if err != nil || int64(len(content)) != r.ContentLength {
+		fail(w, r, 400, "incomplete job output")
+		return nil, false
+	}
+	if kind == "log" {
+		content = cleanCIOutputText(content)
+	}
+	return content, true
+}
+
+func persistCIOutput(tx *gorm.DB, row cijob.Output, now int64) error {
+	hash := sha256.Sum256(row.Content)
+	row.Digest = hex.EncodeToString(hash[:])
+	row.SizeBytes = int64(len(row.Content))
+	row.ExpiresAt = now + ciOutputTTL
+	var existing cijob.Output
+	err := tx.Select("digest").Where("job_id=? AND kind=?", row.JobID, row.Kind).Take(&existing).Error
+	if err == nil {
+		if existing.Digest == row.Digest {
+			return nil
+		}
+		return &apiError{409, "this lease already published different output"}
+	}
+	if !errors.Is(err, gorm.ErrRecordNotFound) {
+		return err
+	}
+	var used int64
+	if err := tx.Model(&cijob.Output{}).Where("repository_id=? AND expires_at>?", row.RepositoryID, now).
+		Select("COALESCE(SUM(size_bytes),0)").Scan(&used).Error; err != nil {
+		return err
+	}
+	if int64(len(row.Content))+used > ciOutputRepositoryQuota {
+		return &apiError{413, "repository job output quota reached"}
+	}
+	return tx.Create(&row).Error
+}
+
+func writeCIOutput(w http.ResponseWriter, out cijob.Output) {
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; sandbox")
-	if kind == "artifact" {
+	if out.Kind == "artifact" {
 		w.Header().Set("Content-Type", "application/octet-stream")
 		w.Header().Set("Content-Disposition", `attachment; filename="sourcelab-job-artifacts.tar"`)
 	} else {
@@ -229,7 +246,13 @@ func (s *Server) retireCIOutput(ctx context.Context) {
 	db := statusDB(s.orm, ctx)
 	var expired []string
 	now := time.Now().Unix()
+	_, _ = cijob.ReapPipelineCache(ctx, db, now)
 	if err := db.Model(&cijob.Output{}).Where("expires_at<=?", now).Order("expires_at").Limit(128).Pluck("job_id", &expired).Error; err == nil && len(expired) > 0 {
 		_ = db.Where("job_id IN ? AND expires_at<=?", expired, now).Delete(&cijob.Output{}).Error
+	}
+	if s.ciArtifactS3 != nil {
+		cleanup, cancel := context.WithTimeout(ctx, 2*time.Second)
+		defer cancel()
+		s.retireDAGArtifacts(cleanup, db.WithContext(cleanup), now)
 	}
 }

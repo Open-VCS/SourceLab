@@ -14,6 +14,11 @@ discard edits; the save button still submits one validated TOML update.
 Search spans all sections and accepts words from category, name,
 description, key or environment variable. It does not search setting values.
 
+When a setting requires a restart, saving it does not change the running
+process. Its row shows **Currently running** and **After restart** until
+you restart SourceLab or save the original value again. Environment
+overrides still take precedence. Secret values are never displayed.
+
 ## Reference coverage
 
 The GitLab screens are workflow and navigation references, not a request

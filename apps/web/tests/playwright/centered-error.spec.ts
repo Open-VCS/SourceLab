@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixture';
 
 for (const [width, height, colorScheme] of [[1440, 900, 'light'], [390, 740, 'dark'], [320, 460, 'light']] as const) {
   test(`production surface: missing routes center inside the app shell at ${width}px`, async ({ page }) => {

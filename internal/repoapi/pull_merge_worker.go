@@ -19,7 +19,9 @@ func (s *Server) runMergeQueue(ctx context.Context, warning func()) {
 	lastWarning := time.Time{}
 	nextCleanup := time.Time{}
 	// Do not log SQL with private repository, actor, or revision identifiers.
-	worker := Server{orm: s.orm.Session(&gorm.Session{Logger: logger.Discard}), lore: s.lore, tokens: s.tokens, root: s.root, remote: s.remote}
+	// Retain the authoritative live instance policy when using the restricted
+	// worker view. A snapshot here would miss policy changes before publication.
+	worker := Server{orm: s.orm.Session(&gorm.Session{Logger: logger.Discard}), lore: s.lore, tokens: s.tokens, root: s.root, remote: s.remote, configuration: s.configuration, mergeQueueWorker: s.mergeQueueWorker}
 	timer := time.NewTimer(0)
 	defer timer.Stop()
 	for {
@@ -47,7 +49,7 @@ func (s *Server) runMergeQueue(ctx context.Context, warning func()) {
 func (s *Server) runOneMergeJob(ctx context.Context, now time.Time) error {
 	db := s.orm.WithContext(ctx)
 	var j mergejob.Job
-	err := db.Where("state IN ? AND next_at <= ?", []string{"queued", "preparing", "publishing"}, now.Unix()).Order("CASE WHEN state='publishing' THEN 0 WHEN state='preparing' THEN 1 ELSE 2 END, next_at, requested_at, pull_id").Take(&j).Error
+	err := db.Where("state IN ? AND next_at <= ?", []string{"queued", "preparing", "publishing", mergeWaitingChecks}, now.Unix()).Order("CASE WHEN state='publishing' THEN 0 WHEN state='preparing' THEN 1 ELSE 2 END, next_at, requested_at, pull_id").Take(&j).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil
 	}
@@ -59,6 +61,9 @@ func (s *Server) runOneMergeJob(ctx context.Context, now time.Time) error {
 		defer func() { <-mergePreparation }()
 	default:
 		return nil
+	}
+	if j.State == mergeWaitingChecks {
+		return s.advanceCheckWait(ctx, j, now)
 	}
 	if j.State == "preparing" {
 		return s.stopMergeBeforePublish(ctx, j, "capacity")
@@ -152,6 +157,11 @@ func (s *Server) prepareQueuedMerge(ctx context.Context, j mergejob.Job) error {
 	if err != nil || !s.queuedNativePins(ctx, j, dir) {
 		return s.stopMergeBeforePublish(ctx, j, "changed")
 	}
+	ownerProof, ownerCheck := s.inspectQueuedCodeOwners(ctx, j, pull, dir)
+	if ownerCheck.Status != checkPassed {
+		return s.stopMergeBeforePublish(ctx, j, "changed")
+	}
+
 	jobRoot := s.queuedWorkspace(j.ID)
 	if !mergeScratchAvailable || !isUUID(j.ID) {
 		return s.stopMergeBeforePublish(ctx, j, "capacity")
@@ -183,7 +193,7 @@ func (s *Server) prepareQueuedMerge(ctx context.Context, j mergejob.Job) error {
 	defer done()
 	// Final admission is one DB transaction. The native push is initiated
 	// immediately after commit with the separately fenced native credential.
-	if err = s.admitQueuedPublish(ctx, j, revision); err != nil {
+	if err = s.admitQueuedPublish(ctx, j, revision, ownerProof); err != nil {
 		// A commit error can conceal a committed transaction. Do not
 		// attempt native publication; a committed receipt is read-back only.
 		if errors.Is(err, errMergeJobConflict) {
@@ -210,11 +220,40 @@ func (s *Server) prepareQueuedMerge(ctx context.Context, j mergejob.Job) error {
 	return s.reconcileQueuedMerge(ctx, j)
 }
 
-func (s *Server) admitQueuedPublish(ctx context.Context, j mergejob.Job, revision string) error {
+func (s *Server) admitQueuedPublish(ctx context.Context, j mergejob.Job, revision string, evidence ...codeOwnerEvidence) error {
+	var proof codeOwnerEvidence
+	if len(evidence) != 0 {
+		proof = evidence[0]
+	}
 	return s.orm.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		frozenSQL := ""
 		args := append([]any{revision}, s.queuedPolicyArgs(j)...)
+		if j.WaitContexts != "" {
+			// Lock the unchanged request before inspecting the frozen contexts and
+			// verify them again at final admission, not only at promotion.
+			pin := tx.Exec("UPDATE pull_requests SET id=id WHERE id=? AND repository_id=?", j.PullID, j.RepositoryID)
+			if pin.Error != nil {
+				return pin.Error
+			}
+			if !s.mergeQueueEnabled() {
+				return errMergeJobConflict
+			}
+			outcome, err := s.waitCheckOutcome(tx, j)
+			if err != nil {
+				return err
+			}
+			if outcome != waitComplete {
+				return errMergeJobConflict
+			}
+			names := frozenWaitContexts(j)
+			frozenSQL = " AND (SELECT COUNT(*) FROM revision_status_reports report WHERE " + successfulRevisionReport +
+				" AND report.status_context IN ?) = ?"
+			args = append(args, names, len(names))
+		}
+		ownerSQL, ownerArgs := s.codeOwnerCondition(proof)
+		args = append(args, ownerArgs...)
 		args = append(args, j.ID, j.Lease, time.Now().Unix())
-		pin := tx.Exec("UPDATE pull_requests SET merge_revision=? WHERE "+eligibleQueuedPull+" AND COALESCE(merge_revision,'')='' AND "+queuedLivePolicies+
+		pin := tx.Exec("UPDATE pull_requests SET merge_revision=? WHERE "+eligibleQueuedPull+" AND COALESCE(merge_revision,'')='' AND "+queuedLivePolicies+frozenSQL+" AND "+ownerSQL+
 			" AND EXISTS (SELECT 1 FROM web_merge_jobs w WHERE w.pull_id=pull_requests.id AND w.id=? AND w.lease=? AND w.state='preparing' AND w.next_at>?)", args...)
 		if pin.Error != nil {
 			return pin.Error
@@ -235,7 +274,7 @@ func (s *Server) admitQueuedPublish(ctx context.Context, j mergejob.Job, revisio
 }
 
 func (s *Server) reconcileQueuedMerge(ctx context.Context, j mergejob.Job) error {
-	_, dir, err := s.queuedMergeResource(ctx, j)
+	repo, dir, err := s.queuedMergeResource(ctx, j)
 	if err != nil || !fullMergeHash(j.Revision, 64) {
 		return s.markMergeIndeterminate(ctx, j)
 	}
@@ -248,6 +287,12 @@ func (s *Server) reconcileQueuedMerge(ctx context.Context, j mergejob.Job) error
 	done()
 	if !verified {
 		return s.markMergeIndeterminate(ctx, j)
+	}
+	sourceBranchDeleted, sourceBranchDeleteError := false, ""
+	if j.DeleteSourceBranch {
+		sourceBranchDeleted, sourceBranchDeleteError = s.deleteMergedSourceBranch(ctx, j.ActorID, repo, mergePullRecord{
+			SourceBranchID: j.SourceID, HeadRevision: j.Head,
+		})
 	}
 	err = s.orm.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		now := nowTimestamp()
@@ -262,7 +307,7 @@ func (s *Server) reconcileQueuedMerge(ctx context.Context, j mergejob.Job) error
 		if pin.RowsAffected != 1 {
 			return errMergeJobConflict
 		}
-		return s.finishPublishing(tx, j, "merged", "")
+		return s.finishPublishing(tx, j, "merged", "", sourceBranchDeleted, sourceBranchDeleteError)
 	})
 	if errors.Is(err, errMergeJobConflict) {
 		return s.markMergeIndeterminate(ctx, j)
@@ -274,12 +319,13 @@ func (s *Server) markMergeIndeterminate(ctx context.Context, j mergejob.Job) err
 	if ctx.Err() != nil {
 		return nil
 	} // leave durable receipt available after restart
-	return s.finishPublishing(s.orm.WithContext(ctx), j, "indeterminate", "unknown")
+	return s.finishPublishing(s.orm.WithContext(ctx), j, "indeterminate", "unknown", false, "")
 }
 
-func (s *Server) finishPublishing(db *gorm.DB, j mergejob.Job, state, reason string) error {
+func (s *Server) finishPublishing(db *gorm.DB, j mergejob.Job, state, reason string, sourceBranchDeleted bool, sourceBranchDeleteError string) error {
 	result := db.Model(&mergejob.Job{}).Where("pull_id=? AND id=? AND lease=? AND state='publishing' AND revision=?", j.PullID, j.ID, j.Lease, j.Revision).
-		Updates(map[string]any{"state": state, "reason": reason, "next_at": int64(0), "lease": ""})
+		Updates(map[string]any{"state": state, "reason": reason, "next_at": int64(0), "lease": "",
+			"source_branch_deleted": sourceBranchDeleted, "source_branch_delete_error": sourceBranchDeleteError})
 	if result.Error != nil {
 		return result.Error
 	}

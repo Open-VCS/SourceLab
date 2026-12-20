@@ -92,25 +92,33 @@ func (s *server) getPublicInstance(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	policy := s.opts.Configuration.WebPolicy()
+	readOnly := s.opts.Configuration.ReadOnlyMode()
+	mode, markdown := s.opts.Configuration.PublicLanding(settings.RequireAuthentication || policy.Required)
 	writeJSON(w, http.StatusOK, struct {
-		Name                         string `json:"name"`
-		MinimumPasswordLength        int64  `json:"minimum_password_length"`
-		AllowPublicRegistration      bool   `json:"allow_public_registration"`
-		AllowInvitationRegistration  bool   `json:"allow_invitation_registration"`
-		DefaultRepositoryVisibility  string `json:"default_repository_visibility"`
-		IconURL                      string `json:"icon_url,omitempty"`
-		AllowUserPublicVisibility    bool   `json:"allow_user_public_visibility"`
-		AllowUserRepositoryCreation  bool   `json:"allow_user_repository_creation"`
-		AllowUserAccessGroupCreation bool   `json:"allow_user_access_group_creation"`
-		AllowUserTeamCreation        bool   `json:"allow_user_team_creation"`
-		WebPolicyRequired            bool   `json:"web_policy_required,omitempty"`
-		WebPolicyPublished           bool   `json:"web_policy_published,omitempty"`
-	}{settings.InstanceName, s.opts.Configuration.MinimumPasswordLength(), settings.AllowPublicRegistration, settings.AllowInvitationRegistration,
+		ColorScheme                  string                       `json:"color_scheme,omitempty"`
+		Motion                       *instanceconfig.Motion       `json:"motion,omitempty"`
+		Themes                       *instanceconfig.ThemeCatalog `json:"themes,omitempty"`
+		LandingMode                  string                       `json:"landing_mode"`
+		LandingMarkdown              string                       `json:"landing_markdown,omitempty"`
+		Name                         string                       `json:"name"`
+		MinimumPasswordLength        int64                        `json:"minimum_password_length"`
+		AllowPublicRegistration      bool                         `json:"allow_public_registration"`
+		AllowInvitationRegistration  bool                         `json:"allow_invitation_registration"`
+		DefaultRepositoryVisibility  string                       `json:"default_repository_visibility"`
+		IconURL                      string                       `json:"icon_url,omitempty"`
+		AllowUserPublicVisibility    bool                         `json:"allow_user_public_visibility"`
+		AllowUserRepositoryCreation  bool                         `json:"allow_user_repository_creation"`
+		AllowUserAccessGroupCreation bool                         `json:"allow_user_access_group_creation"`
+		AllowUserTeamCreation        bool                         `json:"allow_user_team_creation"`
+		ReadOnly                     bool                         `json:"read_only,omitempty"`
+		WebPolicyRequired            bool                         `json:"web_policy_required,omitempty"`
+		WebPolicyPublished           bool                         `json:"web_policy_published,omitempty"`
+	}{s.opts.Configuration.PublicScheme(), s.opts.Configuration.PublicMotion(), s.opts.Configuration.PublicThemes(), mode, markdown, settings.InstanceName, s.opts.Configuration.MinimumPasswordLength(), !readOnly && settings.AllowPublicRegistration, !readOnly && settings.AllowInvitationRegistration,
 		settings.DefaultRepositoryVisibility, iconURL(s.configuredIcon()),
-		instance.CreationOpenToUsers(s.opts.Configuration, instanceconfig.AllowUserPublicVisibilityKey),
-		instance.CreationOpenToUsers(s.opts.Configuration, instanceconfig.AllowUserRepositoryCreationKey),
-		instance.CreationOpenToUsers(s.opts.Configuration, instanceconfig.AllowUserAccessGroupCreationKey),
-		instance.CreationOpenToUsers(s.opts.Configuration, instanceconfig.AllowUserTeamCreationKey), policy.Required, policy.Revision != ""})
+		!readOnly && instance.CreationOpenToUsers(s.opts.Configuration, instanceconfig.AllowUserPublicVisibilityKey),
+		!readOnly && instance.CreationOpenToUsers(s.opts.Configuration, instanceconfig.AllowUserRepositoryCreationKey),
+		!readOnly && instance.CreationOpenToUsers(s.opts.Configuration, instanceconfig.AllowUserAccessGroupCreationKey),
+		!readOnly && instance.CreationOpenToUsers(s.opts.Configuration, instanceconfig.AllowUserTeamCreationKey), readOnly, policy.Required, policy.Revision != ""})
 }
 
 func (body updateSettingsRequest) configurationChanges() map[string]json.RawMessage {

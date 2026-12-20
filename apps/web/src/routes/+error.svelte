@@ -28,7 +28,7 @@
   .code { color: var(--color-signal-1); font: 650 var(--type-subheading) var(--font-mono); }
   a {
     display: inline-flex; min-height: 40px; align-items: center; justify-content: center;
-    padding-inline: var(--space-3); border: 1px solid var(--color-line-2); border-radius: var(--radius-control);
+    padding-inline: var(--space-3); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control);
     background: var(--color-surface-2); color: var(--color-ink-1); font: 650 var(--type-meta) var(--font-ui); text-decoration: none;
   }
   a:hover { border-color: var(--color-signal-1); color: var(--color-signal-1); }

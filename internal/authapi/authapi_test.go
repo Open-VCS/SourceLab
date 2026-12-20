@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Open-VCS/SourceLab/internal/store"
 	_ "github.com/glebarez/go-sqlite"
 )
 
@@ -42,6 +43,7 @@ func newTestServer(t *testing.T) *server {
 			id TEXT PRIMARY KEY,
 			username TEXT NOT NULL,
 			email TEXT NOT NULL,
+			appearance TEXT NOT NULL DEFAULT '',
 			password_hash TEXT NOT NULL DEFAULT '',
 			is_admin BOOLEAN NOT NULL DEFAULT FALSE,
 			suspended BOOLEAN NOT NULL DEFAULT FALSE,
@@ -87,7 +89,11 @@ func newTestServer(t *testing.T) *server {
 			t.Fatalf("create schema: %v", err)
 		}
 	}
-	return newServer(db, testConfig())
+	server := newServer(db, testConfig())
+	if err := server.orm.AutoMigrate(&store.AccountEmailVerification{}); err != nil {
+		t.Fatalf("create verification schema: %v", err)
+	}
+	return server
 }
 
 func newTestMux(s *server) *http.ServeMux {

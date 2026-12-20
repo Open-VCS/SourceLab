@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
 import { chromium, expect } from '@playwright/test';
+import { themeToken } from '../tests/playwright/theme-token.ts';
 
 const [origin, width, colorScheme] = process.argv.slice(2);
 const base = '/api/v1/auth/passkeys';
@@ -72,8 +73,8 @@ try {
   await createUser.click();
   const createDialog = page.getByRole('dialog', { name: 'Create user' });
   await expect(createDialog).toHaveClass(/overlay-glass/);
-  await expect(createDialog).toHaveCSS('color', colorScheme === 'dark' ? 'rgb(240, 243, 245)' : 'rgb(21, 35, 45)');
-  await expect(createDialog.getByLabel('Username', { exact: true })).toHaveCSS('background-color', colorScheme === 'dark' ? 'rgb(15, 18, 22)' : 'rgb(240, 244, 247)');
+  await expect(createDialog).toHaveCSS('color', await themeToken(page, 'color', '--color-ink-1'));
+  await expect(createDialog.getByLabel('Username', { exact: true })).toHaveCSS('background-color', await themeToken(page, 'background-color', '--color-surface-2'));
   await page.mouse.click(2, 2);
   await expect(createDialog).toBeHidden();
   await expect(createUser).toBeFocused();

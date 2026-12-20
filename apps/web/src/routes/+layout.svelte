@@ -11,7 +11,10 @@
   import AppHeader from '$lib/components/AppHeader.svelte';
   import InstanceAnnouncements from '$lib/components/InstanceAnnouncements.svelte';
 
+  import { applyAppearance, observeGuestScheme } from '$lib/appearance.svelte';
   import { instanceInfo } from '$lib/instance-info.svelte';
+  $effect(applyAppearance);
+  onMount(observeGuestScheme);
 
   function requirePolicy() {
     if (!/^\/terms\/?$/.test(window.location.pathname)) void goto(resolve('/terms'), { replaceState: true });
@@ -52,7 +55,10 @@
 
   // Hydration has one read. A later navigation or tab return may follow an
   // administrator change elsewhere, so do not join a pre-transition read.
-  afterNavigate(({ type }) => refreshViewerRoute(type !== 'enter'));
+  afterNavigate(({ type, from, to }) => {
+    refreshViewerRoute(type !== 'enter');
+    if (type !== 'enter' && from?.route.id !== to?.route.id && document.documentElement.dataset.motion !== 'disabled') document.getElementById('main-content')?.classList.add('page-enter');
+  });
 
   onMount(() => {
     favicon = document.querySelector('link[rel="icon"]');
@@ -87,7 +93,10 @@
 <div class="app-shell" class:admin-shell={isAdminWorkspace} class:error-shell={page.error !== null}>
   <AppHeader />
   <InstanceAnnouncements />
-  <main id="main-content">
+  {#if instanceInfo.readOnly}
+    <p class="read-only-notice" role="status"><strong>Read-only mode.</strong> You can browse, but changes are disabled.</p>
+  {/if}
+  <main id="main-content" onanimationend={(event) => { if (event.target === event.currentTarget) event.currentTarget.classList.remove("page-enter"); }}>
     {@render children()}
   </main>
   {#if !isAdminWorkspace}<AppFooter />{/if}
@@ -95,6 +104,14 @@
 
 <style>
   .app-shell { display: contents; }
+  .read-only-notice {
+    margin: 0;
+    padding: var(--space-2) var(--space-4);
+    background: var(--color-surface-2);
+    color: var(--color-ink-1);
+    border-bottom: var(--border-width) solid var(--color-line-2);
+    text-align: center;
+  }
   .app-shell:is(.admin-shell, .error-shell) {
     display: flex;
     flex-direction: column;

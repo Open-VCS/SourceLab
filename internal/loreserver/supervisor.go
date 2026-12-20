@@ -228,6 +228,9 @@ func (s *Supervisor) Start(ctx context.Context) error {
 		return fail(err)
 	}
 
+	if err := checkManagedStoreTarget(s.cfg); err != nil {
+		return fail(err)
+	}
 	configDir, err := prepareDirectories(s.cfg)
 	if err != nil {
 		return fail(err)
@@ -554,7 +557,7 @@ func managedEnvironment(environment []string) []string {
 		}
 		// Keep operator logging/runtime hints, but never let inherited Lore
 		// overrides silently replace the generated fail-closed configuration.
-		if strings.HasPrefix(name, "LORE__") ||
+		if strings.HasPrefix(name, "LORE__") || strings.HasPrefix(name, "AWS_ENDPOINT_URL") ||
 			name == "LORE_CONFIG_PATH" ||
 			name == "LORE_ENV" ||
 			name == "LORE_UDS_SOCKET" {

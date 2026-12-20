@@ -1,3 +1,4 @@
+import { addCodeBranch } from '../repositories/public-code';
 import { z } from 'zod';
 
 import { requestJson } from './request';
@@ -19,8 +20,10 @@ export async function fetchRepositoryLanguages(
   repositoryId: string,
   revision: string,
   signal: AbortSignal,
+  codeBranch?: string,
 ): Promise<RepositoryLanguages> {
   const query = new URLSearchParams({ revision });
+  addCodeBranch(query, codeBranch);
   const payload = await requestJson(
     `/api/v1/repos/${encodeURIComponent(repositoryId)}/languages?${query}`,
     { cache: 'no-store', signal },

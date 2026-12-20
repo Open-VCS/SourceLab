@@ -123,7 +123,8 @@ type ciSharedRunnerInput struct {
 
 type ciSharedRunnerView struct {
 	cijob.SharedPoolRunner
-	Tags []string `json:"tags"`
+	Tags                []string `json:"tags"`
+	RegistrationBlocked bool     `json:"registration_blocked,omitempty"`
 }
 
 func sharedRunnerView(worker cijob.SharedPoolRunner) ciSharedRunnerView {
@@ -191,20 +192,40 @@ func (s *Server) handleCISharedRunners(scope string) http.HandlerFunc {
 		now := time.Now().Unix()
 		switch r.Method {
 		case http.MethodGet:
-			var rows []cijob.SharedPoolRunner
+			out := []ciSharedRunnerView{}
 			err := db.Transaction(func(tx *gorm.DB) error {
-				if _, _, err := s.ciSharedAdminAuthority(ctx, tx, target, false); err != nil {
+				nativeID, membershipID, err := s.ciSharedAdminAuthority(ctx, tx, target, false)
+				if err != nil {
 					return err
 				}
-				return ciSharedWorkerRows(tx, target).Where("expires_at>?", now).Order("name,id").Find(&rows).Error
+				var rows []cijob.SharedPoolRunner
+				if err := ciSharedWorkerRows(tx, target).Where("expires_at>?", now).Order("name,id").Find(&rows).Error; err != nil {
+					return err
+				}
+				// All rows are in the same registry. Reuse the viewer's authority check
+				// and resolve each other distinct issuer/binding only once per listing.
+				type binding struct{ actor, native, membership string }
+				blocked := map[binding]bool{{target.actor, nativeID, membershipID}: false}
+				for _, row := range rows {
+					key := binding{row.ActorID, row.NativeID, row.MembershipID}
+					inactive, known := blocked[key]
+					if !known {
+						err := s.ciSharedAuthority(ctx, tx, row)
+						if err != nil && !errors.Is(err, errStatusScope) && !errors.Is(err, gorm.ErrRecordNotFound) {
+							return err
+						}
+						inactive = err != nil
+						blocked[key] = inactive
+					}
+					item := sharedRunnerView(row)
+					item.RegistrationBlocked = inactive
+					out = append(out, item)
+				}
+				return nil
 			})
 			if err != nil {
 				ciSharedAdminError(w, r, err)
 				return
-			}
-			out := make([]ciSharedRunnerView, 0, len(rows))
-			for _, row := range rows {
-				out = append(out, sharedRunnerView(row))
 			}
 			writeJSON(w, http.StatusOK, out)
 		case http.MethodPost:

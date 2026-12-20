@@ -11,29 +11,31 @@ import (
 
 	"github.com/Open-VCS/SourceLab/internal/accountnamespace"
 	"github.com/Open-VCS/SourceLab/internal/repositoryacl"
+	"github.com/Open-VCS/SourceLab/internal/store"
 	"github.com/Open-VCS/SourceLab/internal/teamprofile"
 	"github.com/Open-VCS/SourceLab/internal/timeutil"
 	"gorm.io/gorm"
 )
 
 type repository struct {
-	ID                string
-	ProjectID         string
-	StorageID         string
-	OwnerID           string
-	Slug              string
-	Description       string
-	Website           string
-	Topics            []string
-	Visibility        string
-	Archived          bool
-	IssuesEnabled     bool
-	PullsEnabled      bool
-	LoreRepositoryID  *string
-	LoreRemoteName    string
-	ProvisioningState string
-	IconVersion       string
-	CreatedAt         string
+	TemplateSharingGeneration string
+	ID                        string
+	ProjectID                 string
+	StorageID                 string
+	OwnerID                   string
+	Slug                      string
+	Description               string
+	Website                   string
+	Topics                    []string
+	Visibility                string
+	Archived                  bool
+	IssuesEnabled             bool
+	PullsEnabled              bool
+	LoreRepositoryID          *string
+	LoreRemoteName            string
+	ProvisioningState         string
+	IconVersion               string
+	CreatedAt                 string
 }
 
 func (r repository) isPublic() bool { return r.Visibility == "public" }
@@ -57,23 +59,24 @@ type collaborator struct {
 // varchar(64); the surrounding domain types normalize them at the DTO edge.
 
 type repositoryRow struct {
-	ID                string  `gorm:"column:id;primaryKey"`
-	ProjectID         string  `gorm:"column:project_id"`
-	StorageID         string  `gorm:"column:storage_id"`
-	OwnerID           string  `gorm:"column:owner_id"`
-	Slug              string  `gorm:"column:slug"`
-	Description       string  `gorm:"column:description"`
-	Website           string  `gorm:"column:website"`
-	TopicsData        string  `gorm:"column:topics_data"`
-	Visibility        string  `gorm:"column:visibility"`
-	Archived          bool    `gorm:"column:archived"`
-	IssuesEnabled     bool    `gorm:"column:issues_enabled"`
-	PullsEnabled      bool    `gorm:"column:pulls_enabled"`
-	LoreRepositoryID  *string `gorm:"column:lore_repository_id"`
-	LoreRemoteName    string  `gorm:"column:lore_remote_name"`
-	ProvisioningState string  `gorm:"column:provisioning_state"`
-	IconVersion       string  `gorm:"column:icon_version"`
-	CreatedAt         string  `gorm:"column:created_at"`
+	TemplateSharingGeneration string  `gorm:"column:template_sharing_generation"`
+	ID                        string  `gorm:"column:id;primaryKey"`
+	ProjectID                 string  `gorm:"column:project_id"`
+	StorageID                 string  `gorm:"column:storage_id"`
+	OwnerID                   string  `gorm:"column:owner_id"`
+	Slug                      string  `gorm:"column:slug"`
+	Description               string  `gorm:"column:description"`
+	Website                   string  `gorm:"column:website"`
+	TopicsData                string  `gorm:"column:topics_data"`
+	Visibility                string  `gorm:"column:visibility"`
+	Archived                  bool    `gorm:"column:archived"`
+	IssuesEnabled             bool    `gorm:"column:issues_enabled"`
+	PullsEnabled              bool    `gorm:"column:pulls_enabled"`
+	LoreRepositoryID          *string `gorm:"column:lore_repository_id"`
+	LoreRemoteName            string  `gorm:"column:lore_remote_name"`
+	ProvisioningState         string  `gorm:"column:provisioning_state"`
+	IconVersion               string  `gorm:"column:icon_version"`
+	CreatedAt                 string  `gorm:"column:created_at"`
 }
 
 func (repositoryRow) TableName() string { return "repositories" }
@@ -156,7 +159,7 @@ func (s *Server) listRepositoriesByProject(ctx context.Context, projectID string
 // username case-insensitively. LOWER is portable across SQLite, PostgreSQL,
 // MySQL, and MariaDB; LIKE wildcards in the caller's term are removed so the
 // value is treated as literal text.
-func (s *Server) searchRepositoriesByMetadata(ctx context.Context, query string, limit int) ([]repository, error) {
+func (s *Server) searchRepositoriesByMetadata(ctx context.Context, query string, limit int, publicOnly bool) ([]repository, error) {
 	term := strings.TrimSpace(strings.Map(func(char rune) rune {
 		switch char {
 		case '%', '_', '\\':
@@ -165,19 +168,22 @@ func (s *Server) searchRepositoriesByMetadata(ctx context.Context, query string,
 			return char
 		}
 	}, strings.ToLower(query)))
-	if term == "" {
+	if term == "" && query != "" {
 		return []repository{}, nil
 	}
 	pattern := "%" + term + "%"
 	var rows []repositoryRow
-	if err := s.orm.WithContext(ctx).
-		Model(&repositoryRow{}).
+	db := s.orm.WithContext(ctx)
+	if publicOnly {
+		db = db.Where("repositories.visibility = ?", "public")
+	}
+	if err := db.Model(&repositoryRow{}).
 		Select("repositories.*").
 		Joins("JOIN users ON users.id = repositories.owner_id").
 		Where("repositories.provisioning_state = ?", "active").
 		Where("LOWER(repositories.slug) LIKE ? OR LOWER(repositories.description) LIKE ? OR LOWER(users.username) LIKE ?",
 			pattern, pattern, pattern).
-		Order("LOWER(repositories.slug) ASC, repositories.created_at ASC").
+		Order("LOWER(repositories.slug) ASC, repositories.created_at ASC, repositories.id ASC").
 		Limit(limit).
 		Find(&rows).Error; err != nil {
 		return nil, err
@@ -391,10 +397,22 @@ func repositoryRowFor(repo repository) *repositoryRow {
 func (s *Server) updateRepositorySettings(ctx context.Context, id string, updates map[string]any) error {
 	db := s.orm.WithContext(ctx)
 	_, transfer := updates["owner_id"]
+	visibility, changingVisibility := updates["visibility"]
+	if updates["archived"] == true || transfer || changingVisibility && visibility != "public" {
+		updates["template_sharing_generation"] = ""
+	}
 	if updates["archived"] == true || transfer {
 		updates["access_group_grant_generation"] = gorm.Expr("access_group_grant_generation + 1")
 		if err := db.Model(&repositoryRow{}).Where("id = ?", id).Updates(updates).Error; err != nil {
 			return err
+		}
+		if err := store.DeleteTeamReadRepositoryGrants(db, id); err != nil {
+			return err
+		}
+		if transfer {
+			if err := db.Exec("DELETE FROM team_milestone_issues WHERE repository_id = ?", id).Error; err != nil {
+				return err
+			}
 		}
 		return db.Exec("DELETE FROM access_group_repositories WHERE repository_id = ?", id).Error
 	}
@@ -465,12 +483,27 @@ func (s *Server) setProvisioningState(ctx context.Context, id, state string) err
 // scoped to it. It runs in one transaction so a failure leaves the row intact
 // for a retry.
 func (s *Server) deleteRepositoryMetadata(ctx context.Context, id string) error {
+	return s.deleteRepositoryMetadataAfter(ctx, id, nil)
+}
+
+func (s *Server) deleteRepositoryMetadataAfter(ctx context.Context, id string, authorize func(*gorm.DB) (bool, error), options ...*sql.TxOptions) error {
 	unlock, err := s.acquirePackagePublication(ctx)
 	if err != nil {
 		return err
 	}
 	defer unlock()
 	return s.orm.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// Issue relationship and custom-field writers take this same repository
+		// fence before checking current state and writing their scoped records.
+		if err := tx.Exec("UPDATE repositories SET id=id WHERE id=?", id).Error; err != nil {
+			return err
+		}
+		if authorize != nil {
+			proceed, err := authorize(tx)
+			if err != nil || !proceed {
+				return err
+			}
+		}
 		if err := s.queueDeletedRepositoryPackageRemovals(tx, id); err != nil {
 			return err
 		}
@@ -479,12 +512,23 @@ func (s *Server) deleteRepositoryMetadata(ctx context.Context, id string) error 
 		if err := tx.Exec("UPDATE pull_requests SET id=id WHERE repository_id=?", id).Error; err != nil {
 			return err
 		}
+		if err := store.DeleteTeamReadRepositoryGrants(tx, id); err != nil {
+			return err
+		}
 		statements := []string{
 			`DELETE FROM issue_comments WHERE issue_id IN (SELECT id FROM issues WHERE repository_id = ?)`,
 			`DELETE FROM issue_board_cards WHERE repository_id = ?`,
+			`DELETE FROM issue_parents WHERE repository_id = ?`,
+			`DELETE FROM issue_dependencies WHERE repository_id = ?`,
+			`DELETE FROM issue_duplicates WHERE repository_id = ?`,
+			`DELETE FROM team_project_board_cards WHERE repository_id = ?`,
+			`DELETE FROM team_milestone_issues WHERE repository_id = ?`,
 			`DELETE FROM access_group_repositories WHERE repository_id = ?`,
 			`DELETE FROM access_group_repository_lineage WHERE repository_id = ?`,
 			`DELETE FROM issue_boards WHERE repository_id = ?`,
+			`DELETE FROM issue_field_values WHERE repository_id = ?`,
+			`DELETE FROM issue_field_choices WHERE repository_id = ?`,
+			`DELETE FROM issue_field_definitions WHERE repository_id = ?`,
 			`DELETE FROM issues WHERE repository_id = ?`,
 			`DELETE FROM pull_review_replies WHERE thread_id IN (SELECT t.id FROM pull_review_threads t JOIN pull_requests p ON p.id=t.pull_id WHERE p.repository_id = ?)`,
 			`DELETE FROM pull_reviewed_files WHERE pull_id IN (SELECT id FROM pull_requests WHERE repository_id = ?)`,
@@ -513,11 +557,15 @@ func (s *Server) deleteRepositoryMetadata(ctx context.Context, id string) error 
 			`DELETE FROM repository_packages WHERE repository_id = ?`,
 			`DELETE FROM revision_status_reports WHERE repository_id = ?`,
 			`DELETE FROM ci_repository_variables WHERE repository_id = ?`,
+			`DELETE FROM ci_pipeline_cache_entries WHERE repository_id = ?`,
+			`DELETE FROM ci_deployment_targets WHERE repository_id = ?`,
 			`DELETE FROM revision_status_credentials WHERE repository_id = ?`,
 			`DELETE FROM repository_metadata_tokens WHERE repository_id = ?`,
+			`DELETE FROM issue_label_bots WHERE repository_id = ?`,
 			`DELETE FROM required_revision_checks WHERE repository_id = ?`,
 			`DELETE FROM repository_collaborators WHERE repository_id = ?`,
 			`DELETE FROM repository_lore_tokens WHERE repository_id = ?`,
+			`DELETE FROM repository_registry_credentials WHERE repository_id = ?`,
 			`DELETE FROM revision_status_service_identities WHERE repository_id = ?`,
 			`DELETE FROM repository_icons WHERE repository_id = ?`,
 			`DELETE FROM repositories WHERE id = ?`,
@@ -528,7 +576,7 @@ func (s *Server) deleteRepositoryMetadata(ctx context.Context, id string) error 
 			}
 		}
 		return nil
-	})
+	}, options...)
 }
 
 func (s *Server) insertCollaborator(ctx context.Context, c collaborator) error {
@@ -556,23 +604,24 @@ func (s *Server) deleteCollaboratorRow(ctx context.Context, repoID, userID strin
 
 func repositoryFromRow(row repositoryRow) repository {
 	return repository{
-		ID:                row.ID,
-		ProjectID:         row.ProjectID,
-		StorageID:         row.StorageID,
-		OwnerID:           row.OwnerID,
-		Slug:              row.Slug,
-		Description:       row.Description,
-		Website:           row.Website,
-		Topics:            storedRepositoryTopics(row.TopicsData),
-		Visibility:        row.Visibility,
-		Archived:          row.Archived,
-		IssuesEnabled:     row.IssuesEnabled,
-		PullsEnabled:      row.PullsEnabled,
-		LoreRepositoryID:  row.LoreRepositoryID,
-		LoreRemoteName:    row.LoreRemoteName,
-		ProvisioningState: row.ProvisioningState,
-		IconVersion:       row.IconVersion,
-		CreatedAt:         row.CreatedAt,
+		TemplateSharingGeneration: row.TemplateSharingGeneration,
+		ID:                        row.ID,
+		ProjectID:                 row.ProjectID,
+		StorageID:                 row.StorageID,
+		OwnerID:                   row.OwnerID,
+		Slug:                      row.Slug,
+		Description:               row.Description,
+		Website:                   row.Website,
+		Topics:                    storedRepositoryTopics(row.TopicsData),
+		Visibility:                row.Visibility,
+		Archived:                  row.Archived,
+		IssuesEnabled:             row.IssuesEnabled,
+		PullsEnabled:              row.PullsEnabled,
+		LoreRepositoryID:          row.LoreRepositoryID,
+		LoreRemoteName:            row.LoreRemoteName,
+		ProvisioningState:         row.ProvisioningState,
+		IconVersion:               row.IconVersion,
+		CreatedAt:                 row.CreatedAt,
 	}
 }
 

@@ -20,6 +20,7 @@ import (
 	"github.com/Open-VCS/SourceLab/internal/instanceusage"
 	"github.com/Open-VCS/SourceLab/internal/lore"
 	"github.com/Open-VCS/SourceLab/internal/mergejob"
+	"github.com/Open-VCS/SourceLab/internal/mirrorjob"
 	"github.com/Open-VCS/SourceLab/internal/repoapi"
 	"github.com/Open-VCS/SourceLab/internal/store"
 	"github.com/google/uuid"
@@ -69,6 +70,10 @@ func TestInstanceStatsBrowser(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := orm.Create(&mergejob.Job{ID: "fixture-merge", PullID: "fixture-pull", RepositoryID: repo, State: "publishing", RequestedAt: time.Now().Unix()}).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	if err := orm.Create(&mirrorjob.Job{ID: "fixture-mirror", RepositoryID: repo, Enabled: true, Status: "local_publish_candidate_lore_stage_failed", NextDue: time.Now().Unix()}).Error; err != nil {
 		t.Fatal(err)
 	}
 

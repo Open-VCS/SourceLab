@@ -19,7 +19,7 @@
 <style>
   section {
     min-width: 0;
-    border: 1px solid var(--color-line-1);
+    border: var(--border-width) solid var(--color-line-1);
     border-radius: var(--radius-panel);
     background: var(--color-surface-1);
     scroll-margin-top: var(--space-4);
@@ -30,7 +30,7 @@
   h2 {
     margin: 0;
     padding: var(--space-4) var(--space-6);
-    border-bottom: 1px solid var(--color-line-1);
+    border-bottom: var(--border-width) solid var(--color-line-1);
     color: var(--color-ink-1);
     font: 650 var(--type-subheading) var(--font-ui);
   }

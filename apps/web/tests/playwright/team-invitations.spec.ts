@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixture';
 import type { TeamInvitation } from '../../src/lib/api/team-invitations';
 
 const org = '00000000-0000-4000-8000-000000000471';
@@ -16,6 +16,7 @@ for (const { width, theme } of [{ width: 390, theme: 'dark' }, { width: 1440, th
     await context.addCookies([{ name: 'sourcelab_csrf', value: 'invitation-csrf', url: baseURL }]);
     let actor = owner;
     let pending: TeamInvitation | undefined;
+    let sent = 0;
     let accepted = 0;
     await page.route('**/api/v1/auth/me', (route) => route.fulfill({ json: {
       user: { id: actor, username: actor === owner ? 'fern' : 'river', email: 'fixture@example.test' },
@@ -36,6 +37,7 @@ for (const { width, theme } of [{ width: 390, theme: 'dark' }, { width: 1440, th
       if (req.method() === 'GET') return route.fulfill({ json: pending ? [pending] : [] });
       expect(req.headers()['x-csrf-token']).toBe('invitation-csrf');
       if (req.method() === 'POST') {
+        sent += 1;
         expect(req.postDataJSON()).toEqual({ username: 'river', role: 'reporter', access_group_id: team, access_group_revision: revision });
         pending = {
           id, team_id: org, team_name: 'Open Lab', recipient: 'river', inviter: 'fern',
@@ -68,14 +70,33 @@ for (const { width, theme } of [{ width: 390, theme: 'dark' }, { width: 1440, th
       await page.getByLabel('Role for new members').selectOption('reporter');
       await page.getByLabel('Access group (optional)').selectOption(team);
       await page.getByRole('button', { name: 'Send invitation' }).click();
+    };
+    const expectSent = async () => {
       await expect(page.getByRole('list', { name: 'Sent invitations' })).toContainText('Access group: Art');
       await expect(page.getByRole('list', { name: 'Sent invitations' })).toContainText('Expires');
     };
     await send();
+    await expectSent();
     await page.getByRole('button', { name: 'Revoke invitation' }).click();
     await expect(page.getByText('Revoked the invitation for river.')).toBeVisible();
     await expect(page.getByText('No pending invitations for this team.')).toBeVisible();
+    // The invitation was accepted by the server, but the follow-up read failed.
+    await page.route(`**/api/v1/teams/${org}/access-groups`, (route) =>
+      route.fulfill({ status: 503, json: { error: 'Groups temporarily unavailable.' } }), { times: 1 });
     await send();
+    await expect(page.getByText('Sent an in-app invitation to river.')).toBeVisible();
+    await expect(page.getByRole('alert')).toContainText('Groups temporarily unavailable.');
+    await expect(page.getByText('No pending invitations for this team.')).toHaveCount(0);
+    const draft = page.getByLabel('Username', { exact: true });
+    await draft.fill('brook');
+    await expect(page.getByRole('button', { name: 'Send invitation' })).toBeDisabled();
+    await page.getByRole('button', { name: 'Retry sent invitations' }).press('Enter');
+    await expectSent();
+    await expect(page.getByRole('alert')).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: 'Sent invitations' })).toBeFocused();
+    await expect(draft).toHaveValue('brook');
+    await expect(page.getByRole('button', { name: 'Send invitation' })).toBeEnabled();
+    expect(sent).toBe(2);
 
     actor = recipient;
     await page.reload();

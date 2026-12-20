@@ -6,12 +6,17 @@ import (
 	"errors"
 	"io/fs"
 	"log"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
+	"github.com/Open-VCS/SourceLab/internal/issueintake"
+	"github.com/Open-VCS/SourceLab/internal/repositoryacl"
+	"github.com/Open-VCS/SourceLab/internal/store"
+	"github.com/Open-VCS/SourceLab/internal/teamcreation"
 	"github.com/Open-VCS/SourceLab/internal/teamprofile"
 )
 
@@ -55,17 +60,23 @@ type repositorySettingsResponse struct {
 	// DefaultBranchSupported records the upstream Lore limitation: stock
 	// Lore v0.15.0 exposes no supported API for configuring a repository's
 	// default branch. The field is false so the UI never offers a dead control.
-	DefaultBranchSupported bool `json:"default_branch_supported"`
+	DefaultBranchSupported    bool               `json:"default_branch_supported"`
+	ManagedDeletionPauseScope string             `json:"managed_deletion_pause_scope,omitempty"`
+	ManagedDeletionAllowed    bool               `json:"managed_deletion_allowed"`
+	IssueIntake               issueintake.Policy `json:"issue_intake"`
+	TeamRequiresPrivate       bool               `json:"team_requires_private,omitempty"`
 }
 
 type repositoryPermissionsResponse struct {
-	CanView        bool `json:"can_view"`
-	CanWrite       bool `json:"can_write"`
-	CanAdmin       bool `json:"can_admin"`
-	CanCreateIssue bool `json:"can_create_issue"`
-	Archived       bool `json:"archived"`
-	IssuesEnabled  bool `json:"issues_enabled"`
-	PullsEnabled   bool `json:"pulls_enabled"`
+	CanView                  bool   `json:"can_view"`
+	CanWrite                 bool   `json:"can_write"`
+	CanAdmin                 bool   `json:"can_admin"`
+	CanCreateIssue           bool   `json:"can_create_issue"`
+	CanCommentOnIssue        bool   `json:"can_comment_on_issue"`
+	IssueCreationRestriction string `json:"issue_creation_restriction,omitempty"`
+	Archived                 bool   `json:"archived"`
+	IssuesEnabled            bool   `json:"issues_enabled"`
+	PullsEnabled             bool   `json:"pulls_enabled"`
 }
 
 type transferRepositoryRequest struct {
@@ -131,12 +142,29 @@ func (s *Server) getRepositoryPermissions(w http.ResponseWriter, r *http.Request
 		IssuesEnabled: repo.IssuesEnabled,
 		PullsEnabled:  repo.PullsEnabled,
 	}
+	permissions.IssueCreationRestriction, err = issueintake.Restriction(s.orm.WithContext(r.Context()), repo.ID, s.configuration.NewIssueRestriction())
+	if err != nil {
+		fail(w, r, http.StatusServiceUnavailable, "could not verify issue intake policy")
+		return
+	}
 	if callerID != "" {
 		if allowed, err := s.hasRepositoryPermission(r.Context(), repo, callerID, permPushRepository); err == nil {
 			permissions.CanWrite = allowed && !repo.Archived
 		}
-		if allowed, err := s.hasRepositoryPermission(r.Context(), repo, callerID, "create_issue"); err == nil {
-			permissions.CanCreateIssue = allowed && !repo.Archived
+		if repo.IssuesEnabled && !repo.Archived {
+			// Match the issue handlers' interpretation of historical roles,
+			// not the stricter role set used for repository writes and admin.
+			if permissions.IssueCreationRestriction == "" {
+				if allowed, err := s.hasRepositoryPermissionWithPolicy(r.Context(), repo, callerID,
+					repositoryacl.CreateIssue, repositoryacl.IssueCompatibility); err == nil {
+					permissions.CanCreateIssue = allowed
+				}
+			}
+			// Pausing intake doesn't close discussions.
+			if allowed, err := s.hasRepositoryPermissionWithPolicy(r.Context(), repo, callerID,
+				repositoryacl.CommentOnIssue, repositoryacl.IssueCompatibility); err == nil {
+				permissions.CanCommentOnIssue = allowed
+			}
 		}
 		if allowed, err := s.canAdmin(r.Context(), repo, callerID); err == nil {
 			permissions.CanAdmin = allowed
@@ -162,6 +190,27 @@ func (s *Server) getRepositorySettings(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, api.status, api.message)
 		return
 	}
+	issuePolicy, err := issueintake.Inspect(s.orm.WithContext(r.Context()), repo.ID, s.configuration.NewIssueRestriction())
+	if err != nil {
+		fail(w, r, http.StatusServiceUnavailable, "could not verify issue intake policy")
+		return
+	}
+	teamID, err := s.projectOrg(r.Context(), repo.ProjectID)
+	if err != nil {
+		fail(w, r, http.StatusServiceUnavailable, "could not verify the repository Team")
+		return
+	}
+	visibility, err := teamcreation.ReadRepositoryVisibility(s.orm.WithContext(r.Context()), teamID)
+	if err != nil {
+		fail(w, r, http.StatusServiceUnavailable, "could not verify Team visibility policy")
+		return
+	}
+	scope, err := s.managedDeletionScope(s.orm.WithContext(r.Context()), repo.ID)
+	if err != nil {
+		api := normalizeError(err)
+		fail(w, r, api.status, api.message)
+		return
+	}
 	storage := repositoryStorageResponse{}
 	if r.URL.Query().Get("include_storage") != "false" {
 		storage = s.repositoryStorage(r.Context(), repo)
@@ -171,7 +220,10 @@ func (s *Server) getRepositorySettings(w http.ResponseWriter, r *http.Request) {
 		Owner:                  userSummary{ID: repo.OwnerID, Username: owner},
 		Collaborators:          collaborators,
 		Storage:                storage,
+		IssueIntake:            issuePolicy,
+		TeamRequiresPrivate:    visibility.RequirePrivateRepositories,
 		DefaultBranchSupported: false,
+		ManagedDeletionAllowed: scope == "", ManagedDeletionPauseScope: scope,
 	})
 }
 
@@ -279,10 +331,6 @@ func (s *Server) setArchived(w http.ResponseWriter, r *http.Request, archived bo
 	if !ok {
 		return
 	}
-	if repo.Archived == archived {
-		s.respondRepository(r.Context(), w, http.StatusOK, repo, "")
-		return
-	}
 	if err := s.changeRepositoryArchive(r.Context(), callerID, repo.ID, archived, false); err != nil {
 		api := normalizeError(err)
 		fail(w, r, api.status, api.message)
@@ -303,30 +351,49 @@ func (s *Server) changeRepositoryArchive(ctx context.Context, actor, id string, 
 		action = "unarchive"
 	}
 	mutate := func(tx *Server) error {
-		current, err := tx.findRepository(ctx, id)
-		if err != nil {
-			return err
-		}
-		if current == nil {
-			return &apiError{http.StatusNotFound, "repository not found"}
-		}
-		if current.Archived == archived {
-			return errAuditNoChange
-		}
-		return tx.updateRepositorySettings(ctx, id, map[string]any{"archived": archived})
+		return tx.updateAuditedRepositorySettings(ctx, id, map[string]any{"archived": archived})
 	}
 	if instanceAdmin {
 		return s.auditRepositoryMutation(ctx, actor, id, action,
 			func(tx *Server, _ *repository) (bool, error) {
-				// Serialize authority with account suspension and role changes,
-				// including SQLite, before committing the repository update.
-				if err := tx.orm.Exec("UPDATE users SET id=id WHERE id=?", actor).Error; err != nil {
-					return false, err
-				}
-				return tx.canAdministerRepositoryInventory(ctx, actor)
+				return tx.lockInventoryAdministrator(ctx, actor)
 			}, mutate)
 	}
 	return s.auditMutation(ctx, actor, id, action, mutate)
+}
+
+// updateAuditedRepositorySettings runs after the caller has locked and
+// authorized this repository in auditRepositoryMutation. Keep every archive
+// transition and its permanent capability revocation in the same transaction.
+func (s *Server) updateAuditedRepositorySettings(ctx context.Context, id string, updates map[string]any) error {
+	archived, includesArchive := updates["archived"].(bool)
+	if !includesArchive {
+		return s.updateRepositorySettings(ctx, id, updates)
+	}
+	current, err := s.findRepository(ctx, id)
+	if err != nil {
+		return err
+	}
+	if current == nil {
+		return &apiError{http.StatusNotFound, "repository not found"}
+	}
+	changed := current.Archived != archived
+	if !changed {
+		// A repeated archive-only request changes no state and adds no audit.
+		// Independent settings in the same PATCH must still be saved.
+		if len(updates) == 1 {
+			return errAuditNoChange
+		}
+		updates = maps.Clone(updates)
+		delete(updates, "archived")
+	}
+	if err := s.updateRepositorySettings(ctx, id, updates); err != nil {
+		return err
+	}
+	if changed && archived {
+		return store.RevokeRepositoryLabelBots(s.orm.WithContext(ctx), id, time.Now().Unix())
+	}
+	return nil
 }
 
 func (s *Server) transferRepository(w http.ResponseWriter, r *http.Request) {
@@ -398,7 +465,10 @@ func (s *Server) transferRepository(w http.ResponseWriter, r *http.Request) {
 		}
 		return true, nil
 	}, func(tx *Server) error {
-		return tx.updateRepositorySettings(ctx, repo.ID, map[string]any{"owner_id": targetID})
+		if err := tx.updateRepositorySettings(ctx, repo.ID, map[string]any{"owner_id": targetID}); err != nil {
+			return err
+		}
+		return store.RevokeRepositoryLabelBots(tx.orm, repo.ID, time.Now().Unix())
 	}); err != nil {
 		api := normalizeError(err)
 		fail(w, r, api.status, api.message)

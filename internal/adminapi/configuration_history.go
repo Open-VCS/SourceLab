@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -19,6 +20,8 @@ import (
 var errConfigurationAuditUnavailable = errors.New("configuration audit log is unavailable")
 
 const configurationHistoryPageSize = 25
+
+var configurationHistoryKey = regexp.MustCompile(`^([a-z][a-z0-9_]*\.)+[a-z][a-z0-9_]*$`)
 
 // updateConfigurationAudited uses the same TOML writer for both HTTP APIs.
 // TOML and SQL cannot share a transaction. First durably record the intent;
@@ -91,6 +94,20 @@ func (s *server) getConfigurationHistory(w http.ResponseWriter, r *http.Request)
 	default:
 		writeError(w, http.StatusBadRequest, "invalid configuration history outcome")
 		return
+	}
+	if key := query.Get("setting_key"); key != "" {
+		if len(key) > 128 || !configurationHistoryKey.MatchString(key) {
+			writeError(w, http.StatusBadRequest, "use an exact setting key, such as instance.name")
+			return
+		}
+		// Keys are stored as newline-separated identifiers. Match the whole
+		// key at either edge or between newlines; underscores are literal.
+		escaped := strings.ReplaceAll(key, "_", "!_")
+		q = q.Where(`(admin_configuration_audit.setting_keys = ?
+			OR admin_configuration_audit.setting_keys LIKE ? ESCAPE '!'
+			OR admin_configuration_audit.setting_keys LIKE ? ESCAPE '!'
+			OR admin_configuration_audit.setting_keys LIKE ? ESCAPE '!')`,
+			key, escaped+"\n%", "%\n"+escaped, "%\n"+escaped+"\n%")
 	}
 	from, through := query.Get("from"), query.Get("through")
 	for _, day := range []string{from, through} {

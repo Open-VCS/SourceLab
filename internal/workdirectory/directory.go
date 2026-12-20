@@ -35,6 +35,7 @@ type entry struct {
 	IssuesTotal  *int    `json:"issues_total,omitempty"`
 	IssuesClosed *int    `json:"issues_closed,omitempty"`
 	CanManage    *bool   `json:"can_manage,omitempty"`
+	Archived     *bool   `json:"archived,omitempty"`
 }
 
 type milestoneCounts struct {
@@ -81,9 +82,10 @@ type milestoneCountRow struct {
 }
 
 type result struct {
-	Items      []entry          `json:"items"`
-	NextOffset *int             `json:"next_offset"`
-	Counts     *milestoneCounts `json:"counts,omitempty"`
+	Items         []entry          `json:"items"`
+	NextOffset    *int             `json:"next_offset"`
+	Counts        *milestoneCounts `json:"counts,omitempty"`
+	ArchiveFilter string           `json:"archive_filter,omitempty"`
 }
 
 // Register serves distinct member-only teamNamespace and visible milestone
@@ -119,7 +121,7 @@ func (h handler) list(w http.ResponseWriter, r *http.Request) {
 		httpjson.WriteError(w, http.StatusBadRequest, "Invalid offset.")
 		return
 	}
-	items, counts, err := h.listView(r.Context(), id, offset, r.URL.Query())
+	page, err := h.listView(r.Context(), id, offset, r.URL.Query())
 	if err != nil {
 		var viewErr *viewError
 		if errors.As(err, &viewErr) {
@@ -129,11 +131,11 @@ func (h handler) list(w http.ResponseWriter, r *http.Request) {
 		httpjson.WriteError(w, http.StatusInternalServerError, "Unable to load the directory.")
 		return
 	}
-	items, next := paginate.Trim(items, offset, pageSize, maxOffset)
-	if items == nil {
-		items = []entry{}
+	page.Items, page.NextOffset = paginate.Trim(page.Items, offset, pageSize, maxOffset)
+	if page.Items == nil {
+		page.Items = []entry{}
 	}
-	httpjson.WriteJSON(w, http.StatusOK, result{Items: items, NextOffset: next, Counts: counts})
+	httpjson.WriteJSON(w, http.StatusOK, page)
 }
 
 func offsetFrom(r *http.Request) (int, bool) {
@@ -148,36 +150,40 @@ func offsetFrom(r *http.Request) (int, bool) {
 	return offset, true
 }
 
-func (h handler) listView(ctx context.Context, userID string, offset int, query url.Values) ([]entry, *milestoneCounts, error) {
+func (h handler) listView(ctx context.Context, userID string, offset int, query url.Values) (result, error) {
 	q := h.db.WithContext(ctx)
 	switch query.Get("view") {
 	case "teams":
 		items, err := teamNamespaces(q, userID, offset)
-		return items, nil, err
+		return result{Items: items}, err
 	case "team":
-		items, err := teamNamespaceRepos(q, userID, query.Get("id"), offset)
-		return items, nil, err
+		archive := query.Get("archive")
+		if archive == "" {
+			archive = "all"
+		}
+		if archive != "all" && archive != "active" && archive != "archived" {
+			return result{}, &viewError{http.StatusBadRequest, "Invalid repository archive filter."}
+		}
+		items, err := teamNamespaceRepos(q, userID, query.Get("id"), archive, offset)
+		return result{Items: items, ArchiveFilter: archive}, err
 	case "milestones":
 		state, search := query.Get("state"), strings.TrimSpace(query.Get("q"))
 		if state == "" {
 			state = "open"
 		}
 		if state != "open" && state != "closed" && state != "all" {
-			return nil, nil, &viewError{http.StatusBadRequest, "Invalid milestone state."}
+			return result{}, &viewError{http.StatusBadRequest, "Invalid milestone state."}
 		}
 		if len(search) > 1024 {
-			return nil, nil, &viewError{http.StatusBadRequest, "Milestone search is too long."}
+			return result{}, &viewError{http.StatusBadRequest, "Milestone search is too long."}
 		}
 		items, counts, err := milestones(q, userID, state, search, offset)
-		if err != nil {
-			return nil, nil, err
-		}
-		return items, &counts, nil
+		return result{Items: items, Counts: &counts}, err
 	case "milestone_repositories":
 		items, err := milestoneRepositories(q, userID, offset)
-		return items, nil, err
+		return result{Items: items}, err
 	default:
-		return nil, nil, &viewError{http.StatusUnprocessableEntity, "Unknown directory."}
+		return result{}, &viewError{http.StatusUnprocessableEntity, "Unknown directory."}
 	}
 }
 
@@ -200,9 +206,10 @@ func teamNamespaces(db *gorm.DB, userID string, offset int) ([]entry, error) {
 var membershipRoles = []string{"owner", "maintainer", "developer", "reporter", "guest"}
 
 type repoEntry struct {
-	Entry directoryRow `gorm:"embedded"`
-	Owner string
-	Slug  string
+	Entry    directoryRow `gorm:"embedded"`
+	Owner    string
+	Slug     string
+	Archived bool
 }
 
 func repoPath(owner, name string) string {
@@ -222,17 +229,21 @@ func repoQuery(q *gorm.DB, userID string) *gorm.DB {
 			userID, userID, membershipRoles, userID, []string{"read", "write", "admin"})
 }
 
-func teamNamespaceRepos(db *gorm.DB, userID, id string, offset int) ([]entry, error) {
-	var rows []repoEntry
-	err := repoQuery(db, userID).
+func teamNamespaceRepos(db *gorm.DB, userID, id, archive string, offset int) ([]entry, error) {
+	query := repoQuery(db, userID).
 		Joins("JOIN teams AS teamNamespace ON teamNamespace.id = p.team_id").
 		Where(`p.team_id = ? AND EXISTS (SELECT 1 FROM memberships m
-			WHERE m.team_id = p.team_id AND m.user_id = ? AND m.role IN ?)`, id, userID, membershipRoles).
-		Select("r.id, r.slug AS title, r.description, p.name AS context, r.visibility AS state, CASE WHEN r.slug IN ? THEN teamNamespace.slug ELSE u.username END AS owner, r.slug", []string{teamprofile.PublicRepository, teamprofile.PrivateRepository}).
+			WHERE m.team_id = p.team_id AND m.user_id = ? AND m.role IN ?)`, id, userID, membershipRoles)
+	if archive != "all" {
+		query = query.Where("r.archived = ?", archive == "archived")
+	}
+	var rows []repoEntry
+	err := query.Select("r.id, r.slug AS title, r.description, p.name AS context, r.visibility AS state, r.archived, CASE WHEN r.slug IN ? THEN teamNamespace.slug ELSE u.username END AS owner, r.slug", []string{teamprofile.PublicRepository, teamprofile.PrivateRepository}).
 		Order("p.name ASC, r.slug ASC, r.id ASC").Limit(pageSize + 1).Offset(offset).Scan(&rows).Error
 	items := make([]entry, 0, len(rows))
 	for _, row := range rows {
 		item := row.Entry.entry()
+		item.Archived = &row.Archived
 		item.Href = repoPath(row.Owner, row.Slug)
 		items = append(items, item)
 	}

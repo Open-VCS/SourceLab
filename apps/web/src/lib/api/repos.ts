@@ -14,7 +14,9 @@ export const repositoryResponseSchema = z.object({
   topics: z.array(z.string()).optional(),
   icon_version: repositoryIconVersionSchema.optional(),
   visibility: z.string().min(1),
+  public_code_cache: z.boolean().optional(),
   archived: z.boolean(),
+  template_available: z.boolean().optional(),
   issues_enabled: z.boolean(),
   pulls_enabled: z.boolean(),
   provisioning_state: z.string().min(1),
@@ -59,8 +61,33 @@ const repositoryOpenCounts = z.object({
 });
 export type RepositoryOpenCounts = z.infer<typeof repositoryOpenCounts>;
 
-export async function fetchRepositoryOpenCounts(id: string, signal?: AbortSignal): Promise<RepositoryOpenCounts> {
-  return repositoryOpenCounts.parse(await requestJson(
-    `/api/v1/repos/${encodeURIComponent(id)}/open-counts`, { cache: 'no-store', signal },
-  ));
+export async function fetchRepositoryOpenCounts(
+  id: string,
+  signal?: AbortSignal,
+): Promise<RepositoryOpenCounts> {
+  return repositoryOpenCounts.parse(
+    await requestJson(`/api/v1/repos/${encodeURIComponent(id)}/open-counts`, {
+      cache: 'no-store',
+      signal,
+    }),
+  );
+}
+
+export async function publicRepositories(
+  query: string,
+  offset: number,
+  signal: AbortSignal,
+) {
+  const params = new URLSearchParams({
+    scope: 'public',
+    q: query,
+    offset: String(offset),
+    limit: '21',
+  });
+  return userReposResponseSchema.parse(
+    await requestJson(`/api/v1/search/repositories?${params}`, {
+      signal,
+      cache: 'no-store',
+    }),
+  );
 }

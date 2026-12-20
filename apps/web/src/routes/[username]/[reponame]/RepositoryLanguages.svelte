@@ -4,9 +4,10 @@ import { fetchRepositoryLanguages, type RepositoryLanguages } from '$lib/api/rep
 type Props = {
   readonly repoId: string;
   readonly revision: string | null;
+  readonly codeBranch?: string;
 };
 
-let { repoId, revision }: Props = $props();
+let { repoId, revision, codeBranch }: Props = $props();
 let retry = $state(0);
 let result = $state.raw<RepositoryLanguages | null>(null);
 let failure = $state(false);
@@ -21,8 +22,9 @@ $effect(() => {
   void retry;
   result = null;
   failure = false;
-  void fetchRepositoryLanguages(repoId, revision, controller.signal)
-    .then((next) => {
+  const request = codeBranch ? fetchRepositoryLanguages(repoId, revision, controller.signal, codeBranch)
+    : fetchRepositoryLanguages(repoId, revision, controller.signal);
+  void request.then((next) => {
       if (!controller.signal.aborted) result = next;
     })
     .catch(() => {

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import UnrealGraphViewer from './UnrealGraphViewer.svelte';
   import UnrealMaterialInstance from './UnrealMaterialInstance.svelte';
   import UnrealSavedThumbnail from './UnrealSavedThumbnail.svelte';
@@ -14,6 +14,8 @@
   let error = $state('');
   let busy = $state(false);
   let active: AbortController | null = null;
+  let retryButton = $state<HTMLButtonElement>();
+  let resultHeading = $state<HTMLHeadingElement>();
 
   function cancel() {
     active?.abort();
@@ -34,15 +36,23 @@
     active = controller;
     busy = true;
     result = null;
-    error = '';
+    let focusResult = false;
     try {
       const value = await inspectUnrealPackage(repoId, file, controller.signal, false, true, true);
-      if (active === controller) result = value;
+      if (active === controller) {
+        focusResult = document.activeElement === retryButton;
+        result = value;
+        error = '';
+      }
     } catch {
       if (active === controller)
         error = 'Could not inspect this editor package. It may use an unsupported format or exceed the preview budget. You can still download the original.';
     } finally {
       if (active === controller) cancel();
+    }
+    if (focusResult) {
+      await tick();
+      if (document.activeElement === document.body) resultHeading?.focus({ preventScroll: true });
     }
   }
 </script>
@@ -54,7 +64,7 @@
     <p role="status">Inspecting pinned Unreal package…</p>
   {:else if result}
     <header>
-      <h4>Unreal Engine Asset Inspector</h4>
+      <h4 tabindex="-1" bind:this={resultHeading}>Unreal Engine Asset Inspector</h4>
     </header>
     {#if result.blueprint}
       <section aria-label="Blueprint preview" class="blueprint-preview">
@@ -94,17 +104,22 @@
     </details>
   {:else if error}
     <p role="status">{error}</p>
-    <button type="button" onclick={inspect}>Retry inspection</button>
+  {/if}
+  {#if error && !tooLarge}
+    <button type="button" bind:this={retryButton} aria-disabled={busy || undefined} onclick={inspect}>
+      {busy ? 'Retrying inspection…' : 'Retry inspection'}
+    </button>
   {/if}
 </section>
 
 <style>
   .metadata { display: grid; gap: var(--space-3); min-width: 0; overflow-wrap: anywhere; padding: var(--space-3) var(--space-4); }
   h4, h5, p, dl { margin: 0; }
-  .blueprint-preview { display: grid; gap: var(--space-3); padding: var(--space-3); border: 1px solid var(--color-line-1); border-radius: var(--radius-control); min-width: 0; }
+  .blueprint-preview { display: grid; gap: var(--space-3); padding: var(--space-3); border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-control); min-width: 0; }
   header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
   dl { display: grid; grid-template-columns: minmax(5rem, max-content) minmax(0, 1fr); gap: var(--space-2); }
   dd { margin: 0; color: var(--color-ink-2); }
-  button { justify-self: start; padding: var(--space-2) var(--space-3); font: inherit; color: var(--color-ink-1); background: var(--color-surface-2); border: 1px solid var(--color-line-1); border-radius: var(--radius-control); }
+  button { justify-self: start; padding: var(--space-2) var(--space-3); font: inherit; color: var(--color-ink-1); background: var(--color-surface-2); border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-control); }
+  button[aria-disabled="true"] { opacity: .55; cursor: default; }
   summary { cursor: pointer; color: var(--color-ink-1); }
 </style>

@@ -1,6 +1,13 @@
 <script lang="ts">
+import { page } from '$app/state';
+import { goto } from '$app/navigation';
+import WorkSearch from '$lib/repositories/WorkSearch.svelte';
+import { correctedWorkListPage, workListHref, workListPage, workListPageHref } from '$lib/repositories/work-list';
 import Icon from '$lib/components/Icon.svelte';
-import { fetchRepositoryPulls } from '$lib/api/lore';
+import PageNavigation from '$lib/components/PageNavigation.svelte';
+import WorkFilters from '$lib/dashboard/WorkFilters.svelte';
+import WorkRow from '$lib/dashboard/WorkRow.svelte';
+import { fetchRepositoryPulls, type RepositoryPullState } from '$lib/api/lore';
 
 let { repoId, repositoryHref, canCreate, branchStatus, branchTips }: {
   repoId: string;
@@ -13,23 +20,42 @@ const differentTips = $derived(new Set(branchTips.map((tip) => tip.toLowerCase()
 const newPullHref = $derived(`${repositoryHref}/pulls/new`);
 type PullPage = Awaited<ReturnType<typeof fetchRepositoryPulls>>;
 let results = $state<PullPage['items']>([]);
-let nextOffset = $state<number | null>(0);
-let loading = $state(false);
+let visiblePage = $state(1);
+let totalPages = $state(0);
+let loading = $state(true);
 let error = $state(false);
+let retryRequests = $state(0);
 
-$effect(() => { void load(0); });
+const searchQuery = $derived(page.url.searchParams.get('q')?.trim() ?? '');
+const requestedPage = $derived(workListPage(page.url.searchParams.get('page')));
+const requestedState = $derived(page.url.searchParams.get('state'));
+const status = $derived(requestedState === 'closed' || requestedState === 'merged' ? 'closed' : 'open');
 
-async function load(offset: number): Promise<void> {
+$effect(() => {
+  const current = new AbortController();
+  void retryRequests;
+  void load(repoId, status, searchQuery, requestedPage, current.signal);
+  return () => current.abort();
+});
+
+async function load(repository: string, state: RepositoryPullState, q: string, number: number, signal: AbortSignal): Promise<void> {
   loading = true;
   error = false;
   try {
-    const result = await fetchRepositoryPulls(repoId, offset);
-    results = offset === 0 ? result.items : [...results, ...result.items];
-    nextOffset = result.next_offset;
+    const result = await fetchRepositoryPulls(repository, { page: number, state, q }, signal);
+    if (signal.aborted) return;
+    const corrected = correctedWorkListPage(page.url, result.total_pages);
+    if (corrected) {
+      await goto(corrected, { replaceState: true, reset: false });
+      if (signal.aborted || number > Math.max(1, result.total_pages)) return;
+    }
+    results = result.items;
+    visiblePage = result.page;
+    totalPages = result.total_pages;
   } catch {
-    error = true;
+    if (!signal.aborted) error = true;
   } finally {
-    loading = false;
+    if (!signal.aborted) loading = false;
   }
 }
 </script>
@@ -49,47 +75,51 @@ async function load(offset: number): Promise<void> {
       <a href={`${repositoryHref}/branches`}>View branches</a>
     </p>
   {/if}
-  {#if error}
+  <div class="pull-search">
+    <WorkSearch label="Search pull requests" query={searchQuery}
+      onSearch={(q) => { void goto(workListHref(page.url, { q }), { reset: false }); }} />
+  </div>
+  <WorkFilters label="Pull request status" current="page" active={status} filters={[
+    { key: 'open', label: 'Open', href: workListHref(page.url, { state: null }) },
+    { key: 'closed', label: 'Closed', href: workListHref(page.url, { state: 'closed' }) },
+  ]} />
+  {#if loading}
+    <p role="status">Loading pull requests…</p>
+  {:else if error}
     <p role="alert">Could not load pull requests.</p>
-  {:else if !loading && results.length === 0}
-    <p>No pull requests in this repository.</p>
-  {/if}
-  {#if results.length > 0}
+    <button type="button" onclick={() => { retryRequests++; }}>Retry</button>
+  {:else if results.length === 0}
+    <p role="status">No {status} pull requests{searchQuery ? ' match your search' : ''}.</p>
+  {:else}
     <ul>
       {#each results as pull (pull.id)}
         <li>
-          <div>
-            <a href={`${repositoryHref}/pulls/${encodeURIComponent(pull.id)}`}>{pull.title}</a>
-            <p><code>{pull.source_branch}</code> → <code>{pull.target_branch}</code></p>
-          </div>
-          <span>{pull.draft && pull.state === 'open' ? 'Draft' : pull.state}</span>
+          <WorkRow kind="pull" fullRowLink terminalStateColors href={`${repositoryHref}/pulls/${encodeURIComponent(pull.id)}`} title={pull.title}
+            state={pull.draft && pull.state === 'open' ? 'Draft' : pull.state}>
+            {#snippet context()}{#if pull.number}<span>#{pull.number}</span> · {/if}<code>{pull.source_branch}</code> → <code>{pull.target_branch}</code>{/snippet}
+          </WorkRow>
         </li>
       {/each}
     </ul>
   {/if}
-  {#if loading}
-    <p role="status">Loading pull requests…</p>
-  {:else if nextOffset !== null && (nextOffset > 0 || error)}
-    <button type="button" onclick={() => { if (nextOffset !== null) void load(nextOffset); }}>{error ? 'Retry' : 'Load more'}</button>
-  {/if}
+  <PageNavigation label="Pull request pages" page={visiblePage} {totalPages}
+    busy={loading || error} hrefForPage={(number) => workListPageHref(page.url, number)} />
 </section>
 
 <style>
-  .repository-pulls { padding: var(--space-4); border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); background: var(--color-surface-2); color: var(--color-ink-2); font: var(--type-meta) var(--font-ui); }
+  .repository-pulls { padding: var(--space-4); border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-panel); background: var(--color-surface-2); color: var(--color-ink-2); font: var(--type-meta) var(--font-ui); }
   h2 { margin: 0; color: var(--color-ink-1); font: 650 var(--type-subheading) var(--font-ui); }
   a { color: var(--color-signal-1); font-weight: 650; }
-  .pulls-heading { display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); flex-wrap: wrap; }
+  .pulls-heading { margin-bottom: var(--space-2); display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); flex-wrap: wrap; }
   .pull-action {
     display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); min-height: 40px; max-width: 100%;
-    padding: var(--space-1) var(--space-3); border: 1px solid var(--color-signal-1); border-radius: var(--radius-control);
+    padding: var(--space-1) var(--space-3); border: var(--border-width) solid var(--color-signal-1); border-radius: var(--radius-control);
     color: var(--color-canvas); background: var(--color-signal-1); text-decoration: none;
   }
   .pull-action:hover { background: var(--color-signal-2); border-color: var(--color-signal-2); }
+  .pull-search { margin: var(--space-3) 0; }
   .branch-help a { white-space: nowrap; }
-  ul { margin: var(--space-3) 0; padding: 0; list-style: none; }
-  li { display: flex; gap: var(--space-2); align-items: start; justify-content: space-between; padding: var(--space-3) 0; border-bottom: 1px solid var(--color-line-1); }
-  li > div { min-width: 0; overflow-wrap: anywhere; }
-  li p { margin: var(--space-1) 0 0; }
-  li > span { flex: none; padding: var(--space-1) var(--space-2); border: 1px solid var(--color-line-2); border-radius: var(--radius-pill); color: var(--color-ink-2); text-transform: capitalize; }
-  button { padding: var(--space-2); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); background: var(--color-surface-1); color: var(--color-ink-1); font: inherit; cursor: pointer; }
+  ul { margin: 0; padding: 0; list-style: none; }
+  li + li { border-top: var(--border-width) solid var(--color-line-1); }
+  button { padding: var(--space-2); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); background: var(--color-surface-1); color: var(--color-ink-1); font: inherit; cursor: pointer; }
 </style>

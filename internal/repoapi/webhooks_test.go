@@ -1,12 +1,14 @@
 package repoapi
 
 import (
+	"encoding/json"
 	"net/http"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
 	"github.com/Open-VCS/SourceLab/internal/repositoryhook"
 	"github.com/Open-VCS/SourceLab/internal/store"
 	"github.com/google/uuid"
@@ -179,4 +181,97 @@ func TestWebhookSubscriptionMigrationKeepsOnlyReleaseEvents(t *testing.T) {
 		t.Fatalf("could not retry a preserved pre-upgrade delivery: %d %s", r.Code, r.Body)
 	}
 
+}
+
+func TestWebhookScopesReportRunningDeliveryPolicy(t *testing.T) {
+	db, err := store.Open(t.Context(), "sqlite:"+filepath.Join(t.TempDir(), "webhook-policy.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	if err := store.Migrate(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
+	seed := seedBase(t, db)
+	if _, err := db.Exec("UPDATE users SET is_admin=TRUE WHERE id=?", seed.OwnerID); err != nil {
+		t.Fatal(err)
+	}
+	repo, _ := insertRepositoryWithSlug(t, db, seed, "project-hooks", "private")
+	file := filepath.Join(t.TempDir(), "config.toml")
+	cfg, err := instanceconfig.Open(file, instanceconfig.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	newMux := func() *http.ServeMux {
+		mux := http.NewServeMux()
+		RegisterWithOptions(mux, db, testUserID, nil, Options{
+			Root: t.TempDir(), MirrorSecretKey: []byte(strings.Repeat("key", 20)), Configuration: cfg,
+		})
+		return mux
+	}
+	mux := newMux()
+	routes := []string{"/api/v1/repos/" + repo + "/webhooks", "/api/v1/teams/" + seed.TeamNamespaceID + "/webhooks", "/api/v1/admin/system-hooks"}
+	var histories []string
+	check := func(path, reason string, count int) {
+		t.Helper()
+		rec := request(t, mux, "GET", path, seed.OwnerID, nil)
+		var body struct {
+			Items  []json.RawMessage
+			Reason *string `json:"delivery_pause_reason"`
+		}
+		if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &body) != nil || body.Reason == nil || *body.Reason != reason || body.Items == nil || len(body.Items) != count {
+			t.Fatalf("unexpected %s response: %d %s", path, rec.Code, rec.Body)
+		}
+	}
+	set := func(k string, v bool) {
+		t.Helper()
+		raw, err := json.Marshal(v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := cfg.Update(cfg.Snapshot().Revision, map[string]json.RawMessage{k: raw}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, path := range routes {
+		check(path, "", 0)
+	}
+	set(instanceconfig.WebhookDeliveryEnabledKey, false)
+	for _, path := range routes {
+		check(path, "instance_policy", 0)
+		rec := request(t, mux, "POST", path, seed.OwnerID, map[string]string{"url": "https://fixture.example.test/events", "secret": strings.Repeat("fixture", 8)})
+		if rec.Code != 201 {
+			t.Fatalf("create: %d %s", rec.Code, rec.Body)
+		}
+		hook := decode[repositoryhook.Endpoint](t, rec)
+		check(path, "instance_policy", 1)
+		history := path + "/" + hook.ID + "/deliveries"
+		check(history, "instance_policy", 0)
+		rec = request(t, mux, "POST", path+"/"+hook.ID+"/ping", seed.OwnerID, nil)
+		if rec.Code != 202 {
+			t.Fatalf("paused queue admission: %d %s", rec.Code, rec.Body)
+		}
+		check(history, "instance_policy", 1)
+		for _, protected := range []string{path, history} {
+			rec = request(t, mux, "GET", protected, seed.OutsiderID, nil)
+			if rec.Code < 400 || strings.Contains(rec.Body.String(), "delivery_pause_reason") {
+				t.Fatalf("policy exposed to non-owner: %d %s", rec.Code, rec.Body)
+			}
+		}
+		histories = append(histories, history)
+	}
+	set(instanceconfig.WebhookDeliveryEnabledKey, true)
+	set(instanceconfig.ReadOnlyModeKey, true) // pending restart, not active
+	for _, path := range append(routes, histories...) {
+		check(path, "", 1)
+	}
+	set(instanceconfig.WebhookDeliveryEnabledKey, false)
+	cfg, err = instanceconfig.Open(file, instanceconfig.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mux = newMux()
+	for _, path := range append(routes, histories...) {
+		check(path, "instance_read_only", 1)
+	}
 }

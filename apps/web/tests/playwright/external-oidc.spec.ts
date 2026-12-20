@@ -1,4 +1,4 @@
-import { expect, type Page, test } from '@playwright/test';
+import { expect, type Page, test } from './fixture';
 
 const user = { id: 'd18fd18f-7485-47d7-9999-56136a556e3f', username: 'fern', email: 'fern@example.test', is_admin: false };
 const external = '**/api/v1/auth/oidc';
@@ -10,7 +10,6 @@ async function shell(page: Page, signedIn: () => boolean) {
   await page.route('**/api/v1/instance', (route) => route.fulfill({ json: {
     name: 'SourceLab', allow_public_registration: true, default_repository_visibility: 'private',
   } }));
-  await page.route('**/api/v1/preview-plugins', (route) => route.fulfill({ json: { items: [] } }));
   await page.route('**/api/v1/auth/totp', (route) => route.fulfill({ json: { enabled: true, enrollment_available: true } }));
   await page.route('**/api/v1/auth/lore-tokens', (route) => route.fulfill({ json: { tokens: [] } }));
 }

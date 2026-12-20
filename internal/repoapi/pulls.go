@@ -6,6 +6,7 @@ import (
 	"github.com/Open-VCS/SourceLab/internal/pullversion"
 	"github.com/Open-VCS/SourceLab/internal/repositoryacl"
 	"github.com/Open-VCS/SourceLab/internal/repositoryhook"
+	slstore "github.com/Open-VCS/SourceLab/internal/store"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -116,6 +117,20 @@ func (s *Server) listPullBranches(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// A deleted pull remains a receipt so an old browser retry cannot resurrect
+// it; only a new request ID can create another pull for these branches.
+func pullCreateReceipt(db *gorm.DB, id, repoID, actor string) (bool, error) {
+	var states []string
+	err := db.Table("pull_requests").Where("id=? AND repository_id=? AND author_id=?", id, repoID, actor).Pluck("state", &states).Error
+	if err != nil || len(states) == 0 {
+		return false, err
+	}
+	if states[0] == "deleted" {
+		return false, &apiError{http.StatusConflict, "this request previously created a deleted pull request; start a new pull request"}
+	}
+	return true, nil
+}
+
 func (s *Server) createPull(w http.ResponseWriter, r *http.Request) {
 	var request struct {
 		Title       string `json:"title"`
@@ -152,12 +167,17 @@ func (s *Server) createPull(w http.ResponseWriter, r *http.Request) {
 	if request.RequestID != "" {
 		pullID = uuid.NewSHA1(uuid.NameSpaceOID, []byte("sourcelab-web-pull:"+repo.ID+":"+id+":"+strings.ToLower(request.RequestID))).String()
 		// A completed retry does not need to re-resolve current branch tips.
-		var count int64
-		if err := s.orm.WithContext(r.Context()).Table("pull_requests").Where("id=? AND repository_id=? AND author_id=?", pullID, repo.ID, id).Count(&count).Error; err != nil {
-			fail(w, r, http.StatusInternalServerError, "unable to check the pull request")
+		found, err := pullCreateReceipt(s.orm.WithContext(r.Context()), pullID, repo.ID, id)
+		if err != nil {
+			var api *apiError
+			if errors.As(err, &api) {
+				fail(w, r, api.status, api.message)
+			} else {
+				fail(w, r, http.StatusInternalServerError, "unable to check the pull request")
+			}
 			return
 		}
-		if count == 1 {
+		if found {
 			writeJSON(w, http.StatusOK, map[string]string{"id": pullID})
 			return
 		}
@@ -198,30 +218,30 @@ func (s *Server) createPull(w http.ResponseWriter, r *http.Request) {
 			if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", repo.ID).Take(&row).Error; err != nil {
 				return err
 			}
-			var count int64
-			if err := tx.Table("pull_requests").Where("id=? AND repository_id=? AND author_id=?", pullID, repo.ID, id).Count(&count).Error; err != nil {
+			if found, err := pullCreateReceipt(tx, pullID, repo.ID, id); err != nil || found {
 				return err
-			}
-			if count == 1 {
-				return nil
 			}
 		}
 		if preflightErr != nil {
 			return preflightErr
 		}
-		if err := commitCount.permit(s.configuration.PullMaxCommits()); err != nil {
+		number, err := slstore.ReserveRepositoryWorkNumber(tx, repo.ID, slstore.PullRequestNumber)
+		if err != nil {
+			return err
+		}
+		if err := s.admitPullCommitCount(tx, repo.ID, commitCount); err != nil {
 			return err
 		}
 		// Recheck permission after native verification; observations do not
 		// authorize writes after archive, deletion, or collaborator revocation.
 		result := tx.Exec(`
 			INSERT INTO pull_requests
-				(id, repository_id, author_id, title, description, state, source_branch, target_branch, created_at, updated_at, base_revision, head_revision, source_branch_id, target_branch_id, draft)
-			SELECT ?, r.id, ?, ?, ?, 'open', ?, ?, ?, ?, ?, ?, ?, ?, ?
+				(id, repository_id, work_number, author_id, title, description, state, source_branch, target_branch, created_at, updated_at, base_revision, head_revision, source_branch_id, target_branch_id, draft)
+			SELECT ?, r.id, ?, ?, ?, ?, 'open', ?, ?, ?, ?, ?, ?, ?, ?, ?
 			FROM repositories r JOIN users actor ON actor.id=? AND actor.suspended=FALSE
 			WHERE r.id = ? AND r.archived = FALSE AND r.pulls_enabled = TRUE AND r.provisioning_state = 'active'
 				AND `+repositoryacl.Canonical.SQL(repositoryacl.PushRepository, "r", "actor.id")+`
-		`, pullID, id, request.Title, request.Description, source.label(), target.label(), now, now, target.Latest, source.Latest, source.ID, target.ID, request.Draft, id, repo.ID)
+		`, pullID, number, id, request.Title, request.Description, source.label(), target.label(), now, now, target.Latest, source.Latest, source.ID, target.ID, request.Draft, id, repo.ID)
 		if result.Error != nil {
 			return result.Error
 		}

@@ -61,6 +61,11 @@ type testFixture struct {
 
 func newFixture(t *testing.T) *testFixture {
 	t.Helper()
+	return newFixtureWithReadOnly(t, false)
+}
+
+func newFixtureWithReadOnly(t *testing.T, readOnly bool) *testFixture {
+	t.Helper()
 	now := time.Unix(1_800_000_000, 0).UTC()
 	store := &fakeTokenStore{records: map[string]PersistedToken{
 		"jti-1": persistedToken(now, "alice", "jti-1", ScopeRead),
@@ -83,6 +88,7 @@ func newFixture(t *testing.T) *testFixture {
 		Tokens:       store,
 		Users:        users,
 		Repositories: repos,
+		ReadOnly:     readOnly,
 		Now:          func() time.Time { return now },
 		PublicURL:    "https://sourcelab.example",
 	})
@@ -127,8 +133,7 @@ func callGRPC(t *testing.T, service *Service, path, token string, message []byte
 	recorder := httptest.NewRecorder()
 	service.ServeHTTP(recorder, request)
 
-	status := recorder.Header().Get("Grpc-Status")
-	if status != "0" {
+	if grpcStatus(t, recorder) != grpcOK {
 		return recorder, nil
 	}
 	body := recorder.Body.Bytes()
@@ -144,7 +149,12 @@ func callGRPC(t *testing.T, service *Service, path, token string, message []byte
 
 func grpcStatus(t *testing.T, recorder *httptest.ResponseRecorder) int {
 	t.Helper()
-	value := recorder.Header().Get("Grpc-Status")
+	response := recorder.Result()
+	defer response.Body.Close()
+	value := response.Trailer.Get("Grpc-Status")
+	if value == "" {
+		value = response.Header.Get("Grpc-Status")
+	}
 	status, err := strconv.Atoi(value)
 	if err != nil {
 		t.Fatalf("invalid Grpc-Status %q", value)
@@ -302,7 +312,7 @@ func TestEffectivePermissionsIntersectsScopeWithGrants(t *testing.T) {
 		{name: "unknown scope denies", scopes: "", grants: []string{"read", "write"}, want: nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got := effectivePermissions(Identity{Scopes: tc.scopes}, tc.grants)
+			got := (&Service{}).effectivePermissions(Identity{Scopes: tc.scopes}, tc.grants)
 			if !reflect.DeepEqual(got, tc.want) {
 				t.Fatalf("effectivePermissions(%q, %v) = %v, want %v", tc.scopes, tc.grants, got, tc.want)
 			}
@@ -419,6 +429,71 @@ func TestRebacCreateAndDelete(t *testing.T) {
 		}
 		if len(payload) != 0 {
 			t.Fatalf("%s response should be empty", method)
+		}
+	}
+}
+
+func TestReadOnlyInstanceDeniesNativeMutationsButPreservesExistingReaders(t *testing.T) {
+	fixture := newFixtureWithReadOnly(t, true)
+	fixture.store.records["jti-1"] = persistedToken(fixture.now, "alice", "jti-1", ScopeReadWrite)
+	token := fixture.tokenWithScopes(t, ScopeReadWrite, fixture.now.Add(time.Hour))
+	full := []string{"read", "write", "owner", "admin", "migrate", "push-protected", "set-protected", "obliterate", "presign"}
+	fixture.repos.permissions["alice"] = map[string][]string{
+		"urc-abc":     full,
+		"urc-no-read": {"write"},
+	}
+	fixture.repos.grants = []ResourceGrant{
+		{ResourceID: "urc-abc", Permissions: full},
+		{ResourceID: "urc-no-read", Permissions: []string{"write"}},
+	}
+	const resource = "urc-abc"
+	check := appendProtoString(nil, 1, resource)
+	check = appendProtoString(check, 1, "urc-no-read")
+	check = appendProtoString(check, 1, "urc-private")
+	for _, request := range []struct {
+		method  string
+		payload []byte
+	}{
+		{"CheckUserPermission", check},
+		{"LookupUserPermissions", appendProtoString(nil, 1, "urc")},
+	} {
+		t.Run(request.method, func(t *testing.T) {
+			recorder, payload := callGRPC(t, fixture.service, authServicePath+request.method, token, request.payload)
+			if got := grpcStatus(t, recorder); got != grpcOK {
+				t.Fatalf("gRPC status = %d, want OK", got)
+			}
+			fields, err := decodeProto(payload)
+			if err != nil {
+				t.Fatal(err)
+			}
+			grants := protoStrings(fields, 1)
+			if len(grants) != 1 {
+				t.Fatalf("grants = %d, want only the pre-authorized reader", len(grants))
+			}
+			allowed, err := decodeProto([]byte(grants[0]))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if id, actions := protoString(allowed, 1), protoStrings(allowed, 2); id != resource || !reflect.DeepEqual(actions, []string{"read"}) {
+				t.Fatalf("grant = %q %v; want %q read", id, actions, resource)
+			}
+		})
+	}
+	for _, method := range []string{"CreateResource", "DeleteResource"} {
+		recorder, _ := callGRPC(t, fixture.service, rebacServicePath+method, token, appendProtoString(nil, 1, resource))
+		if got := grpcStatus(t, recorder); got != grpcPermissionDenied {
+			t.Fatalf("%s gRPC status = %d, want permission denied", method, got)
+		}
+	}
+	for _, tc := range []struct {
+		resource string
+		want     int
+	}{{resource, grpcOK}, {"urc-private", grpcPermissionDenied}} {
+		info := appendProtoString(nil, 1, tc.resource)
+		info = appendProtoString(info, 2, "alice")
+		recorder, _ := callGRPC(t, fixture.service, authServicePath+"GetUserInfo", token, info)
+		if got := grpcStatus(t, recorder); got != tc.want {
+			t.Fatalf("GetUserInfo(%q) status = %d, want %d", tc.resource, got, tc.want)
 		}
 	}
 }

@@ -1,8 +1,10 @@
 import { z } from 'zod';
 import { requestJson } from './request';
+import { workNumberSchema } from './work-number';
 
 export const pullRequestResponseSchema = z.object({
   id: z.uuid(),
+  number: workNumberSchema,
   repository_id: z.uuid(),
   title: z.string().min(1),
   description: z.string(),

@@ -20,7 +20,7 @@ func TestOfficialNativeAdvisoryFileLocks(t *testing.T) {
 	loreServer := os.Getenv("SOURCELAB_TEST_LORESERVER")
 	loreCLI := os.Getenv("SOURCELAB_TEST_LORE")
 	if loreServer == "" || loreCLI == "" {
-		t.Skip("set SOURCELAB_TEST_LORESERVER and SOURCELAB_TEST_LORE to official v0.15.0 binaries")
+		t.Skip("set SOURCELAB_TEST_LORESERVER and SOURCELAB_TEST_LORE to the pinned official Lore binaries")
 	}
 
 	const (

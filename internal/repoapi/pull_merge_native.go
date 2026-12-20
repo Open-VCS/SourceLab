@@ -23,11 +23,17 @@ func fullMergeHash(value string, length int) bool {
 }
 
 func (s *Server) mergeLore(ctx context.Context, dir, token string, offline bool, args ...string) ([]loreEvent, error) {
-	flags := []string{"--no-block"}
+	return s.readMergeLore(ctx, dir, token, offline, append([]string{"--no-block"}, args...)...)
+}
+
+// readMergeLore uses the calling context and native CLI deadline, allowing a
+// read to wait for another command using the managed workspace. Merge actions
+// use mergeLore above to keep their existing fail-fast lock semantics.
+func (s *Server) readMergeLore(ctx context.Context, dir, token string, offline bool, args ...string) ([]loreEvent, error) {
 	if token != "" && !offline {
-		flags = append(flags, "--access-token", token)
+		args = append([]string{"--access-token", token}, args...)
 	}
-	return s.runLore(ctx, dir, offline, append(flags, args...)...)
+	return s.runLore(ctx, dir, offline, args...)
 }
 
 func (s *Server) actualMergeBranch(ctx context.Context, dir, token, id string) (string, error) {
@@ -278,6 +284,19 @@ func verifyMergeCandidate(events []loreEvent, repo *repository, pull mergePullRe
 		return "", errors.New("native Lore did not produce a merge commit with both pinned parents")
 	}
 	return strings.ToLower(candidate.Revision), nil
+}
+
+// verifiedBareCheckout prepares a private metadata-only checkout in the
+// caller's temporary directory. Verify both the repository and current pin
+// without materializing working files or caching the full repository.
+func (s *Server) verifiedBareCheckout(ctx context.Context, staging, token string, repo *repository, branch, revision string) (string, bool) {
+	dir := filepath.Join(staging, "bare")
+	if err := s.runMirrorTransfer(ctx, staging, token, "clone", "--bare", "--max-size", "67108864",
+		"--revision", branch+"@"+revision, s.remoteURL(repo), dir); err != nil || !mergeCloneMatches(dir, repo) {
+		return "", false
+	}
+	anchor, err := s.mergeLore(ctx, dir, "", true, "branch", "list")
+	return dir, err == nil && hasMergeBranch(anchor, branch, revision)
 }
 
 func mergeCloneMatches(dir string, repo *repository) bool {

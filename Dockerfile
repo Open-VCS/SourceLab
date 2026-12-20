@@ -11,7 +11,7 @@ ARG SOURCELAB_BUILD_VERSION=0.1.0-dev
 ARG SOURCELAB_BUILD_REVISION=unknown
 
 # ---- Go backend -----------------------------------------------------------
-FROM --platform=$BUILDPLATFORM golang:1.27.4-bookworm AS go-build
+FROM --platform=$BUILDPLATFORM golang:1.27.5-bookworm AS go-build
 WORKDIR /src
 ENV CGO_ENABLED=0
 COPY go.mod go.sum ./
@@ -41,7 +41,7 @@ FROM --platform=$BUILDPLATFORM node:24-bookworm-slim AS web-build
 WORKDIR /src/apps/web
 COPY apps/web/package.json apps/web/package-lock.json ./
 RUN npm ci --no-audit --no-fund
-COPY apps/web/svelte.config.js apps/web/vite.config.ts apps/web/tsconfig.json apps/web/vite-glb-frame.ts ./
+COPY apps/web/sveltekit-options.ts apps/web/vite.config.ts apps/web/tsconfig.json apps/web/vite-glb-frame.ts ./
 COPY apps/web/src ./src
 COPY apps/web/static ./static
 COPY --from=unreal-preview-build /src/apps/web/static/unreal-metadata.wasm ./static/unreal-metadata.wasm
@@ -71,12 +71,13 @@ RUN --network=none --mount=from=lore-archives,source=/archives,target=/archives 
     scripts/lore-release-archives.sh install "${TARGETARCH:-$(dpkg --print-architecture)}" /archives /out
 
 # ---- Runtime --------------------------------------------------------------
-FROM ubuntu:24.04
+FROM ubuntu:24.04 AS runtime
 ARG SOURCELAB_BUILD_VERSION
 ARG SOURCELAB_BUILD_REVISION
 LABEL org.opencontainers.image.version="$SOURCELAB_BUILD_VERSION" \
       org.opencontainers.image.revision="$SOURCELAB_BUILD_REVISION"
 RUN apt-get update \
+    && apt-get upgrade -y --with-new-pkgs --no-install-recommends \
     && apt-get install -y --no-install-recommends ca-certificates curl git libgcc-s1 \
     && rm -rf /var/lib/apt/lists/*
 

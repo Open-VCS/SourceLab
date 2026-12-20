@@ -157,12 +157,12 @@
 </details>
 
 <style>
-  .panel { min-width: 0; padding: var(--space-5); color: var(--color-ink-1); background: var(--color-surface-1); border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); }
+  .panel { min-width: 0; padding: var(--space-5); color: var(--color-ink-1); background: var(--color-surface-1); border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-panel); }
   summary { cursor: pointer; font-weight: 650; }
   .contents, form, label, .secret { display: grid; min-width: 0; gap: var(--space-3); }
   .contents { padding-top: var(--space-3); color: var(--color-ink-2); overflow-wrap: anywhere; }
   .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: var(--space-3); }
-  button, input { min-width: 0; min-height: 40px; padding: var(--space-2) var(--space-3); color: var(--color-ink-1); background: var(--color-surface-2); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); font: inherit; }
+  button, input { min-width: 0; min-height: 40px; padding: var(--space-2) var(--space-3); color: var(--color-ink-1); background: var(--color-surface-2); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); font: inherit; }
   button { justify-self: start; }
   p, ul { margin: 0; }
   .actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }

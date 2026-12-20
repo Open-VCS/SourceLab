@@ -11,15 +11,22 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/Open-VCS/SourceLab/internal/listpage"
 	"github.com/Open-VCS/SourceLab/internal/lore"
+	"github.com/Open-VCS/SourceLab/internal/worksearch"
+	"gorm.io/gorm"
 )
 
 func (s *Server) workbenchRepo(w http.ResponseWriter, r *http.Request) (string, *repository, bool) {
-	w.Header().Set("Cache-Control", "private, no-store")
 	user, ok := s.caller(w, r, false)
 	if !ok {
 		return "", nil, false
 	}
+	return s.workbenchRepoAs(w, r, user)
+}
+
+func (s *Server) workbenchRepoAs(w http.ResponseWriter, r *http.Request, user string) (string, *repository, bool) {
+	w.Header().Set("Cache-Control", "private, no-store")
 	id := r.PathValue("repo_id")
 	if !isUUID(id) {
 		fail(w, r, http.StatusUnprocessableEntity, "invalid repository ID")
@@ -48,6 +55,9 @@ func (s *Server) listWorkbenchBranches(w http.ResponseWriter, r *http.Request) {
 	if !ok || !s.requireLore(w, r) {
 		return
 	}
+	if s.publicWorkbenchCatalog(w, r, user, repo, false) {
+		return
+	}
 	dir, err := s.repositoryWorkspace(r.Context(), repo)
 	if err != nil {
 		fail(w, r, http.StatusInternalServerError, "repository storage is unavailable")
@@ -59,8 +69,9 @@ func (s *Server) listWorkbenchBranches(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, struct {
-		Branches []workbenchBranch `json:"branches"`
-	}{list})
+		Branches    []workbenchBranch `json:"branches"`
+		PushUpdates bool              `json:"push_updates,omitempty"`
+	}{list, user != "" && !repo.Archived && s.nativeBranchUpdatesAvailable()})
 }
 
 func (s *Server) readWorkbenchBranches(ctx context.Context, dir, user string) ([]workbenchBranch, error) {
@@ -72,6 +83,10 @@ func (s *Server) readWorkbenchBranches(ctx context.Context, dir, user string) ([
 	if err != nil {
 		return nil, err
 	}
+	return parseWorkbenchBranches(events), nil
+}
+
+func parseWorkbenchBranches(events []loreEvent) []workbenchBranch {
 	list := make([]workbenchBranch, 0)
 	for _, event := range events {
 		if event.TagName != "branchListEntry" {
@@ -97,7 +112,7 @@ func (s *Server) readWorkbenchBranches(ctx context.Context, dir, user string) ([
 		}
 		return list[i].Name < list[j].Name
 	})
-	return list, nil
+	return list
 }
 
 func (s *Server) findWorkbenchFiles(w http.ResponseWriter, r *http.Request) {
@@ -109,6 +124,12 @@ func (s *Server) findWorkbenchFiles(w http.ResponseWriter, r *http.Request) {
 	revision := r.URL.Query().Get("revision")
 	if needle == "" || utf8.RuneCountInString(needle) > 128 || !validWorkbenchRevision(revision) {
 		fail(w, r, http.StatusUnprocessableEntity, "provide a file name or path and a valid revision")
+		return
+	}
+	if view, ok := s.publicCodeHTTP(w, r, user, repo); !ok {
+		return
+	} else if view != nil {
+		s.servePublicFinder(w, r, user, view, needle)
 		return
 	}
 	dir, err := s.repositoryWorkspace(r.Context(), repo)
@@ -143,18 +164,25 @@ func (s *Server) findWorkbenchFiles(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		var node loreDumpNode
-		if json.Unmarshal(ev.Data, &node) != nil || strings.HasPrefix(node.TypeData, "child") || !validRepositoryPath(node.Name) || !strings.Contains(strings.ToLower(node.Name), needle) {
+		if json.Unmarshal(ev.Data, &node) != nil || strings.HasPrefix(node.TypeData, "child") {
 			continue
 		}
-		if _, ok := seen[node.Name]; ok {
+		name := node.Name
+		if node.isRepositoryLink() {
+			name = strings.TrimSuffix(name, "/")
+		}
+		if !validRepositoryPath(name) || !strings.Contains(strings.ToLower(name), needle) {
 			continue
 		}
-		seen[node.Name] = struct{}{}
+		if _, ok := seen[name]; ok {
+			continue
+		}
+		seen[name] = struct{}{}
 		if len(items) == 100 {
 			truncated = true
 			break
 		}
-		items = append(items, treeEntryResponse{Path: node.Name, Kind: "file"})
+		items = append(items, treeEntryResponse{Path: name, Kind: "file"})
 	}
 	writeJSON(w, http.StatusOK, struct {
 		Items     []treeEntryResponse `json:"items"`
@@ -185,6 +213,7 @@ func (s *Server) workbenchStar(w http.ResponseWriter, r *http.Request) {
 
 type workbenchPull struct {
 	ID           string `json:"id"`
+	Number       *int64 `json:"number,omitempty" gorm:"column:work_number"`
 	Title        string `json:"title"`
 	State        string `json:"state"`
 	Draft        bool   `json:"draft,omitempty"`
@@ -195,48 +224,115 @@ type workbenchPull struct {
 }
 
 func (s *Server) listWorkbenchPulls(w http.ResponseWriter, r *http.Request) {
-	user, repo, ok := s.workbenchRepo(w, r)
-	if !ok {
-		return
+	user, ok := s.caller(w, r, false)
+	if ok {
+		s.readRepositoryPulls(w, r, user)
 	}
-	if user == "" {
-		fail(w, r, http.StatusUnauthorized, "sign in to view pull requests")
+}
+
+func (s *Server) readRepositoryPulls(w http.ResponseWriter, r *http.Request, actor string) {
+	_, repo, ok := s.workbenchRepoAs(w, r, actor)
+	if !ok {
 		return
 	}
 	if !repo.PullsEnabled {
 		fail(w, r, http.StatusNotFound, "pull requests are disabled for this repository")
 		return
 	}
-	offset := 0
-	if raw := r.URL.Query().Get("offset"); raw != "" {
-		n, err := strconv.Atoi(raw)
-		if err != nil || n < 0 || n > 10000 {
-			fail(w, r, http.StatusBadRequest, "invalid page offset")
+	const legacySize, legacyMaxOffset = 25, 10000
+	values := r.URL.Query()
+	legacy := values.Has("offset")
+	offset, limit := 0, legacySize
+	var page listpage.Request
+	if legacy {
+		if values.Has("page") {
+			fail(w, r, http.StatusBadRequest, "use page or offset, not both")
 			return
 		}
-		offset = n
+		if raw := values.Get("offset"); raw != "" {
+			n, err := strconv.Atoi(raw)
+			if err != nil || n < 0 || n > legacyMaxOffset {
+				fail(w, r, http.StatusBadRequest, "invalid page offset")
+				return
+			}
+			offset = n
+		}
+	} else {
+		var err error
+		page, err = listpage.Parse(values, s.configuration.RepositoryWorkItemsPerPage())
+		if err != nil {
+			fail(w, r, http.StatusBadRequest, err.Error())
+			return
+		}
+		offset, limit = page.Offset(), page.Size
 	}
-	items := make([]workbenchPull, 0)
-	if err := s.orm.WithContext(r.Context()).Table("pull_requests").Select("id,title,state,source_branch,target_branch,updated_at,draft").
-		Where("repository_id = ?", repo.ID).Order("updated_at DESC, id ASC").Limit(26).Offset(offset).Scan(&items).Error; err != nil {
-		fail(w, r, http.StatusInternalServerError, "unable to load repository pull requests")
+	query := s.orm.WithContext(r.Context()).Table("pull_requests").
+		Where("repository_id = ? AND state <> 'deleted'", repo.ID)
+	switch state := r.URL.Query().Get("state"); state {
+	case "":
+	case "open", "merged":
+		query = query.Where("state = ?", state)
+	case "closed":
+		query = query.Where("state IN ?", []string{"closed", "merged"})
+	default:
+		fail(w, r, http.StatusBadRequest, "invalid pull request state")
 		return
 	}
+	if term := strings.TrimSpace(r.URL.Query().Get("q")); term != "" {
+		if !utf8.ValidString(term) || len(term) > worksearch.MaxBytes || strings.ContainsRune(term, 0) {
+			fail(w, r, http.StatusBadRequest, "invalid pull request search")
+			return
+		}
+		pattern := worksearch.Pattern(term)
+		query = query.Where(`(LOWER(title) LIKE ? ESCAPE '!' OR LOWER(description) LIKE ? ESCAPE '!'
+			OR LOWER(source_branch) LIKE ? ESCAPE '!' OR LOWER(target_branch) LIKE ? ESCAPE '!')`,
+			pattern, pattern, pattern, pattern)
+	}
+	items := make([]workbenchPull, 0)
+	var total int64
+	if !legacy {
+		if err := query.Session(&gorm.Session{}).Count(&total).Error; err != nil {
+			fail(w, r, http.StatusInternalServerError, "unable to count repository pull requests")
+			return
+		}
+	}
+	if legacy || int64(offset) < total {
+		if err := query.Select("id,work_number,title,state,source_branch,target_branch,updated_at,draft").
+			Order("updated_at DESC, id ASC").Limit(limit + 1).Offset(offset).Scan(&items).Error; err != nil {
+			fail(w, r, http.StatusInternalServerError, "unable to load repository pull requests")
+			return
+		}
+	}
 	var next *int
-	if len(items) > 25 {
-		items = items[:25]
-		if offset+25 <= 10000 {
-			value := offset + 25
+	if len(items) > limit {
+		items = items[:limit]
+		if offset <= legacyMaxOffset-limit {
+			value := offset + limit
 			next = &value
 		}
 	}
-	for i := range items {
-		items[i].Href = "/dashboard/pulls/" + url.PathEscape(items[i].ID)
+	if len(items) > 0 {
+		namespace, err := s.repositoryRouteNamespace(r.Context(), repo)
+		if err != nil {
+			fail(w, r, http.StatusInternalServerError, "unable to load pull request links")
+			return
+		}
+		href := "/" + url.PathEscape(namespace) + "/" + url.PathEscape(repo.Slug) + "/pulls/"
+		for i := range items {
+			items[i].Href = href + url.PathEscape(items[i].ID)
+		}
+	}
+	if legacy {
+		writeJSON(w, http.StatusOK, struct {
+			Items []workbenchPull `json:"items"`
+			Next  *int            `json:"next_offset"`
+		}{items, next})
+		return
 	}
 	writeJSON(w, http.StatusOK, struct {
-		Items []workbenchPull `json:"items"`
-		Next  *int            `json:"next_offset"`
-	}{items, next})
+		listpage.Result[workbenchPull]
+		Next *int `json:"next_offset"`
+	}{listpage.NewResult(items, int(total), page), next})
 }
 
 func (s *Server) attachHistoryAuthors(ctx context.Context, entries []historyEntryResponse) {

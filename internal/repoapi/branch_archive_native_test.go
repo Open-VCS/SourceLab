@@ -19,6 +19,16 @@ import (
 type staleArchiveCatalog struct {
 	lore.CLI
 	branchID, revision string
+	afterClone         func()
+}
+
+func (c *staleArchiveCatalog) RunMirrorTransfer(ctx context.Context, dir, token string, args ...string) error {
+	err := c.CLI.RunMirrorTransfer(ctx, dir, token, args...)
+	if err == nil && c.afterClone != nil {
+		c.afterClone()
+		c.afterClone = nil
+	}
+	return err
 }
 
 func (c staleArchiveCatalog) RunLimited(ctx context.Context, dir string, offline bool, limit int, args ...string) (string, error) {
@@ -117,7 +127,8 @@ func TestOfficialBranchArchiveGuardsAndNativeHistory(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(f.home, ".config"))
 	t.Setenv("XDG_DATA_HOME", filepath.Join(f.home, ".local", "share"))
 	mux := http.NewServeMux()
-	RegisterWithOptions(mux, db, testUserID, staleArchiveCatalog{CLI: cli, branchID: feature.ID, revision: feature.Latest}, Options{Root: f.root, RemoteBaseURL: strings.TrimSuffix(f.remoteURL, "/owner/native-merge")})
+	probe := &staleArchiveCatalog{CLI: cli, branchID: feature.ID, revision: feature.Latest}
+	RegisterWithOptions(mux, db, testUserID, probe, Options{Root: f.root, RemoteBaseURL: strings.TrimSuffix(f.remoteURL, "/owner/native-merge")})
 	archive := func(actor, branch, pin string, status int, reason string) {
 		t.Helper()
 		rec := request(t, mux, http.MethodPost, "/api/v1/repos/"+id+"/branches/"+branch+"/archive", actor, map[string]string{"revision": pin})
@@ -136,7 +147,33 @@ func TestOfficialBranchArchiveGuardsAndNativeHistory(t *testing.T) {
 	archive(seed.OwnerID, feature.ID, feature.Latest, 409, "another change is in progress")
 	branchProtectionWrites.Delete(locked)
 
+	// Lose admin access and then advance the native source while the
+	// operation is preparing its private checkout. Neither may be archived.
+	if _, err := db.Exec("INSERT INTO repository_collaborators(id,repository_id,user_id,role,created_at) VALUES(?,?,?,'admin',?)", uuid.NewString(), id, seed.OutsiderID, nowTimestamp()); err != nil {
+		t.Fatal(err)
+	}
+	probe.afterClone = func() {
+		if _, err := db.Exec("UPDATE repository_collaborators SET role='write' WHERE repository_id=? AND user_id=?", id, seed.OutsiderID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	archive(seed.OutsiderID, feature.ID, feature.Latest, 403, "administration permission")
+	prior := feature.Latest
+	writer := f.clone("native-writer", feature.ID)
+	probe.afterClone = func() {
+		f.commit(writer, "later.txt", "concurrent native commit")
+	}
+	archive(seed.OwnerID, feature.ID, prior, 409, "branch tip changed")
+	feature = f.get(writer, "feature", false)
+	if feature.Latest == prior || !strings.Contains(f.run(work, "--remote", "branch", "info", feature.ID), `"archived":false`) {
+		t.Fatal("concurrent native source must stay active")
+	}
 	archive(seed.OwnerID, feature.ID, feature.Latest, 204, "")
+	archive(seed.OwnerID, feature.ID, feature.Latest, 204, "")
+	archive(seed.OwnerID, feature.ID, prior, 409, "branch tip changed")
+	if leftovers, err := filepath.Glob(filepath.Join(f.root, ".sourcelab-archive-*")); err != nil || len(leftovers) != 0 {
+		t.Fatalf("private archive checkout not cleaned up: %v (%v)", leftovers, err)
+	}
 	if current := f.get(work, "main", true); current.Latest != main.Latest {
 		t.Fatal("archiving feature changed the default branch")
 	}

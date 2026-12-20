@@ -1,4 +1,4 @@
-import { expect, type Page, test } from '@playwright/test';
+import { expect, type Page, test } from './fixture';
 
 const destinations = [
   ['Instance overview', 'Dashboard', '/admin', 'Instance overview'],
@@ -30,6 +30,14 @@ async function fixture(page: Page, isAdmin: boolean) {
     issues: 25, open_issues: 5, pull_requests: 9, open_pull_requests: 2, active_package_versions: 2, package_payload_bytes: 150,
   } }));
   await page.route('**/api/v1/admin/configuration', (route) => route.fulfill({ json: { revision: 'fixture', settings: [] } }));
+  await page.route('**/api/v1/instance/announcements', (route) => route.fulfill({ json: [] }));
+  await page.route('**/api/v1/admin/teams**', (route) => route.fulfill({ json: {
+    items: [{
+      id: '00000000-0000-4000-8000-000000000002', name: 'Build Team', slug: 'build-team',
+      active_member_count: 2, active_owner_count: 1, repository_count: 4,
+    }],
+    next_after: null,
+  } }));
   await page.route('**/api/v1/admin/users?*', (route) => route.fulfill({ json: { users: [], total: 0, page: 1, per_page: 25 } }));
   await page.route('**/api/v1/admin/access-groups?*', (route) => route.fulfill({ json: { items: [], next_after: null } }));
   await page.route('**/api/v1/admin/repositories?*', (route) => route.fulfill({ json: { items: [], next_after: null } }));
@@ -132,6 +140,42 @@ test('settings category links use real sections and only one current link', asyn
   await expect(nav.getByRole('button', { name: /Admin navigation/ })).toHaveAttribute('aria-expanded', 'false');
 });
 
+test('desktop Administration keeps a deep-linked settings selection visible', async ({ page }) => {
+  await fixture(page, true);
+  await page.setViewportSize({ width: 844, height: 550 });
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.goto('/admin/settings?section=labs');
+
+  const nav = page.getByRole('navigation', { name: 'Instance management' });
+  const experiments = nav.getByRole('link', { name: 'Experiments' });
+  const settings = nav.getByRole('button', { name: 'Settings', exact: true });
+  const overview = nav.getByRole('button', { name: 'Instance overview', exact: true });
+  await expect(experiments).toHaveAttribute('aria-current', 'page');
+  await expect(experiments).toBeInViewport({ ratio: 1 });
+  await expect(experiments).not.toBeFocused();
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+
+  await page.setViewportSize({ width: 1440, height: 844 });
+  await page.emulateMedia({ colorScheme: 'light' });
+  await expect(experiments).toBeInViewport({ ratio: 1 });
+  await settings.click();
+  await expect(settings).toHaveAttribute('aria-expanded', 'false');
+  await expect(experiments).toBeHidden();
+  await overview.click();
+  await nav.getByRole('link', { name: 'Dashboard', exact: true }).click();
+  await expect(page).toHaveURL(/\/admin$/);
+  await page.getByRole('heading', { level: 1, name: 'Instance overview' }).waitFor();
+  await page.goBack();
+  await expect(page).toHaveURL(/section=labs$/);
+  await expect(experiments).toHaveAttribute('aria-current', 'page');
+  await expect(experiments).toBeInViewport({ ratio: 1 });
+
+  await page.setViewportSize({ width: 844, height: 550 });
+  await expect(experiments).toBeInViewport({ ratio: 1 });
+  await expect(experiments).not.toBeFocused();
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+});
+
 test('team settings expose the canonical Teams section', async ({ page }) => {
   await fixture(page, true);
   await page.route('**/api/v1/admin/configuration', (route) => route.fulfill({ json: {
@@ -171,7 +215,10 @@ for (const [width, height] of [[1440, 1200], [390, 920]] as const) {
     await expect(system).toBeInViewport();
     await expect(page.getByRole('contentinfo')).toHaveCount(0);
 
+    await page.route('**/api/v1/user/repos', (route) =>
+      route.request().method() === 'GET' ? route.fulfill({ json: [] }) : route.fallback());
     await page.goto('/explore');
+    await expect(main.getByText('You do not have any repositories yet.')).toBeVisible();
     await expect(page.getByRole('contentinfo')).toContainText('Native + self-managed by design');
   });
 }
@@ -195,5 +242,113 @@ for (const width of [1440, 390]) {
     await expect(dashboard.locator('a[href="/admin/stats"]')).toHaveCount(1);
     await dashboard.getByRole('link', { name: 'View stats and usage' }).click();
     await expect(page).toHaveURL(/\/admin\/stats$/);
+  });
+}
+
+for (const width of [1440, 390]) {
+  test(`production surface opens the Teams directory from its overview card at ${width}px`, async ({ page }) => {
+    await fixture(page, true);
+    await page.setViewportSize({ width, height: 850 });
+    await page.goto('/admin');
+    const dashboard = page.getByRole('region', { name: 'Instance overview' });
+    const teams = dashboard.getByRole('link', { name: 'View Teams', exact: true });
+    await expect(teams).toHaveAttribute('href', '/admin/teams');
+    await teams.click();
+    await expect(page).toHaveURL(/\/admin\/teams$/);
+    await expect(page.getByRole('heading', { name: 'Teams', level: 1 })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Build Team', level: 2 })).toBeVisible();
+  });
+}
+
+test('mobile Administration navigation dismisses without losing keyboard focus', async ({ page }) => {
+  await fixture(page, true);
+  await page.setViewportSize({ width: 320, height: 760 });
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.goto('/admin/settings?section=labs');
+
+  const nav = page.getByRole('navigation', { name: 'Instance management' });
+  const menu = nav.getByRole('button', { name: /Admin navigation/ });
+  const overview = nav.getByRole('button', { name: 'Instance overview', exact: true });
+  const experiments = nav.getByRole('link', { name: 'Experiments', includeHidden: true });
+  await expect(menu).toContainText('Experiments');
+  await expect(experiments).toHaveAttribute('aria-current', 'page');
+  await expect(menu).toHaveAttribute('aria-expanded', 'false');
+
+  await menu.press('Enter');
+  await page.keyboard.press('Tab');
+  await expect(overview).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(menu).toHaveAttribute('aria-expanded', 'false');
+  await expect(menu).toBeFocused();
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+
+  await menu.press('Enter');
+  await page.getByRole('heading', { level: 1, name: 'Server settings' }).click();
+  await expect(menu).toHaveAttribute('aria-expanded', 'false');
+
+  await menu.press('Enter');
+  await nav.getByRole('link', { name: 'System hooks', exact: true }).focus();
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('link', { name: 'Announcements', exact: true })).toBeFocused();
+  await expect(menu).toHaveAttribute('aria-expanded', 'false');
+
+  await menu.press('Enter');
+  const general = nav.getByRole('link', { name: 'Server settings', exact: true, includeHidden: true });
+  await general.press('Enter');
+  await expect(page).toHaveURL(/\/admin\/settings$/);
+  await expect(menu).toContainText('Server settings');
+  await expect(menu).toHaveAttribute('aria-expanded', 'false');
+  await expect(menu).toBeFocused();
+  await expect(general).toHaveAttribute('aria-current', 'page');
+  await page.goBack();
+  await expect(page).toHaveURL(/section=labs$/);
+  await expect(menu).toContainText('Experiments');
+  await expect(experiments).toHaveAttribute('aria-current', 'page');
+
+  await menu.press('Enter');
+  await page.setViewportSize({ width: 844, height: 550 });
+  await expect(menu).toBeHidden();
+  await expect(experiments).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(menu).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.getByRole('contentinfo')).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+});
+
+for (const width of [1440, 390]) {
+  test(`overview checks readiness on demand without conflating an unavailable probe with an unhealthy component at ${width}px`, async ({ page }) => {
+    await fixture(page, true);
+    await page.setViewportSize({ width, height: 850 });
+    await page.route('**/api/v1/admin/stats', route => route.fulfill({ status: 503, json: { error: 'unavailable' } }));
+    let probes = 0;
+    await page.route('**/ready', route => {
+      probes += 1;
+      if (probes === 2) return route.fulfill({ status: 502, contentType: 'text/html', body: '<h1>Proxy unavailable</h1>' });
+      const ok = probes > 2;
+      return route.fulfill({ status: ok ? 200 : 503, json: { status: ok ? 'healthy' : 'unhealthy', version: 'test', components: [
+        { name: 'database', status: 'ready' }, { name: 'lore', status: ok ? 'ready' : 'not_ready', message: 'private probe diagnostic' },
+      ] } });
+    });
+    await page.goto('/admin');
+    await expect(page.getByRole('alert')).toHaveText('Unable to load the instance overview.');
+    const panel = page.getByRole('region', { name: 'Service readiness' });
+    await expect(panel.getByText('Not checked yet.')).toBeVisible();
+    expect(probes).toBe(0);
+    await panel.getByRole('button', { name: 'Check readiness' }).click();
+    await expect(panel.getByText('Not ready at last check')).toBeVisible();
+    await expect(panel.locator('dl > div').filter({ hasText: 'Native Lore server' }).locator('dd')).toHaveText('Not ready');
+    await expect(panel.locator('dl > div').filter({ hasText: 'Database' }).locator('dd')).toHaveText('Ready');
+    await expect(panel).not.toContainText('private probe diagnostic');
+    await panel.getByRole('button', { name: 'Check again' }).click();
+    await expect(panel).toContainText('Could not verify readiness.');
+    await expect(panel.locator('dl')).toHaveCount(0);
+    await panel.getByRole('button', { name: 'Check again' }).click();
+    await expect(panel.getByText('Ready at last check')).toBeVisible();
+    await expect(panel.locator('time')).toBeVisible();
+    expect(probes).toBe(3);
+    await page.route('**/api/v1/admin/stats', route => route.fulfill({ status: 403, json: { error: 'Forbidden' } }));
+    await page.getByRole('button', { name: 'Try again' }).click();
+    await expect(page.getByRole('alert')).toContainText('was denied');
+    await expect(panel).toHaveCount(0);
   });
 }

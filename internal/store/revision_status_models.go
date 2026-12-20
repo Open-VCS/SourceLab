@@ -11,3 +11,7 @@ func requiredRevisionCheckModel() *revisionstatus.RequiredCheck {
 func ciServiceIdentityModel() *revisionstatus.ServiceIdentity {
 	return &revisionstatus.ServiceIdentity{}
 }
+
+func teamRequiredRevisionCheckModel() *revisionstatus.TeamRequiredCheck {
+	return &revisionstatus.TeamRequiredCheck{}
+}

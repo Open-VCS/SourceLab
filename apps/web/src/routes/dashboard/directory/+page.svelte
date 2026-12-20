@@ -10,6 +10,7 @@
   import { teamHref } from '$lib/team-links';
   import TeamCreate from '$lib/dashboard/TeamCreate.svelte';
   import TeamDetail from '$lib/dashboard/TeamDetail.svelte';
+  import TeamRepositoryDirectory from '$lib/dashboard/TeamRepositoryDirectory.svelte';
 
   initialiseAuth();
   const view = $derived.by((): WorkDirectory => {
@@ -21,9 +22,9 @@
   const requestAccessGroup = $derived(view === 'team' && page.url.searchParams.get('access-group') === 'new');
   function finishAccessGroupRequest() {
     if (!requestAccessGroup) return;
-    const target = new URL(page.url);
+    const target = new URL(page.url.href);
     target.searchParams.delete('access-group');
-    void goto(target, { replaceState: true, keepFocus: true, noScroll: true });
+    void goto(target, { replaceState: true, reset: false });
   }
   const title = $derived(view === 'milestones' ? 'Milestones' : view === 'team' ? 'Team repositories' : 'Teams');
   const intro = 'Find teams you belong to, browse their repositories and manage membership.';
@@ -33,7 +34,7 @@
   let error = $state('');
   let generation = 0;
 
-  async function load(currentView: WorkDirectory, id: string, offset = 0) {
+  async function load(offset = 0) {
     const request = ++generation;
     pending = true;
     error = '';
@@ -42,7 +43,7 @@
       next = null;
     }
     try {
-      const result = await fetchWorkDirectory(currentView, id, offset);
+      const result = await fetchWorkDirectory('teams', '', offset);
       if (request !== generation) return;
       items = offset === 0 ? result.items : [...items, ...result.items];
       next = result.next_offset;
@@ -55,7 +56,7 @@
 
   $effect(() => {
     if (authState.status === 'anonymous') void goto(resolve('/sign-in'), { replaceState: true });
-    else if (authState.isAuthenticated && view !== 'milestones') void load(view, teamId);
+    else if (authState.isAuthenticated && view === 'teams') void load();
     return () => { generation++; };
   });
 </script>
@@ -66,14 +67,14 @@
     {#if pending && items.length === 0}
       <p role="status">Loading {title.toLowerCase()}…</p>
     {:else if !pending && items.length === 0 && !error}
-      <p>{view === 'team' ? 'No repositories to show in this team.' : 'You are not a member of any teams yet.'}</p>
+      <p>You are not a member of any teams yet.</p>
     {/if}
     {#if items.length}
       <ul class="entries">
         {#each items as item (item.id)}
           <li>
             <div>
-              <a href={view === 'teams' ? teamHref(item.context, item.id) : item.href}>{item.title}</a>
+              <a href={teamHref(item.context, item.id)}>{item.title}</a>
               <span>{item.context}{item.description ? ` · ${item.description}` : ''}</span>
             </div>
             <span class="state">{item.state}</span>
@@ -83,9 +84,9 @@
     {/if}
     {#if error}
       <p role="alert">{error}</p>
-      <button type="button" onclick={() => { void load(view, teamId, next ?? 0); }}>Try again</button>
+      <button type="button" onclick={() => { void load(next ?? 0); }}>Try again</button>
     {:else if next !== null}
-      <button type="button" disabled={pending} onclick={() => { void load(view, teamId, next ?? 0); }}>{pending ? 'Loading…' : 'Load more'}</button>
+      <button type="button" disabled={pending} onclick={() => { void load(next ?? 0); }}>{pending ? 'Loading…' : 'Load more'}</button>
     {/if}
 {/snippet}
 
@@ -97,7 +98,7 @@
       <TeamDetail id={teamId} createAccessGroup={requestAccessGroup} onAccessGroupRequestHandled={finishAccessGroupRequest}>
         <p>Browse this team’s repositories by project.</p>
         <p><a class="invitations" href={`${resolve('/dashboard/invitations')}?team=${encodeURIComponent(teamId)}`}>Team invitations</a></p>
-        {@render entries()}
+        <TeamRepositoryDirectory {teamId} />
       </TeamDetail>
     {/key}
   {/if}
@@ -113,11 +114,11 @@
 
 <style>
   .invitations { color: var(--color-signal-1); }
-  .entries { list-style: none; margin: 0; padding: 0; border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); }
+  .entries { list-style: none; margin: 0; padding: 0; border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-panel); }
   li { display: flex; gap: var(--space-3); justify-content: space-between; align-items: center; padding: var(--space-3); overflow-wrap: anywhere; }
-  li + li { border-top: 1px solid var(--color-line-1); }
+  li + li { border-top: var(--border-width) solid var(--color-line-1); }
   li a { color: var(--color-signal-1); font: 600 var(--type-body) var(--font-ui); }
   li span { display: block; color: var(--color-ink-2); font: var(--type-caption) var(--font-ui); }
-  .state { border: 1px solid var(--color-line-1); padding: var(--space-1) var(--space-2); border-radius: var(--radius-pill); }
-  button { margin-block-start: var(--space-3); padding: var(--space-2) var(--space-3); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-2); cursor: pointer; }
+  .state { border: var(--border-width) solid var(--color-line-1); padding: var(--space-1) var(--space-2); border-radius: var(--radius-pill); }
+  button { margin-block-start: var(--space-3); padding: var(--space-2) var(--space-3); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-2); cursor: pointer; }
 </style>

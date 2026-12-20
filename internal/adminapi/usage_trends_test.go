@@ -25,11 +25,12 @@ func TestUsageTrendsRequireAdminAndDoNotExposeEntityMetadata(t *testing.T) {
 	assertStatus(e.request(http.MethodGet, route, member, nil), http.StatusForbidden)
 	type history struct {
 		Samples       []store.UsageTrendPoint
-		RetentionDays int `json:"retention_days"`
+		RetentionDays int       `json:"retention_days"`
+		ObservedAt    time.Time `json:"observed_at"`
 	}
 	empty := e.request(http.MethodGet, route, admin, nil)
 	assertStatus(empty, http.StatusOK)
-	if rows := decodeJSONBody[history](t, empty); rows.Samples == nil || len(rows.Samples) != 0 || rows.RetentionDays != 365 {
+	if rows := decodeJSONBody[history](t, empty); rows.Samples == nil || len(rows.Samples) != 0 || rows.RetentionDays != 365 || rows.ObservedAt.IsZero() {
 		t.Fatalf("no-data response: %+v", rows)
 	}
 	orm, err := store.OpenGORMFromDB(e.db)
@@ -61,5 +62,8 @@ func TestUsageTrendsRequireAdminAndDoNotExposeEntityMetadata(t *testing.T) {
 	got := decodeJSONBody[history](t, response)
 	if len(got.Samples) != 1 || got.Samples[0].Users != 2 || got.Samples[0].Repositories != 1 || got.Samples[0].AccessGroups != 1 {
 		t.Fatalf("incorrect totals: %+v", got)
+	}
+	if !got.ObservedAt.After(got.Samples[0].SampledAt) || got.ObservedAt.Location() != time.UTC || got.Samples[0].SampledAt.UnixMilli() != now.UnixMilli() {
+		t.Fatalf("server check time and persisted observation must be distinct: %+v", got)
 	}
 }

@@ -27,6 +27,12 @@ var branchSnapshotSlots = make(chan struct{}, 2)
 var errBranchSnapshotSize = errors.New("snapshot exceeds the configured ZIP download limits")
 var errBranchSnapshotTree = errors.New("this snapshot contains an unsupported or unverifiable Lore tree")
 
+type branchSnapshotLore interface {
+	BinaryPath() string
+	MirrorReadEnvironment(string, string) []string
+	RunMirrorTransfer(context.Context, string, string, ...string) error
+}
+
 type branchSnapshot struct {
 	files     []snapshotEntry
 	bytes     uint64
@@ -180,6 +186,31 @@ func (w *snapshotWriter) Write(p []byte) (int, error) {
 	return n, err
 }
 
+// openSnapshotEntry shares rooted checkout verification with consumers of a
+// bounded native tree. Return the opened descriptor, not a path to reopen.
+func openSnapshotEntry(root *os.Root, entry snapshotEntry) (*os.File, os.FileInfo, error) {
+	for parent := filepath.Dir(entry.name); parent != "."; parent = filepath.Dir(parent) {
+		info, err := root.Lstat(parent)
+		if err != nil || !info.IsDir() {
+			return nil, nil, errBranchSnapshotTree
+		}
+	}
+	before, err := root.Lstat(entry.name)
+	if err != nil || !before.Mode().IsRegular() || before.Size() != entry.size {
+		return nil, nil, errBranchSnapshotTree
+	}
+	file, err := root.Open(entry.name)
+	if err != nil {
+		return nil, nil, err
+	}
+	info, err := file.Stat()
+	if err != nil || !info.Mode().IsRegular() || info.Size() != entry.size || !os.SameFile(before, info) {
+		_ = file.Close()
+		return nil, nil, errBranchSnapshotTree
+	}
+	return file, info, nil
+}
+
 func zipBranchSnapshot(ctx context.Context, dst io.Writer, dir string, files []snapshotEntry, archiveBytes uint64) error {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
@@ -191,28 +222,20 @@ func zipBranchSnapshot(ctx context.Context, dst io.Writer, dir string, files []s
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		for parent := filepath.Dir(entry.name); parent != "."; parent = filepath.Dir(parent) {
-			info, err := root.Lstat(parent)
-			if err != nil || !info.IsDir() {
-				return errBranchSnapshotTree
-			}
-		}
-		info, err := root.Lstat(entry.name)
-		if err != nil || !info.Mode().IsRegular() || info.Size() != entry.size {
-			return errBranchSnapshotTree
+		file, info, err := openSnapshotEntry(root, entry)
+		if err != nil {
+			return err
 		}
 		header, err := zip.FileInfoHeader(info)
 		if err != nil {
+			_ = file.Close()
 			return err
 		}
 		header.Name = entry.name
 		header.Method = zip.Deflate
 		out, err := z.CreateHeader(header)
 		if err != nil {
-			return err
-		}
-		file, err := root.Open(entry.name)
-		if err != nil {
+			_ = file.Close()
 			return err
 		}
 		n, err := io.Copy(out, io.LimitReader(snapshotReader{ctx, file}, entry.size+1))
@@ -251,11 +274,7 @@ func (s *Server) downloadBranchSnapshot(w http.ResponseWriter, r *http.Request) 
 		fail(w, r, http.StatusConflict, "ZIP snapshots require an active native repository")
 		return
 	}
-	cli, ok := s.lore.(interface {
-		BinaryPath() string
-		MirrorReadEnvironment(string, string) []string
-		RunMirrorTransfer(context.Context, string, string, ...string) error
-	})
+	cli, ok := s.lore.(branchSnapshotLore)
 	if !ok {
 		fail(w, r, http.StatusServiceUnavailable, "native Lore snapshot streaming unavailable")
 		return

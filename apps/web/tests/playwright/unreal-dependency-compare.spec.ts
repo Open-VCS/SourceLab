@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixture';
 
 const repo = '00000000-0000-4000-8000-000000000042';
 const pull = '00000000-0000-4000-8000-000000000043';
@@ -20,8 +20,8 @@ for (const [width, scheme, route] of [
   [1440, 'light', '/river/renderer/compare'],
 ] as const) {
   test(`production surface compares pinned Unreal dependencies at ${width}px`, async ({ page }) => {
-    test.skip(!fixtures, 'Requires the pinned Unreal editor fixtures');
-    if (!fixtures) return;
+    test.skip(!fixtures && process.env.SOURCELAB_TEST_REQUIRE_UNREAL !== '1', 'Requires pinned Unreal editor fixtures');
+    if (!fixtures) throw new Error('The preview setup did not provide the pinned Unreal browser fixtures.');
     const [before, after, blueprint, earlierBlueprint, oldGraph, newGraph, oldMaterial, newMaterial, materialGraph, oldSound, newSound] = await Promise.all([
       readFile(join(fixtures, 'DT_MyTable1.uasset')),
       readFile(join(fixtures, 'BP_GRTManager.uasset')),

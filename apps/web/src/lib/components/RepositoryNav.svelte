@@ -1,11 +1,14 @@
 <script lang="ts">
+  import { feedback } from '$lib/feedback';
   import { onMount, tick, type Snippet } from 'svelte';
   import RepositoryAvatar from '$lib/components/RepositoryAvatar.svelte';
   import Icon from '$lib/components/Icon.svelte';
-  import type { IconName } from '$lib/components/icon';
+  import RailContext from './RailContext.svelte';
+  import { keepInVerticalScrollView } from './keep-in-scroll-view';
+  import WorkIcon from '$lib/dashboard/WorkIcon.svelte';
   import { repositorySections, repositorySectionLabels, repositorySettingsPages, type RepositorySection, type RepositorySettingsSlug } from '$lib/repositories/navigation';
 
-  let { owner, repo, active, settingsPage, issuesEnabled, canAdmin, pullsEnabled = false, openIssuesCount, openPullsCount, repositoryId, iconVersion, collapsed = false, onCollapsedChange }: {
+  let { owner, repo, active, settingsPage, issuesEnabled, canAdmin, pullsEnabled = false, openIssuesCount, openPullsCount, repositoryId, iconVersion, wikiAvailable = false, collapsed = false, onCollapsedChange }: {
     owner: string;
     repo: string;
     active: RepositorySection;
@@ -17,6 +20,7 @@
     openPullsCount?: number;
     repositoryId?: string;
     iconVersion?: string;
+    wikiAvailable?: boolean;
     collapsed?: boolean;
     onCollapsedChange?: (value: boolean) => void;
   } = $props();
@@ -25,7 +29,7 @@
   const repositoryHref = $derived(`/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`);
   const tabs = $derived(repositorySections.filter((section) =>
     ((section !== 'issues' && section !== 'milestones') || issuesEnabled) && (section !== 'pulls' || pullsEnabled) &&
-    ((section !== 'settings' && section !== 'usage') || canAdmin)));
+    ((section !== 'settings' && section !== 'usage' && section !== 'activity') || canAdmin)));
 
   let expandedOverride = $state<boolean | undefined>();
   let planExpanded = $state(true);
@@ -56,7 +60,9 @@
     const viewport = window.matchMedia('(max-width: 840px)');
     const sync = (): void => {
       mobile = viewport.matches;
-      mobileOpen = false;
+      // Only departure dismisses the mobile menu. A delayed breakpoint
+      // notification must not undo an activation of the now-visible trigger.
+      if (!mobile) mobileOpen = false;
     };
     sync();
     viewport.addEventListener('change', sync);
@@ -66,6 +72,14 @@
   let openCompactGroup = $state<string>();
   let compactTrigger: HTMLButtonElement | undefined;
   let navRoot: HTMLDivElement;
+  let navigation: HTMLElement;
+
+  $effect(() => {
+    if (mobile || compact || active !== 'settings' || !canAdmin || !settingsExpanded) return;
+    void settingsPage;
+    const current = navigation.querySelector<HTMLAnchorElement>('a[aria-current="page"]');
+    return current ? keepInVerticalScrollView(navigation, current) : undefined;
+  });
 
   function closeCompact(restoreFocus = false): void {
     openCompactGroup = undefined;
@@ -102,9 +116,13 @@
     void repo;
     void active;
     void settingsPage;
-    void compact;
     closeCompact();
     mobileOpen = false;
+  });
+
+  $effect(() => {
+    void compact;
+    closeCompact();
   });
 
   function selectDestination(): void {
@@ -145,29 +163,31 @@
 
 <svelte:window onpointerdown={closeOnOutsideInteraction} onfocusin={closeOnOutsideInteraction} onkeydown={onWindowKeydown} />
 
-{#snippet repoLink(section: RepositorySection)}
+{#snippet repoLink(section: RepositorySection, standalone = false)}
   {@const count = section === 'issues' ? openIssuesCount : section === 'pulls' ? openPullsCount : undefined}
   {@const counted = count !== undefined && count > 0}
   {@const countId = `${navId}-${section}-count`}
-  <a class="repo-tab" class:repo-tab--active={active === section} aria-current={active === section ? 'page' : undefined}
-    aria-describedby={counted ? countId : undefined} href={href(section)} onclick={selectDestination}>
-    <span>{repositorySectionLabels[section]}</span>
+  <a class="rail-link repo-tab" class:repo-tab--active={active === section} aria-current={active === section ? 'page' : undefined}
+    aria-describedby={counted ? countId : undefined} href={href(section)} onclick={selectDestination}
+    aria-label={standalone && compact ? repositorySectionLabels[section] : undefined}
+    data-hint={standalone && compact ? repositorySectionLabels[section] : undefined}>
+    <WorkIcon kind={section}/><span class:rail-label={standalone}>{repositorySectionLabels[section]}</span>
     {#if counted}
-      <span class="tab-count" aria-hidden="true">{count}</span>
+      <span class="rail-badge" use:feedback={count} aria-hidden="true">{count}</span>
       <span id={countId} class="visually-hidden" aria-hidden="true">{count} open {section === 'issues' ? (count === 1 ? 'issue' : 'issues') : (count === 1 ? 'pull request' : 'pull requests')}</span>
     {/if}
   </a>
 {/snippet}
 
-{#snippet group(id: string, label: string, icon: IconName, expanded: boolean, selected: boolean, count: number | undefined, countLabel: string, set: (value: boolean) => void, children: Snippet)}
+{#snippet group(id: string, label: string, icon: string, expanded: boolean, selected: boolean, count: number | undefined, countLabel: string, set: (value: boolean) => void, children: Snippet)}
   {@const counted = compact && count !== undefined && count > 0}
   {@const isOpen = compact ? openCompactGroup === id : expanded}
   <div class="nav-group" data-repo-group={id}>
-    <button class="repo-tab group-toggle" class:repo-tab--active={compact && selected}
+    <button class="rail-link repo-tab group-toggle" data-hint={compact ? label : undefined} class:repo-tab--active={compact && selected}
       id={`${id}-button`} type="button" aria-expanded={isOpen} aria-controls={id} aria-label={label === 'Code' ? 'Code navigation' : undefined}
       aria-describedby={counted ? `${id}-badge` : undefined} title={compact ? label : undefined}
       onclick={(event) => void toggleGroup(event, id, expanded, set)}>
-      <Icon name={icon} />
+      {#if compact || !expanded}<WorkIcon kind={icon} />{/if}
       <span class="rail-label">{label}</span>
       <span class="group-chevron" aria-hidden="true"><Icon name="chevron-down" /></span>
       {#if counted}
@@ -182,55 +202,62 @@
 {/snippet}
 
 <div class="repository-nav" class:collapsed={compact} class:mobile-expanded={mobileOpen} bind:this={navRoot}>
-  <span class="repo-sidebar-label">Project</span>
-  <a class="repo-sidebar-project" href={repositoryHref} title={compact ? repo : undefined}>
-    <span class="repo-sidebar-project-icon" aria-hidden="true"><RepositoryAvatar slug={repo} {repositoryId} version={iconVersion} /></span><span class="rail-label">{repo}</span>
-  </a>
+  <div class="project-context">
+    <RailContext caption={owner} title={repo} {compact} href={repositoryHref} repositoryIcon>
+      {#snippet icon()}<RepositoryAvatar slug={repo} {repositoryId} version={iconVersion}/>{/snippet}
+    </RailContext>
+  </div>
   <button class="mobile-navigation-toggle" type="button" aria-controls={navId} aria-expanded={mobileOpen}
     aria-label={`Repository menu, current section: ${currentSection}`} bind:this={mobileTrigger}
     onclick={() => { mobileOpen = !mobileOpen; }}>
     <Icon name={mobileOpen ? 'panel-left-close' : 'panel-left-open'} />
-    <span class="mobile-navigation-copy"><span>Repository menu</span><strong>{currentSection}</strong></span>
+    <span class="mobile-navigation-copy"><span>{repo}</span><strong>{currentSection}</strong></span>
     <span class="mobile-navigation-chevron" aria-hidden="true"><Icon name="chevron-down" /></span>
   </button>
-  <nav class="repo-tabs" id={navId} aria-label="Repository navigation">
+  <nav class="repo-tabs" bind:this={navigation} id={navId} aria-label="Repository navigation">
     {#if planTabs.length > 0}
       {#snippet planLinks()}
         {#each planTabs as section (section)}
           <li>{@render repoLink(section)}</li>
         {/each}
       {/snippet}
-      {@render group(`${navId}-plan`, 'Plan', 'file-text', planExpanded, planTabs.some((section) => section === active), openIssuesCount, 'issue', (value) => { planExpanded = value; }, planLinks)}
+      {@render group(`${navId}-plan`, 'Plan', 'milestones', planExpanded, planTabs.some((section) => section === active), openIssuesCount, 'issue', (value) => { planExpanded = value; }, planLinks)}
     {/if}
     {#snippet codeLinks()}
       {#each codeTabs as section (section)}
         <li>{@render repoLink(section)}</li>
       {/each}
     {/snippet}
-    {@render group(`${navId}-code`, 'Code', 'folder', codeExpanded, codeTabs.some((section) => section === active), openPullsCount, 'pull request', (value) => { codeExpanded = value; }, codeLinks)}
+    {@render group(`${navId}-code`, 'Code', 'code', codeExpanded, codeTabs.some((section) => section === active), openPullsCount, 'pull request', (value) => { codeExpanded = value; }, codeLinks)}
+    {#if (wikiAvailable || canAdmin) && !compact}<div class="rail-section" aria-hidden="true">Project</div>{/if}
+    {#if wikiAvailable}
+      <a class="rail-link repo-tab" class:repo-tab--active={active === 'wiki'} aria-current={active === 'wiki' ? 'page' : undefined}
+        href={href('wiki')} data-hint={compact ? 'Wiki' : undefined} onclick={selectDestination}>
+        <WorkIcon kind="wiki" /><span class="rail-label">Wiki</span>
+      </a>
+    {/if}
     {#if canAdmin}
-      <a class="repo-tab" class:repo-tab--active={active === 'pipelines'} aria-current={active === 'pipelines' ? 'page' : undefined}
-        href={href('pipelines')} title={compact ? 'Pipelines' : undefined} onclick={selectDestination}>
-        <Icon name="branch" /><span class="rail-label">Pipelines</span>
+      <a class="rail-link repo-tab" class:repo-tab--active={active === 'pipelines'} aria-current={active === 'pipelines' ? 'page' : undefined}
+        href={href('pipelines')} data-hint={compact ? 'Pipelines' : undefined} onclick={selectDestination}>
+        <WorkIcon kind="pipelines" /><span class="rail-label">Pipelines</span>
       </a>
       {#snippet settingsLinks()}
         {#each repositorySettingsPages as item (item.slug)}
           {@const selected = active === 'settings' && (settingsPage ?? '') === item.slug}
           <li>
-            <a class="repo-tab" class:repo-tab--active={selected} aria-current={selected ? 'page' : undefined}
+            <a class="rail-link repo-tab" class:repo-tab--active={selected} aria-current={selected ? 'page' : undefined}
               href={`${repositoryHref}/settings${item.slug ? `/${item.slug}` : ''}`} onclick={selectDestination}>{item.label}</a>
           </li>
         {/each}
       {/snippet}
-      {@render group(`${navId}-settings`, 'Settings', 'settings', settingsExpanded, active === 'settings', undefined, '', (value) => { expandedOverride = value; }, settingsLinks)}
-      <a class="repo-tab" class:repo-tab--active={active === 'usage'} aria-current={active === 'usage' ? 'page' : undefined} href={href('usage')} title={compact ? 'Usage' : undefined} onclick={selectDestination}>
-        <Icon name="file-text" /><span class="rail-label">Usage</span>
-      </a>
+      {@render group(`${navId}-settings`, 'Settings', 'Settings', settingsExpanded, active === 'settings', undefined, '', (value) => { expandedOverride = value; }, settingsLinks)}
+      {@render repoLink('usage', true)}
+      {@render repoLink('activity', true)}
     {/if}
   </nav>
   <div class="sidebar-actions">
     {#if onCollapsedChange}
-      <button class="repo-tab sidebar-toggle" type="button" aria-controls={navId}
+      <button class="rail-link repo-tab sidebar-toggle rail-button" type="button" aria-controls={navId}
         aria-expanded={!collapsed} aria-label={collapsed ? 'Expand repository sidebar' : 'Collapse repository sidebar'}
         title={collapsed ? 'Expand repository sidebar' : 'Collapse repository sidebar'}
         onclick={() => onCollapsedChange?.(!collapsed)}>
@@ -242,49 +269,50 @@
 </div>
 
 <style>
-  .repo-tabs { display: grid; gap: var(--space-1); }
-  .repository-nav { display: flex; flex-direction: column; min-height: calc(100dvh - 132px); }
-  .sidebar-actions { margin-top: auto; padding-block-start: var(--space-3); }
-  .sidebar-toggle { padding-inline: var(--space-2); border: 1px solid var(--color-line-1); background: transparent; cursor: pointer; }
-  .sidebar-toggle :global(svg) { flex: none; font-size: 17px; }
-  .repository-nav { gap: var(--space-3); }
-  .repo-tab { display: inline-flex; align-items: center; gap: var(--space-2); min-height: 34px; padding: var(--space-1) var(--space-2); border-radius: var(--radius-control); color: var(--color-ink-2); font: 500 var(--type-body) var(--font-ui); text-decoration: none; }
-  .group-toggle { width: 100%; border: 0; background: none; cursor: pointer; text-align: start; }
-  .group-chevron { margin-inline-start: auto; display: flex; }
-  .group-toggle[aria-expanded="false"] .group-chevron { transform: rotate(-90deg); }
-  .group-pages { display: grid; gap: var(--space-1); padding: 0 0 0 var(--space-3); margin: var(--space-1) 0 0 var(--space-2); border-inline-start: 1px solid var(--color-line-2); list-style: none; }
-  .group-pages[hidden] { display: none; }
-  .group-pages .repo-tab { width: 100%; }
-  .repo-tab:hover { color: var(--color-ink-1); background: var(--color-surface-2); }
-  .repo-tab--active, .repo-tab--active:hover { color: var(--color-signal-1); background: var(--color-surface-selected); font-weight: 650; }
-  .tab-count { margin-inline-start: auto; padding: var(--space-1) var(--space-2); border-radius: var(--radius-pill); color: var(--color-ink-2); background: var(--color-surface-3); font: var(--type-caption) var(--font-mono); }
-  .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-  .repo-sidebar-label { color: var(--color-ink-3); font: 650 var(--type-caption) var(--font-ui); }
-  .repo-sidebar-project { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2); background: var(--color-surface-2); border-radius: var(--radius-control); color: var(--color-ink-1); font: 650 var(--type-body) var(--font-ui); text-decoration: none; min-width: 0; }
-  .repo-sidebar-project span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .repo-sidebar-project-icon { display: grid; width: 24px; height: 24px; flex: none; place-items: center; border: 1px solid var(--color-line-2); border-radius: var(--radius-control); background: var(--color-surface-selected); color: var(--color-signal-1); font: 650 var(--type-caption) var(--font-ui); }
-  .repo-sidebar-project:hover { background: var(--color-surface-selected); }
-  .collapsed .repo-sidebar-label, .collapsed .group-chevron { display: none; }
-  .collapsed .rail-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-  .collapsed .sidebar-toggle, .collapsed .repo-tabs > .repo-tab, .collapsed .group-toggle, .collapsed .repo-sidebar-project {
-    justify-content: center; width: 44px; min-height: 40px; padding: 0; position: relative;
+  .repository-nav { display:flex; flex-direction:column; min-height:calc(100dvh - 76px); gap:var(--space-2); }
+  .repo-tabs,.group-pages { display:grid; grid-template-columns:minmax(0,1fr); gap:3px; }
+  .sidebar-actions { margin-top:auto; padding-top:var(--space-3); }
+  .group-chevron { margin-inline-start:auto; display:flex; transition:transform var(--motion-normal) var(--ease-out); }
+  .group-toggle[aria-expanded="false"] .group-chevron { transform:rotate(-90deg); }
+  .group-pages { list-style:none; margin:0; padding:0; }
+  .group-pages[hidden] { display:none; }
+  .group-pages:not([hidden]) { animation:enter var(--motion-normal) var(--ease-out); }
+  .nav-group { min-width:0; position:relative; }
+  .repository-nav:not(.collapsed) .group-toggle[aria-expanded="true"] {
+    text-transform:uppercase; font:650 10px/1.2 var(--font-mono); letter-spacing:.12em;
+    color:var(--color-ink-3); min-height:32px; margin-top:var(--space-2);
   }
-  .collapsed .nav-group { position: relative; }
+  .group-toggle[aria-expanded="true"] .rail-label { display:flex; flex:1; gap:10px; align-items:center; }
+  .group-toggle[aria-expanded="true"] .rail-label::after { content:''; height:1px; flex:1; background:var(--color-line-1); }
+  .repo-tab { overflow-wrap:anywhere; }
+  .visually-hidden,.collapsed .rail-label { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+  .collapsed .group-chevron,.mobile-navigation-toggle { display:none; }
+  .collapsed .sidebar-toggle,.collapsed .repo-tabs > .repo-tab,.collapsed .group-toggle {
+    justify-content:center; min-height:44px; padding:0;
+  }
+  .collapsed .repo-tabs { gap:var(--space-2); }
   .collapsed .group-pages {
-    position: absolute; z-index: var(--z-popover); inset-inline-start: calc(100% + var(--space-2));
-    inset-block-start: 0; width: min(210px, calc(100vw - 76px)); max-height: min(440px, calc(100dvh - 100px));
-    overflow: auto; margin: 0; padding: var(--space-1); border-inline-start: 1px solid var(--glass-edge);
+    position:absolute; z-index:var(--z-popover); inset-inline-start:calc(100% + 16px);
+    inset-block-start:0; width:240px; max-height:min(480px, 55dvh); overflow:auto;
+    padding:var(--space-2);
   }
-  .collapsed .repo-tabs :global(svg) { flex: none; font-size: 17px; }
-  .rail-count { position: absolute; inset-block-start: 1px; inset-inline-end: 0; min-width: 14px; padding-inline: 2px; border-radius: var(--radius-pill); background: var(--color-signal-subtle); color: var(--color-signal-1); text-align: center; font: 9px / 14px var(--font-mono); }
-  .mobile-navigation-toggle { display: none; }
+  .collapsed .nav-group:last-of-type .group-pages { top: min(0px, 45dvh - 350px); }
+  .rail-count { position:absolute; top:0; right:0; min-width:16px; padding-inline:3px;
+    border-radius:var(--radius-pill); background:var(--brand); color:var(--brand-ink);
+    text-align:center; font:700 10px/16px var(--font-mono); }
+  @media (min-width:841px) {
+    .repository-nav:not(.collapsed) .repo-tabs { overflow:auto; max-height:calc(100dvh - 222px); scrollbar-width:thin; }
+    .repository-nav:not(.collapsed) .rail-link { overflow:hidden; }
+    .group-pages .repo-tab span { white-space:nowrap; }
+    .repository-nav:not(.collapsed) .group-pages .repo-tab { animation:reveal var(--motion-normal) var(--ease-out); }
+  }
   @media (max-width: 840px) {
     .repository-nav { gap: var(--space-2); min-height: 0; }
-    .repository-nav .repo-sidebar-label, .repository-nav .repo-sidebar-project, .sidebar-actions { display: none; }
+    .project-context, .sidebar-actions { display: none; }
     .mobile-navigation-toggle {
       display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--space-2);
       width: 100%; min-height: 42px; padding: var(--space-1) var(--space-3);
-      border: 1px solid var(--color-line-1); border-radius: var(--radius-control);
+      border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-control);
       color: var(--color-ink-2); background: var(--color-surface-1); font: var(--type-body) var(--font-ui);
       text-align: start; cursor: pointer;
     }
@@ -297,9 +325,10 @@
     .repository-nav:not(.mobile-expanded) .repo-tabs { display: none; }
     .repo-tabs {
       grid-template-columns: minmax(0, 1fr); min-width: 0; padding: var(--space-2);
-      border: 1px solid var(--color-line-1); border-radius: var(--radius-control); background: var(--color-surface-1);
+      border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-control); background: var(--color-surface-1);
     }
     .repo-tabs .repo-tab { min-height: 40px; }
-    .group-pages { display: flex; flex-wrap: wrap; }
+    .group-pages { grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); }
+    .mobile-navigation-copy span { max-width: 38vw; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   }
 </style>

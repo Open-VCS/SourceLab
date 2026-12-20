@@ -21,6 +21,15 @@ Missing dates are gaps, not zero counts. Separate instance databases have
 separate histories. The daily calendar follows the server clock, so hosts
 sharing a database should use synchronised clocks.
 
+**Refresh trends** reads the stored observations; it does not trigger a
+collection. **Last checked** is the server time of the last successful history
+read, even if there are no samples. **Latest sample** is when the newest
+observation was collected. Refreshing can advance the first without changing
+the second. Older servers that do not return `observed_at` show no check
+time. The page notes when the latest sample predates the server's UTC date.
+This does not diagnose a collector failure. If a refresh fails, the previous
+results remain labelled as such. Losing access clears the results.
+
 The statistics are included in ordinary instance database backups. No TOML
 setting or restart is required to enable collection after an upgrade.
 

@@ -1,0 +1,6 @@
+/* Reuse the theme's green and red for final states without recoloring Open/Draft. */
+[data-work-terminal-state="merged"] { --work-state-ink: var(--color-diff-add); }
+[data-work-terminal-state="closed"] { --work-state-ink: var(--color-status-error); }
+[data-work-terminal-state="merged"], [data-work-terminal-state="closed"] {
+  --work-state-fill: color-mix(in srgb, var(--work-state-ink) 8%, var(--color-surface-2));
+}

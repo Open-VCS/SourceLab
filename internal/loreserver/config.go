@@ -214,10 +214,14 @@ func (o OTLPConfig) Configured() bool {
 // Config is the complete supervisor configuration. Zero values select the
 // documented defaults; use ConfigFromEnv to apply SourceLab environment names.
 type Config struct {
+	nativePushProgram, nativePushPath string
+
 	// Binary is the path or PATH-resolved name of the stock loreserver.
 	Binary string
 	// DataRoot is the persistent directory for generated config and stores.
 	DataRoot string
+	// AWSStore optionally uses the official AWS Lore storage plugin.
+	AWSStore *AWSStoreConfig
 	// Environment selects the generated TOML overlay name.
 	Environment string
 	// BindHost is the address all public Lore listeners bind. Defaults to
@@ -225,6 +229,9 @@ type Config struct {
 	BindHost string
 	// PublicPort is the TCP gRPC and UDP QUIC port.
 	PublicPort uint16
+	// LoopbackGRPCPort moves TCP gRPC off the public port while leaving
+	// QUIC on the existing public host and UDP port. Zero keeps the default.
+	LoopbackGRPCPort uint16
 	// HealthPort is the TCP HTTP health port.
 	HealthPort uint16
 	// PublicURL is the externally advertised native Lore endpoint. Its scheme
@@ -304,6 +311,11 @@ func (c Config) normalized() (Config, error) {
 		return Config{}, fmt.Errorf("loreserver: resolve data root: %w", err)
 	}
 	c.DataRoot = dataRoot
+	if c.AWSStore != nil {
+		if err := c.AWSStore.Validate(); err != nil {
+			return Config{}, err
+		}
+	}
 	if (strings.TrimSpace(c.TLS.CertFile) == "") != (strings.TrimSpace(c.TLS.KeyFile) == "") {
 		return Config{}, fmt.Errorf("loreserver: TLS cert_file and pkey_file must be supplied together")
 	}
@@ -424,7 +436,18 @@ func (c Config) ClientHost() string {
 
 // GRPCAddress returns host:port for the public gRPC listener.
 func (c Config) GRPCAddress() string {
-	return net.JoinHostPort(c.ClientHost(), strconv.Itoa(int(c.PublicPort)))
+	host, port := c.grpcHostPort()
+	if c.LoopbackGRPCPort == 0 {
+		host = c.ClientHost()
+	}
+	return net.JoinHostPort(host, strconv.Itoa(int(port)))
+}
+
+func (c Config) grpcHostPort() (string, uint16) {
+	if c.LoopbackGRPCPort != 0 {
+		return "127.0.0.1", c.LoopbackGRPCPort
+	}
+	return c.BindHost, c.PublicPort
 }
 
 // QUICAddress returns host:port for the public QUIC listener.

@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixture';
 
 const account = (id: string, username: string, is_admin: boolean) => ({
   id, username, is_admin, email: `${username}@example.test`, suspended: false,

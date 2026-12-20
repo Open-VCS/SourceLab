@@ -1,8 +1,9 @@
 <script lang="ts">
 import { dismissOnBackdrop } from '$lib/components/dismiss-on-backdrop';
 import { onMount, type Snippet, tick, untrack } from 'svelte';
-import type { AssetMetadata, FileResponse, TreeEntry } from '$lib/api/lore';
+import type { AssetMetadata, FileResponse, TreeEntry, TreeResponse } from '$lib/api/lore';
 import { fetchLastChanges, type LastChange } from '$lib/api/last-changes';
+import { isRequestAccessDenied, RequestStatusError } from '$lib/api/request';
 import { formatDateTime, formatRelativeTime } from '$lib/format-date';
 import { previewPlugins } from '$lib/preview-plugins.svelte';
 import GLBPreview from '$lib/components/GLBPreview.svelte';
@@ -31,7 +32,9 @@ type Props = {
   readonly commitCount?: number;
   readonly revision?: string;
   readonly liveRevision?: string;
+  readonly codeBranch?: string;
   readonly directoryRefresh?: number;
+  readonly loadRootTree?: (repoId: string, ref: string | undefined, readScope?: string) => Promise<TreeResponse>;
   readonly branch?: string | null;
   readonly locationHref?: string;
   readonly reference?: Snippet;
@@ -40,17 +43,18 @@ type Props = {
   readonly latestCommit: LatestCommit | null;
   readonly onVerifiedRevision?: (hash: string | null) => void;
   readonly onFileSelection?: (selected: boolean) => void;
+  readonly onDirectorySelection?: (path: string | null, revision?: string) => void;
 };
 
-let { repoId, repoSlug = 'Repository', repositoryHref, commitCount, commitsHref, latestCommit, onFileSelection, onVerifiedRevision, revision, liveRevision, directoryRefresh, branch, locationHref, reference, actions }: Props = $props();
+let { repoId, repoSlug = 'Repository', repositoryHref, commitCount, commitsHref, latestCommit, onFileSelection, onDirectorySelection, onVerifiedRevision, revision, liveRevision, codeBranch, directoryRefresh, loadRootTree, branch, locationHref, reference, actions }: Props = $props();
 let currentPath = $state('');
-let lastChangeSource = $state<{ path: string; revision: string } | null>(null);
+let lastChangeSource = $state<{ path: string; revision: string; codeBranch?: string } | null>(null);
 let lastChanges = $state.raw<ReadonlyMap<string, LastChange>>(new Map());
 let lastChangeStatus = $state<'idle' | 'loading' | 'partial' | 'ready' | 'error'>('idle');
 
 $effect(() => {
   if (!lastChangeSource) return;
-  const { path, revision: pin } = lastChangeSource;
+  const { path, revision: pin, codeBranch: sharedBranch } = lastChangeSource;
   const controller = new AbortController();
   lastChangeStatus = 'loading';
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -64,7 +68,7 @@ $effect(() => {
       const resultSignal = AbortSignal.any([controller.signal, AbortSignal.timeout(7_000)]);
       try {
         const result = await fetchLastChanges({
-          repoId, revision: pin, path, signal: resultSignal, cursor, offset: merged.size,
+          repoId, revision: pin, path, signal: resultSignal, cursor, offset: merged.size, codeBranch: sharedBranch,
         });
         if (controller.signal.aborted) return;
         for (const change of result.changes) merged.set(change.path, change);
@@ -110,6 +114,7 @@ function clearLastChanges(): void {
 let entries = $state<readonly TreeEntry[]>([]);
 let selectedFile = $state<FileResponse | null>(null);
 let assetMetadata = $state<AssetMetadata | null>(null);
+let fileCodeBranch = $state<string>();
 let sourceRequested = $state(false);
 let currentFile = $derived(selectedFile ?? assetMetadata);
 let rasterFailed = $state(false);
@@ -119,8 +124,16 @@ $effect(() => {
     rasterFailed = false;
   }
 });
+let sharedReadFailure = $state(false);
+// Unreal inspection starts automatically when mounted. On the shared public
+// view it remains exact-pinned but only starts when someone opens it.
+let loadSharedUnreal = $state(false);
+let largeDownload = $state<string>();
 let status = $state<'loading' | 'ready' | 'error'>('loading');
 let error = $state<string | null>(null);
+let failedRead = $state<(() => Promise<void>) | null>(null);
+let fileBrowser = $state<HTMLElement>();
+let breadcrumbs = $state<HTMLElement>();
 let requestNumber = 0;
 let selectedLines = $state<SourceLineRange | null>(null);
 let codeLines = $state<ReturnType<typeof CodeLines>>();
@@ -165,6 +178,10 @@ const setLocation = (path: string, file?: string, pin?: string): void => {
   window.history.pushState({}, '', query === '?' ? window.location.pathname : query);
 };
 
+function isRetryableRead(cause: unknown): boolean {
+  return !(cause instanceof RequestStatusError) || cause.status === 408 || cause.status === 429 || cause.status >= 500;
+}
+
 const loadTree = async (path: string, background = false): Promise<void> => {
   const request = ++requestNumber;
   if (!background) {
@@ -172,55 +189,87 @@ const loadTree = async (path: string, background = false): Promise<void> => {
     currentPath = path;
     selectedFile = null;
     assetMetadata = null;
+    fileCodeBranch = undefined;
+    loadSharedUnreal = false;
     onFileSelection?.(false);
+    onDirectorySelection?.(path);
     error = null;
+    sharedReadFailure = false;
+    largeDownload = undefined;
+    failedRead = null;
     status = 'loading';
   }
   try {
-    const ref = revision ?? new URLSearchParams(window.location.search).get('revision') ?? liveRevision;
-    const response = ref
-      ? await fetchTree(repoId, path || undefined, ref)
-      : await fetchTree(repoId, path || undefined);
+    const exact = revision ?? new URLSearchParams(window.location.search).get('revision');
+    const ref = exact ?? liveRevision;
+    const readScope = exact == null ? codeBranch : undefined;
+    const folder = path || undefined;
+    const response = !path && loadRootTree
+      ? await loadRootTree(repoId, ref, readScope)
+      : readScope
+        ? await fetchTree(repoId, folder, ref, { codeBranch: readScope })
+        : ref ? await fetchTree(repoId, folder, ref) : await fetchTree(repoId, folder);
     if (request !== requestNumber) return;
+    if (readScope && ref && response.verified_revision !== ref.toLowerCase()) {
+      throw new Error('The public tree did not match this branch revision. Return to live Code and try again.');
+    }
     clearLastChanges();
     entries = response.entries;
     error = null;
+    failedRead = null;
     onVerifiedRevision?.(response.verified_revision ?? null);
+    onDirectorySelection?.(path, response.verified_revision ?? (ref && /^[a-f0-9]{64}$/i.test(ref) ? ref.toLowerCase() : undefined));
     if (response.verified_revision && response.entries.length > 0) {
-      lastChangeSource = { path, revision: response.verified_revision };
+      lastChangeSource = { path, revision: response.verified_revision, codeBranch: readScope };
     }
     status = 'ready';
-  } catch {
+  } catch (cause: unknown) {
     if (request !== requestNumber) return;
     if (background && status === 'ready') return;
-    error = 'Failed to load repository content';
+    sharedReadFailure = !!codeBranch;
+    error = codeBranch && cause instanceof Error ? cause.message : 'Failed to load repository content';
+    failedRead = isRetryableRead(cause) ? () => loadTree(path) : null;
     status = 'error';
   }
 };
 
-const loadFile = async (path: string, treePin?: string, contentsOnly = false): Promise<void> => {
+const loadFile = async (
+  path: string, treePin?: string, contentsOnly = false, sharedBranch?: string,
+): Promise<void> => {
   const request = ++requestNumber;
+  onDirectorySelection?.(null);
   sourceRequested = contentsOnly;
+  fileCodeBranch = undefined;
+  loadSharedUnreal = false;
   clearLastChanges();
   selectedFile = null;
   assetMetadata = null;
   rasterFailed = false;
   error = null;
+  sharedReadFailure = false;
+  largeDownload = undefined;
+  failedRead = null;
   selectedLines = null;
   fileView = 'default';
   jumpValue = '';
   jumpError = false;
   status = 'loading';
+  const params = new URLSearchParams(window.location.search);
+  const ref = contentsOnly ? treePin : revision ?? params.get('revision') ?? treePin ?? liveRevision;
+  const hash = window.location.hash;
+  const hasLineIntent = params.has('line') || params.has('end') || /^#L/i.test(hash);
+  const fullPin = ref && /^[a-f0-9]{64}$/i.test(ref) ? ref.toLowerCase() : undefined;
   try {
-    const params = new URLSearchParams(window.location.search);
-    const ref = contentsOnly ? treePin : revision ?? params.get('revision') ?? treePin ?? liveRevision;
-    const hash = window.location.hash;
-    const hasLineIntent = params.has('line') || params.has('end') || /^#L/i.test(hash);
-    const fullPin = ref && /^[a-f0-9]{64}$/i.test(ref) ? ref.toLowerCase() : undefined;
     const response = !contentsOnly && !hasLineIntent && fullPin
-      ? await fetchFileOrAssetMetadata(repoId, path, fullPin)
-      : await fetchFile(repoId, path, ref);
+      ? sharedBranch ? await fetchFileOrAssetMetadata(repoId, path, fullPin, sharedBranch)
+        : await fetchFileOrAssetMetadata(repoId, path, fullPin)
+      : sharedBranch ? await fetchFile(repoId, path, ref, undefined, sharedBranch)
+        : await fetchFile(repoId, path, ref);
     if (request !== requestNumber) return;
+    if (sharedBranch && (response.path !== path || (fullPin && response.revision !== fullPin))) {
+      throw new Error('The public file did not match this branch revision. Return to live Code and try again.');
+    }
+    fileCodeBranch = sharedBranch;
     if ('view' in response) assetMetadata = response;
     else selectedFile = response;
     const restored = 'view' in response || response.is_binary
@@ -241,10 +290,23 @@ const loadFile = async (path: string, treePin?: string, contentsOnly = false): P
     }
   } catch (cause: unknown) {
     if (request !== requestNumber) return;
-    error = cause instanceof Error ? cause.message : 'Failed to load file';
+    sharedReadFailure = !!sharedBranch;
+    if (sharedBranch && fullPin && cause instanceof RequestStatusError && cause.status === 413) {
+      largeDownload = rawFileUrl(repoId, path, fullPin, true, sharedBranch);
+    }
+    const unavailable = isRequestAccessDenied(cause) || (cause instanceof RequestStatusError && cause.status === 404);
+    error = unavailable ? 'This file is unavailable.' : cause instanceof Error ? cause.message : 'Failed to load file';
+    failedRead = isRetryableRead(cause) ? () => loadFile(path, treePin, contentsOnly, sharedBranch) : null;
     status = 'error';
   }
 };
+
+function retryRead(event: MouseEvent): void {
+  if (!failedRead) return;
+  // Retry replaces the error actions while loading. Keep keyboard focus in Code.
+  if (document.activeElement === event.currentTarget) fileBrowser?.focus({ preventScroll: true });
+  void failedRead();
+}
 
 const setLineSelection = ({ start, end }: SourceLineRange): void => {
   selectedLines = { start, end };
@@ -273,23 +335,36 @@ const jumpToLine = (event: SubmitEvent): void => {
 
 const copyText = async (text: string): Promise<void> => { await navigator.clipboard.writeText(text); };
 
-const openDirectory = (path: string, event: MouseEvent): void => {
-  if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+function beginNavigation(event: MouseEvent): boolean {
+  if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return false;
   event.preventDefault();
+  // Rows and the file's Back link disappear during loading. Keep focus in
+  // Code and reveal the path before replacing them, not after a slow read.
+  if (event.currentTarget instanceof HTMLElement && fileBrowser?.contains(event.currentTarget)) {
+    if (document.activeElement === event.currentTarget) fileBrowser.focus({ preventScroll: true });
+    breadcrumbs?.scrollIntoView?.({ block: 'nearest' });
+  }
+  return true;
+}
+
+const openDirectory = (path: string, event: MouseEvent): void => {
+  if (!beginNavigation(event)) return;
   setLocation(path);
   void loadTree(path);
 };
 
 const openFile = (path: string, event: MouseEvent): void => {
-  if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
-  event.preventDefault();
+  if (!beginNavigation(event)) return;
   const dir = path.split('/').slice(0, -1).join('/') || currentPath;
   const explicitPin = revision ?? new URLSearchParams(window.location.search).get('revision');
   const treePin = !explicitPin && status === 'ready' && !currentFile && lastChangeSource?.path === dir &&
     entries.some((entry) => entry.kind === 'file' && entry.path === path) ? lastChangeSource.revision : undefined;
   currentPath = dir;
+  const sharedBranch = !explicitPin ? codeBranch : undefined;
   setLocation(dir, path, treePin);
-  void loadFile(path, treePin);
+  // The clicked tree row still belongs to this shared view. A bookmark of
+  // its newly written URL, by contrast, explicitly requests an old revision.
+  void loadFile(path, treePin, false, sharedBranch);
 };
 
 const restoreLocation = (): void => {
@@ -298,7 +373,7 @@ const restoreLocation = (): void => {
   const path = params.get('path') ?? '';
   if (file) {
     currentPath = path;
-    void loadFile(file);
+    void loadFile(file, undefined, false, params.has('revision') ? undefined : codeBranch);
   } else {
     void loadTree(path);
   }
@@ -360,7 +435,10 @@ $effect(() => {
   finderLoading = true;
   finderError = false;
   const timer = window.setTimeout(() => {
-    void findRepositoryFiles(repoId, needle, revision ?? liveRevision).then((result) => {
+    const ref = revision ?? liveRevision;
+    const request = codeBranch ? findRepositoryFiles(repoId, needle, ref, codeBranch)
+      : findRepositoryFiles(repoId, needle, ref);
+    void request.then((result) => {
       if (!current) return;
       finderResults = result.items;
       finderTruncated = result.truncated;
@@ -403,7 +481,7 @@ onMount(() => {
 <div class="browse-toolbar">
   <div class="browse-reference">
     {#if reference}{@render reference()}{/if}
-    <nav class="repo-breadcrumbs" aria-label="Repository path">
+    <nav class="repo-breadcrumbs" aria-label="Repository path" bind:this={breadcrumbs}>
       <a href={locationQuery('')} onclick={(event) => openDirectory('', event)}>{repoSlug}</a>
       {#each currentPath.split('/').filter(Boolean) as segment, index}
         <span aria-hidden="true">/</span>
@@ -429,7 +507,7 @@ onMount(() => {
     </div>
     <div class="commit-actions">
       <a class="latest-commit__hash" href={historyRevisionHref(latestCommit.revision)}>{latestCommit.revision.slice(0, 8)}</a>
-      <button class="browse-button copy-revision" type="button" aria-label="Copy revision" title="Copy revision" onclick={copyRevision}><Icon name={copyStatus === 'Revision copied' ? 'check' : 'copy'} /></button>
+      <button data-success={copyStatus === 'Revision copied'} class="browse-button copy-revision" type="button" aria-label="Copy revision" title="Copy revision" onclick={copyRevision}><Icon name={copyStatus === 'Revision copied' ? 'check' : 'copy'} /></button>
       <a class="browse-button history-link" href={commitsHref}>History</a>
       <span class="sr-only" role="status">{copyStatus}</span>
     </div>
@@ -461,7 +539,7 @@ onMount(() => {
   {/if}
 </dialog>
 
-<section class="file-browser" aria-labelledby="files-heading">
+<section class="file-browser" aria-labelledby="files-heading" tabindex="-1" bind:this={fileBrowser}>
   <h2 id="files-heading" class="sr-only">{currentPath || 'Repository files'}</h2>
   {#if commitCount !== undefined}<a class="commit-count" href={commitsHref}>{commitCount} commit{commitCount !== 1 ? 's' : ''}</a>{/if}
   {#if status === 'loading'}
@@ -469,7 +547,15 @@ onMount(() => {
   {:else if error}
     <div class="file-status file-status--error" role="alert">
       <p>{error}</p>
-      <a href={locationQuery('')} onclick={(event) => openDirectory('', event)}>Back to repository root</a>
+      <div class="browse-actions">
+        {#if largeDownload}<a class="browse-button" href={largeDownload}>Download original</a>{/if}
+        {#if failedRead}<button class="browse-button" type="button" onclick={retryRead}>Retry</button>{/if}
+        {#if sharedReadFailure && repositoryHref}
+          <a href={branch ? repositoryHref + '?' + new URLSearchParams({ branch }).toString() : repositoryHref}>Back to live Code</a>
+        {:else}
+          <a href={locationQuery('')} onclick={(event) => openDirectory('', event)}>Back to repository root</a>
+        {/if}
+      </div>
     </div>
   {:else if currentFile}
     <div class="file-content">
@@ -484,20 +570,25 @@ onMount(() => {
           <NativeFileLock {repoId} branch={branch ?? undefined} revision={currentFile.revision} path={currentFile.path} />
         {/key}
       {/if}
+      {#snippet unrealTrigger()}
+        <div class="file-status">
+          <button class="browse-button" type="button" onclick={() => loadSharedUnreal = true}>Open Unreal preview</button>
+        </div>
+      {/snippet}
       {#snippet rasterPreview(file: Pick<FileResponse, 'path' | 'revision'>)}
         {#if rasterFailed}
           <p class="file-status" role="status">This image could not be previewed. You can download the original.</p>
         {:else}
-          <div class="image-preview"><img src={imagePreviewUrl(repoId, file.path, file.revision)} alt={`Preview of ${fileName(file.path)}`} onerror={() => rasterFailed = true} /></div>
+          <div class="image-preview"><img src={imagePreviewUrl(repoId, file.path, file.revision, fileCodeBranch)} alt={`Preview of ${fileName(file.path)}`} onerror={() => rasterFailed = true} /></div>
         {/if}
       {/snippet}
       {#if assetMetadata}
         <div class="file-content__toolbar asset-toolbar">
           <span class="file-meta">{assetMetadata.path} · {assetMetadata.size} bytes · {assetMetadata.revision.slice(0, 12)}</span>
           <fieldset class="asset-actions" aria-label="File actions">
-            <a class="browse-button" href={rawFileUrl(repoId, assetMetadata.path, assetMetadata.revision)}>Raw</a>
-            <a class="browse-button" href={rawFileUrl(repoId, assetMetadata.path, assetMetadata.revision, true)}>Download original</a>
-            <button class="browse-button" type="button" onclick={() => assetMetadata && loadFile(assetMetadata.path, assetMetadata.revision, true)}>View file contents</button>
+            <a class="browse-button" href={rawFileUrl(repoId, assetMetadata.path, assetMetadata.revision, false, fileCodeBranch)}>Raw</a>
+            <a class="browse-button" href={rawFileUrl(repoId, assetMetadata.path, assetMetadata.revision, true, fileCodeBranch)}>Download original</a>
+            <button class="browse-button" type="button" onclick={() => assetMetadata && loadFile(assetMetadata.path, assetMetadata.revision, true, fileCodeBranch)}>View file contents</button>
           </fieldset>
         </div>
         {#if assetMetadata.preview_plugin === 'raster' && previewPlugins.visible('raster')}
@@ -505,40 +596,46 @@ onMount(() => {
         {:else if assetMetadata.preview_plugin === 'glb' && previewPlugins.visible('glb')}
           <GLBPreview {repoId} file={assetMetadata} showDownload={false} />
         {:else if assetMetadata.preview_plugin === 'media' && previewPlugins.visible('media')}
-          <MediaAssetPreview {repoId} file={assetMetadata} showDownload={false} />
+          <MediaAssetPreview {repoId} file={assetMetadata} showDownload={false} deferPreview={!!fileCodeBranch} />
         {:else if assetMetadata.preview_plugin === 'unreal' && previewPlugins.visible('unreal')}
-          {#key JSON.stringify([repoId, assetMetadata.revision, assetMetadata.path])}
-            <UnrealMetadataPreview {repoId} file={assetMetadata} />
-          {/key}
+          {#if fileCodeBranch && !loadSharedUnreal}{@render unrealTrigger()}
+          {:else}
+            {#key JSON.stringify([repoId, assetMetadata.revision, assetMetadata.path])}
+              <UnrealMetadataPreview {repoId} file={assetMetadata} />
+            {/key}
+          {/if}
         {/if}
       {:else if !sourceRequested && selectedFile?.is_binary && previewPlugins.visible('raster') && imageMime}
         {@render rasterPreview(selectedFile)}
-        <a href={rawFileUrl(repoId, selectedFile.path, selectedFile.revision, true)}>Download original</a>
+        <a href={rawFileUrl(repoId, selectedFile.path, selectedFile.revision, true, fileCodeBranch)}>Download original</a>
       {:else if !sourceRequested && selectedFile && previewPlugins.visible('glb') && /\.(glb|gltf|obj)$/i.test(selectedFile.path) && /^[a-f0-9]{64}$/i.test(selectedFile.revision)}
         {#key JSON.stringify([repoId, selectedFile.revision, selectedFile.path])}
-          <GLBPreview {repoId} file={selectedFile} />
+          <GLBPreview {repoId} file={selectedFile} showDownload={!fileCodeBranch} />
         {/key}
+        {#if fileCodeBranch}<a href={rawFileUrl(repoId, selectedFile.path, selectedFile.revision, true, fileCodeBranch)}>Download original</a>{/if}
       {:else if !sourceRequested && selectedFile?.is_binary && previewPlugins.visible('media') && /\.(wav|webm)$/i.test(selectedFile.path) && /^[a-f0-9]{64}$/i.test(selectedFile.revision)}
         {#key JSON.stringify([repoId, selectedFile.revision, selectedFile.path])}
-          <MediaAssetPreview {repoId} file={selectedFile} />
+          <MediaAssetPreview {repoId} file={selectedFile} showDownload={!fileCodeBranch} deferPreview={!!fileCodeBranch} />
         {/key}
+        {#if fileCodeBranch}<a href={rawFileUrl(repoId, selectedFile.path, selectedFile.revision, true, fileCodeBranch)}>Download original</a>{/if}
       {:else if !sourceRequested && selectedFile?.is_binary && previewPlugins.visible('unreal') && /\.(uasset|umap)$/i.test(selectedFile.path) && /^[a-f0-9]{64}$/i.test(selectedFile.revision)}
         {#key JSON.stringify([repoId, selectedFile.revision, selectedFile.path])}
-          <UnrealMetadataPreview {repoId} file={selectedFile} />
+          {#if fileCodeBranch && !loadSharedUnreal}{@render unrealTrigger()}
+          {:else}<UnrealMetadataPreview {repoId} file={selectedFile} />{/if}
         {/key}
-        <a href={rawFileUrl(repoId, selectedFile.path, selectedFile.revision, true)}>Download original</a>
+        <a href={rawFileUrl(repoId, selectedFile.path, selectedFile.revision, true, fileCodeBranch)}>Download original</a>
       {:else if selectedFile?.is_binary}
         <p class="file-status">
           Binary file cannot be displayed in the browser.
-          <a href={rawFileUrl(repoId, selectedFile.path, selectedFile.revision, true)}>Download original</a>
+          <a href={rawFileUrl(repoId, selectedFile.path, selectedFile.revision, true, fileCodeBranch)}>Download original</a>
         </p>
       {:else if selectedFile}
         <div class="file-content__toolbar">
           <span class="file-meta">{selectedFile.path} · {selectedFile.size ?? new TextEncoder().encode(selectedFile.content).length} bytes · {selectedFile.revision.slice(0, 12)}</span>
           <label><input type="checkbox" bind:checked={wrapLines} /> Wrap lines</label>
           <button type="button" onclick={() => copyText(selectedFile?.content ?? '')}>Copy file</button>
-          <a href={rawFileUrl(repoId, selectedFile.path, selectedFile.revision)}>Raw</a>
-          <a href={rawFileUrl(repoId, selectedFile.path, selectedFile.revision, true)}>Download</a>
+          <a href={rawFileUrl(repoId, selectedFile.path, selectedFile.revision, false, fileCodeBranch)}>Raw</a>
+          <a href={rawFileUrl(repoId, selectedFile.path, selectedFile.revision, true, fileCodeBranch)}>Download</a>
           {#if isMarkdown}
             <!-- biome-ignore lint/a11y/useSemanticElements: role="group" with an accessible name is valid ARIA for the view toggles; <fieldset> implies form-control grouping. -->
             <div class="file-content__views" role="group" aria-label="File view">
@@ -552,7 +649,7 @@ onMount(() => {
         {/if}
         {#if isMarkdown && !showSource}
           <MarkdownView source={selectedFile.content} repository={repositoryHref ? {
-            repositoryHref, repositoryId: repoId, path: selectedFile.path, revision: selectedFile.revision || revision, branch,
+            repositoryHref, repositoryId: repoId, path: selectedFile.path, revision: selectedFile.revision || revision, branch, codeBranch: fileCodeBranch,
           } : undefined} />
         {:else}
           <form class="line-jump" onsubmit={jumpToLine}>
@@ -585,7 +682,7 @@ onMount(() => {
           <tr>
             <td>
               <button class="file-row" type="button" onclick={(event) => entry.kind === 'dir' ? openDirectory(entry.path, event) : openFile(entry.path, event)}>
-                <span class="file-icon"><Icon name={entry.kind === 'dir' ? 'folder' : 'file-text'} /></span>
+                <span class="file-icon" class:directory={entry.kind === 'dir'}><Icon name={entry.kind === 'dir' ? 'folder' : 'file-text'} /></span>
                 <span class="file-name">{fileName(entry.path)}</span>
               </button>
             </td>
@@ -614,19 +711,19 @@ onMount(() => {
 </section>
 
 <style>
-  .file-browser, .file-content { min-width: 0; border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); overflow: hidden; }
+  .file-browser, .file-content { min-width: 0; border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-panel); overflow: hidden; }
   .file-content { border: 0; }
-  .file-content__header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--color-line-1); color: var(--color-ink-3); background: var(--color-surface-1); font: var(--type-caption) var(--font-ui); }
+  .file-content__header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-3) var(--space-4); border-bottom: var(--border-width) solid var(--color-line-1); color: var(--color-ink-3); background: var(--color-surface-1); font: var(--type-caption) var(--font-ui); }
   .file-content__header h3 { margin: 0; color: var(--color-ink-1); font: 650 var(--type-body) var(--font-ui); overflow-wrap: anywhere; }
   .browse-toolbar, .browse-reference, .browse-actions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); min-width: 0; }
   .browse-toolbar { justify-content: space-between; gap: var(--space-2); margin-bottom: var(--space-3); }
   .browse-actions { margin-inline-start: auto; }
-  .browse-button { display: inline-flex; align-items: center; gap: var(--space-1); min-height: 31px; padding: var(--space-1) var(--space-2); border: 1px solid var(--color-line-1); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-2); font: 600 var(--type-meta) var(--font-ui); text-decoration: none; cursor: pointer; }
+  .browse-button { display: inline-flex; align-items: center; gap: var(--space-1); min-height: 31px; padding: var(--space-1) var(--space-2); border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-2); font: 600 var(--type-meta) var(--font-ui); text-decoration: none; cursor: pointer; }
   .browse-button:hover { color: var(--color-signal-1); background: var(--color-surface-selected); }
   .repo-breadcrumbs { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); color: var(--color-ink-3); min-width: 0; overflow-wrap: anywhere; font: 600 var(--type-meta) var(--font-ui); }
   .repo-breadcrumbs a, .file-content__header a, .file-status a, .commit-count { color: var(--color-signal-1); }
   .commit-count { display: block; padding: var(--space-2) var(--space-3); font: var(--type-caption) var(--font-ui); }
-  .latest-commit { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-width: 0; padding: var(--space-2) var(--space-3); margin-bottom: var(--space-3); border: 1px solid var(--color-line-1); border-radius: var(--radius-control); color: var(--color-ink-2); background: var(--color-surface-2); font: var(--type-caption) var(--font-ui); }
+  .latest-commit { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-width: 0; padding: var(--space-2) var(--space-3); margin-bottom: var(--space-3); border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-control); color: var(--color-ink-2); background: var(--color-surface-2); font: var(--type-caption) var(--font-ui); }
   .commit-identity { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: var(--radius-control); background: var(--color-surface-selected); color: var(--color-signal-1); }
   .latest-main { min-width: 0; flex: 1 1 10rem; }
   .latest-commit__summary { overflow: hidden; color: var(--color-ink-1); font: 650 var(--type-meta) var(--font-ui); text-overflow: ellipsis; white-space: nowrap; }
@@ -636,7 +733,7 @@ onMount(() => {
   .copy-revision { padding-inline: var(--space-2); }
   .file-list { width: 100%; border-collapse: collapse; table-layout: fixed; background: var(--color-surface-2); }
   .file-list thead { color: var(--color-ink-1); background: var(--color-surface-3); font: 650 var(--type-meta) var(--font-ui); text-align: left; }
-  .file-list th, .file-list td { padding: 0; border-bottom: 1px solid var(--color-line-1); }
+  .file-list th, .file-list td { padding: 0; border-bottom: var(--border-width) solid var(--color-line-1); }
   .file-list th { padding: var(--space-2) var(--space-3); }
   .file-list td:last-child { padding-inline: var(--space-3); color: var(--color-ink-3); font: var(--type-caption) var(--font-ui); }
   .file-list th:first-child { width: 36%; }
@@ -645,49 +742,56 @@ onMount(() => {
   .last-change-summary a { display: block; color: var(--color-ink-2); font: var(--type-meta) var(--font-ui); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .last-change-summary a:hover { color: var(--color-signal-1); }
   .last-change-date { overflow-wrap: anywhere; }
-  .last-change-status { margin: 0; padding: var(--space-2) var(--space-3); border-top: 1px solid var(--color-line-1); color: var(--color-ink-2); font: var(--type-caption) var(--font-ui); }
-  @media (max-width: 600px) {
-    .file-list th:first-child { width: 39%; }
-    .file-list th:last-child { width: 24%; }
-    .file-list th, .file-list td:last-child, .file-list td.last-change-summary { padding-inline: var(--space-2); }
-  }
+  .last-change-status { margin: 0; padding: var(--space-2) var(--space-3); border-top: var(--border-width) solid var(--color-line-1); color: var(--color-ink-2); font: var(--type-caption) var(--font-ui); }
   .file-list th:last-child, .file-list td:last-child { text-align: right; }
   .file-list tbody tr:last-child td { border-bottom: 0; }
-  .file-list tbody tr:hover { background: var(--color-surface-1); }
-  .file-row { display: flex; align-items: center; gap: var(--space-2); min-width: 0; width: 100%; min-height: 34px; padding: var(--space-1) var(--space-3); border: 0; color: var(--color-ink-1); background: transparent; font: var(--type-meta) var(--font-ui); text-align: left; cursor: pointer; }
+  .file-list tbody tr:hover { background: var(--color-surface-selected); }
+  .file-row { display: flex; align-items: center; gap: var(--space-2); min-width: 0; width: 100%; min-height: 41px; padding: var(--space-1) var(--space-3); border: 0; color: var(--color-ink-1); background: transparent; font: var(--type-meta) var(--font-ui); text-align: left; cursor: pointer; }
   .file-row:focus-visible, .browse-button:focus-visible, .repo-breadcrumbs a:focus-visible { outline: 2px solid var(--color-signal-1); outline-offset: -2px; }
-  .file-icon { flex: none; color: var(--color-ink-3); }
+  .file-icon.directory { color: var(--color-signal-1); }
+  .file-icon { display: flex; font-size: 16px; flex: none; color: var(--color-ink-3); }
   .file-name { min-width: 0; overflow-wrap: anywhere; }
   .file-row:hover .file-name { color: var(--color-signal-1); text-decoration: underline; }
-  .file-finder { width: min(calc(100% - var(--space-6)), 32rem); max-height: min(75dvh, 38rem); padding: var(--space-4); border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); color: var(--color-ink-1); font: var(--type-body) var(--font-ui); }
+  @media (max-width: 600px) {
+    .file-list, .file-list tbody { display: block; }
+    .file-list thead { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+    .file-list tbody tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+    .file-list tbody tr + tr { border-top: var(--border-width) solid var(--color-line-1); }
+    .file-list td { min-width: 0; border: 0; }
+    .file-list td:first-child { grid-column: 1 / -1; }
+    .file-list td.last-change-summary { padding-inline: calc(var(--space-3) + var(--space-6)) 0; }
+    .last-change-summary a { padding-block: var(--space-1) var(--space-2); font: var(--type-caption) var(--font-ui); }
+    .last-change-date time { display: block; padding-block: var(--space-1) var(--space-2); }
+  }
+  .file-finder { width: min(calc(100% - var(--space-6)), 32rem); max-height: min(75dvh, 38rem); padding: var(--space-4); border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-panel); color: var(--color-ink-1); font: var(--type-body) var(--font-ui); }
   .file-finder::backdrop { background: rgb(10 15 25 / 42%); }
   .finder-heading { display: flex; justify-content: space-between; align-items: center; gap: var(--space-2); margin-bottom: var(--space-3); }
   .finder-heading h2 { margin: 0; font: 650 var(--type-subheading) var(--font-ui); }
   .file-finder label { display: block; margin-bottom: var(--space-1); color: var(--color-ink-2); }
-  .file-finder input { width: 100%; padding: var(--space-2); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-1); font: inherit; }
+  .file-finder input { width: 100%; padding: var(--space-2) var(--space-3); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-2); font: var(--type-body) var(--font-ui); }
   .file-finder ul { padding: 0; list-style: none; }
   .file-finder a { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2); color: var(--color-signal-1); text-decoration: none; overflow-wrap: anywhere; }
   .file-finder a:hover { background: var(--color-surface-selected); }
   .file-finder a :global(svg) { flex: none; }
   .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-  :global(.file-status), :global(.file-empty) { padding: var(--space-8); color: var(--color-ink-2); }
-  :global(.file-status p), :global(.file-empty p) { margin: 0 0 var(--space-3); }
-  :global(.file-status--error) { color: var(--color-status-error); }
+  .file-status, .file-empty { padding: var(--space-8); color: var(--color-ink-2); }
+  .file-status p, .file-empty p { margin: 0 0 var(--space-3); }
+  .file-status--error { color: var(--color-status-error); }
   :global(.file-content pre) { margin: 0; padding: var(--space-6); overflow-x: auto; color: var(--color-ink-1); background: var(--color-surface-2); font: var(--type-code) var(--font-mono); white-space: pre-wrap; }
   :global(.file-content__toolbar) { display: flex; justify-content: flex-end; padding: var(--space-2) var(--space-4) 0; }
   :global(.file-content__toolbar) { align-items: center; flex-wrap: wrap; gap: var(--space-3); justify-content: flex-start; color: var(--color-ink-2); font: var(--type-caption) var(--font-ui); }
-  :global(.file-meta) { margin-right: auto; }
+  .file-meta { min-inline-size: 0; margin-right: auto; overflow-wrap: anywhere; }
   .asset-toolbar { row-gap: var(--space-2); }
-  .asset-toolbar .file-meta { margin-right: 0; overflow-wrap: anywhere; }
+  .asset-toolbar .file-meta { margin-right: 0; }
   .asset-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-width: 0; margin: 0; padding: 0; border: 0; }
   .asset-actions .browse-button { text-decoration: none; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
   :global(.image-preview) { padding: var(--space-6); text-align: center; background: var(--color-surface-2); }
   :global(.image-preview img) { max-width: 100%; max-height: 70vh; object-fit: contain; }
-  :global(.file-content__views) { display: flex; gap: var(--space-1); padding: 3px; border: 1px solid var(--color-line-1); border-radius: var(--radius-control); background: var(--color-surface-1); }
+  :global(.file-content__views) { display: flex; gap: var(--space-1); padding: 3px; border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-control); background: var(--color-surface-1); }
   :global(.file-content__views button) { padding: var(--space-1) var(--space-3); border: 0; border-radius: var(--radius-control); color: var(--color-ink-2); background: transparent; font: var(--type-caption) var(--font-ui); cursor: pointer; }
   :global(.file-content__views button[aria-pressed='true']) { color: var(--color-signal-1); background: var(--color-surface-selected); }
   .line-jump { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-4); font: var(--type-caption) var(--font-ui); }
-  .line-jump input, .line-jump button { padding: var(--space-1) var(--space-2); border: 1px solid var(--color-line-1); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-1); font: inherit; }
+  .line-jump input, .line-jump button { padding: var(--space-1) var(--space-2); border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-1); font: inherit; }
   .line-jump input { width: 7ch; }
   .line-jump button { cursor: pointer; }
   .line-jump [role='alert'] { color: var(--color-status-error); }

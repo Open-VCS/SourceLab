@@ -72,56 +72,48 @@ describe('public shell', () => {
 });
 
 describe('RuntimeStatus', () => {
-  it('renders loading then healthy operational status', async () => {
+  it('checks on demand and labels only what the service reported', async () => {
     healthyPayloads();
     const { getByRole, getByText } = render(RuntimeStatus);
-
-    expect(getByRole('status').textContent).toMatch(/checking runtime/i);
-    await waitFor(() => expect(getByText(/runtime ready/i)).toBeTruthy());
-    expect(getByRole('status').textContent).toMatch(/operational/i);
+    expect(getByRole('status').textContent).toMatch(/not checked yet/i);
+    expect(fetch).not.toHaveBeenCalled();
+    await fireEvent.click(getByRole('button', { name: 'Check readiness' }));
+    await waitFor(() => expect(getByText('Ready at last check')).toBeTruthy());
+    expect(getByText('Not reported')).toBeTruthy();
+    expect(getByRole('status').textContent).not.toMatch(/all systems operational/i);
+    expect(fetch).toHaveBeenCalledTimes(1);
   });
 
-  it('renders degraded readiness and retries transport failures', async () => {
-    const fetchMock = vi.fn().mockRejectedValueOnce(new Error('offline')).mockImplementation((input: RequestInfo | URL) => {
-      const payload = String(input).endsWith('/health')
-        ? { status: 'healthy', version: '0.1.0' }
-        : { status: 'healthy', version: '0.1.0', components: [{ name: 'database', status: 'ready' }] };
-      return Promise.resolve(new Response(JSON.stringify(payload), { status: 200 }));
-    });
+  it('can retry a transport failure without a page reload', async () => {
+    const fetchMock = vi.fn().mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce(Response.json({ status: 'healthy', version: '0.1.0', components: [{ name: 'database', status: 'ready' }] }));
     vi.stubGlobal('fetch', fetchMock);
     const { getByRole, getByText } = render(RuntimeStatus);
-
-    await waitFor(() => expect(getByText(/runtime unavailable/i)).toBeTruthy());
-    expect(getByRole('button', { name: /retry/i }).hasAttribute('disabled')).toBe(false);
-    await fireEvent.click(getByRole('button', { name: /retry/i }));
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(4));
+    await fireEvent.click(getByRole('button', { name: 'Check readiness' }));
+    await waitFor(() => expect(getByRole('status').textContent).toMatch(/could not verify readiness/i));
+    await fireEvent.click(getByRole('button', { name: 'Check again' }));
+    await waitFor(() => expect(getByText('Ready at last check')).toBeTruthy());
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
   it('labels a valid degraded readiness response without relying on color', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn((input: RequestInfo | URL) => {
-        const payload = String(input).endsWith('/health')
-          ? { status: 'healthy', version: '0.1.0' }
-          : { status: 'degraded', version: '0.1.0', components: [{ name: 'database', status: 'not_ready' }] };
-        return Promise.resolve(new Response(JSON.stringify(payload), { status: 200 }));
-      }),
-    );
-    const { getByRole } = render(RuntimeStatus);
-
-    await waitFor(() => expect(getByRole('status').textContent).toMatch(/runtime degraded/i));
-    expect(getByRole('status').textContent).toMatch(/dependencies need attention/i);
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ status: 'degraded', version: 'test', components: [
+      { name: 'database', status: 'ready' }, { name: 'lore', status: 'not_ready', message: 'private diagnostic' },
+    ] }, { status: 503 })));
+    const { getByRole, getByText } = render(RuntimeStatus);
+    await fireEvent.click(getByRole('button', { name: 'Check readiness' }));
+    await waitFor(() => expect(getByText('Not ready at last check')).toBeTruthy());
+    expect(getByText('Ready')).toBeTruthy();
+    expect(getByText('Not ready')).toBeTruthy();
+    expect(getByRole('status').textContent).not.toContain('private diagnostic');
   });
 
-  it('renders malformed API payloads as unavailable and keeps retry available', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(() => Promise.resolve(new Response(JSON.stringify({ status: 'unknown' }), { status: 200 }))),
-    );
-    const { getByRole, getByText } = render(RuntimeStatus);
-
-    await waitFor(() => expect(getByText(/runtime unavailable/i)).toBeTruthy());
-    expect(getByRole('button', { name: /retry/i }).hasAttribute('disabled')).toBe(false);
+  it('renders malformed API payloads as unverifiable and keeps retry available', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ status: 'unknown' })));
+    const { getByRole } = render(RuntimeStatus);
+    await fireEvent.click(getByRole('button', { name: 'Check readiness' }));
+    await waitFor(() => expect(getByRole('status').textContent).toMatch(/could not verify readiness/i));
+    expect(getByRole('button', { name: 'Check again' }).hasAttribute('aria-disabled')).toBe(false);
   });
 });
 

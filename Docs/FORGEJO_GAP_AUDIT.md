@@ -445,9 +445,7 @@ request.
 
 The integration docs list no pull-request, merge, or review operation
 (`Docs/LORE_INTEGRATION.md:32-48`), and the CLI usage contains only `push`, not a merge
-or change-request command. The roadmap still lists "Change requests based on
-Lore-supported workflows" and "Inline review comments" as Phase 2 deliverables
-(`Docs/ROADMAP.md:66-86`), which confirms they are not implemented.
+or change-request command.
 
 Whether Lore v0.15.0 exposes any change-request, merge, or review primitive is
 **needs upstream verification**. Git-style branches, pull requests, and merges must not
@@ -605,8 +603,7 @@ event feed for repository activity.
 **Lore support and limits**
 
 No Lore notification API is documented or used. Notifications are SourceLab-owned
-collaboration data. `Docs/ROADMAP.md:79` lists notifications and activity feeds as
-Phase 2, confirming they are future work.
+collaboration data.
 
 **Recommendation (P2, after issues and review events exist)**
 
@@ -621,8 +618,6 @@ Phase 2, confirming they are future work.
 - Absent. There are no webhook models, routes, delivery workers, secrets, or delivery
   logs.
 - There is no CI status, check run, pipeline, or runner integration.
-- The roadmap lists webhooks in Phase 2 and automation runners in Phase 4
-  (`Docs/ROADMAP.md:66-86`, `:110-122`).
 
 **Missing or partial**
 

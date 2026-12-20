@@ -14,9 +14,12 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/Open-VCS/SourceLab/internal/cijob"
 	"github.com/Open-VCS/SourceLab/internal/civariable"
 	"github.com/Open-VCS/SourceLab/internal/repoapi"
+	"github.com/Open-VCS/SourceLab/internal/store"
 )
 
 func TestOfficialSharedRunnerCIVariableCheckout(t *testing.T) {
@@ -150,12 +153,16 @@ func TestOfficialSharedRunnerCIVariableCheckout(t *testing.T) {
 	if protected.ID != id {
 		t.Fatal("incorrect protected assignment")
 	}
-	data := fetch(holder, protected, 200)
-	if data.Variables == nil || len(*data.Variables) != 3 ||
-		(*data.Variables)[0].Kind != civariable.KindFile ||
-		(*data.Variables)[2].Key != "PRIVATE_KEY" || (*data.Variables)[2].Value != secret || !(*data.Variables)[2].Mask {
-		t.Fatal("verified protected head did not deliver the masked protected value")
+	checkProtectedValues := func(data jobReply, origin string) {
+		t.Helper()
+		if data.Variables == nil || len(*data.Variables) != 3 ||
+			(*data.Variables)[0].Kind != civariable.KindFile ||
+			(*data.Variables)[2].Key != "PRIVATE_KEY" || (*data.Variables)[2].Value != secret || !(*data.Variables)[2].Mask {
+			t.Fatalf("%s protected head did not deliver the masked protected value and file", origin)
+		}
 	}
+	data := fetch(holder, protected, 200)
+	checkProtectedValues(data, "manual")
 	if helper := os.Getenv("SOURCELAB_TEST_VARIABLE_RUNNER_CLIENT"); helper != "" {
 		queue()
 		base, err := url.Parse(d.webURL)
@@ -189,14 +196,27 @@ func TestOfficialSharedRunnerCIVariableCheckout(t *testing.T) {
 		)
 		output, err := command.CombinedOutput()
 		if err != nil {
-			// The proof binary should never emit test payload values.
-			t.Fatalf("exact Runner protocol proof failed: %v: %s", err, strings.ReplaceAll(string(output), secret, "[redacted]"))
+			// Do not print the child output of a variable fixture.
+			t.Fatalf("exact Runner protocol proof failed: %v", err)
+		}
+		if !bytes.Contains(output, []byte("--- PASS: TestLiveSourceLabVariableLeaseProtocol (")) {
+			t.Fatal("exact Runner protocol proof did not run to completion")
 		}
 		t.Log("Exact Runner client read variables over TLS, checked out the pinned Lore revision, and finished its lease.")
 	}
 
+	scheduledID := forceVariableScheduleOccurrence(t, d, repoPath, selected.ID, branch)
+	machine(other, map[string]any{"action": "claim", "executor": "docker", "os": "linux", "arch": "amd64"}, 204)
+	scheduled := machine(other, map[string]any{"action": "claim", "executor": "docker", "os": "linux", "arch": "amd64", "variables_version": 1}, 200)
+	if scheduled.ID != scheduledID || scheduled.VariablesVersion != 1 {
+		t.Fatal("scheduled assignment did not bind the correct run and variable protocol")
+	}
+	fetch(holder, scheduled, 409)
+	checkProtectedValues(fetch(other, scheduled, 200), "scheduled")
+
 	mirrorCLI(t, lore, workspace, home, certPath, "--remote", "branch", "unprotect", branch)
 	fetch(holder, protected, 409)
+	fetch(other, scheduled, 409)
 	if script := os.Getenv("SOURCELAB_TEST_VARIABLE_BROWSER"); script != "" {
 		browser := exec.CommandContext(t.Context(), "node", script, d.webURL, selected.ID)
 		output, err := browser.CombinedOutput()
@@ -206,4 +226,38 @@ func TestOfficialSharedRunnerCIVariableCheckout(t *testing.T) {
 		t.Log(string(output))
 	}
 
+}
+
+func forceVariableScheduleOccurrence(t *testing.T, d mirrorInstance, repoPath, repository, branch string) string {
+	t.Helper()
+	schedulePath := repoPath + "/ci-pipeline-schedule"
+	if code, _ := d.owner.request(t, http.MethodPut, schedulePath, map[string]any{"branch_id": branch, "interval_minutes": 15}); code != http.StatusOK {
+		t.Fatalf("failed to create protected schedule: HTTP %d", code)
+	}
+	orm, err := store.OpenGORM(t.Context(), "sqlite://"+d.dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := orm.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := orm.Model(&cijob.PipelineSchedule{}).Where("repository_id=?", repository).Update("next_at", time.Now().Unix()-1).Error; err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(15 * time.Second)
+	for time.Now().Before(deadline) {
+		code, body := d.owner.request(t, http.MethodGet, schedulePath, nil)
+		var schedule cijob.PipelineSchedule
+		if code != http.StatusOK || json.Unmarshal(body, &schedule) != nil {
+			t.Fatalf("failed to read scheduled occurrence: HTTP %d", code)
+		}
+		if schedule.LastResult == "queued" && schedule.LastRun != "" {
+			return schedule.LastRun
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	t.Fatal("scheduler did not queue a protected pipeline")
+	return ""
 }

@@ -10,10 +10,15 @@ import (
 	"github.com/Open-VCS/SourceLab/internal/mirrorjob"
 )
 
+type mirrorReadEnvironmentProvider interface {
+	MirrorReadEnvironment(string, string) []string
+}
+
 // localMirrorEndpoint never uses the shared browse workspace for a write. The
 // actor is an explicitly configured principal, not a remotely supplied ID.
 type localMirrorEndpoint struct {
 	server                                         *Server
+	beforePublish                                  func(context.Context) error
 	repositoryID, branch, actor, binary, workspace string
 }
 
@@ -107,9 +112,7 @@ func (e localMirrorEndpoint) pinnedReadWithCleanup(ctx context.Context, repo *re
 	if !filepath.IsAbs(e.workspace) {
 		return mirrorbridge.Snapshot{}, nil, errors.New("local mirror has no job-private snapshot spool")
 	}
-	cli, ok := e.server.lore.(interface {
-		MirrorReadEnvironment(string, string) []string
-	})
+	cli, ok := e.server.lore.(mirrorReadEnvironmentProvider)
 	if !ok {
 		return mirrorbridge.Snapshot{}, nil, errors.New("native mirror streaming reads unavailable")
 	}
@@ -159,8 +162,11 @@ func (e localMirrorEndpoint) Publish(ctx context.Context, expected string, sourc
 		return "", err
 	}
 	tip, err := e.server.mirrorBranchTip(ctx, base, token, e.branch)
-	if err != nil || tip != expected {
-		return "", errors.New("local mirror destination moved")
+	if err != nil {
+		return "", mirrorjob.ErrLocalTipUnavailable
+	}
+	if tip != expected {
+		return "", mirrorjob.ErrLocalTargetMoved
 	}
 	old, err := e.pinnedRead(ctx, repo, expected)
 	if err != nil {
@@ -177,36 +183,59 @@ func (e localMirrorEndpoint) Publish(ctx context.Context, expected string, sourc
 	defer cleanup()
 	rows, err := e.server.mergeLore(ctx, dir, "", true, "branch", "list")
 	if err != nil || !hasMergeBranch(rows, e.branch, expected) {
-		return "", errors.New("local mirror checkout does not match the destination")
+		return "", errors.Join(mirrorjob.ErrLocalCandidateFailed, mirrorbridge.ErrLoreCandidatePinned)
 	}
-	candidate, err := mirrorbridge.LoreCandidateFromSnapshot(ctx, e.binary, dir, expected, source, old, nil)
+	cli, ok := e.server.lore.(mirrorReadEnvironmentProvider)
+	if !ok {
+		return "", errors.New("native mirror staging environment unavailable")
+	}
+	token, err = e.server.accessToken(ctx, e.actor)
 	if err != nil {
-		return "", err
+		return "", errors.New("local mirror credential unavailable")
+	}
+	scratch := filepath.Dir(dir)
+	candidate, err := mirrorbridge.LoreCandidateFromSnapshot(ctx, e.binary, dir, expected, source, old, mirrorbridge.LoreCandidateEnvironment{
+		Local: cli.MirrorReadEnvironment(scratch, ""), StageRead: cli.MirrorReadEnvironment(scratch, token),
+	})
+	if err != nil {
+		return "", errors.Join(mirrorjob.ErrLocalCandidateFailed, err)
 	}
 	token, err = e.server.accessToken(ctx, e.actor)
 	if err != nil {
 		return "", errors.New("local mirror credential unavailable")
 	}
 	tip, err = e.server.mirrorBranchTip(ctx, base, token, e.branch)
-	if err != nil || tip != expected {
-		return "", errors.New("local mirror destination moved")
+	if err != nil {
+		return "", mirrorjob.ErrLocalTipUnavailable
 	}
+	if tip != expected {
+		return "", mirrorjob.ErrLocalTargetMoved
+	}
+	var pushErr error
 	if candidate.Changed {
+		if e.beforePublish != nil {
+			if err := e.beforePublish(ctx); err != nil {
+				return "", err
+			}
+		}
 		// Stock Lore rejects an unforced stale push, including a concurrent
 		// writer after the preflight above, and enforces branch policy.
-		if err := e.server.runMirrorTransfer(ctx, dir, token, "push", e.branch); err != nil {
-			return "", errors.New("local mirror push was rejected")
+		pushErr = e.server.runMirrorTransfer(ctx, dir, token, "push", e.branch)
+	}
+	// A push may have reached Lore even if the client lost its response.
+	// Accept only an independently verified exact candidate; never retry a
+	// publication or treat a different tip as successful in this call.
+	token, err = e.server.accessToken(ctx, e.actor)
+	if err == nil {
+		tip, err = e.server.mirrorBranchTip(ctx, base, token, e.branch)
+		if err == nil && tip == candidate.Revision {
+			return tip, nil
 		}
 	}
-	token, err = e.server.accessToken(ctx, e.actor)
-	if err != nil {
-		return "", errors.New("local mirror credential unavailable")
+	if pushErr != nil {
+		return "", mirrorjob.ErrLocalPushUnconfirmed
 	}
-	tip, err = e.server.mirrorBranchTip(ctx, base, token, e.branch)
-	if err != nil || tip != candidate.Revision {
-		return "", errors.New("local mirror publication could not be verified")
-	}
-	return tip, nil
+	return "", mirrorjob.ErrLocalPublishUnverified
 }
 
 func (s *Server) runMirrorTransfer(ctx context.Context, dir, token string, args ...string) error {

@@ -23,7 +23,7 @@ test "$("$engine" image inspect --format '{{.Config.User}}' "$image")" = 1000:10
 "$engine" volume create "$name" >/dev/null
 volume="type=volume,src=$name,dst=/data"
 start() {
-    "$engine" run -d --name "$name" --network none --security-opt no-new-privileges "$@" "$image"
+    "$engine" run -d --name "$name" --network none --security-opt no-new-privileges --cap-drop ALL "$@" "$image"
     for _ in {1..60}; do
         if "$engine" exec "$name" sourcelab healthcheck --ready; then return; fi
         if [[ $("$engine" inspect --format '{{.State.Running}}' "$name") != true ]]; then return 1; fi
@@ -63,6 +63,9 @@ assert_runtime() {
             case "$process" in
                 sourcelab|loreserver)
                     test "$(stat -c "%u:%g" "$proc")" = "$1:$2"
+                    grep -Eq "^NoNewPrivs:[[:space:]]+1$" "$proc/status"
+                    grep -Eq "^CapBnd:[[:space:]]+0+$" "$proc/status"
+                    grep -Eq "^CapEff:[[:space:]]+0+$" "$proc/status"
                     test "$(tr "\000" "\n" <"$proc/environ" | grep "^HOME=")" = "HOME=$3"
                     found=$((found+1)) ;;
             esac

@@ -1,6 +1,7 @@
 package workqueue_test
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"fmt"
@@ -33,16 +34,18 @@ type itemList struct {
 
 type pullDetail struct {
 	testItem
-	Description     string
-	SourceBranch    string `json:"source_branch"`
-	TargetBranch    string `json:"target_branch"`
-	RepositoryHref  string `json:"repository_href"`
-	RepositoryID    string `json:"repository_id"`
-	BaseRevision    string `json:"base_revision"`
-	HeadRevision    string `json:"head_revision"`
-	CanManagePeople bool   `json:"can_manage_people"`
-	Assignees       []struct{ ID, Username string }
-	Reviewers       []struct {
+	Description           string
+	SourceBranch          string `json:"source_branch"`
+	TargetBranch          string `json:"target_branch"`
+	RepositoryHref        string `json:"repository_href"`
+	RepositoryID          string `json:"repository_id"`
+	BaseRevision          string `json:"base_revision"`
+	HeadRevision          string `json:"head_revision"`
+	SourceBranchID        string `json:"source_branch_id"`
+	CanManagePeople       bool   `json:"can_manage_people"`
+	CanDeleteSourceBranch bool   `json:"can_delete_source_branch"`
+	Assignees             []struct{ ID, Username string }
+	Reviewers             []struct {
 		ID, Username string
 		Pending      bool
 	}
@@ -223,6 +226,51 @@ func TestWorkQueuePullDetail(t *testing.T) {
 	}
 }
 
+func TestWorkQueuePullExposesSourceBranchDeletionCapability(t *testing.T) {
+	db, _ := newFixture(t)
+	repository(t, db, "repo", "project", "owner", "private", "active", true, true)
+	pull(t, db, "pr", "repo", "merged", "owner")
+	branchID := strings.Repeat("a", 32)
+	head := strings.Repeat("b", 64)
+	execute(t, db, "UPDATE pull_requests SET source_branch_id=?, head_revision=? WHERE id='pr'", branchID, head)
+	execute(t, db, `INSERT INTO repository_collaborators (id, repository_id, user_id, role, created_at)
+		VALUES ('c1', 'repo', 'viewer', 'write', ?)`, createdAt)
+	mux := http.NewServeMux()
+	calls := 0
+	verified := true
+	workqueue.RegisterManagedWithMergeActions(mux, db, func(r *http.Request) (string, error) {
+		return r.Header.Get("X-Test-User"), nil
+	}, true, nil, func(_ context.Context, actor, repo, branch, revision string) bool {
+		if actor != "owner" || repo != "repo" || branch != branchID || revision != head {
+			t.Fatalf("unexpected native archive verification: %s %s %s %s", actor, repo, branch, revision)
+		}
+		calls++
+		return verified
+	}, nil)
+	for actor, want := range map[string]bool{"owner": true, "viewer": false} {
+		w := request(mux, actor, "pulls/pr")
+		var detail pullDetail
+		if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &detail) != nil ||
+			detail.SourceBranchID != branchID || detail.CanDeleteSourceBranch != want {
+			t.Fatalf("%s detail = %+v (%d %s), want deletion %v", actor, detail, w.Code, w.Body, want)
+		}
+	}
+	if calls != 1 {
+		t.Fatalf("verification must run only for the repository administrator, got %d calls", calls)
+	}
+	verified = false
+	unverified := request(mux, "owner", "pulls/pr")
+	var detail pullDetail
+	if unverified.Code != http.StatusOK || json.Unmarshal(unverified.Body.Bytes(), &detail) != nil || detail.CanDeleteSourceBranch {
+		t.Fatalf("unverified merged pull incorrectly offered archive: %d %s", unverified.Code, unverified.Body)
+	}
+	execute(t, db, "UPDATE pull_requests SET state='open' WHERE id='pr'")
+	open := request(mux, "owner", "pulls/pr")
+	if open.Code != http.StatusOK || json.Unmarshal(open.Body.Bytes(), &detail) != nil || !detail.CanDeleteSourceBranch || calls != 2 {
+		t.Fatalf("open pull must keep its merge option and not cause a new verification: %d %s (%d calls)", open.Code, open.Body, calls)
+	}
+}
+
 func TestWorkQueuePaginationAndRequestBounds(t *testing.T) {
 	db, mux := newFixture(t)
 	repository(t, db, "repo", "project", "owner", "public", "active", true, true)
@@ -346,9 +394,9 @@ func TestPullMutationsRequireSessionAndCSRF(t *testing.T) {
 		websession.IDDigest(rawSession), websession.CSRFDigest(rawCSRF),
 		now.Format(time.RFC3339Nano), now.Add(time.Hour).Format(time.RFC3339Nano), now.Format(time.RFC3339Nano))
 	mux := http.NewServeMux()
-	workqueue.Register(mux, db, func(r *http.Request) (string, error) {
-		return authapi.UserID(r, db)
-	}, authapi.WriteError)
+	userID := func(r *http.Request) (string, error) { return authapi.UserID(r, db) }
+	workqueue.Register(mux, db, userID, authapi.WriteError)
+	workqueue.RegisterCodeOwnerSuggestions(mux, db, userID, nil, authapi.WriteError)
 	for _, test := range []struct {
 		session, csrf, origin string
 		status                int
@@ -364,6 +412,8 @@ func TestPullMutationsRequireSessionAndCSRF(t *testing.T) {
 			success            int
 		}{
 			{http.MethodPut, "/people/assignee/owner", "", http.StatusNoContent},
+			// Authorized session/CSRF reaches normal selection validation.
+			{http.MethodPost, "/people/code-owner-requests", `{}`, http.StatusBadRequest},
 			{http.MethodPatch, "/state", `{"state":"open"}`, http.StatusNoContent},
 			{http.MethodPost, "/discussion", `{"kind":"comment","verdict":"comment","body":"authorized"}`, http.StatusCreated},
 		} {

@@ -17,6 +17,7 @@ import (
 	"github.com/Open-VCS/SourceLab/internal/loreserver"
 	"github.com/Open-VCS/SourceLab/internal/metrics"
 	"github.com/Open-VCS/SourceLab/internal/mirrorconfig"
+	"github.com/Open-VCS/SourceLab/internal/overviewtraffic"
 	"github.com/Open-VCS/SourceLab/internal/store"
 )
 
@@ -27,7 +28,12 @@ const (
 	DefaultRepositoryRoot = ".data/go-lore/repos"
 )
 
+const DefaultDatabaseMigrationTimeoutSeconds = 120
+
+const CIRunnerClaimsEnabledKey = "ci.runner_claims_enabled"
+
 const ManagedMirrorsEnabledKey = "mirroring.enabled"
+const WebhookDeliveryEnabledKey = "webhooks.delivery_enabled"
 const AllowInvitationRegistrationKey = "authentication.allow_invitation_registration"
 
 const MirrorCommitReplayKey = "labs.mirror_commit_replay"
@@ -43,6 +49,14 @@ const (
 const RequireMergeHeadRevisionKey = "repositories.require_merge_head_revision"
 
 const ConfigurationAuditRetentionDaysKey = "logging.configuration_audit_retention_days"
+const RepositoryAuditRetentionDaysKey = "logging.repository_audit_retention_days"
+
+const LandingModeKey = "instance.landing_mode"
+const LandingMarkdownKey = "instance.landing_markdown"
+
+const OverviewTrafficRepositoriesKey = "metrics.overview_traffic_repositories"
+
+var landingModes = []string{"sign_in", "product_showcase", "explore_repositories", "custom_markdown"}
 
 var repositoryVisibilityChoices = []string{"private", "public"}
 var operationalLogFormats = []string{"text", "json"}
@@ -52,13 +66,21 @@ var operationalLogFormats = []string{"text", "json"}
 // administrators by the manager. Defaults specific to the official container
 // are still built-in defaults, not environment overrides.
 var Schema = slices.Concat([]Setting{
+	{Key: ReadOnlyModeKey, Label: "Read-only mode", Description: "Block repository and collaboration writes and pause their workers. Authorized reads and sign-in remain available. Restart to close existing native sessions and apply the change.", Default: false, Editable: true, Restart: true, Env: []string{"SOURCELAB_READ_ONLY"}},
 	{Key: "instance.name", Label: "Instance name", Description: "Display name for the SourceLab instance.", Constraints: "1–120 UTF-8 bytes", Default: "SourceLab", Env: []string{"SOURCELAB_INSTANCE_NAME"}, Editable: true, Validate: validateInstanceName},
+	{Key: SchemeKey, Label: "Default color scheme", Description: "Use the visitor’s system preference or select a fixed light or dark variant.", Default: "system", Editable: true, Choices: []string{"system", "light", "dark"}, Validate: oneOf("system", "light", "dark")},
+	{Key: MotionKey, Label: "Default animations", Description: "Motion level for the web interface. Disabled turns off motion for everyone. System reduced motion always takes precedence over full motion.", Default: "full", Editable: true, Choices: []string{"full", "reduced", "disabled"}, Validate: oneOf("full", "reduced", "disabled")},
+	{Key: MotionOverrideKey, Label: "Allow animation preferences", Description: "Allow signed-in users to choose a motion level unless animations are disabled instance-wide.", Default: true, Editable: true},
+	{Key: ThemeCatalogKey, Label: "Theme catalog", Description: "Theme choices and visual tokens. Manage these in Appearance → Themes.", Constraints: "Up to 32 custom themes and 48 KiB of validated JSON.", Default: defaultCatalog, Editable: true, Validate: validateThemes},
+	{Key: LandingModeKey, Label: "Unauthenticated landing page", Description: "Choose what visitors see at the root URL. Signed-in users go to their dashboard. Required authentication or policy acceptance takes precedence.", Default: "sign_in", Choices: landingModes, Editable: true, Validate: oneOf(landingModes...)},
+	{Key: LandingMarkdownKey, Label: "Custom landing Markdown", Description: "Public content for Custom Markdown mode. Leave blank to show sign-in. Do not include secrets.", Constraints: "Up to 16 KiB of valid UTF-8 Markdown.", Default: "", Editable: true, Validate: validatePublicMarkdown},
 	{Key: IconKey, Label: "Instance icon", Description: "Custom icon for the site, browser tab, and installed web app. Empty restores the SourceLab icon.", Constraints: "PNG or JPEG base64 data URI; at most 64 KiB and 512 × 512 pixels.", Default: "", Env: []string{"SOURCELAB_INSTANCE_ICON"}, Editable: true, Validate: validateIcon},
 	{Key: "server.bind_address", Label: "HTTP listen address", Description: "IP address or hostname and TCP port for SourceLab's web and API server.", Constraints: "Host and port; use [address]:port for IPv6. Port 0 selects an available port.", Default: DefaultBindAddress, ContainerDefault: "0.0.0.0:8080", Env: []string{"SOURCELAB_GO_ADDR", "SOURCELAB_API_BIND"}, Restart: true, Editable: true, Validate: validateBind},
 	{Key: "server.public_url", Label: "Public web URL", Description: "Externally reachable URL. Also supplies defaults for cookie security and advertised Lore authentication URLs. Empty derives local Lore endpoints from the listener.", Constraints: "An HTTP(S) URL or empty for local development.", Default: "", ContainerDefault: "http://localhost:8080", Env: []string{"SOURCELAB_PUBLIC_URL"}, Restart: true, Editable: true, Validate: validateHTTPURL},
 	{Key: "server.web_directory", Label: "Frontend assets directory", Description: "Directory containing the compiled web application. Empty runs the API without static frontend assets.", Default: "", ContainerDefault: "/opt/sourcelab/web", Env: []string{"SOURCELAB_WEB_DIR", "SOURCELAB_STATIC_ASSETS_PATH"}, Restart: true, DeploymentReason: "SourceLab loads its web assets from this directory at startup. A wrong path can take the web interface offline."},
 	{Key: "database.url", Label: "Database URL", Description: "Database connection string. It can include credentials; prefer a mounted secret file for passwords.", Constraints: "SQLite, PostgreSQL, MySQL, or MariaDB URL.", Default: store.DefaultDatabaseURL, ContainerDefault: "sqlite:///data/sourcelab.db?mode=rwc", Env: []string{"SOURCELAB_DATABASE_URL"}, Restart: true, Sensitive: true, Validate: validateDatabaseURL, SecretFileKey: "database.url_file"},
 	{Key: "database.url_file", Label: "Database URL secret file", Description: "Optional mounted file containing the entire database URL.", Default: "", Restart: true, Sensitive: true},
+	{Key: "database.migration_timeout_seconds", Label: "Database migration timeout", Description: "Maximum time for schema changes and the administrator bootstrap check after connecting to the database.", Constraints: "1–1800 seconds.", Default: int64(DefaultDatabaseMigrationTimeoutSeconds), Env: []string{"SOURCELAB_DATABASE_MIGRATION_TIMEOUT_SECONDS"}, Restart: true, Editable: true, Validate: integerRange(1, 1800)},
 
 	{Key: "lore.cli_binary", Label: "Lore CLI", Description: "Path or PATH-resolved name of the official Lore client. Empty resolves lore on PATH.", Default: "", ContainerDefault: "/usr/local/bin/lore", Env: []string{"SOURCELAB_LORE_BIN", "SOURCELAB_LORE_CLI_BINARY"}, Restart: true, DeploymentReason: "This selects an executable on the host. Manage the binary and its path together when deploying SourceLab."},
 	{Key: "lore.server_binary", Label: "Lore server binary", Description: "Path or PATH-resolved name of the official, unmodified Lore server.", Default: loreserver.DefaultBinary, ContainerDefault: "/usr/local/bin/loreserver", Env: []string{"SOURCELAB_LORE_SERVER_BINARY", "SOURCELAB_LORE_SERVER_BIN"}, Restart: true, DeploymentReason: "This selects the executable SourceLab starts for native Lore. A missing or incompatible binary can prevent startup."},
@@ -126,18 +148,28 @@ var Schema = slices.Concat([]Setting{
 	{Key: MarkdownYouTubeEnabledKey, Label: "YouTube", Description: "Allow embedded videos from YouTube’s privacy-enhanced player. YouTube receives the visitor’s IP address and the instance origin when a viewer chooses to load a video.", Default: false, Editable: true, Env: []string{"SOURCELAB_MARKDOWN_YOUTUBE_ENABLED"}},
 	{Key: MarkdownFigmaEnabledKey, Label: "Figma", Description: "Allow sandboxed Figma designs, boards and prototypes. Figma receives the visitor’s IP address when a viewer chooses to load a file. Existing Figma sharing permissions still apply.", Default: false, Editable: true, Env: []string{"SOURCELAB_MARKDOWN_FIGMA_ENABLED"}},
 	{Key: AllowUserRepositoryCreationKey, Label: "Allow users to create repositories", Description: "Allow eligible users to create repositories through SourceLab and native Lore. When disabled, only instance administrators can create them; existing access and project permissions still apply. Existing repositories are unaffected.", Default: true, Editable: true, Env: []string{"SOURCELAB_ALLOW_USER_REPOSITORY_CREATION"}},
+	{Key: AllowManagedRepositoryDeletionKey, Label: "Allow repository deletion through SourceLab", Description: "Allow authorized repository administrators to delete repositories through SourceLab’s website and API. When disabled, those deletion requests are blocked. Archiving and native Lore administrative commands are unchanged.", Default: true, Editable: true, Env: []string{"SOURCELAB_ALLOW_MANAGED_REPOSITORY_DELETION"}},
 	{Key: AllowUserPublicVisibilityKey, Label: "Allow users to make repositories public", Description: "When disabled, only instance administrators can create a public repository or change a private repository to public. Existing public repositories are unchanged.", Default: true, Editable: true, Env: []string{"SOURCELAB_ALLOW_USER_PUBLIC_VISIBILITY"}},
+	repositoryWorkItemsPerPageSetting(),
 	{Key: "repositories.default_visibility", Label: "Default repository visibility", Description: "Initial visibility for newly created repositories; existing repositories are unchanged.", Constraints: "public or private.", Default: "private", Env: []string{"SOURCELAB_DEFAULT_REPOSITORY_VISIBILITY"}, Editable: true, Choices: repositoryVisibilityChoices, Validate: oneOf(repositoryVisibilityChoices...)},
 	{Key: DefaultRepositoryIssuesEnabledKey, Label: "Enable issues in new repositories",
 		Description: "Choose whether new SourceLab-managed repositories start with issue tracking enabled. Existing repositories are unchanged, and repository administrators can still enable or disable issues in repository settings.",
 		Default:     true, Editable: true, Env: []string{"SOURCELAB_DEFAULT_REPOSITORY_ISSUES_ENABLED"}},
 
+	{Key: AllowNewIssuesKey, Label: "Allow new issues", Description: "Allow eligible users to submit new issues. Disabling this pauses intake across the instance without changing access to existing issues, comments or issue boards.", Default: true, Editable: true, Env: []string{"SOURCELAB_ALLOW_NEW_ISSUES"}},
+
+	{Key: TeamRepositoryLimitKey, Label: "Managed repositories per Team", Description: "Limit new managed repositories across each shared Team. Team owners can set a stricter limit. Archived repositories and active reservations count; personal repositories, Team profiles and Wiki companions do not. Existing repositories are not removed.", Default: int64(0), Constraints: "0–100000 repositories per Team; 0 sets no instance limit.", Env: []string{"SOURCELAB_TEAM_REPOSITORY_LIMIT"}, Editable: true, Validate: integerRange(0, MaxTeamRepositoryLimit)},
 	{Key: UserOwnedRepositoryLimitKey, Label: "User-owned managed repository limit", Description: "Limit how many SourceLab-managed repositories each account can own. Repositories in ordinary Team projects count; team-governed repositories and reserved Team profile repositories do not. Archived repositories and in-progress reservations count. This does not limit storage or repositories created directly on Lore.", Default: int64(0), Constraints: "0–100000 repositories per user; 0 is unlimited.", Env: []string{"SOURCELAB_USER_OWNED_REPOSITORY_LIMIT"}, Editable: true, Validate: integerRange(0, MaxUserOwnedRepositoryLimit)},
 
 	{Key: PullMaxCommitsKey, Label: "Maximum source-only commits per pull request", Description: "When enabled, reject new pull request pins that include more revisions reachable from the source than from the target. Counts both parents of merges and excludes commits already reachable from the target. If Lore ancestry cannot be verified within the safety budget, SourceLab does not change the pins.", Constraints: "0–1000 commits; 0 disables the policy and ancestry checks.", Default: int64(0), Env: []string{"SOURCELAB_PULL_MAX_COMMITS"}, Editable: true, Validate: integerRange(0, MaxPullCommitLimit)},
 	{Key: PullMaxComparisonVersionsKey, Label: "Maximum diff versions per pull request", Description: "Prevent a pull request from recording a new comparison after it reaches this limit, including mirror resolution pull requests. Existing pins, reviews and versions remain intact. For pull requests created before version tracking, the one recorded baseline counts as one version.", Constraints: "0–100000 versions; 0 does not restrict updates.", Default: int64(0), Env: []string{"SOURCELAB_PULL_MAX_DIFF_VERSIONS"}, Editable: true, Validate: integerRange(0, MaxPullComparisonVersionLimit)},
 	{Key: MinimumWebMergeApprovalsKey, Label: "Minimum approvals for SourceLab merges", Description: "Instance-wide floor for independent approvals on web and queued pull request merges. Teams and repositories may increase it, but cannot lower it. Native Lore pushes are governed separately by native branch protection.", Constraints: "0–20 approvals; 0 sets no instance-wide floor.", Default: int64(0), Env: []string{"SOURCELAB_MINIMUM_WEB_MERGE_APPROVALS"}, Editable: true, Validate: integerRange(0, MaxWebMergeApprovals)},
+	{Key: RequiredWebMergeChecksKey, Label: "Required external checks for SourceLab merges", Description: "Every named check must report success for the pinned source revision. Team and repository policies can add requirements but cannot remove these. Direct native Lore pushes are governed separately.", Constraints: "Up to 20 unique lowercase revision status contexts.", Default: []string{}, Editable: true, Env: []string{"SOURCELAB_REQUIRED_WEB_MERGE_CHECKS"}, Validate: validateRequiredWebMergeChecks},
 	{Key: RequireMergeHeadRevisionKey, Label: "Require expected source revision for pull request merges", Description: "Require direct pull request merge requests to send the exact reviewed Lore source revision. Stale revisions are always rejected when supplied. The browser and background merge queue already send revision pins. Native Lore operations are unchanged.", Default: false, Editable: true, Env: []string{"SOURCELAB_REQUIRE_MERGE_HEAD_REVISION"}},
+	{Key: RequireRefreshedSourceApprovalKey, Label: "Require fresh approval after source revision changes", Description: "After a pull request source revision is refreshed, require approvals to match the reviewed revision. Teams and repositories cannot waive this requirement. Does not require approvals when the configured minimum is zero, or affect direct native Lore pushes.", Default: false, Editable: true, Env: []string{"SOURCELAB_REQUIRE_REFRESHED_SOURCE_APPROVAL"}},
+	{Key: RequireResolvedMergeThreadsKey, Label: "Require resolved pull request discussions", Description: "Block SourceLab merges until every published inline review discussion is resolved. Teams and repositories cannot opt out. Native Lore operations are unchanged.", Default: false, Editable: true, Env: []string{"SOURCELAB_REQUIRE_RESOLVED_MERGE_THREADS"}},
+	{Key: RetainMergeSourceBranchKey, Label: "Keep source branches after pull request merges", Description: "Disallow the optional source branch deletion attached to a SourceLab merge. Teams and repositories cannot waive this rule. Manually archiving a branch remains a separate action.", Default: false, Editable: true, Env: []string{"SOURCELAB_RETAIN_MERGE_SOURCE_BRANCH"}},
+	{Key: RequireCodeOwnerApprovalKey, Label: "Require Code Owner approvals", Description: "Require a current Code Owner approval for every applicable rule before SourceLab publishes a pull request merge. Teams and repositories cannot opt out. Native Lore operations are unchanged.", Default: false, Editable: true, Env: []string{"SOURCELAB_REQUIRE_CODE_OWNER_APPROVAL"}},
 
 	{Key: DiffMaxPatchBytesKey, Label: "Maximum web diff patch bytes per file", Description: "Omit the text patch when a file exceeds this UTF-8 byte limit; its name and change counts remain visible. Applies to comparisons, pull request Changes and commit diffs, not native Lore operations.", Default: int64(0), Constraints: "0–16777216 bytes; 0 adds no display limit.", Env: []string{"SOURCELAB_DIFF_MAX_PATCH_BYTES"}, Editable: true, Validate: integerRange(0, MaxDiffDisplayLimit)},
 	{Key: DiffMaxFilesKey, Label: "Maximum files shown per web diff", Description: "Limit files shown in comparisons, pull request Changes and commit diffs. Overall counts still cover the entire comparison. Does not limit what a branch or merge can change.", Default: int64(0), Constraints: "0–16777216 files; 0 adds no display limit.", Env: []string{"SOURCELAB_DIFF_MAX_FILES"}, Editable: true, Validate: integerRange(0, MaxDiffDisplayLimit)},
@@ -149,6 +181,10 @@ var Schema = slices.Concat([]Setting{
 	{Key: MirrorCommitReplayKey, Label: "Mirror commit replay",
 		Description: "Experimental. Allow repository admins to replay up to 64 pending linear commits on one-way Git mappings. Replay is slower and uses more network, CPU and temporary disk than snapshot sync. Start with matching files in Git and Lore; Lore-to-Git can also start from an empty Git branch.",
 		Default:     false, Editable: true, Env: []string{"SOURCELAB_LABS_MIRROR_COMMIT_REPLAY"}},
+
+	{Key: CIRunnerClaimsEnabledKey, Label: "Allow runners to claim new CI work", Description: "Pause new assignments for SourceLab-managed pipelines and revision checks. Queued work is retained and existing leases can finish or be cancelled. External integrations and native Lore are unaffected.", Default: true, Editable: true, Env: []string{"SOURCELAB_CI_RUNNER_CLAIMS_ENABLED"}},
+
+	{Key: WebhookDeliveryEnabledKey, Label: "Allow outbound webhook delivery", Description: "Pause sending repository, Team and system webhooks without deleting destinations or saved attempts. Events can still be queued within existing limits. Requests already started may finish.", Default: true, Editable: true, Env: []string{"SOURCELAB_WEBHOOK_DELIVERY_ENABLED"}},
 
 	{Key: ManagedMirrorsEnabledKey, Label: "Allow managed repository mirroring", Description: "Allow SourceLab to schedule and run managed Git and Lore mirrors in either direction. Turning this off pauses schedules without deleting mappings, credentials or pending work. Native pushes and external mirror services are unaffected.", Default: true, Editable: true, Env: []string{"SOURCELAB_MANAGED_MIRRORS_ENABLED"}},
 	{Key: "mirroring.peer_manifest", Label: "Repository mirror peer manifest",
@@ -176,6 +212,7 @@ var Schema = slices.Concat([]Setting{
 
 	{Key: "features.background_pull_merges", Label: "Background pull request merges", Description: "Queue ordinary native Lore pull request merges so they can continue after the browser disconnects. Disabling stops new queue requests; existing jobs finish or reconcile without automatically repeating an uncertain push.", Default: false, Editable: true, Env: []string{"SOURCELAB_BACKGROUND_PULL_MERGES"}},
 
+	{Key: OverviewTrafficRepositoriesKey, Label: "Repository overview traffic", Description: "Record aggregate web overview responses for selected repositories only. Empty disables recording.", Constraints: "Up to 128 lowercase SourceLab repository UUIDs. A restart is required.", Default: []string{}, Env: []string{"SOURCELAB_OVERVIEW_TRAFFIC_REPOSITORIES"}, Restart: true, DeploymentReason: "Select exact repositories in the instance configuration and restart every replica together.", Validate: func(v any) error { return overviewtraffic.ValidateRepositories(v.([]string)) }},
 	{Key: "metrics.bind_address", Label: "Prometheus listen address", Description: "Private HTTP listener for GET /metrics. Empty disables metrics. A separate bearer token is required when enabled.", Constraints: "Literal loopback IP and TCP port, e.g. 127.0.0.1:9091 or [::1]:9091, or empty.", Default: "", Env: []string{"SOURCELAB_METRICS_BIND_ADDRESS"}, Restart: true, DeploymentReason: "The host and scraper must agree on the dedicated loopback listener. It is never exposed through the public web port.", Validate: func(v any) error { return metrics.ValidateBind(v.(string)) }},
 	{Key: "metrics.bearer_token", Label: "Prometheus bearer token", Description: "Dedicated scrape credential with no SourceLab account permissions. Prefer a read-only mounted secret. Reload configuration after rotation.", Constraints: "32–128 ASCII letters, digits, hyphens, or underscores.", Default: "", Env: []string{"SOURCELAB_METRICS_TOKEN"}, Sensitive: true, SecretFileKey: "metrics.bearer_token_file", Validate: func(v any) error { return metrics.ValidateToken(v.(string)) }},
 	{Key: "metrics.bearer_token_file", Label: "Prometheus bearer token file", Description: "Optional mounted file containing the dedicated scrape token. Reload configuration after changing the mounted secret.", Default: "", Sensitive: true},
@@ -183,9 +220,10 @@ var Schema = slices.Concat([]Setting{
 	{Key: "logging.lore_otlp_endpoint", Label: "Lore telemetry collector", Description: "Optional OTLP endpoint for exporting Lore telemetry. Empty disables exporting; use a trusted collector.", Constraints: "An HTTP(S) URL or empty.", Default: "", Env: []string{"SOURCELAB_LORE_OTLP_ENDPOINT"}, Restart: true, DeploymentReason: "This forwards Lore telemetry to an external collector. Configure and verify the destination as part of the deployment.", Validate: validateHTTPURL},
 	{Key: "logging.format", Label: "Operational log format", Description: "Output SourceLab lifecycle, backup, and mirror worker events as human-readable text or structured JSON. Lore and other command output are unchanged.", Constraints: "text or json.", Default: "text", Env: []string{"SOURCELAB_LOG_FORMAT"}, Editable: true, Choices: operationalLogFormats, Validate: oneOf(operationalLogFormats...)},
 	{Key: ConfigurationAuditRetentionDaysKey, Label: "Configuration change history retention", Description: "Permanently deletes confirmed configuration history entries older than this many days. Zero keeps all entries. Pending and unconfirmed writes and all other logs are untouched.", Constraints: "0–3650 days; 0 retains history indefinitely.", Default: int64(0), Env: []string{"SOURCELAB_CONFIGURATION_AUDIT_RETENTION_DAYS"}, Editable: true, Validate: integerRange(0, 3650)},
+	{Key: RepositoryAuditRetentionDaysKey, Label: "Repository audit history retention", Description: "Permanently deletes repository audit events older than this many days. Zero keeps all events. Configuration history, operational logs, and backup copies are not affected.", Constraints: "0–3650 days; 0 retains history indefinitely.", Default: int64(0), Env: []string{"SOURCELAB_REPOSITORY_AUDIT_RETENTION_DAYS"}, Editable: true, Validate: integerRange(0, 3650)},
 	{Key: "logging.lore_otlp_queue_size", Label: "Lore telemetry queue size", Description: "Number of records allowed in the Lore telemetry export queue.", Constraints: "1–2147483647 records.", Default: int64(2048), Env: []string{"SOURCELAB_LORE_OTLP_QUEUE_SIZE"}, Restart: true, Editable: true, Validate: integerRange(1, 2147483647)},
 	{Key: "logging.lore_otlp_timeout_millis", Label: "Lore telemetry timeout", Description: "Maximum wait for a single telemetry export attempt.", Constraints: "1–2147483647 milliseconds.", Default: int64(10000), Env: []string{"SOURCELAB_LORE_OTLP_TIMEOUT_MILLIS"}, Restart: true, Editable: true, Validate: integerRange(1, 2147483647)},
-}, backupSettings, databaseBackupSettings, packageSettings, previewPluginSettings(),
+}, sharedLorePortSettings, loreStorageSettings, backupSettings, databaseBackupSettings, packageSettings, ciArtifactSettings(), registrySettings, previewPluginSettings(),
 	webOIDCSettings(), smtpSettings(), registrationEmailSettings, webPolicySettings())
 
 var dnsHost = regexp.MustCompile(`^[A-Za-z0-9_.-]+$`)
@@ -386,6 +424,12 @@ func validateSigningPEM(v any) error {
 // or opening certificate files. Startup components still check that the paths
 // and external addresses really work when bringing up the service.
 func ValidateRuntime(values map[string]any) error {
+	if _, err := LoreSharedPort(values); err != nil {
+		return err
+	}
+	if err := validateLoreStorage(values); err != nil {
+		return err
+	}
 	if err := validateSMTP(values); err != nil {
 		return err
 	}
@@ -393,6 +437,12 @@ func ValidateRuntime(values map[string]any) error {
 		return err
 	}
 	if err := validatePackageSettings(values); err != nil {
+		return err
+	}
+	if err := validateCIArtifactSettings(values); err != nil {
+		return err
+	}
+	if err := validateRegistrySettings(values); err != nil {
 		return err
 	}
 	str := func(k string) string { v, _ := values[k].(string); return v }
@@ -418,6 +468,9 @@ func ValidateRuntime(values map[string]any) error {
 	}
 	if str("metrics.bind_address") != "" && str("metrics.bearer_token") == "" {
 		return errors.New("metrics.bind_address requires a dedicated metrics bearer token")
+	}
+	if err := validateBackupResticB2(values); err != nil {
+		return err
 	}
 	return validateDatabaseBackupSettings(values)
 }

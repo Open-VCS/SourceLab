@@ -9,7 +9,15 @@ import (
 	"time"
 )
 
-var pullStateGrant = discussionWriteGrant + " OR (u.id = work.author_id AND " + discussionParticipant + ")"
+var pullStateGrant = pullStateGrantFor("work.author_id")
+
+// Closing a visible pull is a lifecycle action, not a grant to reopen,
+// change draft readiness, merge, or see additional private repositories.
+const instancePullCloseGrant = " OR u.is_admin = TRUE"
+
+func pullStateGrantFor(author string) string {
+	return discussionWriteGrant + " OR (u.id = " + author + " AND " + discussionParticipant + ")"
+}
 
 func (h handler) changePullState(w http.ResponseWriter, r *http.Request) {
 	userID := h.signedIn(w, r)
@@ -33,9 +41,15 @@ func (h handler) changePullState(w http.ResponseWriter, r *http.Request) {
 	pullID := r.PathValue("id")
 	ctx := r.Context()
 	var current, authorID, previousUpdate, mergeRevision string
-	var allowed bool
-	err := h.db.QueryRowContext(ctx, "SELECT work.state, work.author_id, work.updated_at, COALESCE(work.merge_revision,''), ("+pullStateGrant+")"+pullViewerScope+
-		" AND work.id = ?", userID, userID, userID, userID, pullID).Scan(&current, &authorID, &previousUpdate, &mergeRevision, &allowed)
+	var allowed, archived bool
+	grant := pullStateGrant
+	writeGrant := pullStateGrantFor("pull_requests.author_id")
+	if input.State == "closed" {
+		grant += instancePullCloseGrant
+		writeGrant += instancePullCloseGrant
+	}
+	err := h.db.QueryRowContext(ctx, "SELECT work.state, work.author_id, work.updated_at, COALESCE(work.merge_revision,''), r.archived, ("+grant+")"+pullViewerScope+
+		" AND work.id = ?", userID, userID, userID, userID, pullID).Scan(&current, &authorID, &previousUpdate, &mergeRevision, &archived, &allowed)
 	if errors.Is(err, sql.ErrNoRows) {
 		writeError(w, http.StatusNotFound, "pull request not found")
 		return
@@ -46,6 +60,10 @@ func (h handler) changePullState(w http.ResponseWriter, r *http.Request) {
 	}
 	if !allowed {
 		writeError(w, http.StatusForbidden, "you cannot change this pull request's state")
+		return
+	}
+	if archived {
+		writeError(w, http.StatusConflict, "this repository is archived")
 		return
 	}
 	if mergeRevision != "" || (current != "open" && current != "closed") {
@@ -65,11 +83,12 @@ func (h handler) changePullState(w http.ResponseWriter, r *http.Request) {
 		WHERE id = ? AND state = ? AND author_id = ? AND updated_at = ? AND COALESCE(merge_revision, '') = ''
 			AND EXISTS (
 				SELECT 1 FROM repositories r JOIN users u ON u.id = ? AND u.suspended = FALSE
-				WHERE r.id = pull_requests.repository_id AND r.pulls_enabled = TRUE
+				WHERE r.id = pull_requests.repository_id AND r.pulls_enabled = TRUE AND r.archived = FALSE
 					AND r.provisioning_state = 'active'
-					AND (`+discussionWriteGrant+` OR (u.id = ? AND `+discussionParticipant+`))
+					AND (r.visibility = 'public' OR `+discussionParticipant+`)
+					AND (`+writeGrant+`)
 			)
-	`, input.State, time.Now().UTC().Format(time.RFC3339Nano), pullID, current, authorID, previousUpdate, userID, authorID)
+	`, input.State, time.Now().UTC().Format(time.RFC3339Nano), pullID, current, authorID, previousUpdate, userID)
 	if err != nil {
 		internalError(w, err)
 		return

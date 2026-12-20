@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Open-VCS/SourceLab/internal/repositoryhook"
+	"github.com/Open-VCS/SourceLab/internal/revisionstatus"
 	"github.com/Open-VCS/SourceLab/internal/store"
 	"github.com/Open-VCS/SourceLab/internal/teamcreation"
 	"gorm.io/gorm"
@@ -182,7 +183,26 @@ func (s *sqlStore) DeleteTeamNamespace(ctx context.Context, id string) error {
 		if err := teamcreation.BlockDeletion(tx, teamcreation.Scope{TeamID: id}, time.Now()); err != nil {
 			return teamDeletionError(err)
 		}
+		if err := tx.Exec("DELETE FROM team_milestone_issues WHERE milestone_id IN (SELECT id FROM team_milestones WHERE team_id=?)", id).Error; err != nil {
+			return err
+		}
+		if err := tx.Exec("DELETE FROM team_milestones WHERE team_id=?", id).Error; err != nil {
+			return err
+		}
+		if err := tx.Exec("DELETE FROM team_project_board_cards WHERE team_id=?", id).Error; err != nil {
+			return err
+		}
+		if err := tx.Exec("DELETE FROM team_project_boards WHERE team_id=?", id).Error; err != nil {
+			return err
+		}
+
+		if err := store.DeleteTeamReadTokensForTeam(tx, id); err != nil {
+			return err
+		}
 		if err := repositoryhook.DeleteTeamNamespace(tx, id); err != nil {
+			return err
+		}
+		if err := tx.Where("team_id=?", id).Delete(&revisionstatus.TeamRequiredCheck{}).Error; err != nil {
 			return err
 		}
 		res := tx.Where("id = ?", id).Delete(&teamNamespaceRow{})
@@ -316,6 +336,9 @@ func (s *sqlStore) UpdateMembershipRole(ctx context.Context, id string, r role) 
 				return errStoreNotFound
 			}
 			if member.Role == roleOwner {
+				if err := store.RevokeTeamReadTokensForMembership(tx, id, time.Now().UTC()); err != nil {
+					return err
+				}
 				if err := tx.Where("inviter_membership_id=?", id).Delete(&store.TeamInvitation{}).Error; err != nil {
 					return err
 				}
@@ -334,6 +357,9 @@ func (s *sqlStore) DeleteMembership(ctx context.Context, id string) error {
 			if errors.Is(err, store.ErrTeamMembershipRequired) {
 				return errConflict(err.Error())
 			}
+			return err
+		}
+		if err := store.RevokeTeamReadTokensForMembership(tx, id, time.Now().UTC()); err != nil {
 			return err
 		}
 		res := tx.Where("id = ?", id).Delete(&membershipRow{})

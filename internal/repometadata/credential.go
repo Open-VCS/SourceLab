@@ -2,16 +2,7 @@
 // basic web metadata. Its bearer is not a web session or a Lore credential.
 package repometadata
 
-import (
-	"crypto/rand"
-	"crypto/sha256"
-	"crypto/subtle"
-	"encoding/base64"
-	"encoding/hex"
-	"strings"
-
-	"github.com/google/uuid"
-)
+import "github.com/Open-VCS/SourceLab/internal/opaquebearer"
 
 const Prefix = "sl_repo_metadata_"
 const Scope = "repository:metadata:read"
@@ -42,33 +33,10 @@ type Metadata struct {
 
 func Path(id string) string { return "/api/v1/repos/" + id + "/metadata" }
 
-func IsID(id string) bool {
-	u, err := uuid.Parse(id)
-	return err == nil && u != uuid.Nil && u.String() == id
-}
+func IsID(id string) bool { return opaquebearer.ValidID(id) }
 
-func Issue() (id, secret, digest string, err error) {
-	id = uuid.NewString()
-	var entropy [32]byte
-	if _, err = rand.Read(entropy[:]); err != nil {
-		return "", "", "", err
-	}
-	secret = Prefix + id + "." + base64.RawURLEncoding.EncodeToString(entropy[:])
-	sum := sha256.Sum256([]byte(secret))
-	return id, secret, hex.EncodeToString(sum[:]), nil
-}
+func Issue() (id, secret, digest string, err error) { return opaquebearer.Issue(Prefix) }
 
-func Parse(raw string) (id string, ok bool) {
-	if len(raw) != len(Prefix)+36+1+43 || !strings.HasPrefix(raw, Prefix) {
-		return "", false
-	}
-	id, encoded, found := strings.Cut(raw[len(Prefix):], ".")
-	entropy, err := base64.RawURLEncoding.Strict().DecodeString(encoded)
-	return id, found && IsID(id) && err == nil && len(entropy) == 32
-}
+func Parse(raw string) (id string, ok bool) { return opaquebearer.Parse(Prefix, raw) }
 
-func Matches(secret, digest string) bool {
-	want := sha256.Sum256([]byte(secret))
-	got, err := hex.DecodeString(digest)
-	return err == nil && subtle.ConstantTimeCompare(got, want[:]) == 1
-}
+func Matches(secret, digest string) bool { return opaquebearer.Matches(secret, digest) }

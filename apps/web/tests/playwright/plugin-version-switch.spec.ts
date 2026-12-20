@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixture';
 
 const catalog = '**/api/v1/admin/preview-catalog';
 const fingerprint = 'a'.repeat(64);

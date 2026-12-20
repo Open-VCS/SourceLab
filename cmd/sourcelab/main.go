@@ -49,8 +49,11 @@ import (
 	"github.com/Open-VCS/SourceLab/internal/loreserver"
 	"github.com/Open-VCS/SourceLab/internal/markdownembed"
 	"github.com/Open-VCS/SourceLab/internal/metrics"
+	"github.com/Open-VCS/SourceLab/internal/mirrorbridge"
 	"github.com/Open-VCS/SourceLab/internal/mirrorconfig"
 	"github.com/Open-VCS/SourceLab/internal/mirrorjob"
+	"github.com/Open-VCS/SourceLab/internal/nativepush"
+	"github.com/Open-VCS/SourceLab/internal/overviewtraffic"
 	"github.com/Open-VCS/SourceLab/internal/packageblob"
 	"github.com/Open-VCS/SourceLab/internal/previewplugins"
 	"github.com/Open-VCS/SourceLab/internal/projectapi"
@@ -61,6 +64,7 @@ import (
 	"github.com/Open-VCS/SourceLab/internal/workaccess"
 	"github.com/Open-VCS/SourceLab/internal/workdirectory"
 	"github.com/Open-VCS/SourceLab/internal/workfeed"
+	"github.com/Open-VCS/SourceLab/internal/workmail"
 	"github.com/Open-VCS/SourceLab/internal/workqueue"
 )
 
@@ -82,8 +86,9 @@ var (
 // config mirrors the Rust baseline's ServerConfig/DatabaseConfig inputs while
 // accepting both the Go-rewrite environment names and the original names.
 type config struct {
-	configuration     *instanceconfig.Manager
-	configurationPath string
+	configuration            *instanceconfig.Manager
+	configurationPath        string
+	databaseMigrationTimeout time.Duration
 
 	bindAddress    string
 	databaseURL    string
@@ -91,6 +96,7 @@ type config struct {
 	repoRoot       string
 	packageRoot    string
 	packageS3      packageblob.S3Config
+	ciArtifactS3   packageblob.S3Config
 	packageMaxFile int64
 	packageMaxRepo int64
 	packageTimeout time.Duration
@@ -130,6 +136,7 @@ type serviceState struct {
 	metrics      *metrics.Metrics
 	usage        *instanceusage.Sampler
 	shuttingDown atomic.Bool
+	sharedPort   uint16
 }
 
 // loreReadiness requires the completed startup state in addition to a live
@@ -147,7 +154,11 @@ func (s *serviceState) loreReadiness(ctx context.Context) (string, error) {
 	if probeErr != nil {
 		return "", probeErr
 	}
-	return fmt.Sprintf("version=%s grpc=%s", status.Version, s.process.GRPCAddress()), nil
+	detail := fmt.Sprintf("version=%s grpc=%s", status.Version, s.process.GRPCAddress())
+	if s.sharedPort != 0 {
+		detail += fmt.Sprintf(" shared_tcp=%d", s.sharedPort)
+	}
+	return detail, nil
 }
 
 func (s *serviceState) readyLoreStatus() (loreserver.Status, error) {
@@ -308,7 +319,7 @@ func main() {
 	if err := run(ctx, os.Args[1:], os.Stdout, os.Stderr); err != nil {
 		switch {
 		case errors.Is(err, errUsage):
-			fmt.Fprintln(os.Stderr, "Usage: sourcelab <serve|migrate|healthcheck|backup|restore|verify|scheduled-backup|config-example>")
+			fmt.Fprintln(os.Stderr, "Usage: sourcelab <serve|migrate|healthcheck|backup|restore|verify|scheduled-backup|probe-package-s3|config-example>")
 			os.Exit(1)
 		case errors.Is(err, errUnhealthy):
 			os.Exit(1)
@@ -327,8 +338,12 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	}
 
 	switch command {
+	case nativepush.Command:
+		return nativepush.Send(args[1:])
 	case "verify":
 		return cmdVerify(ctx, args[1:], stdout)
+	case "probe-package-s3":
+		return cmdProbePackageS3(ctx, args[1:], stdout)
 	case "config-example":
 		if len(args) > 2 || (len(args) == 2 && args[1] != "--container") {
 			return fmt.Errorf("%w: config-example accepts only --container", errUsage)
@@ -517,7 +532,7 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 		return fmt.Errorf("scheduled backup service lock: %w", err)
 	}
 	defer unlockBackup()
-	db, err := openMigratedDatabase(ctx, cfg.databaseURL)
+	db, err := openMigratedDatabase(ctx, cfg)
 	if err != nil {
 		return err
 	}
@@ -529,6 +544,17 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 	cfg, err = reconcileConfiguration(ctx, db, cfg, opts.stderr)
 	if err != nil {
 		return err
+	}
+	registryIssuer, err := openRegistryIssuer(db, cfg.configuration)
+	if err != nil {
+		return fmt.Errorf("OCI registry: %w", err)
+	}
+	var registryRealm http.Handler
+	if registryIssuer != nil {
+		registryRealm, err = registryTokenRealm(registryIssuer, db, cfg.configuration)
+		if err != nil {
+			return fmt.Errorf("OCI registry token exchange: %w", err)
+		}
 	}
 	var cleanPackages func(context.Context) error
 	packages, err := openPackageStore(ctx, db, cfg)
@@ -543,6 +569,10 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 		}()
 	}
 	remotePackages, err := openRemotePackageStore(ctx, db, cfg)
+	if err != nil {
+		return err
+	}
+	remoteCIArtifacts, err := openRemoteCIArtifactStore(ctx, db, cfg.ciArtifactS3)
 	if err != nil {
 		return err
 	}
@@ -613,11 +643,12 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 		LegacySecret:  cfg.loreJWTSecret,
 		Tokens:        credentials,
 		Users:         loreauth.SQLUserDirectory{DB: db},
-		Repositories:  loreauth.SQLRepositoryAccess{DB: db},
+		Repositories:  loreauth.SQLRepositoryAccess{DB: db, IncludeWikiPermissions: true},
 		CanCreateRepository: func(ctx context.Context, user string) (bool, error) {
 			return instance.CanCreate(ctx, policyDB, cfg.configuration, instanceconfig.AllowUserRepositoryCreationKey, user)
 		},
 		Devices:                  loreauth.SQLDeviceStore{DB: db},
+		ReadOnly:                 cfg.configuration.ReadOnlyMode(),
 		DeviceApprovalAllowed:    cfg.configuration.LoreDeviceApprovalAllowed,
 		DeviceCredentialLifetime: cfg.configuration.LoreDeviceCredentialLifetime,
 		OIDCClientID:             cfg.loreOIDCClientID,
@@ -638,13 +669,27 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 	if err != nil {
 		return err
 	}
-	internalAuth, err := startInternalAuth(loreConfig.DataRoot, endpoints, authService, cfg.configuration)
+	var sharedConfig *instanceconfig.LoreSharedPortConfig
+	if cfg.configuration != nil {
+		sharedConfig, err = instanceconfig.LoreSharedPort(cfg.configuration.Values())
+		if err != nil {
+			return err
+		}
+	}
+	internalAuth, err := startInternalAuthWithSharedPort(loreConfig.DataRoot, endpoints, authService, cfg.configuration, sharedConfig)
 	if err != nil {
 		return err
 	}
 	if internalAuth != nil {
 		defer internalAuth.Close()
 		loreConfig.AuthEnvironment = internalAuth.env
+	}
+	sharedPort, err := startSharedLorePort(sharedConfig, cfg.configuration, &loreConfig, authService)
+	if err != nil {
+		return err
+	}
+	if sharedPort != nil {
+		defer sharedPort.Close()
 	}
 	// Install the generated transport CA for in-process CLI subprocesses as
 	// soon as the supervisor prepares it. Waiting until Start returns leaves a
@@ -654,6 +699,21 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 		if generated {
 			lore.TrustCA(rootCAFile)
 		}
+	}
+	var notifyNative func(context.Context, string, string)
+	consumersReady := make(chan struct{})
+	bridge := managedPostPush(ctx, &loreConfig, cfg.configuration.ReadOnlyMode(), opts.stderr, func(ctx context.Context, repo, branch string) {
+		select {
+		case <-consumersReady:
+			notifyNative(ctx, repo, branch)
+		default: // No consumer or managed child yet. The regular pollers recover.
+		}
+	})
+	var notifyCode func(context.Context, string, string)
+	var bindCode func(func(context.Context, string, string))
+	if bridge != nil {
+		defer bridge.Close()
+		bindCode = func(handler func(context.Context, string, string)) { notifyCode = handler }
 	}
 	supervisor, err := loreserver.New(loreConfig)
 	if err != nil {
@@ -672,25 +732,49 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 	usageCtx, stopUsage := context.WithCancel(ctx)
 	defer stopUsage()
 	state := &serviceState{process: supervisor, metrics: scrapeMetrics, usage: instanceusage.Start(usageCtx, cfg.loreDataRoot)}
+	if sharedConfig != nil {
+		state.sharedPort = sharedConfig.PublicPort
+	}
 	remoteScheme := "lore"
 	if supervisor.TLSConfigured() {
 		remoteScheme = "lores"
+	}
+	managedRemoteBase := remoteScheme + "://" + supervisor.GRPCAddress()
+	var managedWorkspaceRemote *lore.ManagedWorkspaceRemote
+	if sharedConfig != nil {
+		// The native CLI uses QUIC for storage and expects TCP and UDP on
+		// the same authority. Use the locally mapped, certificate-bearing
+		// hostname and enter the same router as external clients.
+		managedRemoteBase = strings.TrimRight(cfg.lorePublicURL, "/")
+		managedWorkspaceRemote = lore.NewManagedWorkspaceRemote(cfg.repoRoot, managedRemoteBase)
 	}
 	var hookWorker *repositoryhook.Service
 	var runMerges func(context.Context, func())
 	var runCI func(context.Context)
 	var runRepositoryUsage func(context.Context)
+	var stopCommitActivity func(context.Context) error
 	searchContext, stopSearch := context.WithCancel(ctx)
 	defer stopSearch()
 	searchWorker, searchErr := codesearch.New(searchContext)
 	if searchErr != nil {
 		fmt.Fprintln(opts.stderr, "sourcelab: code search unavailable (SQLite FTS5 trigram support is required)")
 	}
+	var trafficIDs []string
+	if cfg.configuration != nil {
+		trafficIDs, _ = cfg.configuration.Value(instanceconfig.OverviewTrafficRepositoriesKey).([]string)
+	}
+	traffic := overviewtraffic.New(trafficIDs, cfg.configuration.ReadOnlyMode())
 	app := applicationWithRepoOptions(cli, db, cfg.webDir, cfg.repoRoot, state, repoapi.Options{
+		ServiceContext:            ctx,
+		SetCommitActivityShutdown: func(stop func(context.Context) error) { stopCommitActivity = stop },
+
+		OverviewTraffic:          traffic,
 		CodeSearch:               searchWorker,
+		RegistryIssuer:           registryIssuer,
 		Root:                     cfg.repoRoot,
 		PackageBlobs:             packages,
 		PackageS3:                remotePackages,
+		CIArtifactS3:             remoteCIArtifacts,
 		PackageMaxFile:           cfg.packageMaxFile,
 		PackageMaxRepo:           cfg.packageMaxRepo,
 		PackageTimeout:           cfg.packageTimeout,
@@ -700,17 +784,50 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 		MirrorSecretKey:          signingKeyPEM,
 		MirrorBinary:             cli.BinaryPath(),
 		SetWebhookWorker:         func(w *repositoryhook.Service) { hookWorker = w },
+		ManagedPublicCode:        loreConfig.ExpectedVersion == "" || loreConfig.ExpectedVersion == loreserver.DefaultExpectedVersion,
+		SetNativePushHandler:     bindCode,
+		NativePushAvailable:      bridge.Available,
 		SetMergeWorker:           func(run func(context.Context, func())) { runMerges = run },
 		SetCIWorker:              func(run func(context.Context)) { runCI = run },
 		SetRepositoryUsageWorker: func(run func(context.Context)) { runRepositoryUsage = run },
 		SetMirrorRunner:          func(r mirrorjob.Runner) { mirrorRunner = r },
-		RemoteBaseURL:            remoteScheme + "://" + supervisor.GRPCAddress(),
+		RemoteBaseURL:            managedRemoteBase,
+		ManagedWorkspaceRemote:   managedWorkspaceRemote,
 		PublicRemoteBaseURL:      cfg.lorePublicURL,
 		Tokens:                   credentials,
 		IssueRepositoryToken:     authService.IssueRepositoryToken,
 		IssueRunnerCheckoutToken: authService.IssueRunnerCheckoutToken,
 		SetRunnerCheckoutLookup:  runnerCheckout.bind,
 	}, cfg.configuration)
+	// Capture the initialized scheduler by value before any operational log
+	// callbacks are attached and publish consumers before permitting pushes.
+	notifyMirror := mirrorRunner.NotifyNativePush
+	notifyNative = func(ctx context.Context, repo, branch string) {
+		if notifyCode != nil {
+			notifyCode(ctx, repo, branch)
+		}
+		hookWorker.NotifyNativePush(ctx, repo, branch)
+		notifyMirror(ctx, repo, branch)
+	}
+	close(consumersReady)
+	closeCommitActivity := func() error {
+		stop := stopCommitActivity
+		stopCommitActivity = nil
+		if stop == nil {
+			return nil
+		}
+		drain, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := stop(drain); err != nil {
+			return fmt.Errorf("stop repository commit activity: %w", err)
+		}
+		return nil
+	}
+	defer func() {
+		if err := closeCommitActivity(); err != nil {
+			retErr = errors.Join(retErr, err)
+		}
+	}()
 	mux := http.NewServeMux()
 	mux.HandleFunc(metrics.Path, http.NotFound)
 	devices := http.NewServeMux()
@@ -719,6 +836,9 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 	mux.Handle(deviceapi.BrowserPath, browserDevices)
 	mux.Handle(deviceapi.BrowserPath+"/", browserDevices)
 	mux.Handle("/", app)
+	if registryRealm != nil {
+		mux.Handle(registryTokenPath, registryRealm)
+	}
 	mountLoreAuth(mux, authService)
 
 	// The auth listener must be live before the child starts: lore fetches the
@@ -740,22 +860,31 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 	events := newOperationalLog(cfg, opts.stderr)
 	if err := supervisor.Start(ctx); err != nil {
 		state.shuttingDown.Store(true)
+		activityErr := closeCommitActivity()
 		_ = shutdownHTTP(server)
 		<-serveErr
 		// A caller-initiated shutdown during startup is a clean stop, not a
 		// deployment failure. Readiness timeouts and real child failures still
 		// propagate because they do not wrap context.Canceled.
 		if errors.Is(err, context.Canceled) {
-			return nil
+			return activityErr
 		}
 		events.loreStartFailed(err)
+		if activityErr != nil {
+			return errors.Join(err, activityErr)
+		}
 		return err
 	}
 	events.loreReady(supervisor.TLSEnabled())
+	if sharedPort != nil {
+		events.sharedLoreReady(sharedConfig.PublicPort)
+	}
 	defer func() { events.stopped(retErr) }()
 
 	stopConfigAuditCleanup := startConfigurationAuditCleanup(ctx, policyDB, cfg.configuration, opts.stderr)
 	defer stopConfigAuditCleanup()
+	stopRepositoryAuditCleanup := startRepositoryAuditCleanup(ctx, policyDB, cfg.configuration, opts.stderr)
+	defer stopRepositoryAuditCleanup()
 
 	if trendStore, err := store.OpenGORMFromDB(db); err == nil {
 		trendsDone := make(chan struct{})
@@ -768,8 +897,19 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 		events.usageTrendUnavailable()
 	}
 
-	stopPackageCleanup := startPackageCleanup(ctx, cleanPackages, opts.stderr)
-	defer stopPackageCleanup()
+	readOnly := cfg.configuration.ReadOnlyMode()
+	if !readOnly {
+		stopPackageCleanup := startPackageCleanup(ctx, cleanPackages, opts.stderr)
+		defer stopPackageCleanup()
+		if orm, err := store.OpenGORMFromDB(db); err == nil {
+			stopTraffic := startPeriodicMaintenance(ctx, traffic.Interval(), 10*time.Second, func(ctx context.Context) error {
+				return traffic.Flush(ctx, orm, time.Now())
+			}, func() {
+				fmt.Fprintln(opts.stderr, "sourcelab: overview traffic flush did not complete")
+			})
+			defer stopTraffic()
+		}
+	}
 	stopBackupScheduler := startScheduledBackups(ctx, cfg, opts.stderr)
 	defer stopBackupScheduler()
 	stopDatabaseBackupScheduler := startIndependentDatabaseBackups(ctx, cfg, opts.stderr)
@@ -777,9 +917,9 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 
 	mirrorCtx, cancelMirror := context.WithCancel(ctx)
 	mirrorDone := make(chan struct{})
-	if mirrorRunner.DB != nil {
-		mirrorRunner.ReportFailure = func(_, status string) {
-			events.mirrorFailed(status)
+	if !readOnly && mirrorRunner.DB != nil {
+		mirrorRunner.ReportFailure = func(_, status string, stage mirrorbridge.LoreStageDiagnostic) {
+			events.mirrorFailed(status, stage)
 		}
 		go func() {
 			defer close(mirrorDone)
@@ -793,31 +933,44 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 	stopMirror := func() { cancelMirror(); <-mirrorDone }
 	defer stopMirror()
 	webhookCtx, cancelWebhook := context.WithCancel(ctx)
-	webhookDone := make(chan struct{})
-	go func() {
-		defer close(webhookDone)
-		hookWorker.Run(webhookCtx, func() {
-			events.workerUnavailable(false)
-		})
-	}()
-	defer func() { cancelWebhook(); <-webhookDone }()
-	branchHookDone := make(chan struct{})
-	go func() {
-		defer close(branchHookDone)
-		hookWorker.RunBranchObserver(webhookCtx, events.branchObservationUnavailable)
-	}()
-	defer func() { cancelWebhook(); <-branchHookDone }()
-	if runCI != nil {
-		ciDone := make(chan struct{})
-		go func() { defer close(ciDone); runCI(webhookCtx) }()
-		defer func() { cancelWebhook(); <-ciDone }()
+	defer cancelWebhook()
+	if !readOnly {
+		webhookDone := make(chan struct{})
+		go func() {
+			defer close(webhookDone)
+			hookWorker.Run(webhookCtx, func() {
+				events.workerUnavailable(false)
+			})
+		}()
+		defer func() { cancelWebhook(); <-webhookDone }()
+		if mailDB, err := store.OpenGORMFromDB(db); err == nil {
+			mailDone := make(chan struct{})
+			go func() {
+				defer close(mailDone)
+				workmail.NewWorker(mailDB, cfg.configuration).Run(webhookCtx, events.workEmailQueueUnavailable)
+			}()
+			defer func() { cancelWebhook(); <-mailDone }()
+		} else {
+			events.workEmailQueueUnavailable()
+		}
+		branchHookDone := make(chan struct{})
+		go func() {
+			defer close(branchHookDone)
+			hookWorker.RunBranchObserver(webhookCtx, events.branchObservationUnavailable)
+		}()
+		defer func() { cancelWebhook(); <-branchHookDone }()
+		if runCI != nil {
+			ciDone := make(chan struct{})
+			go func() { defer close(ciDone); runCI(webhookCtx) }()
+			defer func() { cancelWebhook(); <-ciDone }()
+		}
 	}
 	if runRepositoryUsage != nil {
 		usageDone := make(chan struct{})
 		go func() { defer close(usageDone); runRepositoryUsage(webhookCtx) }()
 		defer func() { cancelWebhook(); <-usageDone }()
 	}
-	if runMerges != nil {
+	if !readOnly && runMerges != nil {
 		mergeDone := make(chan struct{})
 		go func() { defer close(mergeDone); runMerges(webhookCtx, events.mergeQueueUnavailable) }()
 		defer func() { cancelWebhook(); <-mergeDone }()
@@ -827,6 +980,10 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 	var internalErr <-chan error
 	if internalAuth != nil {
 		internalErr = internalAuth.done
+	}
+	var sharedAuthErr, sharedRouterErr <-chan error
+	if sharedPort != nil {
+		sharedAuthErr, sharedRouterErr = sharedPort.done, sharedPort.router.Done()
 	}
 	serverStopped := false
 	select {
@@ -838,15 +995,25 @@ func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
 	case <-ctx.Done():
 	case err := <-internalErr:
 		runErr = fmt.Errorf("serve internal auth HTTPS: %w", err)
+	case err := <-sharedAuthErr:
+		runErr = fmt.Errorf("serve shared-port auth HTTPS: %w", err)
+	case err := <-sharedRouterErr:
+		runErr = fmt.Errorf("serve shared-port Lore TCP router: %w", err)
 	case <-supervisor.Done():
 		runErr = fmt.Errorf("Lore child exited unexpectedly: %w", supervisor.Err())
 	}
 
 	state.shuttingDown.Store(true)
+	if err := closeCommitActivity(); err != nil {
+		runErr = errors.Join(runErr, err)
+	}
 	stopMirror()
 	stopCtx, cancel := context.WithTimeout(context.Background(), supervisor.ShutdownTimeout())
 	stopErr := supervisor.Stop(stopCtx)
 	cancel()
+	if sharedPort != nil {
+		sharedPort.Shutdown()
+	}
 	// Keep the auth listener and database alive until the child has finished
 	// draining; only then stop accepting HTTP requests.
 	if err := shutdownHTTP(server); err != nil && runErr == nil {
@@ -933,31 +1100,40 @@ func dialableBaseURL(address net.Addr) string {
 }
 
 func cmdMigrate(ctx context.Context, cfg config) error {
-	db, err := openMigratedDatabase(ctx, cfg.databaseURL)
+	db, err := openMigratedDatabase(ctx, cfg)
 	if err != nil {
 		return err
 	}
 	return db.Close()
 }
 
-func openMigratedDatabase(ctx context.Context, databaseURL string) (*sql.DB, error) {
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-
-	db, err := store.Open(ctx, databaseURL)
+func openMigratedDatabase(ctx context.Context, cfg config) (*sql.DB, error) {
+	connectCtx, cancelConnect := context.WithTimeout(ctx, 30*time.Second)
+	db, err := store.Open(connectCtx, cfg.databaseURL)
+	cancelConnect()
 	if err != nil {
-		return nil, store.RedactDatabaseError(databaseURL, err)
+		return nil, store.RedactDatabaseError(cfg.databaseURL, err)
 	}
-	if err := store.Migrate(ctx, db); err != nil {
+
+	timeout := cfg.databaseMigrationTimeout
+	if timeout <= 0 {
+		timeout = instanceconfig.DefaultDatabaseMigrationTimeoutSeconds * time.Second
+	}
+	migrationCtx, cancelMigration := context.WithTimeout(ctx, timeout)
+	defer cancelMigration()
+	if err := store.Migrate(migrationCtx, db); err != nil {
 		_ = db.Close()
-		return nil, store.RedactDatabaseError(databaseURL, err)
+		if ctx.Err() == nil && errors.Is(migrationCtx.Err(), context.DeadlineExceeded) {
+			return nil, fmt.Errorf("database schema migration exceeded %s; check database health or increase database.migration_timeout_seconds: %w", timeout, store.RedactDatabaseError(cfg.databaseURL, err))
+		}
+		return nil, store.RedactDatabaseError(cfg.databaseURL, err)
 	}
 	// Promote the earliest existing account exactly once on deployments that
 	// predate instance administration. Fresh installs with no users are a
 	// no-op; the first registration claims the bootstrap marker instead.
-	if _, err := instance.EnsureBootstrapAdmin(ctx, db); err != nil {
+	if _, err := instance.EnsureBootstrapAdmin(migrationCtx, db); err != nil {
 		_ = db.Close()
-		return nil, fmt.Errorf("bootstrap instance administrator: %w", store.RedactDatabaseError(databaseURL, err))
+		return nil, fmt.Errorf("bootstrap instance administrator: %w", store.RedactDatabaseError(cfg.databaseURL, err))
 	}
 	return db, nil
 }
@@ -1062,19 +1238,28 @@ func applicationWithRepoOptions(
 		repoOptions.Root = repoRoot
 	}
 	repoOptions.Configuration = manager
-	workqueue.RegisterManaged(mux, db, userID, repoOptions.RemoteBaseURL != "" && repoOptions.Tokens != nil, authapi.WriteError)
+	instanceCodeOwners := func() bool { return instanceconfig.RequireCodeOwnerApproval(manager) }
 	if orm, err := store.OpenGORMFromDB(db); err == nil {
 		workaccess.Register(mux, orm, userID)
 		workdirectory.Register(mux, orm, userID)
 		workfeed.Register(mux, orm, userID, repoapi.NativeActivityReader(orm, cli, repoOptions))
+		workmail.RegisterPreferences(mux, orm, manager, userID, authapi.WriteError)
 	}
 	issues := http.NewServeMux()
-	issueapi.Register(issues, db, userID)
+	issueReads := issueapi.RegisterWithConfiguration(issues, db, userID, manager)
 	markdownembed.Register(mux, manager)
 	repositories := repoapi.RegisterWithOptions(mux, db, userID, cli, repoOptions)
+	var preparedOwner workqueue.PreparedCodeOwnerMatcher
+	if !manager.ReadOnlyMode() {
+		preparedOwner = repositories.PreparedCodeOwnerUsernames
+	}
+	workqueue.RegisterManagedWithMergeActions(mux, db, userID, repoOptions.RemoteBaseURL != "" && repoOptions.Tokens != nil, instanceCodeOwners, repositories.VerifyMergedSourceArchive, preparedOwner, authapi.WriteError)
 	workqueue.RegisterReviewThreads(mux, db, userID, repositories.VerifyReviewAnchor, authapi.WriteError)
 	workqueue.RegisterReviewedFiles(mux, db, userID, repositories.VerifyReviewFile, authapi.WriteError)
+	workqueue.RegisterCodeOwnerSuggestionsWithConfiguration(mux, db, userID, repositories.CodeOwnerUsernames, authapi.WriteError, instanceCodeOwners, repositories.PreparedCodeOwnerUsernames)
 	apidocs.Register(mux)
+	personalReads := registerPersonalAPITokens(mux, db, manager, userID, repositories, issueReads)
+	teamReads := registerTeamReportingTokens(mux, db, manager, userID, issueReads)
 	// The literal by-path route takes precedence over repository ID routes.
 	app := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !strings.HasPrefix(r.URL.Path, "/api/v1/repos/by-path/") {
@@ -1085,7 +1270,11 @@ func applicationWithRepoOptions(
 		}
 		mux.ServeHTTP(w, r)
 	})
-	return authenticationGate(db, manager)(app)
+	handler := teamReads(personalReads(authenticationGate(db, manager)(app)))
+	if manager.ReadOnlyMode() {
+		handler = readOnlyWebPolicy(handler)
+	}
+	return handler
 }
 
 // authenticationGate enforces the instance-wide require_authentication policy.
@@ -1115,7 +1304,7 @@ func authenticationGate(db *sql.DB, managers ...*instanceconfig.Manager) func(ht
 			if policy.Required {
 				exempt = webPolicyExemptPath(r.URL.Path)
 			}
-			if exempt || repoapi.RepositoryMetadataCapabilityRoute(r) {
+			if exempt || repoapi.RepositoryMetadataCapabilityRoute(r) || repoapi.LabelBotCapabilityRoute(r) {
 				next.ServeHTTP(w, r)
 				return
 			}

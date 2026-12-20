@@ -13,8 +13,10 @@ export const repositorySections = [
   'commits',
   'compare',
   'pipelines',
+  'wiki',
   'settings',
   'usage',
+  'activity',
 ] as const;
 
 export type RepositorySection = (typeof repositorySections)[number];
@@ -28,8 +30,10 @@ export const repositorySectionLabels: Record<RepositorySection, string> = {
   commits: 'Commits',
   compare: 'Compare',
   pipelines: 'Pipelines',
+  wiki: 'Wiki',
   settings: 'Settings',
   usage: 'Usage',
+  activity: 'Activity',
 };
 
 const sectionFromSegment = (segment: string | undefined): RepositorySection => {
@@ -48,10 +52,14 @@ const sectionFromSegment = (segment: string | undefined): RepositorySection => {
       return 'compare';
     case 'pipelines':
       return 'pipelines';
+    case 'wiki':
+      return 'wiki';
     case 'settings':
       return 'settings';
     case 'usage':
       return 'usage';
+    case 'activity':
+      return 'activity';
     default:
       return 'code';
   }
@@ -79,11 +87,14 @@ export const repositorySettingsPages = [
   { slug: 'access-tokens', label: 'Access tokens' },
   { slug: 'revision-status', label: 'Revision status' },
   { slug: 'runners', label: 'Runners' },
+  { slug: 'deployment-targets', label: 'Deployment targets' },
   { slug: 'variables', label: 'CI/CD variables' },
   { slug: 'mirrors', label: 'Mirrors' },
   { slug: 'webhooks', label: 'Webhooks' },
   { slug: 'pulls', label: 'Pull request rules' },
   { slug: 'labels', label: 'Labels' },
+  { slug: 'label-bots', label: 'Label bots' },
+  { slug: 'issue-fields', label: 'Issue fields' },
 ] as const;
 
 export type RepositorySettingsSlug = (typeof repositorySettingsPages)[number]['slug'];

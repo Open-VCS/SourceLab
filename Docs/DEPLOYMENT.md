@@ -90,6 +90,15 @@ The database layer configures connection pooling, backend detection, and dialect
 
 GORM's additive `AutoMigrate` builds a fresh schema from the current models. `migrate` is safe to repeat and does not start Lore.
 
+After connecting, SourceLab allows up to 120 seconds by default for schema
+changes and the administrator bootstrap check. Set
+`database.migration_timeout_seconds` (1–1800 seconds) in
+**Administration → Backups and recovery → Database** or in `sourcelab.toml`.
+`SOURCELAB_DATABASE_MIGRATION_TIMEOUT_SECONDS` overrides TOML. Changes take
+effect on the next startup or manual `migrate`; connection setup has a
+separate 30-second budget. If schema changes time out, check database
+health and blocking operations before raising the limit.
+
 ## Web sign-in throttling
 
 See [Web sign-in throttling](LOGIN_THROTTLING.md) for the built-in limits and safe reverse proxy configuration.
@@ -112,7 +121,10 @@ The identifier is matched case-insensitively against usernames and email
 addresses. The command prompts for the new password twice with terminal echo
 disabled, refuses an empty or mismatched value, and reports only success or
 failure. Passwords are never accepted as arguments or environment variables.
-Existing browser sessions for the account are invalidated.
+The reset ends all browser sessions for the account. It does not revoke
+independent access tokens or disable the account’s authenticator. See
+[password recovery options](ACCOUNT_CREDENTIALS.md#if-you-forget-your-password)
+for the difference from replacing a password in Administration.
 
 Run it from an interactive terminal (`-it` for Docker). For a native
 deployment, build `./cmd/sourcelabctl` and run it with the same environment
@@ -147,6 +159,13 @@ The database file and Lore data must live on persistent storage.
 
 ### Non-root containers and persistent storage
 
+The supplied Compose file drops all Linux capabilities and sets
+`no-new-privileges` for SourceLab and its official Lore subprocess.
+For a separately maintained stack, these are runtime settings, not image
+settings: pulling a newer image alone does not apply them. The equivalent
+flags on Linux container engines are `--cap-drop=ALL` and
+`--security-opt=no-new-privileges`.
+
 The standard image starts SourceLab and its official Lore child as
 `1000:1000` with a private `HOME=/home/sourcelab`. It refuses to start as
 root and never changes ownership on the host. Use a local Docker-managed
@@ -155,6 +174,7 @@ volume for a fresh installation if you do not need a specific host path:
 ```sh
 docker volume create sourcelab-data
 docker run -d --name sourcelab \
+  --cap-drop=ALL --security-opt=no-new-privileges \
   -p 8080:8080 -p 41337:41337/tcp -p 41337:41337/udp \
   --mount type=volume,src=sourcelab-data,dst=/data \
   ghcr.io/open-vcs/sourcelab:latest
@@ -319,6 +339,32 @@ environment secrets. Back up `SOURCELAB_LORE_SIGNING_KEY_FILE` separately.
 See `Docs/BACKUP_RESTORE.md` for the complete procedure, overwrite semantics,
 and backend-specific requirements.
 
+## Upgrade the managed Lore binaries to 0.16.0
+
+The SourceLab image installs the checksum-pinned Epic release for its platform.
+For a binary installation, upgrade **both** the CLI and `loreserver` to the
+version in [config/lore.version](../config/lore.version). If your deployment
+explicitly sets `lore.expected_version` or `SOURCELAB_LORE_EXPECTED_VERSION`,
+update the pin with both binaries or remove the override to use SourceLab's
+default. The Runner's separately packaged CLI keeps its own exact pin.
+
+Before switching an existing instance, stop writes for the maintenance window
+and take a recoverable backup of the SourceLab database and the managed Lore
+store. Keep the previous application, tools and pre-upgrade data together.
+For rollback, restore that matching set; do not assume a 0.15 server can
+safely open data after 0.16 wrote to it. Confirm readiness, native sign-in and
+a read/write round trip on a disposable restored copy before cutover.
+
+SourceLab's managed single-node topology stays `none`. For an independently
+managed fixed or Consul topology, Epic's
+[v0.16.0 release notes](https://github.com/EpicGames/lore/releases/tag/v0.16.0)
+require the server's own `[topology] self_address` (or
+`LORE__TOPOLOGY__SELF_ADDRESS`) before upgrading. That server setting does not
+need to be added to the normal SourceLab configuration.
+
+The upstream release includes command hooks. SourceLab does not enable them
+or accept a hook command from the web/API as part of this upgrade.
+
 ## Lore native transports and TLS
 
 SourceLab separates the addresses it dials locally from the endpoints it
@@ -468,6 +514,22 @@ still presents the loreserver certificate.
 Never terminate TLS for `lores://` at a proxy: the advertised host and the
 certificate the client validates must belong to the loreserver listeners.
 
+Native clients may also use gRPC on the advertised **web authentication**
+origin (`auth_url`), independent of the TLS connection to the native Lore
+port. Keep native clients' HTTP/2 route to the auth origin gRPC-capable:
+intermediaries must forward the response message and its final
+`grpc-status` trailer. An HTTP/1.1 upstream hop is only usable when its
+proxy preserves trailers. A successful HTTP status or a working browser
+login does not verify this path.
+
+[Cloudflare Tunnel supports gRPC only over private subnet
+routing](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/use-cases/grpc/),
+not public hostnames. A public Tunnel can still serve the normal website,
+but do not advertise it as the only native gRPC auth endpoint. Use a
+reachable, trusted HTTPS auth endpoint on a gRPC-capable path instead. To use the
+existing native TCP port for that endpoint, see [shared-port Lore and
+authentication](LORE_SHARED_PORT.md).
+
 ### Authentication
 
 SourceLab remains the token issuer and permission authority and always
@@ -475,16 +537,15 @@ configures Lore authentication, so the child never runs unauthenticated. The
 effective issuer, JWKS, and callback values are rendered into Lore's
 `[server.auth]` configuration. See `Docs/LORE_INTEGRATION.md`.
 
-Native clients authenticate with a SourceLab-issued Lore token:
+Native clients can authenticate with a SourceLab-issued Lore token:
 
 ```bash
 lore auth login lores://lore.example.com:41337/owner/repo --token-type lore --token <token>
 ```
 
-`LORE_TOKEN` can supply the token to the login command only. Interactive
-browser sign-in through OIDC is not part of this build. The OIDC device flow is
-being added separately; until it lands, the discovery document exists for
-issuer advertisement and token validation, not browser login.
+Only the login command accepts `LORE_TOKEN`. When device
+sign-in is enabled, Lore Desktop and `lore auth login <repository-url>` can
+also request browser approval. See [native sign-in and device policy](LORE_INTEGRATION.md).
 
 ## SourceLab operational logs
 
@@ -638,7 +699,7 @@ instead of `--load -t sourcelab:staged`. The outputs are in `lore-stage/out/`.
 This disables networking inside build commands; BuildKit may still need to
 resolve the Dockerfile frontend and base image outside those commands.
 
-CI builds and publishes the same image for `linux/amd64` and `linux/arm64` to `ghcr.io/open-vcs/sourcelab` on pushes to the default branch and on `v*` tags. Pull the published image instead of building it locally:
+SourceLab publishes `linux/amd64` and `linux/arm64` images to `ghcr.io/open-vcs/sourcelab`. A push to `main` updates `:dev` after CI passes. A push to `stable` prepares a release candidate; only publishing a Stable release updates `:latest`. Pull the published Stable image instead of building it locally:
 
 ```bash
 docker pull ghcr.io/open-vcs/sourcelab:latest
@@ -705,746 +766,39 @@ The backup workflow must coordinate metadata and repository state, and restore m
 
 SQLite mode is single-instance only.
 
-PostgreSQL is required for the f…6111 tokens truncated…ing(filepath.Separator)) {
-				collision = true
-				break
-			}
-		}
-		if !collision {
-			if path, err := os.MkdirTemp(parent, ".sourcelab-mirror-"); err == nil {
-				return path
-			}
-		}
-	}
-	return ""
-}
+PostgreSQL is required for the first supported multi-replica SourceLab release. MySQL-family multi-replica support may be added after locking and concurrency behaviour is tested.
 
-func canonicalMirrorPath(path string) string {
-	if real, err := filepath.EvalSymlinks(path); err == nil {
-		return real
-	}
-	parent := filepath.Dir(path)
-	if parent == path {
-		return path
-	}
-	return filepath.Join(canonicalMirrorPath(parent), filepath.Base(path))
-}
+Lore's native transport is served by the supervised daemon; a multi-replica deployment must not give independent writable copies of the same repository. Dedicated workers, external object storage, and other services are later operational optimisations and must not turn the initial application into unnecessary microservices.
 
-func cmdServe(ctx context.Context, cfg config) error {
-	return serve(ctx, cfg, serveOptions{stdout: os.Stdout, stderr: os.Stderr})
-}
+See [Prometheus metrics](PROMETHEUS.md) for opt-in application monitoring.
 
-func serve(ctx context.Context, cfg config, opts serveOptions) (retErr error) {
-	if opts.stdout == nil {
-		opts.stdout = os.Stdout
-	}
-	if opts.stderr == nil {
-		opts.stderr = os.Stderr
-	}
-	unlockBackup, err := lockServingBackup(cfg)
-	if err != nil {
-		return fmt.Errorf("scheduled backup service lock: %w", err)
-	}
-	defer unlockBackup()
-	db, err := openMigratedDatabase(ctx, cfg.databaseURL)
-	if err != nil {
-		return err
-	}
-	defer func() {
-		if closeErr := db.Close(); retErr == nil && closeErr != nil {
-			retErr = closeErr
-		}
-	}()
-	cfg, err = reconcileConfiguration(ctx, db, cfg, opts.stderr)
-	if err != nil {
-		return err
-	}
-	var cleanPackages func(context.Context) error
-	packages, err := openPackageStore(ctx, db, cfg)
-	if err != nil {
-		return err
-	}
-	if packages != nil {
-		defer func() {
-			if closeErr := packages.Close(); retErr == nil && closeErr != nil {
-				retErr = closeErr
-			}
-		}()
-	}
-	remotePackages, err := openRemotePackageStore(ctx, db, cfg)
-	if err != nil {
-		return err
-	}
-	stopReload := listenConfigurationReload(ctx, cfg.configuration, opts.stderr)
-	defer stopReload()
-	cli, err := lore.Open(cfg.loreBinary)
-	if err != nil {
-		return err
-	}
+### Read-only showcase mode
 
-	mirrorConfigPath := cfg.configurationPath
-	if cfg.configuration != nil {
-		mirrorConfigPath = cfg.configuration.Path()
-	}
-	mirrorManifest, stopMirrorManifest := watchMirrorManifest(ctx, mirrorConfigPath, func() string {
-		return lookupRuntimeSetting(cfg.configuration, "mirroring.peer_manifest", "", "SOURCELAB_MIRROR_PEER_MANIFEST")
-	}, opts.stderr, 5*time.Second)
-	defer stopMirrorManifest()
-	mirrorWorkspace := prepareMirrorWorkspace(cfg.repoRoot, cfg.loreDataRoot)
-	if mirrorWorkspace == "" {
-		fmt.Fprintln(opts.stderr, "sourcelab: WARNING: unable to prepare private repository mirror scratch storage")
-	} else {
-		defer os.RemoveAll(mirrorWorkspace)
-	}
-	var mirrorRunner mirrorjob.Runner
+Use a separate instance and seed example public repositories before
+exposing it. Set `SOURCELAB_READ_ONLY=true` in the deployment, or save
+`[instance] read_only = true` through **Administration → Settings** and
+restart. The environment variable takes precedence over TOML. If it
+pins the value, change it in the deployment to make the instance writable
+again. Saving through the UI shows a pending restart and does not change
+the running policy.
 
-	listener := opts.listener
-	if listener == nil {
-		listener, err = net.Listen("tcp", cfg.bindAddress)
-		if err != nil {
-			return err
-		}
-	}
-	defer func() { _ = listener.Close() }()
+The mode blocks repository and collaboration writes, new registrations,
+and native write permissions even for administrators. It pauses mirror,
+webhook, CI, merge, and package cleanup workers. The UI identifies the
+mode and hides incompatible creation controls. The existing account,
+repository and Team visibility rules are still in effect: it does not
+make private data public or add anonymous access to a native operation
+that normally requires credentials. Keep public registration and
+invitation registration disabled in a demo even when you briefly turn
+the mode off to update sample data.
 
-	internalBase := dialableBaseURL(listener.Addr())
-	endpoints, endpointWarnings, err := resolveLoreEndpoints(cfg.publicURL, internalBase, cfg.configuration)
-	if err != nil {
-		return err
-	}
-	for _, warning := range endpointWarnings {
-		fmt.Fprintf(opts.stderr, "sourcelab: WARNING: %s\n", warning)
-	}
-
-	signingKeyPEM, err := loadSigningKey(cfg)
-	if err != nil {
-		return err
-	}
-	if cfg.loreJWTSecret == "" {
-		cfg.loreJWTSecret = authapi.TemporaryLoreJWTSecret()
-	}
-	runnerCheckout := new(runnerCheckoutResolver)
-	credentials := newManagedTokenStore(managedTokenStoreOptions{
-		Persistent:    loreauth.RepositoryTokenStore{DB: db, Personal: loreauth.SQLTokenStore{DB: db}, RunnerCheckout: runnerCheckout},
-		Issuer:        endpoints.Signing,
-		Audience:      cfg.loreAudience,
-		PublicURL:     cfg.publicURL,
-		LorePublicURL: cfg.lorePublicURL,
-	})
-	policyDB, err := store.OpenGORMFromDB(db)
-	if err != nil {
-		return fmt.Errorf("configure repository creation policy: %w", err)
-	}
-	authService, err := loreauth.New(loreauth.Options{
-		Issuer:        endpoints.Signing,
-		Audience:      cfg.loreAudience,
-		SigningKeyPEM: signingKeyPEM,
-		LegacySecret:  cfg.loreJWTSecret,
-		Tokens:        credentials,
-		Users:         loreauth.SQLUserDirectory{DB: db},
-		Repositories:  loreauth.SQLRepositoryAccess{DB: db},
-		CanCreateRepository: func(ctx context.Context, user string) (bool, error) {
-			return instance.CanCreate(ctx, policyDB, cfg.configuration, instanceconfig.AllowUserRepositoryCreationKey, user)
-		},
-		Devices:         loreauth.SQLDeviceStore{DB: db},
-		OIDCClientID:    cfg.loreOIDCClientID,
-		PublicURL:       cfg.publicURL,
-		LorePublicURL:   cfg.lorePublicURL,
-		DiscoveryIssuer: endpoints.Discovery,
-	})
-	if err != nil {
-		return fmt.Errorf("configure Lore auth service: %w", err)
-	}
-	credentials.setSigner(authService.Signer())
-	// UI-issued Lore tokens must verify against the same JWKS stock Lore uses.
-	authapi.SetLoreTokenIssuer(func(userID, username, jti, scopes string, expiresAt time.Time) (string, error) {
-		return authService.IssueForUser(userID, username, jti, scopes, expiresAt)
-	})
-
-	loreConfig, err := supervisorConfig(cfg, authService, endpoints, opts.stderr)
-	if err != nil {
-		return err
-	}
-	internalAuth, err := startInternalAuth(loreConfig.DataRoot, endpoints, authService, cfg.configuration)
-	if err != nil {
-		return err
-	}
-	if internalAuth != nil {
-		defer internalAuth.Close()
-		loreConfig.AuthEnvironment = internalAuth.env
-	}
-	// Install the generated transport CA for in-process CLI subprocesses as
-	// soon as the supervisor prepares it. Waiting until Start returns leaves a
-	// window where /ready (or an early API request) can provision a repository
-	// against a lores:// listener before the CA is trusted.
-	loreConfig.OnTransportTLS = func(rootCAFile string, generated bool) {
-		if generated {
-			lore.TrustCA(rootCAFile)
-		}
-	}
-	supervisor, err := loreserver.New(loreConfig)
-	if err != nil {
-		return err
-	}
-	scrapeMetrics, stopMetrics, err := metrics.Start(
-		lookupRuntimeSetting(cfg.configuration, "metrics.bind_address", "", "SOURCELAB_METRICS_BIND_ADDRESS"),
-		func() string {
-			return lookupRuntimeSetting(cfg.configuration, "metrics.bearer_token", "", "SOURCELAB_METRICS_TOKEN")
-		},
-	)
-	if err != nil {
-		return fmt.Errorf("start Prometheus metrics: %w", err)
-	}
-	defer stopMetrics()
-	usageCtx, stopUsage := context.WithCancel(ctx)
-	defer stopUsage()
-	state := &serviceState{process: supervisor, metrics: scrapeMetrics, usage: instanceusage.Start(usageCtx, cfg.loreDataRoot)}
-	remoteScheme := "lore"
-	if supervisor.TLSConfigured() {
-		remoteScheme = "lores"
-	}
-	var hookWorker *repositoryhook.Service
-	var runMerges func(context.Context, func())
-	var runCI func(context.Context)
-	var runRepositoryUsage func(context.Context)
-	searchContext, stopSearch := context.WithCancel(ctx)
-	defer stopSearch()
-	searchWorker, searchErr := codesearch.New(searchContext)
-	if searchErr != nil {
-		fmt.Fprintln(opts.stderr, "sourcelab: code search unavailable (SQLite FTS5 trigram support is required)")
-	}
-	app := applicationWithRepoOptions(cli, db, cfg.webDir, cfg.repoRoot, state, repoapi.Options{
-		CodeSearch:               searchWorker,
-		Root:                     cfg.repoRoot,
-		PackageBlobs:             packages,
-		PackageS3:                remotePackages,
-		PackageMaxFile:           cfg.packageMaxFile,
-		PackageMaxRepo:           cfg.packageMaxRepo,
-		PackageTimeout:           cfg.packageTimeout,
-		SetPackageCleanup:        func(clean func(context.Context) error) { cleanPackages = clean },
-		MirrorManifest:           mirrorManifest,
-		MirrorWorkspace:          mirrorWorkspace,
-		MirrorSecretKey:          signingKeyPEM,
-		MirrorBinary:             cli.BinaryPath(),
-		SetWebhookWorker:         func(w *repositoryhook.Service) { hookWorker = w },
-		SetMergeWorker:           func(run func(context.Context, func())) { runMerges = run },
-		SetCIWorker:              func(run func(context.Context)) { runCI = run },
-		SetRepositoryUsageWorker: func(run func(context.Context)) { runRepositoryUsage = run },
-		SetMirrorRunner:          func(r mirrorjob.Runner) { mirrorRunner = r },
-		RemoteBaseURL:            remoteScheme + "://" + supervisor.GRPCAddress(),
-		PublicRemoteBaseURL:      cfg.lorePublicURL,
-		Tokens:                   credentials,
-		IssueRepositoryToken:     authService.IssueRepositoryToken,
-		IssueRunnerCheckoutToken: authService.IssueRunnerCheckoutToken,
-		SetRunnerCheckoutLookup:  runnerCheckout.bind,
-	}, cfg.configuration)
-	mux := http.NewServeMux()
-	mux.HandleFunc(metrics.Path, http.NotFound)
-	deviceapi.Register(mux, db, authService, cfg.configuration)
-	mux.Handle("/", app)
-	mountLoreAuth(mux, authService)
-
-	// The auth listener must be live before the child starts: lore fetches the
-	// JWKS and calls UrcAuthApi during startup.
-	var mainHandler http.Handler = state.usage.WrapHTTP(mux)
-	if scrapeMetrics != nil {
-		mainHandler = scrapeMetrics.WrapHTTP(mainHandler)
-	}
-	server := loreauth.NewHTTPServer(listener.Addr().String(), mainHandler)
-	serveErr := make(chan error, 1)
-	go func() {
-		err := server.Serve(listener)
-		if errors.Is(err, http.ErrServerClosed) {
-			err = nil
-		}
-		serveErr <- err
-	}()
-
-	events := newOperationalLog(cfg, opts.stderr)
-	if err := supervisor.Start(ctx); err != nil {
-		state.shuttingDown.Store(true)
-		_ = shutdownHTTP(server)
-		<-serveErr
-		// A caller-initiated shutdown during startup is a clean stop, not a
-		// deployment failure. Readiness timeouts and real child failures still
-		// propagate because they do not wrap context.Canceled.
-		if errors.Is(err, context.Canceled) {
-			return nil
-		}
-		events.loreStartFailed(err)
-		return err
-	}
-	events.loreReady(supervisor.TLSEnabled())
-	defer func() { events.stopped(retErr) }()
-
-	stopPackageCleanup := startPackageCleanup(ctx, cleanPackages, opts.stderr)
-	defer stopPackageCleanup()
-	stopBackupScheduler := startScheduledBackups(ctx, cfg, opts.stderr)
-	defer stopBackupScheduler()
-	stopDatabaseBackupScheduler := startIndependentDatabaseBackups(ctx, cfg, opts.stderr)
-	defer stopDatabaseBackupScheduler()
-
-	mirrorCtx, cancelMirror := context.WithCancel(ctx)
-	mirrorDone := make(chan struct{})
-	if mirrorRunner.DB != nil {
-		mirrorRunner.ReportFailure = func(_, status string) {
-			events.mirrorFailed(status)
-		}
-		go func() {
-			defer close(mirrorDone)
-			mirrorRunner.Run(mirrorCtx, func(error) {
-				events.workerUnavailable(true)
-			})
-		}()
-	} else {
-		close(mirrorDone)
-	}
-	stopMirror := func() { cancelMirror(); <-mirrorDone }
-	defer stopMirror()
-	webhookCtx, cancelWebhook := context.WithCancel(ctx)
-	webhookDone := make(chan struct{})
-	go func() {
-		defer close(webhookDone)
-		hookWorker.Run(webhookCtx, func() {
-			events.workerUnavailable(false)
-		})
-	}()
-	defer func() { cancelWebhook(); <-webhookDone }()
-	branchHookDone := make(chan struct{})
-	go func() {
-		defer close(branchHookDone)
-		hookWorker.RunBranchObserver(webhookCtx, events.branchObservationUnavailable)
-	}()
-	defer func() { cancelWebhook(); <-branchHookDone }()
-	if runCI != nil {
-		ciDone := make(chan struct{})
-		go func() { defer close(ciDone); runCI(webhookCtx) }()
-		defer func() { cancelWebhook(); <-ciDone }()
-	}
-	if runRepositoryUsage != nil {
-		usageDone := make(chan struct{})
-		go func() { defer close(usageDone); runRepositoryUsage(webhookCtx) }()
-		defer func() { cancelWebhook(); <-usageDone }()
-	}
-	if runMerges != nil {
-		mergeDone := make(chan struct{})
-		go func() { defer close(mergeDone); runMerges(webhookCtx, events.mergeQueueUnavailable) }()
-		defer func() { cancelWebhook(); <-mergeDone }()
-	}
-
-	var runErr error
-	var internalErr <-chan error
-	if internalAuth != nil {
-		internalErr = internalAuth.done
-	}
-	serverStopped := false
-	select {
-	case err := <-serveErr:
-		serverStopped = true
-		if err != nil {
-			runErr = fmt.Errorf("serve HTTP: %w", err)
-		}
-	case <-ctx.Done():
-	case err := <-internalErr:
-		runErr = fmt.Errorf("serve internal auth HTTPS: %w", err)
-	case <-supervisor.Done():
-		runErr = fmt.Errorf("Lore child exited unexpectedly: %w", supervisor.Err())
-	}
-
-	state.shuttingDown.Store(true)
-	stopMirror()
-	stopCtx, cancel := context.WithTimeout(context.Background(), supervisor.ShutdownTimeout())
-	stopErr := supervisor.Stop(stopCtx)
-	cancel()
-	// Keep the auth listener and database alive until the child has finished
-	// draining; only then stop accepting HTTP requests.
-	if err := shutdownHTTP(server); err != nil && runErr == nil {
-		runErr = err
-	}
-	if !serverStopped {
-		<-serveErr
-	}
-	if stopErr != nil {
-		return errors.Join(runErr, stopErr)
-	}
-	return runErr
-}
-
-func shutdownHTTP(server *http.Server) error {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	return server.Shutdown(ctx)
-}
-
-func mountLoreAuth(mux *http.ServeMux, service *loreauth.Service) {
-	mux.Handle("GET "+loreauth.JWKSPath, service)
-	mux.Handle("GET "+loreauth.DiscoveryPath, service)
-	mux.Handle("POST "+loreauth.DeviceAuthorizationPath, http.HandlerFunc(service.ServeDeviceAuthorization))
-	mux.Handle("POST "+loreauth.DeviceTokenPath, http.HandlerFunc(service.ServeDeviceToken))
-	mux.Handle("POST "+loreauth.DeviceRevocationPath, http.HandlerFunc(service.ServeDeviceRevocation))
-	mux.Handle("/epic_urc.UrcAuthApi/", service)
-	mux.Handle("/ucs.auth.RebacApi/", service)
-}
-
-func loadSigningKey(cfg config) ([]byte, error) {
-	if cfg.loreSigningKeyPEM != "" {
-		return []byte(cfg.loreSigningKeyPEM), nil
-	}
-	// Without a fixed key every restart invalidates tokens already stored by
-	// native Lore clients, which then prefer their stale identity and fail with
-	// an unexplained authorization error. Generate once and keep it.
-	if cfg.loreSigningKeyFile == "" {
-		return nil, nil
-	}
-	data, err := os.ReadFile(cfg.loreSigningKeyFile)
-	if err == nil {
-		return data, nil
-	}
-	if !errors.Is(err, fs.ErrNotExist) {
-		return nil, fmt.Errorf("read Lore signing key: %w", err)
-	}
-	key, err := rsa.GenerateKey(rand.Reader, 2048)
-	if err != nil {
-		return nil, fmt.Errorf("generate Lore signing key: %w", err)
-	}
-	der, err := x509.MarshalPKCS8PrivateKey(key)
-	if err != nil {
-		return nil, fmt.Errorf("encode Lore signing key: %w", err)
-	}
-	if dir := filepath.Dir(cfg.loreSigningKeyFile); dir != "." {
-		if err := os.MkdirAll(dir, 0o700); err != nil {
-			return nil, fmt.Errorf("create Lore signing key directory: %w", err)
-		}
-	}
-	pemBytes := pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der})
-	if err := os.WriteFile(cfg.loreSigningKeyFile, pemBytes, 0o600); err != nil {
-		return nil, fmt.Errorf("write Lore signing key: %w", err)
-	}
-	return pemBytes, nil
-}
-
-func dialableBaseURL(address net.Addr) string {
-	host, port, err := net.SplitHostPort(address.String())
-	if err != nil {
-		return "http://" + address.String()
-	}
-	ip := net.ParseIP(host)
-	if host == "" || host == "0.0.0.0" || (ip != nil && ip.IsUnspecified()) {
-		host = "127.0.0.1"
-	}
-	return "http://" + net.JoinHostPort(host, port)
-}
-
-func cmdMigrate(ctx context.Context, cfg config) error {
-	db, err := openMigratedDatabase(ctx, cfg.databaseURL)
-	if err != nil {
-		return err
-	}
-	return db.Close()
-}
-
-func openMigratedDatabase(ctx context.Context, databaseURL string) (*sql.DB, error) {
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-
-	db, err := store.Open(ctx, databaseURL)
-	if err != nil {
-		return nil, store.RedactDatabaseError(databaseURL, err)
-	}
-	if err := store.Migrate(ctx, db); err != nil {
-		_ = db.Close()
-		return nil, store.RedactDatabaseError(databaseURL, err)
-	}
-	// Promote the earliest existing account exactly once on deployments that
-	// predate instance administration. Fresh installs with no users are a
-	// no-op; the first registration claims the bootstrap marker instead.
-	if _, err := instance.EnsureBootstrapAdmin(ctx, db); err != nil {
-		_ = db.Close()
-		return nil, fmt.Errorf("bootstrap instance administrator: %w", store.RedactDatabaseError(databaseURL, err))
-	}
-	return db, nil
-}
-
-func cmdHealthcheck(ctx context.Context, cfg config, stdout, stderr io.Writer, ready ...bool) error {
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-
-	path := "/health"
-	if len(ready) > 0 && ready[0] {
-		path = "/ready"
-	}
-	host, port, err := net.SplitHostPort(cfg.bindAddress)
-	if err != nil {
-		return err
-	}
-	switch host {
-	case "", "0.0.0.0":
-		host = "127.0.0.1"
-	case "::":
-		host = "::1"
-	}
-	url := "http://" + net.JoinHostPort(host, port) + path
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-	if err != nil {
-		return err
-	}
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		fmt.Fprintf(stderr, "unhealthy: %v\n", err)
-		return errUnhealthy
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
-		fmt.Fprintf(stderr, "unhealthy: status %d\n", resp.StatusCode)
-		return errUnhealthy
-	}
-	fmt.Fprintln(stdout, "healthy")
-	return nil
-}
-
-func application(cli lore.CLI, db *sql.DB, webDir, repoRoot string) http.Handler {
-	return applicationWithState(cli, db, webDir, repoRoot, nil)
-}
-
-func applicationWithState(cli lore.CLI, db *sql.DB, webDir, repoRoot string, state *serviceState) http.Handler {
-	root := repoRoot
-	if root == "" {
-		root = defaultRepoRoot
-	}
-	return applicationWithRepoOptions(cli, db, webDir, root, state, repoapi.Options{Root: root})
-}
-
-func applicationWithRepoOptions(
-	cli lore.CLI,
-	db *sql.DB,
-	webDir, repoRoot string,
-	state *serviceState,
-	repoOptions repoapi.Options,
-	managers ...*instanceconfig.Manager,
-) http.Handler {
-	var manager *instanceconfig.Manager
-	if len(managers) != 0 {
-		manager = managers[0]
-	}
-	mux := routesWithState(cli, db, webDir, state, manager)
-	userID := func(r *http.Request) (string, error) { return authapi.UserID(r, db, manager) }
-	mux.HandleFunc("GET /api/v1/diagnostics", diagnostics(db, cli))
-	reauthenticateAdmin := authapi.Register(mux, db, manager)
-	var sampleUsage func() instanceusage.Snapshot
-	if state != nil && state.usage != nil {
-		sampleUsage = state.usage.Snapshot
-	}
-	adminapi.Register(mux, db, userID, adminapi.Options{
-		ReauthenticateAdmin:  reauthenticateAdmin,
-		ResourceUsage:        sampleUsage,
-		Version:              version,
-		Configuration:        manager,
-		BackupStatus:         backupStatus(manager),
-		DatabaseBackupStatus: independentDatabaseBackupStatus(manager),
-		LoreStatus: func(ctx context.Context) adminapi.LoreStatus {
-			message, err := cli.Version(ctx)
-			if err != nil {
-				return adminapi.LoreStatus{
-					Status:  "not_configured",
-					Message: "Lore CLI unavailable",
-				}
-			}
-			return adminapi.LoreStatus{
-				Status:  "available",
-				Version: message,
-				Message: "Lore CLI available",
-			}
-		},
-	})
-	projectapi.Register(mux, db, userID, manager)
-	if repoRoot == "" {
-		repoRoot = defaultRepoRoot
-	}
-	if repoOptions.Root == "" {
-		repoOptions.Root = repoRoot
-	}
-	repoOptions.Configuration = manager
-	workqueue.RegisterManaged(mux, db, userID, repoOptions.RemoteBaseURL != "" && repoOptions.Tokens != nil, authapi.WriteError)
-	if orm, err := store.OpenGORMFromDB(db); err == nil {
-		workaccess.Register(mux, orm, userID)
-		workdirectory.Register(mux, orm, userID)
-		workfeed.Register(mux, orm, userID, repoapi.NativeActivityReader(orm, cli, repoOptions))
-	}
-	issues := http.NewServeMux()
-	issueapi.Register(issues, db, userID)
-	repositories := repoapi.RegisterWithOptions(mux, db, userID, cli, repoOptions)
-	workqueue.RegisterReviewThreads(mux, db, userID, repositories.VerifyReviewAnchor, authapi.WriteError)
-	workqueue.RegisterReviewedFiles(mux, db, userID, repositories.VerifyReviewFile, authapi.WriteError)
-	apidocs.Register(mux)
-	// The literal by-path route takes precedence over repository ID routes.
-	app := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !strings.HasPrefix(r.URL.Path, "/api/v1/repos/by-path/") {
-			if _, pattern := issues.Handler(r); pattern != "" {
-				issues.ServeHTTP(w, r)
-				return
-			}
-		}
-		mux.ServeHTTP(w, r)
-	})
-	return authenticationGate(db, manager)(app)
-}
-
-// authenticationGate enforces the instance-wide require_authentication policy.
-// The current live TOML policy takes effect on the next request.
-//
-// Anonymous browser navigation is redirected to the sign-in page; anonymous API
-// requests receive the contract's 401 JSON envelope. Sign-in, registration,
-// health, diagnostics-adjacent probes, Lore's public auth discovery/exchange,
-// and the static assets needed to render the web shell stay reachable so a
-// user can authenticate. Signed-in requests continue to their handlers, which
-// keep enforcing CSRF, Origin, and repository visibility rules unchanged.
-func authenticationGate(db *sql.DB, managers ...*instanceconfig.Manager) func(http.Handler) http.Handler {
-	var manager *instanceconfig.Manager
-	if len(managers) != 0 {
-		manager = managers[0]
-	}
-	orm, err := store.OpenGORMFromDB(db)
-	if err != nil {
-		// Without a database handle the gate cannot read policy; leave routing
-		// to the handlers rather than blocking the whole instance.
-		return func(next http.Handler) http.Handler { return next }
-	}
-	return func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if authenticationExemptPath(r.URL.Path) || repoapi.RepositoryMetadataCapabilityRoute(r) {
-				next.ServeHTTP(w, r)
-				return
-			}
-			settings, err := instance.Policy(r.Context(), orm, manager)
-			if err != nil {
-				// Fail closed: a policy that cannot be read must not silently
-				// expose anonymous browsing.
-				if isAPIPath(r.URL.Path) {
-					writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "instance settings unavailable"})
-					return
-				}
-				http.Error(w, "instance settings unavailable", http.StatusServiceUnavailable)
-				return
-			}
-			if !settings.RequireAuthentication {
-				next.ServeHTTP(w, r)
-				return
-			}
-			if _, ok := authapi.SessionUserID(r, db, manager); ok {
-				next.ServeHTTP(w, r)
-				return
-			}
-			if isAPIPath(r.URL.Path) {
-				writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "authentication required"})
-				return
-			}
-			// Browser navigation: send the visitor to the static sign-in shell.
-			target := "/sign-in"
-			if r.Method == http.MethodGet || r.Method == http.MethodHead {
-				http.Redirect(w, r, target, http.StatusFound)
-				return
-			}
-			http.Redirect(w, r, target, http.StatusSeeOther)
-		})
-	}
-}
-
-// authenticationExemptPath lists endpoints that must remain reachable while
-// require_authentication is enabled. Everything under /api/ that is not listed
-// is gated; the file-extension allowance only applies to the static web shell.
-func authenticationExemptPath(path string) bool {
-	switch path {
-	case "/health",
-		"/ready",
-		repoapi.RevisionStatusIngestPath,
-		repoapi.CIWorkerPath,
-		"/api/v1/instance",
-		"/api/v1/instance/icon",
-		repoapi.PreviewPluginsPath,
-		"/api/v1/auth/login",
-		"/api/v1/auth/register",
-		authapi.WebOIDCStatusPath,
-		authapi.WebOIDCStartPath,
-		authapi.WebOIDCCallbackPath,
-		authapi.WebOIDCCompletePath,
-		"/sign-in",
-		"/sign-in/",
-		"/register",
-		"/register/",
-		loreauth.JWKSPath,
-		loreauth.DiscoveryPath,
-		loreauth.DeviceAuthorizationPath,
-		loreauth.DeviceTokenPath,
-		loreauth.DeviceRevocationPath:
-		return true
-	}
-	// Lore's native auth exchange (and the legacy alias) is mounted outside the
-	// application router but is exempt here in case the gate is applied around
-	// the whole server mux in future.
-	if strings.HasPrefix(path, "/ucs.auth.RebacApi/") || strings.HasPrefix(path, "/epic_urc.UrcAuthApi/") {
-		return true
-	}
-	if strings.HasPrefix(path, "/api/") {
-		return false
-	}
-	// Static SvelteKit assets and other files with an extension are needed to
-	// render the sign-in page. Files under a repository's raw API path never
-	// reach this branch because /api/ is handled above.
-	if strings.HasPrefix(path, "/_app/") {
-		return true
-	}
-	name := path[strings.LastIndex(path, "/")+1:]
-	_, profileRepo := teamprofile.RequiredVisibility(name)
-	return !profileRepo && strings.Contains(name, ".")
-}
-
-func isAPIPath(path string) bool {
-	return path == "/api" || strings.HasPrefix(path, "/api/")
-}
-
-func diagnostics(db *sql.DB, cli lore.CLI) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		if err := db.PingContext(r.Context()); err != nil {
-			// The baseline maps database health failures to an internal error.
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "database unavailable"})
-			return
-		}
-
-		message, err := cli.Version(r.Context())
-		status := "available"
-		if err != nil {
-			status, message = "not_configured", "Lore CLI unavailable"
-		} else {
-			message = "Lore CLI available (" + message + ")"
-		}
-
-		writeJSON(w, http.StatusOK, map[string]any{
-			"version": version,
-			"database": map[string]any{
-				"backend":         databaseBackend(db),
-				"migration_state": migrationState(r.Context(), db),
-				"pool_size":       db.Stats().MaxOpenConnections,
-			},
-			"lore_integration": map[string]string{"status": status, "message": message},
-		})
-	}
-}
-
-// databaseBackend names the configured SQL dialect for diagnostics.
-func databaseBackend(db *sql.DB) string {
-	dialect, ok := store.DialectOf(db)
-	if !ok {
-		return "unknown"
-	}
-	return string(dialect)
-}
-
-// migrationState reports how many application tables the current schema has.
-func migrationState(ctx context.Context, db *sql.DB) string {
-	present, total, err := store.SchemaStatus(ctx, db)
-	if err != nil {
-		return "unknown"
-	}
-	return fmt.Sprintf("%d/%d tables", present, total)
-}
+This is an application write lock, not a read-only filesystem or database.
+Sign-in and approvals, session state, local read caches, administrative
+configuration, and existing backup schedules still operate. The restart
+replaces the managed Lore server and closes its previous native connections.
+A separate OCI registry may still accept a previously issued push token.
+SourceLab sets a two-minute token lifetime, but a registry can allow clock
+skew past the token's stated expiry. New tokens are pull-only in read-only
+mode. For maintenance that requires a consistent registry snapshot, stop all
+registry writers independently; the SourceLab write lock is not a registry
+write lock. Do not expose a demo's storage or database to the public.

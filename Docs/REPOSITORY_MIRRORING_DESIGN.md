@@ -79,8 +79,12 @@ A resumed job must never publish over a tip it did not observe.
   find/reuse that record, including after a restart. Do not auto-merge.
 - **Resume:** verify the resolution PR was merged, then apply the resolved
   snapshot to the other side only if its tip still matches the reviewed
-  tip. If it moved again, surface a new conflict rather than overwriting
-  work that was not reviewed. An abandoned or closed-unmerged PR does not
+  tip. Matching current file snapshots settle without a write, even if the
+  Git commit ID changed. If either tip moved and the files still differ,
+  a two-way mapping opens a new review for the current tips while keeping the
+  last verified common snapshot and the old merged PR for audit. It does not
+  copy either tree automatically. A deleted branch still pauses the mirror.
+  An abandoned or closed-unmerged PR does not
   resume mirroring.
 
 ## Operational acceptance
@@ -109,7 +113,28 @@ post-merge state before exposing two-way configuration.
 
 Mirroring is opt-in. The worker does not contact a peer before a repository administrator enables a mirror. Repository administrators can add public Git HTTPS destinations directly, or Lore destinations on trusted instances. An optional [peer manifest](REPOSITORY_MIRROR_CONFIGURATION.md) reloads without a restart. Repository administrators select an approved peer and existing local branch, choose push/pull/two-way and an interval, and can pause, run, or remove the job. Removing a job does not remove committed data, resolution branches, or PRs.
 
+When the Git peer advances immediately after a mirror review merges, SourceLab
+uses the prior imported peer revision for the new comparison if the native
+merge and the original snapshot can both be verified. This prevents a
+Git-only edit from conflicting with an older version already integrated by
+the preceding review. Lore-only changes remain on the target, and the worker
+does not mark the branches in sync or publish either branch during review.
+
+If an older SourceLab version already opened a follow-up from the stale
+baseline, close **only that open mirror review** and select **Sync now**.
+When SourceLab can prove which previous merge belongs to the same mapping, it
+opens a replacement from the verified base. It does not delete either
+review or temporary branch, and does not carry approvals or manual edits
+from the closed review to the new one. If the proof is missing or the Lore
+target moved, the mirror remains paused for inspection.
+
 A file conflict can be resolved with stock Lore on the temporary resolution branch. Push the fix, select **Refresh resolution branch** on that same PR, then review the new pinned diff. Approvals from older revisions do not count. If both tracked snapshots already match, the worker closes the PR without writing either branch. For differing resolutions the worker verifies the merge and the reviewed peer pin. The temporary branch is retained for audit; automated cleanup does not delete native branches.
+
+Native Lore peers are read with an immutable manifest check followed by a
+private pinned checkout, not a separate Lore invocation for each file. The
+worker rejects unsupported manifest entries before checkout and validates the
+resulting branch, revision and regular files before it uses them. Allow scratch
+space for each verified checkout held by an active mirror run.
 
 Mirrors create new destination commits without transferring native IDs or author/timestamp metadata. They stream file payloads through the operator's private scratch volume, with no fixed SourceLab file, snapshot, or file-count ceiling. A job renews its lease as it runs, and a lost lease cancels transfers rather than allowing an old worker to continue. Host quotas, available storage, Git/LFS server policy, and native client/filesystem constraints still apply.
 
@@ -117,6 +142,13 @@ Git LFS imports stream verified bytes for canonical pointers; missing, corrupt, 
 
 Mirroring does not synchronize branch deletions, linked repositories, symlinks, submodules, or all branches at once. Lore jobs need an existing local branch with at least one revision; seed a remote Lore branch with a commit before pushing to it. An absent Git branch may be created.
 
+
+### Native staging diagnostics
+
+If offline Lore staging fails before publishing, the service log records the
+staging phase and, when Lore supplies it, the numeric error code. A known
+case-rename rejection is identified separately. No native error text, local
+paths, credentials, or source filenames are recorded.
 
 ### Native empty directories
 

@@ -33,18 +33,22 @@ value can be changed with a runtime configuration override.
 In GitHub Actions, select **Promote commit to Stable** and use workflow branch
 `main`. Enter the exact next Stable version, such as `0.2.0`. Leave **commit**
 blank to use the current main commit at dispatch, or supply a full SHA to
-select an older main commit. The exact selected commit must already have
-passed main CI. If it has not, retry after it passes; the workflow does not
-fall back to an older commit. The workflow opens a PR into `stable`; it does
+select an older main commit. Use the SHA shown on that commit's **main push
+CI run**, not the SHA from the pull request. If the exact commit's main CI
+is queued or running, promotion waits up to 90 minutes. If the run fails
+or is cancelled, no promotion PR is opened. It never falls back to an older
+commit. The workflow prepares a PR into `stable`; it does
 not merge it. The PR must pass its checks, including validation that the
 version is higher than the current Stable version. The proposed merge retains
 Stable hotfixes and stops if the candidate conflicts with them. Use **Create
 a merge commit** on this PR to keep the selected commit and prior Stable
 commits in the release history.
 
-The repository or organization must allow Actions to create pull requests for
-the built-in workflow token. If GitHub shows **Approve workflows to run** on
-the created PR, a maintainer must approve the checks before merging.
+If repository policy allows Actions to create pull requests, the workflow
+opens the PR. Otherwise, it prepares the same tested branch and puts an
+**Open the prepared Stable PR** link in the run summary. A maintainer can open
+it without changing repository permissions or rerunning the workflow. If
+GitHub shows **Approve workflows to run**, approve the checks before merging.
 
 For a patch that should not include unreleased features, open a PR from a
 branch cut from `stable` instead. Include the next patch version in
@@ -53,17 +57,20 @@ build identity does not use that file.
 
 ## Publish a Stable release
 
-A successful push to `stable` builds an AMD64/ARM64 candidate and records
-its full commit and image digest in a GitHub Release draft. The candidate
-is available by explicit candidate tag or digest. Neither the draft nor
-the candidate build moves `:latest` or publishes the final Docker tags.
-A retry reuses the same candidate and draft.
+A successful push to `stable` builds an AMD64/ARM64 index. Stable CI signs
+the exact digest before recording the candidate tag and creating its GitHub
+Release draft. The draft lists the source commit and tested digest for
+reference. A retry can reuse a candidate only if its provenance still verifies.
+Neither the candidate nor the draft moves `:latest`.
 
-Review the draft, retaining its candidate digest, then choose **Publish
-release** in GitHub. The publish workflow verifies the tag against the Stable
-commit and copies the tested manifest index to the two version tags (for
-example `:0.2.0` and `:v0.2.0`) and then `:latest`. No image is rebuilt.
-The workflow refuses to replace a version tag with different content or to
-move `:latest` back to an older version. If qualification or promotion fails,
-the previous `:latest` stays in place; inspect the failed workflow and
-retry that run. Dev publishing and prerelease tags do not move `:latest`.
+Edit the draft as needed, then choose **Publish release** in GitHub. The
+publish workflow checks the release tag against the Stable commit and verifies
+that the exact image digest has a signed attestation from SourceLab's CI for
+that commit on `stable`. Release notes are not part of the verification.
+The workflow copies the index to both version tags (for example `:0.2.0` and
+`:v0.2.0`) and then `:latest`, without rebuilding it.
+
+A missing or invalid attestation stops publication before any image tags change.
+The workflow also refuses to replace a version tag with different content or
+move `:latest` backward. Dev publishing and prerelease tags do not move
+`:latest`. This does not retroactively attest older releases.

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { publicPullEndpoint } from './public-pull-endpoint';
 import { mutationHeaders } from './csrf';
 import { requestJson } from './request';
 
@@ -9,7 +10,7 @@ export const reviewAnchorSchema = z.object({
   end_line: z.number().int().positive(),
 });
 const reply = z.object({
-  id: z.string(), author_id: z.string(), author: z.string(), body: z.string(), occurred_at: z.string(),
+  id: z.string(), author_id: z.string().optional(), author: z.string(), body: z.string(), occurred_at: z.string(),
 });
 const resolution = z.object({ resolved_at: z.string().nullable(), resolved_by: z.string().nullable() });
 const thread = reply.extend({
@@ -24,20 +25,23 @@ export type ReviewAnchor = z.infer<typeof reviewAnchorSchema>;
 export type ReviewThread = z.infer<typeof thread>;
 export type ReviewReply = z.infer<typeof reply>;
 
-const path = (pull: string, id?: string) => `/api/v1/user/work/pulls/${encodeURIComponent(pull)}/review-threads${id ? `/${encodeURIComponent(id)}` : ''}`;
+const path = (pull: string, id?: string, publicRepoId?: string) => {
+  const detail = publicRepoId ? publicPullEndpoint(publicRepoId, pull) : `/api/v1/user/work/pulls/${encodeURIComponent(pull)}`;
+  return `${detail}/review-threads${id ? `/${encodeURIComponent(id)}` : ''}`;
+};
 const write = (method: 'POST' | 'PATCH', input: object) =>
   ({ method, headers: mutationHeaders(), body: JSON.stringify(input) });
 
-export async function fetchReviewThreads(pull: string, offset = 0) {
-  return threadPage.parse(await requestJson(`${path(pull)}?offset=${offset}`, { cache: 'no-store' }));
+export async function fetchReviewThreads(pull: string, offset = 0, publicRepoId?: string) {
+  return threadPage.parse(await requestJson(`${path(pull, undefined, publicRepoId)}?offset=${offset}`, { cache: 'no-store' }));
 }
 
 export async function createReviewThread(pull: string, input: { anchor: ReviewAnchor; base_revision: string; head_revision: string; body: string }) {
   return thread.parse(await requestJson(path(pull), write('POST', input)));
 }
 
-export async function fetchReviewReplies(pull: string, id: string, offset = 0) {
-  return replyPage.parse(await requestJson(`${path(pull, id)}/replies?offset=${offset}`, { cache: 'no-store' }));
+export async function fetchReviewReplies(pull: string, id: string, offset = 0, publicRepoId?: string) {
+  return replyPage.parse(await requestJson(`${path(pull, id, publicRepoId)}/replies?offset=${offset}`, { cache: 'no-store' }));
 }
 
 export async function createReviewReply(pull: string, id: string, body: string) {

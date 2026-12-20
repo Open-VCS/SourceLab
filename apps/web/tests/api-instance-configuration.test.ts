@@ -65,6 +65,7 @@ describe('instance configuration API', () => {
     for (const fields of [
       { value: 'not-redacted' },
       { default: 'not-redacted' },
+      { running_value: 'not-redacted' },
       { editable: true },
     ]) {
       expect(

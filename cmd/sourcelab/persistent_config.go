@@ -24,6 +24,8 @@ func configFromManager(manager *instanceconfig.Manager, path string) config {
 		signingKeyPath = filepath.Join(str("security.signing_key_directory"), "lore-signing-key.pem")
 	}
 	return config{
+		databaseMigrationTimeout: time.Duration(manager.Value("database.migration_timeout_seconds").(int64)) * time.Second,
+
 		configuration:      manager,
 		configurationPath:  path,
 		bindAddress:        str("server.bind_address"),
@@ -32,6 +34,7 @@ func configFromManager(manager *instanceconfig.Manager, path string) config {
 		repoRoot:           str("repositories.root"),
 		packageRoot:        str("packages.storage_root"),
 		packageS3:          instanceconfig.PackageS3Config(manager.Values()),
+		ciArtifactS3:       instanceconfig.CIArtifactS3Config(manager.Values()),
 		packageMaxFile:     manager.Value("packages.max_file_bytes").(int64),
 		packageMaxRepo:     manager.Value("packages.max_repository_bytes").(int64),
 		packageTimeout:     time.Duration(manager.Value("packages.transfer_timeout_seconds").(int64)) * time.Second,
@@ -68,6 +71,7 @@ func managedLoreConfig(manager *instanceconfig.Manager) loreserver.Config {
 	return loreserver.Config{
 		Binary:          str("lore.server_binary"),
 		DataRoot:        str("lore.data_root"),
+		AWSStore:        instanceconfig.LoreAWSStore(manager.Values()),
 		Environment:     str("lore.environment"),
 		BindHost:        str("lore.bind_host"),
 		PublicPort:      uint16(number("lore.port")),

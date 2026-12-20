@@ -8,7 +8,10 @@ per person and target. No report is sent to the reported account.
 
 Instance administrators can use **Abuse reports** to filter the existing review
 queue by target type and status. Resolving or dismissing a report records the
-decision. It does not suspend an account, remove content, or send notifications.
+decision. The Resolved and Dismissed tabs show the reviewer’s current username
+when the recorded account still exists, or **Reviewer unavailable** when no
+account can be identified. Reporter identities remain private. Closing a report
+does not suspend an account, remove content, or send notifications.
 The overview omits reporter identity; profile reports keep only the username
 at submission, not a copy of the bio, README, or repository list. Do not paste
 credentials into the report form.

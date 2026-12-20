@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"os"
-	"path/filepath"
 	"strings"
 	"time"
 )
@@ -17,6 +16,7 @@ var conflictCheckSlots = make(chan struct{}, 2)
 const maxConflictPaths = 30
 
 type pullConflictResult struct {
+	CanResolve       bool     `json:"can_resolve,omitempty"`
 	State            string   `json:"state"`
 	BaseRevision     string   `json:"base_revision"`
 	HeadRevision     string   `json:"head_revision"`
@@ -98,16 +98,8 @@ func (s *Server) checkPullConflicts(parent context.Context, user string, repo *r
 		return result
 	}
 	defer os.RemoveAll(staging)
-	dir := filepath.Join(staging, "bare")
-	// No working files, local commit, remote push, or persistent merge state.
-	// Do not cache whole repository contents. The store uses a small
-	// compaction target for metadata, alongside the hard operation deadline.
-	if err := s.runMirrorTransfer(ctx, staging, token, "clone", "--bare", "--max-size", "67108864",
-		"--revision", pull.TargetBranchID+"@"+pull.BaseRevision, s.remoteURL(repo), dir); err != nil || !mergeCloneMatches(dir, repo) {
-		return result
-	}
-	anchor, err := s.mergeLore(ctx, dir, "", true, "branch", "list")
-	if err != nil || !hasMergeBranch(anchor, pull.TargetBranchID, pull.BaseRevision) {
+	dir, ok := s.verifiedBareCheckout(ctx, staging, token, repo, pull.TargetBranchID, pull.BaseRevision)
+	if !ok {
 		return result
 	}
 	checkHeads := func() string {
@@ -158,7 +150,13 @@ func (s *Server) checkPullConflicts(parent context.Context, user string, repo *r
 	result.Count, result.Paths = count, paths
 	if count > 0 {
 		result.AncestorRevision, result.GraphPaths = nativeConflictGraphEvidence(events, paths)
+		if _, editable := editableConflictPaths(events, pull); editable && temporaryMirrorName.MatchString(pull.SourceBranch) {
+			result.CanResolve = s.editorAdmission(ctx, user, repo, pull, dir, token) == nil
+		}
 		result.State, result.Detail = "conflicting", "Lore found conflicts when combining the reviewed source and target. Resolve them in Lore, then update the pull request."
+		if result.CanResolve {
+			result.Detail = "Lore found conflicts between the reviewed revisions. Resolve the files on the temporary source branch before merging."
+		}
 	} else {
 		result.State, result.Detail = "clean", "No unresolved file conflicts found between the reviewed revisions. Approval and other merge requirements still apply."
 	}

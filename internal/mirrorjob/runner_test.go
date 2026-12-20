@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"path/filepath"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -18,14 +20,18 @@ import (
 )
 
 type endpoint struct {
-	tip    *mirrorbridge.Snapshot
-	writes int
-	move   func(*endpoint)
-	err    error
+	tip        *mirrorbridge.Snapshot
+	writes     int
+	move       func(*endpoint)
+	err        error
+	publishErr error
 }
 
 func (e *endpoint) Read(context.Context) (*mirrorbridge.Snapshot, error) { return e.tip, e.err }
 func (e *endpoint) Publish(_ context.Context, expected string, src mirrorbridge.Snapshot) (string, error) {
+	if e.publishErr != nil {
+		return "", e.publishErr
+	}
 	if e.move != nil {
 		e.move(e)
 	}
@@ -166,6 +172,7 @@ type fakeReview struct {
 	key, seenPeer, merged string
 	calls, created        int
 	disabled, nativeMerge bool
+	crashNext             bool
 	settled               int
 }
 
@@ -175,17 +182,18 @@ func (r *fakeReview) Ensure(_ context.Context, c Conflict) (Review, error) {
 		r.key, r.seenPeer = c.Key, c.Peer.Revision
 		r.created++
 	}
-	if r.calls == 1 {
+	if r.calls == 1 || r.crashNext {
+		r.crashNext = false
 		return Review{}, errors.New("simulated crash after PR creation")
 	}
-	return Review{ID: "pr-1", PeerRevision: r.seenPeer}, nil
+	return Review{ID: fmt.Sprintf("pr-%d", r.created), PeerRevision: r.seenPeer}, nil
 }
 
 func (r *fakeReview) Find(_ context.Context, key string) (Review, error) {
 	if r.key != key {
 		return Review{}, nil
 	}
-	return Review{ID: "pr-1", PeerRevision: r.seenPeer}, nil
+	return Review{ID: fmt.Sprintf("pr-%d", r.created), PeerRevision: r.seenPeer}, nil
 }
 func (r *fakeReview) CanCreate(context.Context) (bool, error) { return !r.disabled, nil }
 func (r *fakeReview) SettleNative(_ context.Context, _, _ string, match, allowNativeMerge bool) (bool, error) {
@@ -223,10 +231,106 @@ func TestReviewRetriesReuseOriginalPeerAndNeverOverwriteNewChange(t *testing.T) 
 	}
 	local.tip = snap("L3", "human resolution")
 	review.merged = "L3"
+	review.disabled = true
 	now = now.Add(time.Hour)
 	run(t, r, true)
-	if got := row(t, db, j.ID); got.Status != "reviewed_peer_moved" || peer.writes != 0 || local.writes != 0 {
-		t.Fatal(got)
+	if got := row(t, db, j.ID); got.Status != "review_disabled" || got.ReviewID != "pr-1" ||
+		got.ReviewedPeerRevision != "P2" || review.created != 1 || peer.writes != 0 || local.writes != 0 {
+		t.Fatalf("disabled review should retain the previous review anchor without publishing: %+v", got)
+	}
+	review.disabled = false
+	now = now.Add(time.Hour)
+	review.crashNext = true
+	run(t, r, true)
+	if got := row(t, db, j.ID); got.ReviewID != "" || got.IntentLocal != "L3" || got.IntentPeer != "P3" ||
+		got.CommonLocalRevision != "L1" || review.created != 2 || peer.writes != 0 || local.writes != 0 {
+		t.Fatalf("new intent must replace merged review before external work: %+v", got)
+	}
+	now = now.Add(time.Hour)
+	run(t, r, true)
+	if got := row(t, db, j.ID); got.Status != "awaiting_resolution" || got.ReviewID != "pr-2" ||
+		got.ReviewedPeerRevision != "P3" || review.created != 2 || peer.writes != 0 || local.writes != 0 {
+		t.Fatalf("recover the new pinned review once without touching either tip: %+v", got)
+	}
+}
+
+func TestClosedTwoWayReviewReplacementIsDurable(t *testing.T) {
+	for _, match := range []bool{false, true} {
+		name := "diverged"
+		if match {
+			name = "converged"
+		}
+		t.Run(name, func(t *testing.T) {
+			db := openDB(t, filepath.Join(t.TempDir(), "jobs.db"))
+			now := time.Unix(1000, 0)
+			j := add(t, db, now, mirrorpolicy.TwoWay, false)
+			local, peer := &endpoint{tip: snap("L1", "mine")}, &endpoint{tip: snap("P1", "theirs")}
+			review := &fakeReview{calls: 1}
+			closed := ""
+			r := Runner{DB: db, clock: func() time.Time { return now }, Open: func(context.Context, Job) (Session, func(), error) {
+				return Session{Local: local, Peer: peer, Reviews: review, ReplaceClosedReview: func(_ context.Context, job Job, _ string) (bool, string, string, error) {
+					return job.ReviewID == closed, "", "", nil
+				}}, nil, nil
+			}}
+			step := func() Job {
+				t.Helper()
+				run(t, r, true)
+				now = now.Add(time.Hour)
+				return row(t, db, j.ID)
+			}
+			original := step()
+			if original.Status != "awaiting_resolution" || original.ReviewID == "" {
+				t.Fatal(original)
+			}
+			closed = original.ReviewID
+			if match {
+				peer.tip = snap("P2", "mine")
+				if got := step(); got.Status != "synced" || got.ReviewID != "" || review.created != 1 || review.settled != 1 {
+					t.Fatalf("matching tips must settle without a replacement: %+v", got)
+				}
+			} else {
+				review.disabled = true
+				if got := step(); got.Status != "review_disabled" || got.ReviewID != closed || review.created != 1 {
+					t.Fatalf("disabled PRs must preserve the checkpoint: %+v", got)
+				}
+				review.disabled = false
+				review.crashNext = true
+				if got := step(); got.ReviewID != "" || got.IntentKey == original.IntentKey || review.created != 2 {
+					t.Fatalf("creation must save a distinct intent before interruption: %+v", got)
+				}
+				got := step()
+				if got.Status != "awaiting_resolution" || got.ReviewID == "" || got.ReviewID == closed ||
+					got.IntentLocal != original.IntentLocal || got.ReviewedPeerRevision != original.ReviewedPeerRevision || review.created != 2 {
+					t.Fatalf("retry must recover exactly one fresh review at the same pins: %+v", got)
+				}
+				if retry := step(); retry.ReviewID != got.ReviewID || review.created != 2 {
+					t.Fatalf("retry replaced an open request: %+v", retry)
+				}
+			}
+			if local.writes != 0 || peer.writes != 0 {
+				t.Fatal("replacement or settlement wrote to a mapped branch")
+			}
+		})
+	}
+}
+
+func TestIdenticalSnapshotsAfterReviewSettleDespitePeerRevisionChange(t *testing.T) {
+	db := openDB(t, filepath.Join(t.TempDir(), "jobs.db"))
+	now := time.Unix(1000, 0)
+	j := add(t, db, now, mirrorpolicy.TwoWay, false)
+	local, peer := &endpoint{tip: snap("L1", "mine")}, &endpoint{tip: snap("P1", "theirs")}
+	review := &fakeReview{calls: 1}
+	r := Runner{DB: db, clock: func() time.Time { return now }, Open: func(context.Context, Job) (Session, func(), error) {
+		return Session{Local: local, Peer: peer, Reviews: review}, nil, nil
+	}}
+	run(t, r, true)
+	local.tip, peer.tip = snap("L2", "merged"), snap("P2", "merged")
+	review.merged = "L2"
+	now = now.Add(time.Hour)
+	run(t, r, true)
+	if got := row(t, db, j.ID); got.Status != "synced" || got.ReviewID != "" ||
+		got.CommonLocalRevision != "L2" || review.created != 1 || peer.writes != 0 || local.writes != 0 {
+		t.Fatalf("equal snapshots should settle without publishing: %+v", got)
 	}
 }
 
@@ -307,15 +411,33 @@ func TestMirrorReportsAnExplicitNetworkPolicyBlock(t *testing.T) {
 func TestMirrorFailureReportsSafeStage(t *testing.T) {
 	now := time.Unix(1000, 0)
 	for _, tc := range []struct {
-		name                string
-		open, local, remote error
-		want                string
+		name                         string
+		open, local, remote, publish error
+		want                         string
 	}{
 		{name: "setup", open: errors.New("do not expose workspace"), want: "mirror_setup_failed"},
 		{name: "local", local: errors.New("do not expose local error"), want: "local_read_failed"},
 		{name: "remote", remote: errors.New("do not expose remote error"), want: "remote_read_failed"},
 		{name: "Git DNS", remote: mirrorbridge.ErrGitDNS, want: "git_dns_failed"},
+		{name: "Git LFS DNS", remote: mirrorbridge.ErrLFSDNS, want: "lfs_dns_failed"},
 		{name: "LFS", remote: mirrorbridge.ErrLFSOrigin, want: "lfs_origin_required"},
+		{name: "LFS endpoint origin", open: mirrorbridge.LFSEndpointOrigin, want: "lfs_endpoint_origin_required"},
+		{name: "LFS download origin", remote: mirrorbridge.LFSDownloadOrigin, want: "lfs_download_origin_required"},
+		{name: "LFS upload origin", publish: mirrorbridge.LFSUploadOrigin, want: "lfs_upload_origin_required"},
+		{name: "LFS verify origin", publish: mirrorbridge.LFSVerifyOrigin, want: "lfs_verify_origin_required"},
+		{name: "prepare failed", publish: errors.Join(ErrLocalCandidateFailed, errors.New("private fixture path")), want: "local_publish_candidate_failed"},
+		{name: "candidate pin", publish: errors.Join(ErrLocalCandidateFailed, mirrorbridge.ErrLoreCandidatePinned, errors.New("private fixture path")), want: "local_publish_candidate_pin_failed"},
+		{name: "candidate filesystem", publish: errors.Join(ErrLocalCandidateFailed, mirrorbridge.ErrLoreCandidateFiles, errors.New("private fixture path")), want: "local_publish_candidate_fs_failed"},
+		{name: "candidate filesystem full", publish: errors.Join(ErrLocalCandidateFailed, mirrorbridge.ErrLoreCandidateFiles, &fs.PathError{Op: "write", Path: "private fixture path", Err: syscall.ENOSPC}), want: "local_publish_candidate_fs_full"},
+		{name: "candidate filesystem quota", publish: errors.Join(ErrLocalCandidateFailed, mirrorbridge.ErrLoreCandidateFiles, syscall.EDQUOT), want: "local_publish_candidate_fs_full"},
+		{name: "candidate filesystem read-only", publish: errors.Join(ErrLocalCandidateFailed, mirrorbridge.ErrLoreCandidateFiles, syscall.EROFS), want: "local_publish_candidate_fs_denied"},
+		{name: "candidate filesystem permissions", publish: errors.Join(ErrLocalCandidateFailed, mirrorbridge.ErrLoreCandidateFiles, &fs.PathError{Op: "mkdir", Path: "private fixture path", Err: fs.ErrPermission}), want: "local_publish_candidate_fs_denied"},
+		{name: "candidate stage", publish: errors.Join(ErrLocalCandidateFailed, mirrorbridge.ErrLoreCandidateStage, errors.New("private fixture path")), want: "local_publish_candidate_lore_stage_failed"},
+		{name: "candidate commit", publish: errors.Join(ErrLocalCandidateFailed, mirrorbridge.ErrLoreCandidateCommit, errors.New("private fixture path")), want: "local_publish_candidate_commit_failed"},
+		{name: "candidate verify", publish: errors.Join(ErrLocalCandidateFailed, mirrorbridge.ErrLoreCandidateVerify, errors.New("private fixture path")), want: "local_publish_candidate_verify_failed"},
+		{name: "push unconfirmed", publish: ErrLocalPushUnconfirmed, want: "local_publish_push_unconfirmed"},
+		{name: "verify failed", publish: ErrLocalPublishUnverified, want: "local_publish_unverified"},
+		{name: "target moved", publish: ErrLocalTargetMoved, want: "tips_changed_during_sync"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			db := openDB(t, filepath.Join(t.TempDir(), "test.db"))
@@ -323,9 +445,9 @@ func TestMirrorFailureReportsSafeStage(t *testing.T) {
 			r := Runner{
 				DB: db, clock: func() time.Time { return now },
 				Open: func(context.Context, Job) (Session, func(), error) {
-					return Session{Local: &endpoint{tip: snap("local", "before"), err: tc.local}, Peer: &endpoint{err: tc.remote}}, nil, tc.open
+					return Session{Local: &endpoint{tip: snap("local", "before"), err: tc.local, publishErr: tc.publish}, Peer: &endpoint{tip: snap("peer", "after"), err: tc.remote}}, nil, tc.open
 				},
-				ReportFailure: func(jobID, status string) {
+				ReportFailure: func(jobID, status string, _ mirrorbridge.LoreStageDiagnostic) {
 					if jobID != job.ID || status != tc.want {
 						t.Errorf("unexpected diagnostic: id %q status %q", jobID, status)
 					}
@@ -401,7 +523,17 @@ func TestPullReviewSettlesWithoutPeerWrite(t *testing.T) {
 	}
 }
 
-func TestInstancePausePreservesDueJobAndInterruptedLease(t *testing.T) {
+func TestPolicyPausePreservesDueJobAndInterruptedLease(t *testing.T) {
+	for _, policy := range []struct {
+		name string
+		err  error
+	}{{"instance", ErrInstancePaused}, {"team", ErrTeamPaused}, {"repository", ErrRepositoryPaused}} {
+		t.Run(policy.name, func(t *testing.T) { testPausePreservesDueJob(t, policy.err) })
+	}
+}
+
+func testPausePreservesDueJob(t *testing.T, policyPaused error) {
+	t.Helper()
 	for _, direction := range []mirrorpolicy.Direction{mirrorpolicy.Pull, mirrorpolicy.Push, mirrorpolicy.TwoWay} {
 		t.Run(string(direction), func(t *testing.T) {
 			db := openDB(t, filepath.Join(t.TempDir(), "mirrors.db"))
@@ -412,11 +544,11 @@ func TestInstancePausePreservesDueJobAndInterruptedLease(t *testing.T) {
 			failures := 0
 			src := &endpoint{tip: snap("same", "already equal")}
 			runner := Runner{DB: db, clock: func() time.Time { return now }, Paused: func() bool { return paused },
-				ReportFailure: func(string, string) { failures++ }, Open: func(context.Context, Job) (Session, func(), error) {
+				ReportFailure: func(string, string, mirrorbridge.LoreStageDiagnostic) { failures++ }, Open: func(context.Context, Job) (Session, func(), error) {
 					openCalls++
 					if openCalls == 1 {
 						paused = true // Pause races with the already claimed job.
-						return Session{}, nil, ErrInstancePaused
+						return Session{}, nil, policyPaused
 					}
 					return Session{Local: src, Peer: src}, nil, nil
 				}}

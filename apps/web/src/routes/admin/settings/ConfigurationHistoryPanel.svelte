@@ -2,6 +2,7 @@
   import { untrack } from 'svelte';
 
   import {
+    ConfigurationHistoryAccessError,
     fetchConfigurationHistory,
     type ConfigurationHistory,
     type HistoryFilters,
@@ -15,13 +16,13 @@
   let loading = $state(false);
   let error = $state('');
   let requestSequence = 0;
-  const emptyFilters: HistoryFilters = { outcome: '', from: '', through: '' };
+  const emptyFilters: HistoryFilters = { outcome: '', from: '', through: '', setting_key: '' };
   let draft = $state<HistoryFilters>({...emptyFilters});
   let applied = $state<HistoryFilters>({...emptyFilters});
-  const filtered = $derived(Boolean(applied.outcome || applied.from || applied.through));
+  const filtered = $derived(Boolean(applied.outcome || applied.from || applied.through || applied.setting_key));
 
   function setFilters(filters: HistoryFilters) {
-    applied = {...filters};
+    applied = {...filters, setting_key: filters.setting_key.trim()};
     entries = undefined;
     nextBefore = undefined;
     void load();
@@ -53,6 +54,10 @@
       nextBefore = page.next_before;
     } catch (err) {
       if (seq !== requestSequence) return;
+      if (err instanceof ConfigurationHistoryAccessError) {
+        entries = undefined;
+        nextBefore = undefined;
+      }
       error = err instanceof Error ? err.message : 'Unable to load configuration history.';
     } finally {
       if (seq === requestSequence) loading = false;
@@ -85,6 +90,10 @@
       <div class="filter-field">
         <label for="configuration-history-through">Through (UTC)</label>
         <input id="configuration-history-through" type="date" bind:value={draft.through} />
+      </div>
+      <div class="filter-field">
+        <label for="configuration-history-setting">Setting key</label>
+        <input id="configuration-history-setting" type="search" maxlength="128" placeholder="instance.name" bind:value={draft.setting_key} />
       </div>
       <button type="submit" disabled={loading}>Apply filters</button>
       {#if filtered}
@@ -132,7 +141,7 @@
 <style>
   details {
     color: var(--color-ink-1);
-    border: 1px solid var(--color-line-1);
+    border: var(--border-width) solid var(--color-line-1);
     background: var(--color-surface-1);
     border-radius: var(--radius-panel);
     padding: 0.9rem 1rem;
@@ -155,7 +164,7 @@
   }
   ol > li {
     padding: 0.75rem 0;
-    border-block-start: 1px solid var(--color-line-1);
+    border-block-start: var(--border-width) solid var(--color-line-1);
   }
   .meta, .actions {
     display: flex;
@@ -177,8 +186,8 @@
   code {
     display: block;
     padding: 0.15rem 0.35rem;
-    border: 1px solid var(--color-line-1);
-    border-radius: 0.3rem;
+    border: var(--border-width) solid var(--color-line-1);
+    border-radius: var(--radius-control);
     overflow-wrap: anywhere;
   }
   form { align-items: end; }
@@ -193,7 +202,7 @@
     font: inherit;
     color: var(--color-ink-1);
     background: var(--color-surface-2);
-    border: 1px solid var(--color-line-1);
+    border: var(--border-width) solid var(--color-line-1);
     border-radius: var(--radius-control);
     padding: 0.35rem 0.65rem;
     cursor: pointer;

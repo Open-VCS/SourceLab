@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -330,8 +331,12 @@ func TestPublicRepositoryBrowsingAllowsAnonymous(t *testing.T) {
 		"/compare?base=" + olderRevision + "&head=" + latestRevision,
 	}
 	for _, endpoint := range endpoints {
-		if rec := request(t, mux, http.MethodGet, "/api/v1/repos/"+repoID+endpoint, "", nil); rec.Code != http.StatusOK {
+		rec := request(t, mux, http.MethodGet, "/api/v1/repos/"+repoID+endpoint, "", nil)
+		if rec.Code != http.StatusOK {
 			t.Fatalf("anonymous public %s = %d: %s", endpoint, rec.Code, rec.Body.String())
+		}
+		if got := rec.Header().Get("Cache-Control"); got != "private, no-store" {
+			t.Fatalf("public %s Cache-Control = %q", endpoint, got)
 		}
 	}
 }
@@ -369,27 +374,34 @@ func TestPrivateRepositoryBrowsingRequiresReadAccess(t *testing.T) {
 			if rec := request(t, mux, http.MethodGet, "/api/v1/repos/"+repoID+endpoint, seed.OutsiderID, nil); rec.Code != http.StatusNotFound {
 				t.Fatalf("outsider %s = %d", endpoint, rec.Code)
 			}
-			if rec := request(t, mux, http.MethodGet, "/api/v1/repos/"+repoID+endpoint, seed.OwnerID, nil); rec.Code != http.StatusOK {
+			rec := request(t, mux, http.MethodGet, "/api/v1/repos/"+repoID+endpoint, seed.OwnerID, nil)
+			if rec.Code != http.StatusOK {
 				t.Fatalf("owner %s = %d: %s", endpoint, rec.Code, rec.Body.String())
+			}
+			if got := rec.Header().Get("Cache-Control"); got != "private, no-store" {
+				t.Fatalf("owner %s Cache-Control = %q", endpoint, got)
 			}
 		})
 	}
 }
 
-func TestBrowseTreeFullPinSkipsSyncOnlyWhenLocalRevisionMatches(t *testing.T) {
+func TestBrowseTreeFullPinReadsWithoutWorkspaceSync(t *testing.T) {
 	pin := strings.Repeat("a", 64)
 	for _, tc := range []struct {
-		name, revision, firstLocalRevision, want string
-		miss                                     bool
-		steps                                    []string
+		name, revision, firstLocalRevision, remoteRevision string
+		miss                                               bool
+		steps                                              []string
+		status                                             int
 	}{
-		{"exact hit", pin, pin, pin, false, []string{"offline"}},
-		{"exact uppercase hit", strings.ToUpper(pin), pin, pin, false, []string{"offline"}},
-		{"mismatched pin", pin, strings.Repeat("b", 64), pin, false, []string{"offline", "sync", "offline"}},
-		{"missing proof", pin, "", pin, false, []string{"offline", "sync", "offline"}},
-		{"cold pin fallback", pin, "", pin, true, []string{"offline", "sync", "offline", "remote"}},
-		{"ambiguous prefix", pin[:8], pin, pin, false, []string{"sync", "offline"}},
-		{"moving tip", "", pin, pin, false, []string{"sync", "offline"}},
+		{"exact hit", pin, pin, pin, false, []string{"offline"}, http.StatusOK},
+		{"exact uppercase hit", strings.ToUpper(pin), pin, pin, false, []string{"offline"}, http.StatusOK},
+		{"mismatched local pin", pin, strings.Repeat("b", 64), pin, false, []string{"offline", "remote"}, http.StatusOK},
+		{"missing local proof", pin, "", pin, false, []string{"offline", "remote"}, http.StatusOK},
+		{"cold pin", pin, "", pin, true, []string{"offline", "remote"}, http.StatusOK},
+		{"unverified remote pin", pin, "", strings.Repeat("b", 64), true, []string{"offline", "remote"}, http.StatusInternalServerError},
+		{"missing remote end", pin, "", "", true, []string{"offline", "remote"}, http.StatusInternalServerError},
+		{"ambiguous prefix", pin[:8], pin, pin, false, []string{"sync", "offline"}, http.StatusOK},
+		{"moving tip", "", pin, pin, false, []string{"sync", "offline"}, http.StatusOK},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			db := newTestDB(t)
@@ -405,22 +417,27 @@ func TestBrowseTreeFullPinSkipsSyncOnlyWhenLocalRevisionMatches(t *testing.T) {
 					steps = append(steps, "sync")
 					return "", nil
 				}
-				selected := pin
+				selected := tc.remoteRevision
 				if offline {
 					steps = append(steps, "offline")
 					if tc.miss {
 						return "", errors.New("missing local revision")
 					}
-					if len(steps) == 1 {
-						selected = tc.firstLocalRevision
-					}
+					selected = tc.firstLocalRevision
 				} else {
 					steps = append(steps, "remote")
 					if got := argValue(args, "--access-token"); got != "caller-token" {
 						t.Errorf("native fallback token = %q", got)
 					}
+					if !slices.Contains(args, "--remote") {
+						t.Error("exact revision fallback did not select the remote read source")
+					}
 				}
-				return fmt.Sprintf("{\"tagName\":\"repositoryDumpBegin\",\"data\":{\"revision\":%q}}\n", selected), nil
+				begin := fmt.Sprintf(`{"tagName":"repositoryDumpBegin","data":{"revision":%q}}`, selected)
+				if selected == "" {
+					return begin, nil // A successful process without a completed dump is not proof.
+				}
+				return begin + "\n" + `{"tagName":"repositoryDumpEnd","data":{}}`, nil
 			}}
 			mux := http.NewServeMux()
 			RegisterWithOptions(mux, db, testUserID, fake, Options{Root: root, RemoteBaseURL: "lore://loopback", Tokens: TokenProviderFunc(func(_ context.Context, userID string) (string, error) {
@@ -434,12 +451,81 @@ func TestBrowseTreeFullPinSkipsSyncOnlyWhenLocalRevisionMatches(t *testing.T) {
 				t.Fatalf("outsider status %d, commands %v", rec.Code, steps)
 			}
 			rec := request(t, mux, http.MethodGet, path, seed.OwnerID, nil)
-			if rec.Code != http.StatusOK {
-				t.Fatalf("tree HTTP %d: %s", rec.Code, rec.Body.String())
+			if rec.Code != tc.status || !slices.Equal(steps, tc.steps) {
+				t.Fatalf("tree HTTP %d, commands %v (want %d, %v): %s", rec.Code, steps, tc.status, tc.steps, rec.Body.String())
 			}
-			result := decode[treeResponse](t, rec)
-			if result.VerifiedRevision != tc.want || strings.Join(steps, ",") != strings.Join(tc.steps, ",") {
-				t.Fatalf("verified=%q, commands %v (want %q, %v)", result.VerifiedRevision, steps, tc.want, tc.steps)
+			if rec.Code == http.StatusOK {
+				result := decode[treeResponse](t, rec)
+				if result.VerifiedRevision != pin {
+					t.Fatalf("verified %q, want %q", result.VerifiedRevision, pin)
+				}
+			}
+		})
+	}
+}
+
+func TestBrowseReadmeFullPinAvoidsWorkspaceSync(t *testing.T) {
+	pin := strings.Repeat("a", 64)
+	for _, tc := range []struct {
+		name, revision string
+		cold           bool
+		steps          []string
+	}{
+		{"warm exact pin", pin, false, []string{"offline"}},
+		{"cold exact pin", pin, true, []string{"offline", "remote"}},
+		{"short revision", pin[:8], false, []string{"sync", "offline"}},
+		{"moving tip", "", false, []string{"sync", "history", "offline"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db := newTestDB(t)
+			seed := seedBase(t, db)
+			repoID, storageID := insertActiveRepository(t, db, seed, "private")
+			root := t.TempDir()
+			if err := os.MkdirAll(filepath.Join(root, storageID), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			var steps []string
+			fake := &fakeCLI{run: func(_ context.Context, _ string, offline bool, args []string) (string, error) {
+				joined := strings.Join(args, " ")
+				if strings.Contains(joined, "--cache sync") {
+					steps = append(steps, "sync")
+					return "", nil
+				}
+				if strings.Contains(joined, "history") {
+					steps = append(steps, "history")
+					return fmt.Sprintf(`{"tagName":"revisionHistoryEntry","data":{"revision":%q}}`, pin), nil
+				}
+				if offline {
+					steps = append(steps, "offline")
+					if tc.cold {
+						return "", errors.New("file not cached")
+					}
+				} else {
+					steps = append(steps, "remote")
+					if got := argValue(args, "--access-token"); got != "caller-token" {
+						t.Errorf("remote README token = %q", got)
+					}
+				}
+				wantRevision := tc.revision
+				if wantRevision == "" {
+					wantRevision = pin
+				}
+				if got := argValue(args, "--revision"); got != wantRevision {
+					t.Errorf("Lore read uses %q, want %q", got, wantRevision)
+				}
+				if got := argValue(args, "--path"); got != "docs/README.md" {
+					t.Errorf("Lore read path = %q", got)
+				}
+				return "", os.WriteFile(argValue(args, "--output"), []byte("pinned folder readme\n"), 0o600)
+			}}
+			mux := http.NewServeMux()
+			RegisterWithOptions(mux, db, testUserID, fake, Options{
+				Root: root, RemoteBaseURL: "lore://loopback",
+				Tokens: TokenProviderFunc(func(_ context.Context, _ string) (string, error) { return "caller-token", nil }),
+			})
+			rec := request(t, mux, http.MethodGet, "/api/v1/repos/"+repoID+"/readme?path=docs&revision="+tc.revision, seed.OwnerID, nil)
+			if rec.Code != http.StatusOK || !slices.Equal(steps, tc.steps) {
+				t.Fatalf("README HTTP %d, commands %v (want %v): %s", rec.Code, steps, tc.steps, rec.Body.String())
 			}
 		})
 	}

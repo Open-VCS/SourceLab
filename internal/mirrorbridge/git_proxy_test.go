@@ -3,6 +3,7 @@ package mirrorbridge
 import (
 	"context"
 	"net"
+	"net/netip"
 	"net/url"
 	"strings"
 	"sync/atomic"
@@ -59,5 +60,27 @@ func TestStockGitUsesOriginConfinedHTTPSProxy(t *testing.T) {
 	out, err = r.runWithGuardedDial(ctx, staging, ep, dial, "push", "--", ep.url, next.Revision+":"+ep.ref)
 	if err != nil || localGit(t, f.bare, "rev-parse", ep.ref) != next.Revision {
 		t.Fatalf("stock Git could not push through exact-origin TLS tunnel: %q %v", out, err)
+	}
+}
+
+func TestStockGitReportsGuardedDNSWithoutLeakingResolverError(t *testing.T) {
+	ctx := t.Context()
+	dir := mirrorGitWorkspace(t)
+	remote := GitHTTPSRemote{URL: "https://forge.example.test/example.git", AllowedOrigin: "https://forge.example.test", Branch: "main", GuardOutbound: true}
+	ep, err := remote.endpoint(ctx, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dial := func(ctx context.Context, network, addr string) (net.Conn, error) {
+		return dialManagedMirror(ctx, network, addr, func(context.Context, string, string) ([]netip.Addr, error) {
+			return nil, &net.DNSError{Err: "resolver fixture", Name: "private-resolver-detail.test"}
+		}, nil, func(context.Context, string, string) (net.Conn, error) {
+			t.Error("dialed despite failed lookup")
+			return nil, ErrGitRemoteTransfer
+		})
+	}
+	_, err = remote.runWithGuardedDial(ctx, dir, ep, dial, "ls-remote", "--refs", "--heads", "--", ep.url, ep.ref)
+	if err != ErrGitDNS {
+		t.Fatalf("wrong or unsafe diagnostic: %v", err)
 	}
 }

@@ -123,13 +123,13 @@
 </section>
 
 <style>
-  .panel { margin-block-end: var(--space-3); padding: var(--space-3); min-width: 0; border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); background: var(--color-surface-1); }
+  .panel { margin-block-end: var(--space-3); padding: var(--space-3); min-width: 0; border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-panel); background: var(--color-surface-1); }
   h2 { margin: 0; font: 650 var(--type-subheading) var(--font-ui); }
   p { margin-block: var(--space-2); color: var(--color-ink-2); }
   p[role='alert'] { color: var(--color-status-error); }
   form, li { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: end; }
   label { display: grid; gap: var(--space-1); min-width: 0; }
-  input, select { min-width: 0; max-width: 100%; padding: var(--space-1) var(--space-2); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); background: var(--color-surface-2); color: var(--color-ink-1); font: inherit; }
+  input:not([type='checkbox']), select { min-width: 0; max-width: 100%; padding: var(--space-1) var(--space-2); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); background: var(--color-surface-2); color: var(--color-ink-1); font: var(--type-body) var(--font-ui); }
   .check { display: flex; align-items: center; }
   .warning { font-size: var(--type-meta); }
   input[type='number'] { width: 6rem; }

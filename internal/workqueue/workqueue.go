@@ -2,6 +2,7 @@
 package workqueue
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"log"
@@ -29,19 +30,23 @@ var repositoryVisibility = ` WHERE r.provisioning_state = 'active' AND (r.visibi
 
 var (
 	issueScope = " FROM issues work " + repositoryJoins + repositoryVisibility + " AND r.issues_enabled = TRUE"
-	pullScope  = " FROM pull_requests work " + repositoryJoins + repositoryVisibility + " AND r.pulls_enabled = TRUE"
+	pullScope  = " FROM pull_requests work " + repositoryJoins + repositoryVisibility + " AND r.pulls_enabled = TRUE AND work.state <> 'deleted'"
 	assignee   = "EXISTS (SELECT 1 FROM issue_assignees a WHERE a.issue_id = work.id AND a.user_id = ?)"
 )
 
 type handler struct {
-	db             *sql.DB
-	userID         func(*http.Request) (string, error)
-	writeAuthError func(http.ResponseWriter, error)
-	managedMerge   bool
+	instanceCodeOwners func() bool
+	db                 *sql.DB
+	userID             func(*http.Request) (string, error)
+	writeAuthError     func(http.ResponseWriter, error)
+	managedMerge       bool
+	verifyMergedSource MergedSourceArchiveVerifier
+	preparedOwner      PreparedCodeOwnerMatcher
 }
 
 type item struct {
 	ID         string `json:"id"`
+	Number     *int64 `json:"number,omitempty"`
 	Kind       string `json:"kind"`
 	Title      string `json:"title"`
 	Repository string `json:"repository"`
@@ -59,20 +64,24 @@ type itemList struct {
 
 type pullDetail struct {
 	item
-	Description     string              `json:"description"`
-	SourceBranch    string              `json:"source_branch"`
-	TargetBranch    string              `json:"target_branch"`
-	RepositoryHref  string              `json:"repository_href"`
-	RepositoryID    string              `json:"repository_id"`
-	BaseRevision    string              `json:"base_revision,omitempty"`
-	HeadRevision    string              `json:"head_revision,omitempty"`
-	CanManagePeople bool                `json:"can_manage_people"`
-	CanChangeDraft  bool                `json:"can_change_draft"`
-	CanChangeState  bool                `json:"can_change_state"`
-	CanMerge        bool                `json:"can_merge"`
-	MergedRevision  string              `json:"merged_revision,omitempty"`
-	Assignees       []person            `json:"assignees"`
-	Reviewers       []requestedReviewer `json:"reviewers"`
+	Description           string              `json:"description"`
+	SourceBranch          string              `json:"source_branch"`
+	TargetBranch          string              `json:"target_branch"`
+	RepositoryHref        string              `json:"repository_href"`
+	RepositoryID          string              `json:"repository_id"`
+	BaseRevision          string              `json:"base_revision,omitempty"`
+	HeadRevision          string              `json:"head_revision,omitempty"`
+	SourceBranchID        string              `json:"source_branch_id,omitempty"`
+	CanManagePeople       bool                `json:"can_manage_people"`
+	CanChangeDraft        bool                `json:"can_change_draft"`
+	CanChangeState        bool                `json:"can_change_state"`
+	CanMerge              bool                `json:"can_merge"`
+	CanDeleteSourceBranch bool                `json:"can_delete_source_branch"`
+	CanDelete             bool                `json:"can_delete"`
+	DeleteBlockedReason   string              `json:"delete_blocked_reason,omitempty"`
+	MergedRevision        string              `json:"merged_revision,omitempty"`
+	Assignees             []person            `json:"assignees"`
+	Reviewers             []requestedReviewer `json:"reviewers"`
 }
 
 // Register adds signed-in routes for the work dashboard. userID should
@@ -84,12 +93,29 @@ func Register(mux *http.ServeMux, db *sql.DB, userID func(*http.Request) (string
 // RegisterManaged enables the merge affordance only when the repository
 // service has a managed Lore remote and per-user native credentials.
 func RegisterManaged(mux *http.ServeMux, db *sql.DB, userID func(*http.Request) (string, error), managedMerge bool, writeAuthError ...func(http.ResponseWriter, error)) {
-	h := handler{db: db, userID: userID, managedMerge: managedMerge}
+	RegisterManagedWithConfiguration(mux, db, userID, managedMerge, nil, writeAuthError...)
+}
+
+func RegisterManagedWithConfiguration(mux *http.ServeMux, db *sql.DB, userID func(*http.Request) (string, error), managedMerge bool, instanceCodeOwners func() bool, writeAuthError ...func(http.ResponseWriter, error)) {
+	RegisterManagedWithMergeActions(mux, db, userID, managedMerge, instanceCodeOwners, nil, nil, writeAuthError...)
+}
+
+// MergedSourceArchiveVerifier checks the exact pinned source on the native
+// service. A missing verifier, stale source or uncertain observation must not
+// grant a destructive action from historical pull-request data.
+type MergedSourceArchiveVerifier func(ctx context.Context, actor, repositoryID, branchID, revision string) bool
+
+func RegisterManagedWithMergeActions(mux *http.ServeMux, db *sql.DB, userID func(*http.Request) (string, error), managedMerge bool, instanceCodeOwners func() bool, verifyMergedSource MergedSourceArchiveVerifier, preparedOwner PreparedCodeOwnerMatcher, writeAuthError ...func(http.ResponseWriter, error)) {
+	h := handler{db: db, userID: userID, managedMerge: managedMerge, instanceCodeOwners: instanceCodeOwners, verifyMergedSource: verifyMergedSource, preparedOwner: preparedOwner}
 	if len(writeAuthError) > 0 {
 		h.writeAuthError = writeAuthError[0]
 	}
+	// Public projections are deliberately separate from the signed-in work queue.
+	mux.HandleFunc("GET "+publicPullPath, h.publicPull)
+	mux.HandleFunc("GET "+publicPullPath+"/discussion", h.publicDiscussion)
 	mux.HandleFunc("GET /api/v1/user/work/items", h.items)
 	mux.HandleFunc("GET /api/v1/user/work/pulls/{id}", h.pull)
+	mux.HandleFunc("DELETE /api/v1/user/work/pulls/{id}", h.deletePull)
 	mux.HandleFunc("GET /api/v1/user/work/pulls/{id}/comparison-versions", h.comparisonVersions)
 	mux.HandleFunc("PATCH /api/v1/user/work/pulls/{id}/state", h.changePullState)
 	mux.HandleFunc("PATCH /api/v1/user/work/pulls/{id}/draft", h.changePullDraft)
@@ -225,7 +251,7 @@ func (h handler) list(r *http.Request, selections []selection, offset int) ([]it
 		if s.kind == "pull" {
 			draft = "work.draft"
 		}
-		queries = append(queries, "SELECT '"+s.kind+"' AS kind, work.id AS item_id, work.title, work.state, "+
+		queries = append(queries, "SELECT '"+s.kind+"' AS kind, work.id AS item_id, work.work_number, work.title, work.state, "+
 			s.timestamp+" AS occurred_at, owner.username, r.slug, "+draft+" AS draft"+s.scope)
 		args = append(args, s.args...)
 	}
@@ -240,7 +266,7 @@ func (h handler) list(r *http.Request, selections []selection, offset int) ([]it
 	for rows.Next() {
 		var entry item
 		var kind, owner, slug string
-		if err := rows.Scan(&kind, &entry.ID, &entry.Title, &entry.State, &entry.OccurredAt, &owner, &slug, &entry.Draft); err != nil {
+		if err := rows.Scan(&kind, &entry.ID, &entry.Number, &entry.Title, &entry.State, &entry.OccurredAt, &owner, &slug, &entry.Draft); err != nil {
 			return nil, err
 		}
 		entry.setLink(kind, owner, slug)
@@ -270,7 +296,7 @@ func (h handler) counts(r *http.Request, id string) (map[string]int, error) {
 		LEFT JOIN pull_request_people a ON a.pull_request_id = work.id AND a.kind = 'assignee' AND a.user_id = ?
 		LEFT JOIN pull_request_people pp ON pp.pull_request_id = work.id AND pp.kind = 'reviewer' AND pp.user_id = ?
 		AND ` + pendingReviewCheck + `
-	` + repositoryVisibility + " AND r.pulls_enabled = TRUE"
+	` + repositoryVisibility + " AND r.pulls_enabled = TRUE AND work.state <> 'deleted'"
 	var allIssues, assigned, allPulls, created, assignedPull, review, attention int
 	err := h.db.QueryRowContext(r.Context(), `
 		SELECT i.total, i.assigned, p.total, p.created, p.assigned, p.review_requested, p.attention
@@ -290,20 +316,24 @@ func (h handler) pull(w http.ResponseWriter, r *http.Request) {
 	}
 	pullID := r.PathValue("id")
 	var result pullDetail
-	var owner, slug string
+	var owner, slug, deleteBlock string
 	err := h.db.QueryRowContext(r.Context(), `
-		SELECT work.id, work.title, work.state, work.updated_at, owner.username, r.slug,
+		SELECT work.id, work.work_number, work.title, work.state, work.updated_at, owner.username, r.slug,
 			work.description, work.source_branch, work.target_branch, r.id,
 			COALESCE(work.base_revision, ''), COALESCE(work.head_revision, ''),
-			(work.state IN ('open', 'closed') AND COALESCE(work.merge_revision,'') = '' AND (`+pullStateGrant+`)),
+			(r.archived = FALSE AND work.state IN ('open', 'closed') AND COALESCE(work.merge_revision,'') = '' AND (`+pullStateGrant+` OR (work.state = 'open' AND u.is_admin = TRUE))),
 			(work.state = 'open' AND r.archived = FALSE AND r.provisioning_state = 'active'
 			  AND COALESCE(work.base_revision,'') <> '' AND COALESCE(work.head_revision,'') <> ''
 			  AND (`+discussionWriteGrant+`)),
 			COALESCE(work.merged_revision,''), work.draft,
-			(`+draftTransitionScope+` AND (`+pullStateGrant+`))
+			(`+draftTransitionScope+` AND (`+pullStateGrant+`)),
+			COALESCE(work.source_branch_id,''),
+			(r.archived = FALSE AND r.provisioning_state = 'active' AND `+repositoryacl.Canonical.SQL(repositoryacl.AdministerRepository, "r", "u.id")+`),
+			`+pullDeleteGrant("work")+`, `+pullDeleteBlock("work")+`
 	`+pullViewerScope+" AND work.id = ?", id, id, id, id, pullID).Scan(
-		&result.ID, &result.Title, &result.State, &result.OccurredAt, &owner, &slug,
+		&result.ID, &result.Number, &result.Title, &result.State, &result.OccurredAt, &owner, &slug,
 		&result.Description, &result.SourceBranch, &result.TargetBranch, &result.RepositoryID, &result.BaseRevision, &result.HeadRevision, &result.CanChangeState, &result.CanMerge, &result.MergedRevision, &result.Draft, &result.CanChangeDraft,
+		&result.SourceBranchID, &result.CanDeleteSourceBranch, &result.CanDelete, &deleteBlock,
 	)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
@@ -313,6 +343,15 @@ func (h handler) pull(w http.ResponseWriter, r *http.Request) {
 	default:
 		result.RepositoryHref = result.setLink("pull", owner, slug)
 		result.CanMerge = result.CanMerge && h.managedMerge
+		result.CanDeleteSourceBranch = result.CanDeleteSourceBranch && h.managedMerge
+		if result.State == "merged" {
+			result.CanDeleteSourceBranch = result.CanDeleteSourceBranch && h.verifyMergedSource != nil &&
+				h.verifyMergedSource(r.Context(), id, result.RepositoryID, result.SourceBranchID, result.HeadRevision)
+		}
+		if result.CanDelete {
+			result.DeleteBlockedReason = pullDeleteBlockMessage(deleteBlock)
+			result.CanDelete = deleteBlock == ""
+		}
 		if result.State == "open" {
 			result.CanManagePeople, err = h.canManagePeople(r.Context(), h.db, result.RepositoryID, id)
 		}

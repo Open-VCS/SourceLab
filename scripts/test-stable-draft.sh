@@ -25,7 +25,7 @@ grep -Fxq -- 'v0.2.0' "$fixture/created"
 grep -Fxq -- "$revision" "$fixture/created"
 grep -Fq -- "ghcr.io/open-vcs/sourcelab@$digest" "$fixture/created"
 rm "$fixture/created"
-printf '[{"tag_name":"v0.2.0","target_commitish":"%s","body":"%s","draft":true}]\n' "$revision" "$digest" > "$fixture/releases"
+printf '[{"tag_name":"v0.2.0","target_commitish":"%s","body":"Release notes edited","draft":true}]\n' "$revision" > "$fixture/releases"
 run
 [[ ! -e $fixture/created ]]
 printf '[{"tag_name":"v0.2.0","target_commitish":"different-commit","body":"%s","draft":true}]\n' "$digest" > "$fixture/releases"

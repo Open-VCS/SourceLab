@@ -118,7 +118,7 @@
           {#if action === 'email'}
             <label for="account-new-email">New login email</label>
             <input id="account-new-email" name="email" type="email" autocomplete="email" maxlength="254" required disabled={pending} />
-            <p>This address is used for local sign-in only. It isn’t verified, and SourceLab won’t send a confirmation or change your linked sign-in providers or invitations.</p>
+            <p>Changing this address clears its verification. It does not send an email or change your linked sign-in providers or invitations.</p>
           {:else}
             <label for="account-new-password">New password</label>
             <input id="account-new-password" name="new_password" type="password" autocomplete="new-password" minlength={instanceInfo.minimumPasswordLength} maxlength="1024" required disabled={pending} />
@@ -148,5 +148,5 @@
   dl, dd { margin: 0; }
   dt { color: var(--color-ink-2); font: 650 var(--type-meta) var(--font-ui); }
   dd { color: var(--color-ink-1); }
-  .editor { padding-top: var(--space-3); border-top: 1px solid var(--color-line-1); }
+  .editor { padding-top: var(--space-3); border-top: var(--border-width) solid var(--color-line-1); }
 </style>

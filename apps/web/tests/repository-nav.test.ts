@@ -103,7 +103,7 @@ beforeAll(() => {
   }));
   vi.doMock('$lib/api/lore', () => ({
     fetchHistory: vi.fn().mockResolvedValue(history),
-    fetchRepositoryPulls: vi.fn().mockResolvedValue({ items: [], next_offset: null }),
+    fetchRepositoryPulls: vi.fn().mockResolvedValue({ items: [], total: 0, page: 1, per_page: 20, total_pages: 0 }),
     fetchRepositoryStar: vi
       .fn()
       .mockResolvedValue({ starred: false, count: 0 }),
@@ -161,6 +161,14 @@ beforeAll(() => {
     unarchiveRepository: vi.fn(),
     transferRepository: vi.fn(),
     deleteRepository: vi.fn(),
+  }));
+  vi.doMock('$lib/api/issue-dependencies', () => ({
+    getIssueDependencies: vi.fn().mockResolvedValue({ blocked_by: [], blocks: [], can_edit: true, limit: 100 }),
+    changeIssueDependency: vi.fn(),
+  }));
+  vi.doMock('$lib/api/issue-hierarchy', () => ({
+    getIssueHierarchy: vi.fn().mockResolvedValue({ parent: null, children: [], can_edit: true, limit: 100 }),
+    changeSubIssue: vi.fn(),
   }));
   vi.doMock('$lib/api/labels', () => ({
     listRepositoryLabels: vi.fn().mockResolvedValue([]),
@@ -327,6 +335,7 @@ describe('repository navigation gating', () => {
     for (const [label, suffix] of [
       ['General', ''], ['Repository', '/repository'], ['Collaborators', '/access'],
       ['Access tokens', '/access-tokens'], ['Mirrors', '/mirrors'], ['Pull request rules', '/pulls'], ['Labels', '/labels'],
+      ['Issue fields', '/issue-fields'],
     ]) {
       expect(group.getByRole('link', { name: label }).getAttribute('href')).toBe(`/alice/demo-repository/settings${suffix}`);
     }
