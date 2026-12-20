@@ -270,7 +270,28 @@ func TestOfficialLoreSharedPublicCodeCache(t *testing.T) {
 		t.Fatalf("archive separate public fixture: HTTP %d (%s)", status, body)
 	}
 	expect(guest, otherAPI+"/branch-catalog"+code, 200, otherCatalog.DefaultID)
-	expect(guest, otherAPI+"/tree"+code, 200, otherRevision, "README.md")
+	// A late native push notification can fence the first read in the new
+	// archive scope. Retry only that expected 409, never missing or foreign data.
+	waitPublicCode(t, 10*time.Second, "archive's exact public root", func() bool {
+		status, body := guest.request(t, http.MethodGet, otherAPI+"/tree"+code, nil)
+		if strings.Contains(string(body), next) || strings.Contains(string(body), "after-b.txt") {
+			t.Fatalf("archived repository received another repository's tree: %s", body)
+		}
+		if status == http.StatusConflict {
+			var conflict struct{ Error string }
+			if json.Unmarshal(body, &conflict) == nil && conflict.Error == "the public branch changed while loading; refresh the repository" {
+				t.Log("archived root read was fenced by in-flight invalidation; retrying")
+				return false
+			}
+		}
+		var tree struct {
+			VerifiedRevision string `json:"verified_revision"`
+		}
+		if status != http.StatusOK || json.Unmarshal(body, &tree) != nil || tree.VerifiedRevision != otherRevision || !strings.Contains(string(body), "README.md") {
+			t.Fatalf("wrong archived public root: HTTP %d: %s", status, body)
+		}
+		return true
+	})
 
 	// Break only this disposable helper's FIFO. No restart or write to database
 	// clocks is allowed: the public reader must recover by its ordinary TTL.
