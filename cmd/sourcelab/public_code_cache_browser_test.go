@@ -254,6 +254,11 @@ func TestOfficialLoreSharedPublicCodeCache(t *testing.T) {
 	expect(guest, otherAPI+"/commit-details?revision="+next, 404)
 	expect(guest, otherAPI+"/commit-details?revision="+sourceHead+"&branch="+foreign, 404)
 	expect(guest, base+"/commit-details?revision="+next+"&parent=2", 422)
+	// Old bookmarks can name a branch that's no longer in the public catalog.
+	// The initial commit is still present in the owner's native repository.
+	obsolete := base + "/commit-details?revision=" + old + "&branch=" + strings.Repeat("f", 32)
+	expect(guest, obsolete, 404)
+	expect(d.owner, obsolete, 200, old, "README.md")
 	scopedPull := func(repository string) string {
 		return "/api/v1/public/repositories/" + repository + "/pulls/" + pull.ID
 	}

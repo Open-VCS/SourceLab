@@ -446,4 +446,7 @@ The server shares the bounded result across readers, rechecking repository
 visibility and branch state before serving it. For revisions outside the bounded
 public ancestry check, archived repositories, and repositories without a managed
 public reader, the existing caller-authorized exact-revision path remains in use.
+A signed-in caller can still use that path if a bookmarked branch hint is
+obsolete or the shared reader is unavailable, but only after an unchanged
+public scope is rechecked. Neither situation grants a guest a read lease.
 No general comparison, native write, or review access is granted.

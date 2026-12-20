@@ -106,20 +106,37 @@ func (s *Server) servePublishedCommit(ctx context.Context, w http.ResponseWriter
 	if selector == "" {
 		selector = "default"
 	}
-	branch, err := s.publicCodeBranch(ctx, scope, selector)
-	if err != nil {
+	// An obsolete optional branch hint or unavailable shared reader must not
+	// take away a signed-in caller's independent native read authorization.
+	// Recheck the unchanged public scope first; never fall back on a changed
+	// audience, invalid selector, exhausted capacity or failed pin validation.
+	failShared := func(err error, obsoleteHint bool) bool {
+		if user != "" && (errors.Is(err, errPublicCodeUnavailable) || (obsoleteHint && errors.Is(err, errPublicCodeGone))) {
+			if scopeErr := s.currentPublicCode(ctx, scope); scopeErr == nil {
+				return false
+			} else {
+				err = scopeErr
+			}
+		}
 		writePublicCodeError(w, r, err)
 		return true
 	}
+	branch, err := s.publicCodeBranch(ctx, scope, selector)
+	if err != nil {
+		return failShared(err, selector != "default")
+	}
 	ok, err := s.publishedCommitAncestor(ctx, scope, branch, revision)
 	if err != nil && !errors.Is(err, errBranchHistory) {
-		writePublicCodeError(w, r, err)
-		return true
+		return failShared(err, false)
 	}
 	if !ok {
 		// A bounded proof cannot authorize unlisted or arbitrarily deep pins.
 		// Preserve the old caller-scoped exact-revision path for such links;
 		// it never receives a public service credential.
+		if err := s.currentPublicCode(ctx, scope); err != nil {
+			writePublicCodeError(w, r, err)
+			return true
+		}
 		return false
 	}
 	limits := s.configuration.DiffDisplayLimits()
@@ -185,8 +202,7 @@ func (s *Server) servePublishedCommit(ctx context.Context, w http.ResponseWriter
 		}
 	}
 	if err != nil {
-		writePublicCodeError(w, r, err)
-		return true
+		return failShared(err, false)
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_, _ = w.Write(data)
