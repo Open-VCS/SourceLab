@@ -7,8 +7,8 @@
   import MarkdownView from '$lib/components/MarkdownView.svelte';
   import PullReviewSuggestion from './PullReviewSuggestion.svelte';
 
-  let { pullId, thread, canReply, changed, draft, draftChanged }: {
-    pullId: string; thread: ReviewThread; canReply: boolean; changed: (thread: ReviewThread) => void;
+  let { pullId, publicRepoId, thread, canReply, changed, draft, draftChanged }: {
+    pullId: string; publicRepoId?: string; thread: ReviewThread; canReply: boolean; changed: (thread: ReviewThread) => void;
     draft: string; draftChanged: (value: string) => void;
   } = $props();
   let expanded = $state(false);
@@ -26,7 +26,7 @@
     busy = true;
     error = '';
     try {
-      const page = await fetchReviewReplies(pullId, thread.id, offset);
+      const page = await fetchReviewReplies(pullId, thread.id, offset, publicRepoId);
       if (offset === 0) replies = page.items;
       else replies = [...replies, ...page.items.filter((item) => !replies.some(({ id }) => id === item.id))];
       next = page.next_offset;
@@ -84,7 +84,7 @@
       <button type="button" disabled={busy} onclick={resolve}>{thread.resolved_at ? 'Reopen thread' : 'Resolve thread'}</button>
     {/if}
   </div>
-  {#if thread.anchor.side === 'head'}<PullReviewSuggestion {pullId} threadId={thread.id} />{/if}
+  {#if !publicRepoId && thread.anchor.side === 'head'}<PullReviewSuggestion {pullId} threadId={thread.id} />{/if}
   {#if error}<p role="alert">{error}</p>{/if}
   {#if expanded}
     {#if !loaded}

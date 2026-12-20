@@ -1,6 +1,6 @@
 import { chromium, expect } from '@playwright/test';
 
-const [origin, repository, repoId, branch, revision, feature, mode] = process.argv.slice(2);
+const [origin, repository, repoId, branch, revision, feature, mode, pullId, sourceHead] = process.argv.slice(2);
 const browser = await chromium.launch({
   headless: true,
   ...(process.env.SOURCELAB_TEST_CHROMIUM ? { executablePath: process.env.SOURCELAB_TEST_CHROMIUM } : {}),
@@ -64,6 +64,30 @@ async function checkPublicBranches(page, authenticated) {
   }
 }
 
+async function checkGuestPull() {
+  const page = await browser.newPage({ viewport: { width: 390, height: 850 } });
+  const requests = [];
+  page.on('request', (req) => requests.push(new URL(req.url()).pathname));
+  const detail = `/api/v1/public/repositories/${repoId}/pulls/${pullId}`;
+  await page.goto(new URL(`/${repository}?view=pulls`, origin).href);
+  const pull = page.getByRole('link', { name: /Browse a public pull/ });
+  await expect(pull).toHaveAttribute('href', `/${repository}/pulls/${pullId}`);
+  await expect(page.getByRole('link', { name: 'New pull request' })).toHaveCount(0);
+  await pull.click();
+  await expect(page.locator('strong').filter({ hasText: /^published details$/ })).toBeVisible();
+  await expect(page.locator('strong').filter({ hasText: /^published discussion$/ })).toBeVisible();
+  await expect(page.getByRole('textbox', { name: /write a comment/i })).toHaveCount(0);
+  const response = page.waitForResponse((r) => new URL(r.url()).pathname === `${detail}/compare`);
+  await page.getByRole('button', { name: 'Changes', exact: true }).click();
+  const compared = await response;
+  expect(compared.status()).toBe(200);
+  expect(await compared.json()).toMatchObject({ base: revision, head: sourceHead });
+  await expect(page.getByRole('region', { name: 'source-only.txt', exact: true }).locator('.diff-line--add code'))
+    .toHaveText('Should stay in the source repository');
+  expect(requests.filter(path => path.startsWith('/api/v1/user/work/') || path === `/api/v1/repos/${repoId}/branches`)).toEqual([]);
+  await page.close();
+}
+
 async function checkPrivateBranches() {
   const page = await browser.newPage({ viewport: { width: 390, height: 850 } });
   const requests = [];
@@ -111,12 +135,22 @@ async function checkCodeAndBranches() {
     await expect(page.getByText('Authoritative native revision B', { exact: true })).toBeVisible();
     console.log(`${authenticated ? 'Signed-in' : 'Anonymous first visitor'} received exact pushed tree, history, README and opened file at ${width}px.`);
     await checkPublicBranches(page, authenticated);
+    if (!authenticated) {
+      await page.goto(new URL(`/${repository}/pulls/${pullId}`, origin).href);
+      await page.getByRole('button', { name: 'Changes', exact: true }).click();
+      await expect(page.locator('strong').filter({ hasText: /^published inline review$/ })).toBeVisible();
+      await page.getByRole('button', { name: 'Show replies' }).click();
+      await expect(page.locator('strong').filter({ hasText: /^published reply$/ })).toBeVisible();
+      await expect(page.getByText('Never publish this pending comment.')).toHaveCount(0);
+      await expect(page.getByRole('button', { name: /^(comment on|resolve thread|post reply)/i })).toHaveCount(0);
+    }
     await page.close();
   }
 }
 
 try {
   if (mode === 'private') await checkPrivateBranches();
+  else if (mode === 'public-pull') await checkGuestPull();
   else await checkCodeAndBranches();
 } finally {
   await browser.close();

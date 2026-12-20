@@ -62,7 +62,17 @@ describe('pull request discussion', () => {
     const entries = within(list).getAllByRole('listitem');
     expect(entries[0]?.textContent).toContain('Verified');
     expect(entries[1]?.textContent).toContain('Second comment');
-    expect(fetchPullDiscussion).toHaveBeenNthCalledWith(2, 'pull-1', 20);
+    expect(fetchPullDiscussion).toHaveBeenNthCalledWith(2, 'pull-1', 20, undefined);
+  });
+
+  it('uses the scoped public discussion without rendering a comment form or review actions', async () => {
+    fetchPullDiscussion.mockResolvedValueOnce(result({ items: [comment], can_comment: false, can_review: false }));
+    render(PullDiscussion, { pullId: 'pull-1', publicRepoId: 'repo-1' });
+    expect((await screen.findByText('Verified')).tagName).toBe('STRONG');
+    expect(fetchPullDiscussion).toHaveBeenCalledWith('pull-1', 0, 'repo-1');
+    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Request changes' })).toBeNull();
   });
 
   it('does not render review controls to a commenter without permission', async () => {

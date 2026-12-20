@@ -4,12 +4,11 @@
   import { page } from '$app/state';
   import { tick } from 'svelte';
   import type { PullConflictReport } from '$lib/api/pull-conflicts';
-  import { type CompareResponse, fetchCompare } from '$lib/api/lore';
+  import { type CompareResponse, fetchCompare, fetchPublicPullCompare } from '$lib/api/lore';
   import { fetchPublicPull, fetchWorkPull, pullNativeCheckKey, recordWorkVisit, setPullDraft, setPullState, type WorkPullDetail } from '$lib/api/work';
   import { authState, initialiseAuth } from '$lib/auth.svelte';
   import PullComparisonHistory from '$lib/dashboard/PullComparisonHistory.svelte';
   import PullReviewChanges from '$lib/dashboard/PullReviewChanges.svelte';
-  import DiffView from '$lib/components/DiffView.svelte';
   import MarkdownView from '$lib/components/MarkdownView.svelte';
   import DashboardSubpage from '$lib/dashboard/DashboardSubpage.svelte';
   import PullDiscussion from '$lib/dashboard/PullDiscussion.svelte';
@@ -107,7 +106,11 @@
     const current = () => request === generation && detail?.id === pull.id &&
       detail.base_revision === pull.base_revision && detail.head_revision === pull.head_revision;
     try {
-      const result = await fetchCompare(pull.repository_id, pull.base_revision, pull.head_revision, !guest);
+      const result = guest ? await fetchPublicPullCompare(pull.repository_id, pull.id) :
+        await fetchCompare(pull.repository_id, pull.base_revision, pull.head_revision, true);
+      if (guest && (result.repository_id !== pull.repository_id || result.base !== pull.base_revision || result.head !== pull.head_revision)) {
+        throw new Error('This pull request changed. Reload the page to see its current revisions.');
+      }
       if (current()) changes = result;
     } catch (cause: unknown) {
       if (current()) changesError = cause instanceof Error ? cause.message : 'Unable to load changes.';
@@ -224,7 +227,7 @@
     {#if !instanceInfo.readOnly && detail.delete_blocked_reason}<p>{detail.delete_blocked_reason}</p>{/if}
     {#if detail.draft && detail.state === 'open'}
       <section class="draft-banner" aria-label="Draft pull request">
-        <div><strong>Draft</strong><p>Work in progress. Mark this pull request ready when you want reviews.</p></div>
+        <div><strong>Draft</strong><p>Work in progress.{#if detail.can_change_draft && !instanceInfo.readOnly} Mark this pull request ready when you want reviews.{/if}</p></div>
         {#if !instanceInfo.readOnly && detail.can_change_draft}
           <button type="button" disabled={stateBusy || mergeBusy || deleteBusy} onclick={() => { if (detail) void changeReadiness(detail); }}>Mark ready for review</button>
         {/if}
@@ -266,7 +269,9 @@
           <button type="button" onclick={() => { if (detail) void loadChanges(detail); }}>Try again</button>
         {:else if changes}
           {#if guest}
-            <DiffView files={changes.files} assetComparison={changes} />
+            {#key `${detail.id}:${changes.base}:${changes.head}`}
+              <PullReviewChanges pullId={detail.id} publicRepoId={repositoryId} comparison={changes} />
+            {/key}
           {:else}
           {#key `${detail.id}:${changes.base}:${changes.head}`}
             <PullComparisonHistory pullId={detail.id} repoId={detail.repository_id} base={changes.base} head={changes.head}>

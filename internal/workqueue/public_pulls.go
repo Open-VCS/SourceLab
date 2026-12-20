@@ -6,6 +6,8 @@ import (
 	"github.com/Open-VCS/SourceLab/internal/paginate"
 )
 
+const publicPullPath = "/api/v1/public/repositories/{repo_id}/pulls/{id}"
+
 // Scope both IDs on every request. A PR's ownership is its single repository;
 // there is no source-fork grant. Never join mirror credentials, private review
 // drafts, CI jobs, or merge preparation for these read-only views.

@@ -1,6 +1,6 @@
 # Pull request diff versions
 
-When instance policy allows public browsing, visitors can open **Pull requests** on an active public repository without an account. Use the Open and Closed tabs or search within that repository. A pull request’s canonical link opens its description, published discussion and current pinned file changes. Personal review history, unpublished drafts, and merge controls are not part of the public view. Disabling pull requests or making the repository private removes anonymous access, including through previously shared links.
+When instance policy allows public browsing, visitors can open **Pull requests** on an active public repository without an account. Use the Open and Closed tabs or search within that repository. A pull request’s canonical link opens its description, published discussion, inline review threads and replies, and current pinned file changes. Personal review history, unpublished drafts, and merge controls are not part of the public view. Disabling pull requests or making the repository private removes anonymous access, including through previously shared links.
 
 
 Open a pull request’s **Changes → Diff versions** to return to a comparison SourceLab recorded for that pull request. The version fixes both Lore revision hashes. It does not move either branch or change the pull request’s merge pins. Historical comparisons are read-only; reviews and drafts remain tied to their existing pins.

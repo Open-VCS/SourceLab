@@ -1,3 +1,4 @@
+import { publicPullEndpoint } from './public-pull-endpoint';
 import { addCodeBranch } from '../repositories/public-code';
 import { previewPluginIds } from './preview-plugins';
 import { z } from 'zod';
@@ -269,6 +270,10 @@ export const fetchCompare = async (
   const payload = await requestJson(withQuery(repositoryEndpoint(repoId, 'compare'), params));
   return compareResponseSchema.parse(payload);
 };
+
+export async function fetchPublicPullCompare(repoId: string, pullId: string): Promise<CompareResponse> {
+  return compareResponseSchema.parse(await requestJson(`${publicPullEndpoint(repoId, pullId)}/compare`, { cache: 'no-store' }));
+}
 
 export async function findRepositoryFiles(repoId: string, q: string, revision?: string, codeBranch?: string) {
   const params = new URLSearchParams({ q });

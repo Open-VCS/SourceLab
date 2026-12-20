@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { publicPullEndpoint } from './public-pull-endpoint';
 
 import { mutationHeaders } from './csrf';
 import { requestErrorWithStatus, requestJson } from './request';
@@ -108,7 +109,7 @@ const publicPull = pullDetail.pick({
 });
 
 export async function fetchPublicPull(repo: string, repositoryHref: string, id: string): Promise<WorkPullDetail> {
-  const row = publicPull.parse(await requestJson(`/api/v1/public/repositories/${encodeURIComponent(repo)}/pulls/${encodeURIComponent(id)}`, {
+  const row = publicPull.parse(await requestJson(publicPullEndpoint(repo, id), {
     cache: 'no-store', errorLabel: 'Repository pull request API',
   }));
   return { ...row, kind: 'pull', repository: repositoryHref.slice(1), repository_id: repo,
@@ -458,7 +459,7 @@ export type PullDiscussionDraft = Pick<PullDiscussionEvent, 'kind' | 'body' | 'v
 
 export async function fetchPullDiscussion(id: string, offset = 0, publicRepoId?: string): Promise<PullDiscussionPage> {
   return discussionPage.parse(await requestJson(
-    `${publicRepoId ? `/api/v1/public/repositories/${encodeURIComponent(publicRepoId)}` : endpoint}/pulls/${encodeURIComponent(id)}/discussion?offset=${offset}`,
+    `${publicRepoId ? publicPullEndpoint(publicRepoId, id) : `${endpoint}/pulls/${encodeURIComponent(id)}`}/discussion?offset=${offset}`,
     { cache: 'no-store', errorLabel: 'Pull request discussion API' },
   ));
 }
