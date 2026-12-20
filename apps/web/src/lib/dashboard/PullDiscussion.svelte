@@ -14,8 +14,8 @@
   import { formatDateTime } from '$lib/format-date';
   import WorkIcon from './WorkIcon.svelte';
 
-  let { pullId, pullState, headRevision, externalBusy = false, refreshToken = 0, onReviewSubmitted }: {
-    pullId: string; pullState?: string; headRevision?: string; externalBusy?: boolean; refreshToken?: number; onReviewSubmitted?: () => void;
+  let { pullId, publicRepoId, pullState, headRevision, externalBusy = false, refreshToken = 0, onReviewSubmitted }: {
+    pullId: string; publicRepoId?: string; pullState?: string; headRevision?: string; externalBusy?: boolean; refreshToken?: number; onReviewSubmitted?: () => void;
   } = $props();
 
   let preparedOwnerUnavailable = $state(false);
@@ -51,7 +51,7 @@
     loading = true;
     loadError = '';
     try {
-      const page = await fetchPullDiscussion(id, offset);
+      const page = await fetchPullDiscussion(id, offset, publicRepoId);
       if (epoch !== generation) return;
       const seen = new Set(events.map((item) => item.id));
       events = offset === 0 ? page.items : [...events, ...page.items.filter((item) => !seen.has(item.id))];

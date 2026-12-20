@@ -37,7 +37,7 @@ func (discussionEventModel) TableName() string { return "pull_request_discussion
 
 type discussionEvent struct {
 	ID         string `json:"id"`
-	AuthorID   string `json:"author_id"`
+	AuthorID   string `json:"author_id,omitempty"`
 	Author     string `json:"author"`
 	Body       string `json:"body"`
 	Kind       string `json:"kind"`
@@ -91,23 +91,30 @@ func discussionGrant(ctx context.Context, q queryer, userID, pullID string) (dis
 	return allowed, err
 }
 
-func (h handler) discussion(w http.ResponseWriter, r *http.Request) {
-	userID := h.signedIn(w, r)
-	if userID == "" {
-		return
-	}
+func discussionOffset(r *http.Request) (int, bool) {
 	query, err := url.ParseQuery(r.URL.RawQuery)
 	if err != nil || len(query["offset"]) > 1 {
-		writeError(w, http.StatusBadRequest, "invalid discussion offset")
-		return
+		return 0, false
 	}
 	offset := 0
 	if raw := query.Get("offset"); raw != "" {
 		offset, err = strconv.Atoi(raw)
 		if err != nil || offset < 0 || offset > maxOffset {
-			writeError(w, http.StatusBadRequest, "invalid discussion offset")
-			return
+			return 0, false
 		}
+	}
+	return offset, true
+}
+
+func (h handler) discussion(w http.ResponseWriter, r *http.Request) {
+	userID := h.signedIn(w, r)
+	if userID == "" {
+		return
+	}
+	offset, ok := discussionOffset(r)
+	if !ok {
+		writeError(w, http.StatusBadRequest, "invalid discussion offset")
+		return
 	}
 	pullID := r.PathValue("id")
 	access, err := discussionGrant(r.Context(), h.db, userID, pullID)

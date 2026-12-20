@@ -13,7 +13,21 @@ const repositoryPull = z.object({
   source_branch: z.string(),
   target_branch: z.string(),
   updated_at: z.string(),
-  href: z.string().startsWith('/dashboard/pulls/'),
+  // Older servers returned the dashboard link. Newer ones return a canonical
+  // repository link; never accept an absolute URL or a navigation segment.
+  href: z.string().refine((href) => {
+    const parts = href.split('/');
+    const [, owner, repo, pulls] = parts;
+    const canonical = parts.length === 5 && pulls === 'pulls';
+    const legacy = parts.length === 4 && owner === 'dashboard' && repo === 'pulls';
+    if (parts[0] !== '' || !(canonical || legacy)) return false;
+    try {
+      return parts.slice(1).every((part) => {
+        const decoded = decodeURIComponent(part);
+        return decoded !== '' && decoded !== '.' && decoded !== '..' && !/[\\/?#\s]/u.test(decoded);
+      });
+    } catch { return false; }
+  }),
 });
 
 export type RepositoryPull = z.infer<typeof repositoryPull>;

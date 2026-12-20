@@ -4,8 +4,8 @@
   import { page } from '$app/state';
   import { tick } from 'svelte';
   import type { PullConflictReport } from '$lib/api/pull-conflicts';
-  import { type CompareResponse, fetchCompare } from '$lib/api/lore';
-  import { fetchWorkPull, pullNativeCheckKey, recordWorkVisit, setPullDraft, setPullState, type WorkPullDetail } from '$lib/api/work';
+  import { type CompareResponse, fetchCompare, fetchPublicPullCompare } from '$lib/api/lore';
+  import { fetchPublicPull, fetchWorkPull, pullNativeCheckKey, recordWorkVisit, setPullDraft, setPullState, type WorkPullDetail } from '$lib/api/work';
   import { authState, initialiseAuth } from '$lib/auth.svelte';
   import PullComparisonHistory from '$lib/dashboard/PullComparisonHistory.svelte';
   import PullReviewChanges from '$lib/dashboard/PullReviewChanges.svelte';
@@ -22,6 +22,7 @@
   import { instanceInfo } from '$lib/instance-info.svelte';
 
   let { repositoryId, repositoryHref }: { repositoryId?: string; repositoryHref?: string } = $props();
+  const guest = $derived(authState.status === 'anonymous' && Boolean(repositoryId));
   const backHref = $derived(repositoryHref ? `${repositoryHref}?view=pulls` : undefined);
 
   initialiseAuth();
@@ -105,7 +106,11 @@
     const current = () => request === generation && detail?.id === pull.id &&
       detail.base_revision === pull.base_revision && detail.head_revision === pull.head_revision;
     try {
-      const result = await fetchCompare(pull.repository_id, pull.base_revision, pull.head_revision, true);
+      const result = guest ? await fetchPublicPullCompare(pull.repository_id, pull.id) :
+        await fetchCompare(pull.repository_id, pull.base_revision, pull.head_revision, true);
+      if (guest && (result.repository_id !== pull.repository_id || result.base !== pull.base_revision || result.head !== pull.head_revision)) {
+        throw new Error('This pull request changed. Reload the page to see its current revisions.');
+      }
       if (current()) changes = result;
     } catch (cause: unknown) {
       if (current()) changesError = cause instanceof Error ? cause.message : 'Unable to load changes.';
@@ -130,7 +135,7 @@
     const request = ++generation;
     pending = true;
     try {
-      const pull = await fetchWorkPull(id);
+      const pull = guest && repositoryId && repositoryHref ? await fetchPublicPull(repositoryId, repositoryHref, id) : await fetchWorkPull(id);
       if (request !== generation) return;
       if (repositoryId && pull.repository_id !== repositoryId) {
         error = 'This pull request was not found in this repository.';
@@ -151,7 +156,7 @@
           }
         });
       }
-      void recordWorkVisit('pull', pull.id).catch(() => undefined);
+      if (!guest) void recordWorkVisit('pull', pull.id).catch(() => undefined);
     } catch (cause: unknown) {
       if (request === generation) error = cause instanceof Error ? cause.message : 'Unable to load the pull request.';
     } finally {
@@ -160,8 +165,8 @@
   }
 
   $effect(() => {
-    if (authState.status === 'anonymous') void goto(resolve('/sign-in'), { replaceState: true });
-    else if (authState.isAuthenticated && page.params.id) {
+    if (authState.status === 'anonymous' && !repositoryId) void goto(resolve('/sign-in'), { replaceState: true });
+    else if ((authState.isAuthenticated || guest) && page.params.id) {
       detail = undefined;
       showChanges = false;
       changes = undefined;
@@ -222,7 +227,7 @@
     {#if !instanceInfo.readOnly && detail.delete_blocked_reason}<p>{detail.delete_blocked_reason}</p>{/if}
     {#if detail.draft && detail.state === 'open'}
       <section class="draft-banner" aria-label="Draft pull request">
-        <div><strong>Draft</strong><p>Work in progress. Mark this pull request ready when you want reviews.</p></div>
+        <div><strong>Draft</strong><p>Work in progress.{#if detail.can_change_draft && !instanceInfo.readOnly} Mark this pull request ready when you want reviews.{/if}</p></div>
         {#if !instanceInfo.readOnly && detail.can_change_draft}
           <button type="button" disabled={stateBusy || mergeBusy || deleteBusy} onclick={() => { if (detail) void changeReadiness(detail); }}>Mark ready for review</button>
         {/if}
@@ -230,15 +235,18 @@
     {/if}
     {#if readinessMessage}<p role="status">{readinessMessage}</p>{/if}
     {#if stateError}<p role="alert">{stateError}</p>{/if}
+    {#if !guest}
     {#key detail.id}
       <PullConflictStatus pull={detail} refresh={refreshDetail} bind:result={conflicts} bind:settledKey={conflictCheckKey} />
     {/key}
+    {/if}
     <fieldset aria-label="Pull request view" class="views">
       <button type="button" aria-pressed={!showChanges} onclick={() => switchView(false)}>{repositoryId ? 'Overview' : 'Conversation'}</button>
       {#if detail.base_revision && detail.head_revision}
         <button type="button" aria-pressed={showChanges} onclick={() => switchView(true)}>Changes</button>
       {/if}
     </fieldset>
+    {#if !guest}
     <div hidden={showChanges}>
       {#key detail.id}
         {#if !detail.draft || detail.state !== 'open'}
@@ -252,6 +260,7 @@
     {#if detail.head_revision}
       <RevisionStatuses repoId={detail.repository_id} revision={detail.head_revision} title="Source revision statuses" onRefreshed={recheckMergeStatus} />
     {/if}
+    {/if}
     {#if showChanges}
       <div class="changes">
         {#if changesLoading}<p role="status">Loading Lore changes…</p>
@@ -259,12 +268,18 @@
           <p role="alert">{changesError}</p>
           <button type="button" onclick={() => { if (detail) void loadChanges(detail); }}>Try again</button>
         {:else if changes}
+          {#if guest}
+            {#key `${detail.id}:${changes.base}:${changes.head}`}
+              <PullReviewChanges pullId={detail.id} publicRepoId={repositoryId} comparison={changes} />
+            {/key}
+          {:else}
           {#key `${detail.id}:${changes.base}:${changes.head}`}
             <PullComparisonHistory pullId={detail.id} repoId={detail.repository_id} base={changes.base} head={changes.head}>
               <p>Comparing the revisions currently pinned by this pull request.</p>
               <PullReviewChanges pullId={detail.id} comparison={changes} {conflicts} onReviewSubmitted={() => { reviewRefresh++; recheckMergeStatus(); }} />
             </PullComparisonHistory>
           {/key}
+          {/if}
         {:else}<p>No file changes between these revisions.</p>
         {/if}
       </div>
@@ -276,15 +291,17 @@
           {#if detail.description}<MarkdownView source={detail.description} />{:else}<p>No description provided.</p>{/if}
         </section>
         {#key detail.id}
-          <PullDiscussion pullId={detail.id} refreshToken={reviewRefresh} pullState={detail.state} headRevision={detail.head_revision} externalBusy={mergeBusy} onReviewSubmitted={recheckMergeStatus} />
+          <PullDiscussion pullId={detail.id} publicRepoId={guest ? repositoryId : undefined} refreshToken={reviewRefresh} pullState={detail.state} headRevision={detail.head_revision} externalBusy={mergeBusy} onReviewSubmitted={recheckMergeStatus} />
         {/key}
       </div>
+      {#if !guest}
       <aside class="people" aria-label="Pull request participants">
         {#key detail.id}
           <PullPeople pull={detail} changed={refreshDetail} />
           <TodoAction kind="pull" id={detail.id} />
         {/key}
       </aside>
+      {/if}
     </div>
   {/if}
 {/snippet}
@@ -341,7 +358,7 @@
   .people :global(label:has(select)) { max-width: 100%; }
   .people :global(select) { min-width: 0; }
   @container (min-width: 730px) {
-    .repository-detail .overview:not([hidden]) { display: grid; grid-template-columns: minmax(0, 1fr) minmax(240px, 28%); gap: var(--space-5); }
+    .repository-detail .overview:not([hidden]):has(.people) { display: grid; grid-template-columns: minmax(0, 1fr) minmax(240px, 28%); gap: var(--space-5); }
   }
   @container (max-width: 600px) {
     .repository-detail h1 { font: 700 var(--type-heading) var(--font-ui); }

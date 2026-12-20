@@ -110,6 +110,9 @@ func RegisterManagedWithMergeActions(mux *http.ServeMux, db *sql.DB, userID func
 	if len(writeAuthError) > 0 {
 		h.writeAuthError = writeAuthError[0]
 	}
+	// Public projections are deliberately separate from the signed-in work queue.
+	mux.HandleFunc("GET "+publicPullPath, h.publicPull)
+	mux.HandleFunc("GET "+publicPullPath+"/discussion", h.publicDiscussion)
 	mux.HandleFunc("GET /api/v1/user/work/items", h.items)
 	mux.HandleFunc("GET /api/v1/user/work/pulls/{id}", h.pull)
 	mux.HandleFunc("DELETE /api/v1/user/work/pulls/{id}", h.deletePull)

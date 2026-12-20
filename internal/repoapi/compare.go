@@ -97,10 +97,15 @@ func (s *Server) getCompare(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) comparison(ctx context.Context, workspace, callerID, repoID, base, head string, events []loreEvent, includeReviewHunks bool) compareResponse {
+	return s.buildComparison(s.configuration.DiffDisplayLimits(), callerID, repoID, base, head, events, includeReviewHunks, func() map[string]string {
+		return s.comparisonMovePaths(ctx, workspace, callerID, base, head)
+	})
+}
+
+func (s *Server) buildComparison(limits instanceconfig.DiffDisplayLimits, callerID, repoID, base, head string, events []loreEvent, includeReviewHunks bool, loadMoves func() map[string]string) compareResponse {
 	files := make([]compareFileResponse, 0)
 	totalAdditions, totalDeletions := 0, 0
 	review := callerID != "" && includeReviewHunks
-	limits := s.configuration.DiffDisplayLimits()
 	filesChanged, shownLines := 0, 0
 	var previousPaths map[string]string
 	movesLoaded := false
@@ -127,7 +132,7 @@ func (s *Server) comparison(ctx context.Context, workspace, callerID, repoID, ba
 		}
 
 		if diff.Action == "move" && !movesLoaded {
-			previousPaths = s.comparisonMovePaths(ctx, workspace, callerID, base, head)
+			previousPaths = loadMoves()
 			movesLoaded = true
 		}
 		file := compareFileResponse{

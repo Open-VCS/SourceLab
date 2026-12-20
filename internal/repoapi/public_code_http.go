@@ -136,6 +136,21 @@ func publicDirectoryNodes(events []loreEvent, native, revision, dir string) ([]p
 	return nodes, nil
 }
 
+// readPublicDirectory reads one shallow, repository-owned directory on an exact
+// native branch/revision. Callers verify its ancestry from the root first.
+func (s *Server) readPublicDirectory(ctx context.Context, r publicCodeReader, branch, revision, dir string) ([]publicCodeNode, error) {
+	args := []string{"repository", "dump", "--revision", branch + "@" + revision, "--max-depth=1"}
+	if dir != "" {
+		args[len(args)-1] = "--max-depth=2"
+		args = append(args, "--path="+dir)
+	}
+	events, err := s.publicCodeRun(ctx, r, args...)
+	if err != nil {
+		return nil, err
+	}
+	return publicDirectoryNodes(events, r.Native, revision, dir)
+}
+
 func (s *Server) publicCodeDirectory(ctx context.Context, v *publicCodeView, dir string) ([]publicCodeNode, error) {
 	if !publicCodePath(dir) {
 		return nil, &apiError{422, "invalid repository directory"}
@@ -176,16 +191,7 @@ func (s *Server) publicCodeDirectory(ctx context.Context, v *publicCodeView, dir
 			}
 		}
 		encoded, err := s.publicCodeBytes(ctx, v.scope, v.branch, "dir", d, func(ctx context.Context, reader publicCodeReader) ([]byte, error) {
-			args := []string{"repository", "dump", "--revision", v.branch.ID + "@" + v.branch.Revision, "--max-depth=1"}
-			if d != "" {
-				args[len(args)-1] = "--max-depth=2"
-				args = append(args, "--path="+d)
-			}
-			events, err := s.publicCodeRun(ctx, reader, args...)
-			if err != nil {
-				return nil, err
-			}
-			ns, err := publicDirectoryNodes(events, reader.Native, v.branch.Revision, d)
+			ns, err := s.readPublicDirectory(ctx, reader, v.branch.ID, v.branch.Revision, d)
 			if err != nil {
 				return nil, err
 			}

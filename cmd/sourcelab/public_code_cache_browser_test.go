@@ -83,20 +83,44 @@ func TestOfficialLoreSharedPublicCodeCache(t *testing.T) {
 	if len(foreign) != 32 || foreign == branch {
 		t.Fatal("fixture failed to create a distinct native branch")
 	}
-	push(foreign, "source-only.txt", "Should stay in the source repository\n", "Foreign public Code branch fixture")
+	sourceHead := push(foreign, "source-only.txt", "Should stay in the source repository\n", "Foreign public Code branch fixture")
 	mirrorCLI(t, cli, dir, home, d.ca, "branch", "switch", branch)
+
+	// This PR compares a branch pushed from a separate official CLI. The first
+	// reader must not depend on an owner having opened Changes beforehand.
+	var pull struct{ ID string }
+	drillJSON(t, d.owner, http.MethodPost, base+"/pulls", map[string]string{
+		"title": "Browse a public pull", "description": "Read **published details**.", "source": foreign, "target": branch,
+	}, &pull, http.StatusCreated)
+	drillJSON(t, d.owner, http.MethodPost, "/api/v1/user/work/pulls/"+pull.ID+"/discussion", map[string]string{
+		"kind": "comment", "verdict": "comment", "body": "Read **published discussion**.",
+	}, nil, http.StatusCreated)
 
 	runBrowser := func(mode string) {
 		t.Helper()
 		ctx, cancel := context.WithTimeout(t.Context(), 55*time.Second)
 		defer cancel()
-		cmd := exec.CommandContext(ctx, "node", script, d.webURL, repo.Native, repo.ID, branch, next, foreign, mode)
+		cmd := exec.CommandContext(ctx, "node", script, d.webURL, repo.Native, repo.ID, branch, next, foreign, mode, pull.ID, sourceHead)
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("real public Code and Branches navigation (%s) failed: %v\n%s", mode, err, out)
 		} else {
 			t.Log(string(out))
 		}
 	}
+	runBrowser("public-pull")
+	// Seed the published and pending reviews only after verifying the cold diff.
+	// An anonymous browser must read the first two without a way to see the third.
+	var thread struct{ ID string }
+	threadRoot := "/api/v1/user/work/pulls/" + pull.ID + "/review-threads"
+	input := map[string]any{
+		"base_revision": next, "head_revision": sourceHead,
+		"anchor": map[string]any{"path": "source-only.txt", "side": "head", "start_line": 1, "end_line": 1},
+		"body":   "A **published inline review**.",
+	}
+	drillJSON(t, d.owner, http.MethodPost, threadRoot, input, &thread, http.StatusCreated)
+	drillJSON(t, d.owner, http.MethodPost, threadRoot+"/"+thread.ID+"/replies", map[string]string{"body": "A **published reply**."}, nil, http.StatusCreated)
+	input["body"] = "Never publish this pending comment."
+	drillJSON(t, d.owner, http.MethodPost, "/api/v1/user/work/pulls/"+pull.ID+"/review-drafts", input, nil, http.StatusCreated)
 	runBrowser("public")
 
 	guest := newSessionClient(t, d.webURL)
@@ -211,6 +235,13 @@ func TestOfficialLoreSharedPublicCodeCache(t *testing.T) {
 		}
 	}
 	expect(guest, otherAPI+"/tree?code_branch="+foreign, 404)
+	scopedPull := func(repository string) string {
+		return "/api/v1/public/repositories/" + repository + "/pulls/" + pull.ID
+	}
+	publicPullReads := []string{"", "/discussion", "/compare", "/review-threads", "/review-threads/" + thread.ID + "/replies"}
+	for _, suffix := range publicPullReads {
+		expect(guest, scopedPull(other.ID)+suffix, 404)
+	}
 	if status, body := d.owner.request(t, http.MethodPatch, otherAPI, map[string]bool{"archived": true}); status != 200 {
 		t.Fatalf("archive separate public fixture: HTTP %d (%s)", status, body)
 	}
@@ -242,6 +273,9 @@ func TestOfficialLoreSharedPublicCodeCache(t *testing.T) {
 	// A just-warmed entry must not survive an audience change, including signed
 	// in but unrelated members. The owner retains the normal private route.
 	setVisibility(base, "private")
+	for _, suffix := range publicPullReads {
+		expect(guest, scopedPull(repo.ID)+suffix, 404)
+	}
 	for _, c := range []*sessionClient{guest, outsider} {
 		for _, path := range []string{tip, base + "/branch-catalog" + code, base + "/file" + code + "&path=after-c.txt&revision=" + last, base + "/raw?path=after-c.txt&revision=" + last, base + "/permissions"} {
 			got := expect(c, path, 404)

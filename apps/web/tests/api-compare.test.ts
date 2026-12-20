@@ -3,6 +3,7 @@ import {
   compareFileSchema,
   compareResponseSchema,
   fetchCompare,
+  fetchPublicPullCompare,
 } from '../src/lib/api/lore';
 
 const repositoryId = '00000000-0000-4000-8000-000000000001';
@@ -74,4 +75,10 @@ describe('fetchCompare', () => {
       'invalid base revision',
     );
   });
+});
+
+it('requests only the repository-scoped PR comparison for a guest, not arbitrary user-supplied refs', async () => {
+  const call = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ ...payload, repository_id: repositoryId }));
+  await expect(fetchPublicPullCompare(repositoryId, 'pull-1')).resolves.toMatchObject({ base, head });
+  expect(call.mock.calls[0]?.[0]).toBe(`/api/v1/public/repositories/${repositoryId}/pulls/pull-1/compare`);
 });

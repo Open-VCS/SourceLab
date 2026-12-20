@@ -236,7 +236,7 @@ $effect(() => {
 // Native actions, historical revisions, and unmanaged servers preserve their
 // caller-authorized branch listing. The public Code view uses only its cohort.
 $effect(() => {
-  if (repository?.provisioning_state !== 'active' || codeBranch || invalidPublicBranch) return;
+  if (repository?.provisioning_state !== 'active' || codeBranch || invalidPublicBranch || (showingPulls && !canWrite)) return;
   const repoId = repository.id;
   let current = true;
   branchStatus = 'loading';

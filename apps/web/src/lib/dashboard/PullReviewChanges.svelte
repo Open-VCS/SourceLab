@@ -16,7 +16,7 @@
   import PendingReviewComments from './PendingReviewComments.svelte';
   import PullChangedFiles from './PullChangedFiles.svelte';
 
-  let { pullId, comparison, conflicts, onReviewSubmitted }: { pullId: string; comparison: CompareResponse; conflicts?: PullConflictReport; onReviewSubmitted?: () => void } = $props();
+  let { pullId, publicRepoId, comparison, conflicts, onReviewSubmitted }: { pullId: string; publicRepoId?: string; comparison: CompareResponse; conflicts?: PullConflictReport; onReviewSubmitted?: () => void } = $props();
   let reviewed = $state.raw(new Set<string>());
   let pendingFiles = $state.raw(new Set<string>());
   let progressReady = $state(false);
@@ -108,7 +108,7 @@
     canMark = false;
     progressError = '';
     fileError = '';
-    if (files.length) untrack(() => { void loadProgress(id, base, head, epoch); });
+    if (!publicRepoId && files.length) untrack(() => { void loadProgress(id, base, head, epoch); });
     return () => { progressEpoch++; };
   });
 
@@ -136,7 +136,7 @@
     loading = true;
     error = '';
     try {
-      const result = await fetchReviewThreads(id, offset);
+      const result = await fetchReviewThreads(id, offset, publicRepoId);
       if (epoch !== version) return;
       canComment = result.can_comment;
       threads = offset === 0 ? result.items : [...threads, ...result.items.filter((item) => !threads.some(({ id: existing }) => existing === item.id))];
@@ -236,9 +236,10 @@
     next = null;
     anchor = undefined;
     body = '';
+    const isPublic = Boolean(publicRepoId);
     untrack(() => {
       void load(id, epoch);
-      void loadPending(id, epoch, window.location.hash);
+      if (!isPublic) void loadPending(id, epoch, window.location.hash);
 
     });
     return () => { version++; };
@@ -337,7 +338,7 @@
   {#if items.length || matches(path, line)}
     <div class="inline-content">
       {#each items as item (item.id)}
-        <PullReviewThread {pullId} thread={item} canReply={canComment} changed={updated} draft={replyDrafts[item.id] ?? ''}
+        <PullReviewThread {pullId} {publicRepoId} thread={item} canReply={canComment} changed={updated} draft={replyDrafts[item.id] ?? ''}
           draftChanged={(value) => { replyDrafts[item.id] = value; }} />
       {/each}
       {#if anchor && matches(path, line)}
@@ -404,7 +405,7 @@
   {/if}
   <div class="review-diff" bind:this={diff}>
     {#snippet headerMark(path: string)}{@render reviewControl(path, false)}{/snippet}
-    <DiffView autoUnreal selectedUnreal={selectedPreviewFile} conflictReport={conflicts} files={comparison.files} assetComparison={comparison} chooseLine={canComment ? choose : undefined} {showWhitespace} {afterLine} {layout} fileId={reviewFileId} fileAction={headerMark} />
+    <DiffView autoUnreal={!publicRepoId} selectedUnreal={selectedPreviewFile} conflictReport={conflicts} files={comparison.files} assetComparison={comparison} chooseLine={canComment ? choose : undefined} {showWhitespace} {afterLine} {layout} fileId={reviewFileId} fileAction={headerMark} />
   </div>
 </div>
 </div>
@@ -413,7 +414,7 @@
     <h3>Threads outside the displayed diff</h3>
     {#each detached as item (item.id)}
       <p>{item.anchor.path} · {current(item, comparison) ? 'Line not in the displayed diff' : `Previous revision ${item.head_revision.slice(0, 12)}`}</p>
-      <PullReviewThread {pullId} thread={item} canReply={canComment} changed={updated} draft={replyDrafts[item.id] ?? ''}
+      <PullReviewThread {pullId} {publicRepoId} thread={item} canReply={canComment} changed={updated} draft={replyDrafts[item.id] ?? ''}
           draftChanged={(value) => { replyDrafts[item.id] = value; }} />
     {/each}
   </section>

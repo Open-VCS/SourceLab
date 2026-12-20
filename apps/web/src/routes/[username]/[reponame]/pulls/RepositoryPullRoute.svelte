@@ -26,10 +26,10 @@
     void retry;
     error = '';
     repository = undefined;
-    if (authState.status === 'anonymous') {
+    if (authState.status === 'anonymous' && currentMode === 'new') {
       const returnTo = page.url.pathname + page.url.search;
       void goto(`${resolve('/sign-in')}?${new URLSearchParams({ return_to: returnTo })}`, { replaceState: true });
-    } else if (authState.isAuthenticated && currentOwner && currentSlug) {
+    } else if (authState.status !== 'loading' && currentOwner && currentSlug) {
       let active = true;
       void workspace.repository(currentOwner, currentSlug).then(async (repo) => {
         if (!active) return;

@@ -52,7 +52,7 @@ func (reviewReplyModel) TableName() string { return "pull_review_replies" }
 
 type reviewMessage struct {
 	ID         string `json:"id"`
-	AuthorID   string `json:"author_id"`
+	AuthorID   string `json:"author_id,omitempty"`
 	Author     string `json:"author"`
 	Body       string `json:"body"`
 	OccurredAt string `json:"occurred_at"`
@@ -147,6 +147,9 @@ func RegisterReviewThreads(mux *http.ServeMux, db *sql.DB, userID func(*http.Req
 	h := threadHandler{handler: handler{db: db, userID: userID, writeAuthError: authError}, verify: verify}
 	const path = "/api/v1/user/work/pulls/{id}/review-threads"
 	mux.HandleFunc("GET "+path, h.listThreads)
+	const publicThreads = publicPullPath + "/review-threads"
+	mux.HandleFunc("GET "+publicThreads, h.publicThreads)
+	mux.HandleFunc("GET "+publicThreads+"/{thread}/replies", h.publicReplies)
 	mux.HandleFunc("POST "+path, h.createThread)
 	mux.HandleFunc("PATCH "+path+"/{thread}", h.resolveThread)
 	mux.HandleFunc("GET "+path+"/{thread}/replies", h.listReplies)
@@ -188,6 +191,17 @@ func (h threadHandler) listThreads(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	h.readThreads(w, r, user, access, false)
+}
+
+func (h threadHandler) publicThreads(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "private, no-store")
+	if h.publicPullReadable(w, r) {
+		h.readThreads(w, r, "", reviewThreadAccess{}, true)
+	}
+}
+
+func (h threadHandler) readThreads(w http.ResponseWriter, r *http.Request, user string, access reviewThreadAccess, public bool) {
 	offset, ok := reviewOffset(w, r)
 	if !ok {
 		return
@@ -212,10 +226,17 @@ func (h threadHandler) listThreads(w http.ResponseWriter, r *http.Request) {
 		}
 		t := row.thread()
 		t.CanResolve = access.participant && (access.resolve || t.AuthorID == user) && (!access.preparing || t.ResolvedAt == nil)
+		if public {
+			t.AuthorID = ""
+			t.ResolvedBy = nil
+		}
 		threads = append(threads, t)
 	}
 	if err := rows.Err(); err != nil {
 		internalError(w, err)
+		return
+	}
+	if public && !h.publicPullReadable(w, r) {
 		return
 	}
 	items, next := reviewPage(threads, offset)
@@ -337,6 +358,23 @@ func (h threadHandler) listReplies(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	h.readReplies(w, r, false)
+}
+
+func (h threadHandler) publicReplies(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "private, no-store")
+	var found int
+	err := h.db.QueryRowContext(r.Context(), "SELECT 1"+publicPullScope+
+		" AND EXISTS (SELECT 1 FROM pull_review_threads t WHERE t.pull_id=work.id AND t.id=?)",
+		r.PathValue("repo_id"), r.PathValue("id"), r.PathValue("thread")).Scan(&found)
+	if err != nil {
+		writeDiscussionLookupError(w, err)
+		return
+	}
+	h.readReplies(w, r, true)
+}
+
+func (h threadHandler) readReplies(w http.ResponseWriter, r *http.Request, public bool) {
 	offset, ok := reviewOffset(w, r)
 	if !ok {
 		return
@@ -344,7 +382,8 @@ func (h threadHandler) listReplies(w http.ResponseWriter, r *http.Request) {
 	rows, err := h.db.QueryContext(r.Context(), `
 		SELECT p.id, p.author_id, COALESCE(u.username, 'Deleted user'), p.body, p.occurred_at
 		FROM pull_review_replies p LEFT JOIN users u ON u.id=p.author_id
-		WHERE p.thread_id=? ORDER BY p.occurred_at, p.id LIMIT ? OFFSET ?`, r.PathValue("thread"), pageSize+1, offset)
+		JOIN pull_review_threads t ON t.id=p.thread_id
+		WHERE t.pull_id=? AND p.thread_id=? ORDER BY p.occurred_at, p.id LIMIT ? OFFSET ?`, r.PathValue("id"), r.PathValue("thread"), pageSize+1, offset)
 	if err != nil {
 		internalError(w, err)
 		return
@@ -357,10 +396,16 @@ func (h threadHandler) listReplies(w http.ResponseWriter, r *http.Request) {
 			internalError(w, err)
 			return
 		}
+		if public {
+			row.AuthorID = ""
+		}
 		replies = append(replies, row.message())
 	}
 	if err := rows.Err(); err != nil {
 		internalError(w, err)
+		return
+	}
+	if public && !h.publicPullReadable(w, r) {
 		return
 	}
 	items, next := reviewPage(replies, offset)
