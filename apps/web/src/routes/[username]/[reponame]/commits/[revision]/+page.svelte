@@ -11,9 +11,17 @@ const workspace = useRepositoryWorkspace();
 const owner = $derived(page.params.username ?? '');
 const slug = $derived(page.params.reponame ?? '');
 const revision = $derived(page.params.revision?.toLowerCase() ?? '');
+const branch = $derived(page.url.searchParams.get('branch') ?? undefined);
 const parent = $derived(page.url.searchParams.get('parent') ?? '');
 const repoHref = $derived(`/${encodeURIComponent(owner)}/${encodeURIComponent(slug)}`);
-const historyHref = $derived(`${repoHref}/commits`);
+const commitsPath = $derived(`${repoHref}/commits`);
+const historyHref = $derived(branch ? `${commitsPath}?${new URLSearchParams({ branch })}` : commitsPath);
+function commitHref(pin: string, parent?: string) {
+  const params = new URLSearchParams();
+  if (branch) params.set('branch', branch);
+  if (parent) params.set('parent', parent);
+  return `${commitsPath}/${pin}${params.size ? `?${params}` : ''}`;
+}
 const treeHref = $derived(`${repoHref}?${new URLSearchParams({revision})}`);
 
 function initialFileHref(file: string) {
@@ -33,6 +41,7 @@ $effect(() => {
   if (authState.status === 'loading' || !owner || !slug) return;
   const pin = revision;
   const requestedParent = parent;
+  const requestedBranch = branch;
   const controller = new AbortController();
   // Subscribe to explicit retries independently of route changes.
   void attempt;
@@ -48,7 +57,7 @@ $effect(() => {
   workspace.repository(owner, slug).then(async (repo) => {
     if (controller.signal.aborted) return;
     if (repo.provisioning_state !== 'active') throw new Error('Repository content is not available.');
-    const result = await fetchCommitChanges(repo.id, pin, requestedParent, controller.signal);
+    const result = await fetchCommitChanges(repo.id, pin, requestedParent, controller.signal, requestedBranch);
     if (controller.signal.aborted) return;
     repoId = repo.id;
     detail = result;
@@ -94,12 +103,12 @@ $effect(() => {
             {#each detail.parents as pin, index (pin)}
               <span>
                 {#if detail.parents.length > 1}
-                  <a href={index === 0 ? `${historyHref}/${revision}` : `${historyHref}/${revision}?parent=2`}
+                  <a href={commitHref(revision, index === 0 ? undefined : '2')}
                     aria-current={detail.selected_parent === index + 1 ? 'true' : undefined}>
                     Compare with {index === 0 ? 'first parent' : 'second parent'}
                   </a>
                 {:else}<span>Compared with parent</span>{/if}
-                <a class="parent-revision" href={`${historyHref}/${pin}`} aria-label={`Open parent commit ${pin.slice(0, 8)}`}>{pin.slice(0, 8)}</a>
+                <a class="parent-revision" href={commitHref(pin)} aria-label={`Open parent commit ${pin.slice(0, 8)}`}>{pin.slice(0, 8)}</a>
               </span>
             {/each}
           </nav>

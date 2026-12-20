@@ -7,13 +7,14 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
 	"github.com/Open-VCS/SourceLab/internal/lore"
 )
 
-type publicPullPins struct{ Source, Target, Base, Head string }
+type publicComparisonPins struct{ Source, Target, Base, Head string }
 
-func (s *Server) publicPullPins(ctx context.Context, repoID, pullID string) (publicPullPins, error) {
-	var pins publicPullPins
+func (s *Server) publicPullPins(ctx context.Context, repoID, pullID string) (publicComparisonPins, error) {
+	var pins publicComparisonPins
 	res := s.orm.WithContext(ctx).Raw(`SELECT COALESCE(p.source_branch_id,'') AS source, COALESCE(p.target_branch_id,'') AS target,
 		COALESCE(p.base_revision,'') AS base, COALESCE(p.head_revision,'') AS head FROM pull_requests p
 		JOIN repositories r ON r.id=p.repository_id WHERE r.id=? AND p.id=? AND p.state<>'deleted'
@@ -64,19 +65,9 @@ func (s *Server) publicPullCompare(w http.ResponseWriter, r *http.Request) {
 	data, err := s.publicCode.get(r.Context(), publicCodeCacheKey{Scope: scope, Kind: "pull-compare", Path: string(pinKey)}, publicCodeBytesTTL, func(ctx context.Context) ([]byte, error) {
 		var result compareResponse
 		err := s.withPublicCodeReader(ctx, scope, func(ctx context.Context, reader publicCodeReader) error {
-			base, head := p.Target+"@"+p.Base, p.Source+"@"+p.Head
-			events, err := s.publicCodeRun(ctx, reader, "revision", "diff", base, "--target", head, "--file-diff")
-			if err != nil {
-				return err
-			}
-			// File changes may span two different branches. Only expose native
-			// regular files in the repository's own tree at the two exact pins.
-			events, moves, err := s.ownedPullPatches(ctx, reader, p, events)
-			if err != nil {
-				return err
-			}
-			result = s.buildComparison(limits, "", id, p.Base, p.Head, events, false, func() map[string]string { return moves })
-			return nil
+			var err error
+			result, err = s.comparePublicPins(ctx, reader, id, p, limits)
+			return err
 		})
 		if err != nil {
 			return nil, err
@@ -90,7 +81,7 @@ func (s *Server) publicPullCompare(w http.ResponseWriter, r *http.Request) {
 		err = s.currentPublicCode(r.Context(), scope)
 	}
 	if err == nil {
-		var current publicPullPins
+		var current publicComparisonPins
 		current, err = s.publicPullPins(r.Context(), id, pull)
 		if err == nil && current != p {
 			err = &apiError{409, "pull request changed; refresh the comparison"}
@@ -104,10 +95,25 @@ func (s *Server) publicPullCompare(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(data)
 }
 
+// The caller proves both immutable pins before opening the repository-only
+// reader. The same own-tree and configured display limits apply to PRs and
+// individual commits; repository links never grant access to another tree.
+func (s *Server) comparePublicPins(ctx context.Context, reader publicCodeReader, id string, p publicComparisonPins, limits instanceconfig.DiffDisplayLimits) (compareResponse, error) {
+	events, err := s.publicCodeRun(ctx, reader, "revision", "diff", p.Target+"@"+p.Base, "--target", p.Source+"@"+p.Head, "--file-diff")
+	if err != nil {
+		return compareResponse{}, err
+	}
+	events, moves, err := s.ownedComparisonPatches(ctx, reader, p, events)
+	if err != nil {
+		return compareResponse{}, err
+	}
+	return s.buildComparison(limits, "", id, p.Base, p.Head, events, false, func() map[string]string { return moves }), nil
+}
+
 // A repository link may appear as a directory if Lore starts a dump inside
 // it. Walk from the root instead. Sibling changes reuse each directory proof;
 // file contents from a link are never admitted into the public response/cache.
-func (s *Server) ownedPullPatches(ctx context.Context, reader publicCodeReader, p publicPullPins, events []loreEvent) ([]loreEvent, map[string]string, error) {
+func (s *Server) ownedComparisonPatches(ctx context.Context, reader publicCodeReader, p publicComparisonPins, events []loreEvent) ([]loreEvent, map[string]string, error) {
 	type directory struct{ pin, path string }
 	dirs := map[directory]map[string]publicCodeNode{}
 	nodeCount := 0
