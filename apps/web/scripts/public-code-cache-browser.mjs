@@ -64,6 +64,26 @@ async function checkPublicBranches(page, authenticated) {
   }
 }
 
+async function checkCommit(page, onFeature = false) {
+  const pin = onFeature ? sourceHead : revision;
+  const title = onFeature ? 'Foreign public Code branch fixture' : 'Mirror git snapshot';
+  const url = new URL(`/${repository}/commits`, origin);
+  if (onFeature) url.searchParams.set('branch', feature);
+  await page.goto(url.href);
+  await page.getByRole('link', { name: pin.slice(0, 8), exact: true }).click();
+  await expect(page.getByRole('heading', { name: new RegExp(title) })).toBeVisible();
+  await expect(page.getByRole('region', {name: onFeature ? 'source-only.txt' : 'after-b.txt', exact: true}).locator('.diff-line--add code')).toHaveText(onFeature ? 'Should stay in the source repository' : 'Authoritative native revision B');
+  await expect(page.getByRole('button', {name: 'Reload changes'})).toHaveCount(0);
+  await page.getByRole('link', {name: /^Open parent commit/}).click();
+  await expect(page.getByRole('heading', {name: 'Changes',exact:true})).toBeVisible();
+  if (onFeature) {
+    await expect(page.getByRole('region', {name:'after-b.txt',exact:true})).toBeVisible();
+  } else {
+    await expect(page.getByText('Initial commit.', {exact:false})).toBeVisible();
+    await expect(page.getByRole('link', {name:'README.md', exact:true})).toBeVisible();
+  }
+}
+
 async function checkGuestPull() {
   const page = await browser.newPage({ viewport: { width: 390, height: 850 } });
   const requests = [];
@@ -135,6 +155,7 @@ async function checkCodeAndBranches() {
     await expect(page.getByText('Authoritative native revision B', { exact: true })).toBeVisible();
     console.log(`${authenticated ? 'Signed-in' : 'Anonymous first visitor'} received exact pushed tree, history, README and opened file at ${width}px.`);
     await checkPublicBranches(page, authenticated);
+    await checkCommit(page, true);
     if (!authenticated) {
       await page.goto(new URL(`/${repository}/pulls/${pullId}`, origin).href);
       await page.getByRole('button', { name: 'Changes', exact: true }).click();
@@ -149,7 +170,11 @@ async function checkCodeAndBranches() {
 }
 
 try {
-  if (mode === 'private') await checkPrivateBranches();
+  if (mode === 'cold-commit') {
+    const guest = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await checkCommit(guest);
+    await guest.close();
+  } else if (mode === 'private') await checkPrivateBranches();
   else if (mode === 'public-pull') await checkGuestPull();
   else await checkCodeAndBranches();
 } finally {

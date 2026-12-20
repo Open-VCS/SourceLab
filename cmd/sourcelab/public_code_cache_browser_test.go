@@ -66,7 +66,7 @@ func TestOfficialLoreSharedPublicCodeCache(t *testing.T) {
 		mirrorCLI(t, cli, dir, home, d.ca, "push")
 		return mirrorField(t, mirrorCLI(t, cli, dir, home, d.ca, "--remote", "branch", "info", branch), "branchInfo", "latestRemote")
 	}
-	next := push(branch, "after-b.txt", "Authoritative native revision B\n", "Public Code fixture push B")
+	next := push(branch, "after-b.txt", "Authoritative native revision B\n", "Mirror git snapshot\n\nSourceLab-Mirror-Source: git:1111111111111111111111111111111111111111")
 	if next == old || len(next) != 64 {
 		t.Fatalf("stock Lore did not confirm a new revision: %q", next)
 	}
@@ -106,6 +106,22 @@ func TestOfficialLoreSharedPublicCodeCache(t *testing.T) {
 		} else {
 			t.Log(string(out))
 		}
+	}
+	runBrowser("cold-commit")
+	// Reproduce a cold, externally pushed mirror snapshot without first opening
+	// Changes as an owner or warming it through a PR comparison.
+	guestCommit := newSessionClient(t, d.webURL)
+	getCommit := func(c *sessionClient, rev string) []byte {
+		t.Helper()
+		status, body := c.request(t, http.MethodGet, base+"/commit-details?revision="+rev, nil)
+		if status != 200 || !strings.Contains(string(body), "Authoritative native revision B") || !strings.Contains(string(body), old) {
+			t.Fatalf("expected pinned mirror commit and added line: HTTP %d: %s", status, body)
+		}
+		return body
+	}
+	guestDetail := getCommit(guestCommit, next)
+	if string(getCommit(d.owner, next)) != string(guestDetail) {
+		t.Fatal("owner and guest got different public commit changes")
 	}
 	runBrowser("public-pull")
 	// Seed the published and pending reviews only after verifying the cold diff.
@@ -191,7 +207,7 @@ func TestOfficialLoreSharedPublicCodeCache(t *testing.T) {
 		t.Logf("24 mixed-role Code readers triggered %d pinned native tree reads and %d branch-info calls", got, headReads)
 	}
 
-	expect(guest, base+"/history"+code+"&limit=5&revision="+next, 200, next, "Public Code fixture push B")
+	expect(guest, base+"/history"+code+"&limit=5&revision="+next, 200, next, "Mirror git snapshot")
 	expect(guest, base+"/readme"+code+"&revision="+next, 200, "Initial version")
 	expect(guest, base+"/file"+code+"&path=after-b.txt&revision="+next, 200, "Authoritative native revision B")
 	expect(guest, base+"/raw"+code+"&path=after-b.txt&revision="+next, 200, "Authoritative native revision B")
@@ -235,6 +251,9 @@ func TestOfficialLoreSharedPublicCodeCache(t *testing.T) {
 		}
 	}
 	expect(guest, otherAPI+"/tree?code_branch="+foreign, 404)
+	expect(guest, otherAPI+"/commit-details?revision="+next, 404)
+	expect(guest, otherAPI+"/commit-details?revision="+sourceHead+"&branch="+foreign, 404)
+	expect(guest, base+"/commit-details?revision="+next+"&parent=2", 422)
 	scopedPull := func(repository string) string {
 		return "/api/v1/public/repositories/" + repository + "/pulls/" + pull.ID
 	}
@@ -273,6 +292,8 @@ func TestOfficialLoreSharedPublicCodeCache(t *testing.T) {
 	// A just-warmed entry must not survive an audience change, including signed
 	// in but unrelated members. The owner retains the normal private route.
 	setVisibility(base, "private")
+	expect(guest, base+"/commit-details?revision="+next, 404)
+	expect(outsider, base+"/commit-details?revision="+next, 404)
 	for _, suffix := range publicPullReads {
 		expect(guest, scopedPull(repo.ID)+suffix, 404)
 	}

@@ -54,6 +54,9 @@ func (s *Server) getCommitChanges(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 	defer cancel()
+	if s.servePublishedCommit(ctx, w, r, repo, user, revision, parent) {
+		return
+	}
 	dir, err := s.repositoryWorkspace(ctx, repo)
 	if err != nil || !mergeCloneMatches(dir, repo) {
 		fail(w, r, http.StatusServiceUnavailable, "repository history is unavailable")

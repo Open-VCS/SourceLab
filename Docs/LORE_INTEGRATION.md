@@ -430,3 +430,20 @@ Unmarked explicit revision URLs retain their normal immutable browsing behavior.
 Automatic text, README and raster previews refuse to materialize files larger
 than 8 MiB: stock Lore does not provide a bounded prefix read. Explicit large
 original downloads instead stream from disk without occupying the memory cache.
+
+### Browsing public commit changes
+
+The Commits page on a managed public repository can show an externally pushed
+commit without a signed-in user or a previously warmed server checkout. A
+non-default branch is carried in links as a lookup hint. SourceLab verifies the
+live public branch and walks bounded native parent edges; neither a branch name
+nor a supplied revision hash grants access. It compares against the actual first
+or second parent using exact Lore pins. The initial commit lists owned files;
+linked repository contents are not included. The existing diff size and display
+limits apply.
+
+The server shares the bounded result across readers, rechecking repository
+visibility and branch state before serving it. For revisions outside the bounded
+public ancestry check, archived repositories, and repositories without a managed
+public reader, the existing caller-authorized exact-revision path remains in use.
+No general comparison, native write, or review access is granted.

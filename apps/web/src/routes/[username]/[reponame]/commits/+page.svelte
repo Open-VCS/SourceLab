@@ -15,7 +15,11 @@ const workspace = useRepositoryWorkspace();
 const username = $derived(page.params.username);
 const reponame = $derived(page.params.reponame);
 const historyHref = $derived(`/${encodeURIComponent(username ?? '')}/${encodeURIComponent(reponame ?? '')}/commits`);
-const detailHref = (revision: string) => `${historyHref}/${encodeURIComponent(revision.toLowerCase())}`;
+const detailHref = (revision: string) => {
+  const branch = publicCodeBranch(repository, explicitRevision, selectedBranch);
+  const query = branch && branch !== 'default' ? `?${new URLSearchParams({ branch })}` : '';
+  return `${historyHref}/${encodeURIComponent(revision.toLowerCase())}${query}`;
+};
 const isExact = (revision: string) => /^[a-f0-9]{64}$/i.test(revision);
 const selectedRevision = $derived(
   page.url.searchParams.get('revision') ?? '',

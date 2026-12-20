@@ -94,7 +94,7 @@ func TestOfficialPublicPullCompareReadsColdPins(t *testing.T) {
 }
 
 func TestPublicPullPatchesExcludeLinkedContent(t *testing.T) {
-	pins := publicPullPins{Source: strings.Repeat("a", 32), Target: strings.Repeat("b", 32), Head: strings.Repeat("c", 64), Base: strings.Repeat("d", 64)}
+	pins := publicComparisonPins{Source: strings.Repeat("a", 32), Target: strings.Repeat("b", 32), Head: strings.Repeat("c", 64), Base: strings.Repeat("d", 64)}
 	cli := &publicCodeTestCLI{fakeCLI: &fakeCLI{}}
 	const native = "exact-native"
 	calls := 0
@@ -118,7 +118,7 @@ func TestPublicPullPatchesExcludeLinkedContent(t *testing.T) {
 		{"fileDiff", json.RawMessage(`{"action":"keep","path":"vendor/secret.txt","patch":"unpublished content"}`)},
 		{"fileDiff", json.RawMessage(`{"action":"move","path":"visible.txt","patch":"unpublished content"}`)},
 		{"fileDiff", json.RawMessage(`{"action":"keep","path":"visible.txt","patch":"public edit"}`)}}
-	got, moves, err := s.ownedPullPatches(t.Context(), publicCodeReader{Token: "fixture-read-only", Native: native}, pins, events)
+	got, moves, err := s.ownedComparisonPatches(t.Context(), publicCodeReader{Token: "fixture-read-only", Native: native}, pins, events)
 	if err != nil || len(moves) != 0 || len(got) != 1 || !strings.Contains(string(got[0].Data), "public edit") || calls != 2 {
 		t.Fatalf("incorrect scoped patch set (reads %d): %v %v", calls, got, err)
 	}

@@ -4224,11 +4224,13 @@ const openAPISpecJSON = `{
         "parameters": [
           { "$ref": "#/components/parameters/RepoID" },
           { "name": "revision", "in": "query", "required": true, "schema": { "type": "string", "pattern": "^[a-fA-F0-9]{64}$" } },
+          { "name": "branch", "in": "query", "description": "Optional live branch hint for managed public repositories. The server verifies commit ancestry; this parameter grants no access.", "schema": { "type": "string", "pattern": "^(default|[a-f0-9]{32})$" } },
           { "name": "parent", "in": "query", "schema": { "type": "integer", "enum": [1, 2], "default": 1 } }
         ],
         "responses": {
           "200": { "description": "Exact commit metadata, native comparison against the chosen parent, initial file additions, or an explicit message when changes cannot be shown." },
           "404": { "description": "Commit or repository unavailable to the reader." },
+          "409": { "description": "The public branch changed while loading. Retry." },
           "422": { "description": "Invalid repository, full revision, or parent." },
           "503": { "description": "Lore integration, storage, or commit lookup temporarily unavailable." }
         }

@@ -16,10 +16,11 @@ const schema = historyEntrySchema.extend({
 export type CommitChanges = z.infer<typeof schema>;
 
 export async function fetchCommitChanges(
-  repo: string, revision: string, parent: string, signal: AbortSignal,
+  repo: string, revision: string, parent: string, signal: AbortSignal, branch?: string,
 ): Promise<CommitChanges> {
   const params = new URLSearchParams({ revision });
   if (parent) params.set('parent', parent);
+  if (branch) params.set('branch', branch);
   const response = schema.parse(await requestJson(
     `/api/v1/repos/${encodeURIComponent(repo)}/commit-details?${params}`, { signal, cache: 'no-store' },
   ));
