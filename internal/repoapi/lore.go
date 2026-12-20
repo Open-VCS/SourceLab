@@ -19,6 +19,12 @@ type loreDumpNode struct {
 	TypeData string `json:"typeData"`
 }
 
+// The dump kind is independent of its display name. Since Lore 0.16 the
+// diagnostic output gives repository-link names a trailing slash as well.
+func (node loreDumpNode) isRepositoryLink() bool {
+	return strings.HasPrefix(node.TypeData, "link ")
+}
+
 type loreHistoryEntry struct {
 	Revision       string `json:"revision"`
 	RevisionNumber uint64 `json:"revisionNumber"`

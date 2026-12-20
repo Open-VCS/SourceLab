@@ -1,6 +1,7 @@
 <script lang="ts">
   import { resolve } from '$app/paths';
-  import { fetchInstanceResourceStats, fetchInstanceStats, type InstanceStats } from '$lib/api/instance-stats';
+  import { canRetryInstanceStats, fetchInstanceResourceStats, fetchInstanceStats, type InstanceStats } from '$lib/api/instance-stats';
+  import { isRequestAccessDenied } from '$lib/api/request';
   import { authState, initialiseAuth } from '$lib/auth.svelte';
   import { formatBinaryBytes } from '$lib/format-bytes';
   import { untrack } from 'svelte';
@@ -9,12 +10,14 @@
 
   let stats = $state<InstanceStats>();
   let loading = $state(true);
-  let failed = $state(false);
+  let failure = $state<'unavailable' | 'denied'>();
   let usage = $state<InstanceStats['resource_usage']>(null);
   let resourceDelayed = $state(false);
+  let resourceIssue = $state<'unavailable' | 'failed'>();
   let requestFullRefresh = () => {};
   const resourceRefreshMs = 5000;
   const resourceDelayMs = 3 * resourceRefreshMs;
+  const maximumInitialRetryMs = 60_000;
   const number = new Intl.NumberFormat();
   const percentage = new Intl.NumberFormat(undefined, { style: 'percent', maximumFractionDigits: 1 });
   const date = new Intl.DateTimeFormat(undefined, {
@@ -28,11 +31,14 @@
       stats = undefined;
       usage = null;
       resourceDelayed = false;
+      resourceIssue = undefined;
       return;
     }
     const lifecycle = new AbortController();
     let current: 'full' | 'resources' | undefined;
     let fullQueued = false;
+    let initialRetryAfter = Infinity;
+    let initialRetryDelayMs = resourceRefreshMs;
     let lastSampleTime = -Infinity;
     let sampleObservedAt = 0;
 
@@ -41,6 +47,7 @@
     }
 
     function updateResources(sample: InstanceStats['resource_usage'], snapshotTime?: string) {
+      resourceIssue = sample ? undefined : 'unavailable';
       if (sample) {
         const sampledAt = Date.parse(sample.sampled_at);
         if (sampledAt > lastSampleTime) {
@@ -62,7 +69,7 @@
       try {
         if (kind === 'full') {
           loading = true;
-          failed = false;
+          failure = undefined;
           const result = await fetchInstanceStats(lifecycle.signal);
           if (!lifecycle.signal.aborted) {
             stats = result;
@@ -70,12 +77,35 @@
           }
         } else {
           const result = await fetchInstanceResourceStats(lifecycle.signal);
-          if (!lifecycle.signal.aborted) updateResources(result.resource_usage);
+          if (!lifecycle.signal.aborted) updateResources(result.resource_usage, result.observed_at);
         }
-      } catch {
-        // Retain the previous timestamp and all data on a transient failure.
-        // Automatic samples are quiet; a requested full refresh shows an error.
-        if (!lifecycle.signal.aborted && kind === 'full') failed = true;
+      } catch (error) {
+        // Retain previous data on failure. Only retry initial, transient failures
+        // with the heavier request; after a snapshot, poll resources as usual.
+        if (lifecycle.signal.aborted) return;
+        if (isRequestAccessDenied(error)) {
+          stats = undefined;
+          usage = null;
+          resourceDelayed = false;
+          resourceIssue = undefined;
+          lastSampleTime = -Infinity;
+          sampleObservedAt = 0;
+          initialRetryAfter = Infinity;
+          fullQueued = false;
+          loading = false;
+          failure = 'denied';
+        } else if (kind === 'resources') {
+          resourceIssue = 'failed';
+          checkResourceFreshness();
+        } else {
+          failure = 'unavailable';
+          if (!stats && canRetryInstanceStats(error)) {
+            initialRetryAfter = performance.now() + initialRetryDelayMs;
+            initialRetryDelayMs = Math.min(2 * initialRetryDelayMs, maximumInitialRetryMs);
+          } else {
+            initialRetryAfter = Infinity;
+          }
+        }
       } finally {
         current = undefined;
         if (!lifecycle.signal.aborted) {
@@ -88,14 +118,19 @@
       }
     }
 
-    function refreshResources() {
-      if (document.visibilityState === 'visible' && stats) {
+    function refreshVisibleStats() {
+      if (document.visibilityState !== 'visible') return;
+      if (stats) {
         checkResourceFreshness();
         void load('resources');
+      } else if (performance.now() >= initialRetryAfter) {
+        void load('full');
       }
     }
 
     requestFullRefresh = () => {
+      // Keep the button focusable while busy, but ignore repeat activation.
+      if (loading) return;
       if (current === 'resources') {
         fullQueued = true;
         loading = true;
@@ -104,12 +139,12 @@
       }
     };
     untrack(() => void load('full'));
-    const timer = window.setInterval(refreshResources, resourceRefreshMs);
-    document.addEventListener('visibilitychange', refreshResources);
+    const timer = window.setInterval(refreshVisibleStats, resourceRefreshMs);
+    document.addEventListener('visibilitychange', refreshVisibleStats);
     return () => {
       lifecycle.abort();
       window.clearInterval(timer);
-      document.removeEventListener('visibilitychange', refreshResources);
+      document.removeEventListener('visibilitychange', refreshVisibleStats);
       requestFullRefresh = () => {};
     };
   });
@@ -187,11 +222,13 @@
           Collected <time datetime={stats.sampled_at}>{date.format(new Date(stats.sampled_at))} UTC</time>
         {/if}
       </p>
-      <button type="button" disabled={loading} onclick={() => requestFullRefresh()}>
-        {failed ? 'Try again' : 'Refresh statistics'}
+      <button type="button" aria-disabled={loading || undefined} onclick={() => requestFullRefresh()}>
+        {failure ? 'Try again' : 'Refresh statistics'}
       </button>
     </div>
-    {#if failed}
+    {#if failure === 'denied'}
+      <p role="alert">Access to instance statistics was denied. Check your session or administrator access, then try again.</p>
+    {:else if failure === 'unavailable'}
       <p role="alert">{stats ? 'Could not refresh instance statistics. Showing the last successful results.' : 'Could not load instance statistics. Try again in a moment.'}</p>
     {/if}
     {#if stats}
@@ -204,8 +241,13 @@
           {/if}
         </div>
         <div role="status">
-          {#if resourceDelayed}
-            <p><strong>Resource readings are delayed.</strong> Showing the last available sample.</p>
+          {#if resourceIssue || resourceDelayed}
+            <p>
+              {#if resourceIssue === 'failed'}Could not refresh server resources.
+              {:else if resourceIssue === 'unavailable'}No current resource sample is available.{/if}
+              {#if resourceDelayed}<strong>Resource readings are delayed.</strong>{/if}
+              {#if usage}Showing the last available sample.{/if}
+            </p>
           {/if}
         </div>
         <dl class="resource-details">
@@ -297,17 +339,17 @@
 
 <style>
   .instance-stats { display: grid; gap: var(--space-5); width: min(100%, 72rem); margin-inline: auto; padding: clamp(1rem, 3vw, 2rem); min-width: 0; }
-  dl > div { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, auto); gap: var(--space-3); padding-block: var(--space-2); border-bottom: 1px solid var(--color-line-1); align-items: baseline; }
+  dl > div { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, auto); gap: var(--space-3); padding-block: var(--space-2); border-bottom: var(--border-width) solid var(--color-line-1); align-items: baseline; }
   .page-heading, .page-heading div { display: grid; gap: var(--space-2); justify-items: start; min-width: 0; }
   h1, h2, p, dl, dd { margin: 0; }
   .eyebrow { color: var(--color-ink-2); font: var(--type-caption) var(--font-mono); text-transform: uppercase; }
   p, dt { color: var(--color-ink-2); }
   a { color: var(--color-signal-1); width: fit-content; }
   .snapshot { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); flex-wrap: wrap; min-width: 0; }
-  .snapshot button { min-height: 2.5rem; padding-inline: var(--space-3); border: 1px solid var(--color-line-1); border-radius: var(--radius-control); background: var(--color-surface-selected); color: var(--color-ink-1); }
-  .snapshot button:disabled { opacity: .6; }
+  .snapshot button { min-height: 2.5rem; padding-inline: var(--space-3); border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-control); background: var(--color-surface-selected); color: var(--color-ink-1); }
+  .snapshot button[aria-disabled="true"] { opacity: .6; cursor: default; }
   .cards { display: grid; gap: var(--space-4); grid-template-columns: repeat(auto-fit, minmax(min(100%, 23rem), 1fr)); }
-  .card { display: grid; align-content: start; min-width: 0; gap: var(--space-3); padding: clamp(1rem, 2vw, 1.5rem); border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); background: var(--color-surface-1); }
+  .card { display: grid; align-content: start; min-width: 0; gap: var(--space-3); padding: clamp(1rem, 2vw, 1.5rem); border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-panel); background: var(--color-surface-1); }
   h2 { font-size: 1.1rem; }
   .resource-heading { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: var(--space-2); }
   .resources [role='status']:empty { position: absolute; }
@@ -318,7 +360,7 @@
   dd, dt, p { overflow-wrap: anywhere; }
   .card p { font-size: .875rem; }
   table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: .875rem; }
-  th, td { text-align: start; vertical-align: top; padding: var(--space-2); border-bottom: 1px solid var(--color-line-1); overflow-wrap: anywhere; }
+  th, td { text-align: start; vertical-align: top; padding: var(--space-2); border-bottom: var(--border-width) solid var(--color-line-1); overflow-wrap: anywhere; }
   th:first-child { width: 45%; padding-inline-start: 0; }
   thead th { color: var(--color-ink-2); }
   td:last-child, thead th:last-child { padding-inline-end: 0; }

@@ -17,6 +17,18 @@ func (PoolRunner) TableName() string { return "ci_pool_runners" }
 // PoolRun is a manually requested, immutable native source pin. The runner
 // and its lease belong to an attempt, not to the run's identity.
 type PoolRun struct {
+	DAGApprovalProtocol  bool   `gorm:"not null;default:false" json:"-"`
+	DAGApprovalID        string `gorm:"type:varchar(36);not null;default:''" json:"-"`
+	SerialApprovalPolicy int    `gorm:"not null;default:0" json:"-"`
+	DAGOutputCapability  string `gorm:"type:varchar(24);not null;default:''" json:"-"`
+	DAGRole              string `gorm:"type:varchar(8);not null;default:''" json:"-"`
+	DAGParent            string `gorm:"type:varchar(36);not null;default:'';index" json:"-"`
+	DAGJob               string `gorm:"type:varchar(32);not null;default:''" json:"-"`
+	DAGCacheKey          string `gorm:"type:varchar(64);not null;default:''" json:"-"`
+	DAGCacheImage        string `gorm:"type:varchar(64);not null;default:''" json:"-"`
+	DAGCacheProtected    bool   `gorm:"not null;default:false" json:"-"`
+	DAGDigest            string `gorm:"type:varchar(64);not null;default:''" json:"-"`
+	RetryOf              string `gorm:"type:varchar(36);not null;default:''" json:"retry_of,omitempty"`
 	ID                   string `gorm:"type:varchar(36);primaryKey" json:"id"`
 	RepositoryID         string `gorm:"type:varchar(36);not null;index:idx_ci_pool_dispatch" json:"repository_id"`
 	NativeID             string `gorm:"type:varchar(32);not null" json:"-"`

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"strings"
@@ -10,6 +11,12 @@ import (
 	"github.com/Open-VCS/SourceLab/internal/backup"
 	"github.com/Open-VCS/SourceLab/internal/store"
 )
+
+var errAWSLoreFullBackup = errors.New("full SourceLab archives do not include AWS Lore storage; back up or restore the S3 bucket and DynamoDB tables separately with the SourceLab database")
+
+func usesAWSLoreStorage(cfg config) bool {
+	return cfg.configuration != nil && cfg.configuration.Value("lore_storage.backend") == "aws"
+}
 
 const defaultLoreDataRoot = ".data/lore"
 
@@ -120,6 +127,9 @@ func cmdBackup(ctx context.Context, cfg config, args []string, stdout, stderr io
 	if len(positional) != 1 {
 		return fmt.Errorf("%w: backup requires exactly one archive path", errUsage)
 	}
+	if usesAWSLoreStorage(cfg) {
+		return errAWSLoreFullBackup
+	}
 	manifest, err := backup.Create(ctx, backup.CreateOptions{
 		CompressionLevel: level,
 		DatabaseURL:      cfg.databaseURL,
@@ -184,6 +194,9 @@ func cmdRestore(ctx context.Context, cfg config, args []string, stdout, stderr i
 	if help {
 		fmt.Fprintln(stdout, backupUsage)
 		return nil
+	}
+	if usesAWSLoreStorage(cfg) && (resticExtracted || !databaseOnly) {
+		return errAWSLoreFullBackup
 	}
 	if resticExtracted {
 		if len(positional) != 2 {

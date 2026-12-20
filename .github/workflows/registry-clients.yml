@@ -1,0 +1,95 @@
+name: OCI registry clients
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/registry-clients.yml'
+      - 'internal/ociregistry/**'
+      - 'internal/packageblob/**'
+      - 'internal/repoapi/ci_pool_dag*'
+      - 'internal/instanceconfig/ci_artifacts*'
+      - 'scripts/test-ci-artifact-s3.sh'
+      - 'cmd/sourcelab/ci_artifact_storage*'
+      - 'scripts/test-oci-distribution*.sh'
+      - 'go.mod'
+      - 'go.sum'
+  pull_request:
+    paths:
+      - '.github/workflows/registry-clients.yml'
+      - 'internal/ociregistry/**'
+      - 'internal/packageblob/**'
+      - 'internal/repoapi/ci_pool_dag*'
+      - 'internal/instanceconfig/ci_artifacts*'
+      - 'scripts/test-ci-artifact-s3.sh'
+      - 'cmd/sourcelab/ci_artifact_storage*'
+      - 'scripts/test-oci-distribution*.sh'
+      - 'go.mod'
+      - 'go.sum'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  clients:
+    name: Docker and rootless Podman against SourceLab scopes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Verify local engines and configure fixture DNS
+        run: |
+          set -euo pipefail
+          docker --host unix:///var/run/docker.sock info >/dev/null
+          if ! command -v podman >/dev/null || ! command -v newuidmap >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends podman uidmap
+          fi
+          printf '127.0.0.1 registry.oci-fixture.test forge.oci-fixture.test\n' | sudo tee -a /etc/hosts >/dev/null
+      - name: Log in, push, pull, and reject writes with a pull-only credential
+        env:
+          SOURCELAB_TEST_OCI_CLIENTS: '1'
+          NO_PROXY: localhost,127.0.0.1,registry.oci-fixture.test,forge.oci-fixture.test
+        run: bash scripts/test-oci-distribution.sh
+
+  object_storage:
+    name: S3 registry restore and CI job artifacts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Verify the pinned RustFS fixture binary
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/rustfs-linux-x86_64-gnu-v1.0.7.zip"
+          curl --fail --silent --show-error --location --retry 2 --connect-timeout 10 --max-time 90 \
+            --output "$archive"             https://github.com/rustfs/rustfs/releases/download/1.0.7/rustfs-linux-x86_64-gnu-v1.0.7.zip
+          printf '%s  %s\n' 4cd2ee55b75f7cb7c935eeb20f8c22f17e1453009cf1af1ff8b42f7986cba201 "$archive" | sha256sum -c -
+          unzip -q "$archive" rustfs -d "$RUNNER_TEMP"
+      - name: Check TLS-backed object storage and an offline restore
+        env:
+          SOURCELAB_TEST_RUSTFS: ${{ runner.temp }}/rustfs
+        run: bash scripts/test-oci-distribution-s3.sh
+      - name: Check authorized CI artifact transfer and retention on TLS S3
+        env:
+          SOURCELAB_TEST_RUSTFS: ${{ runner.temp }}/rustfs
+        run: |
+          set -euo pipefail
+          scripts/lore-release-archives.sh download amd64 "$RUNNER_TEMP/artifact-lore/archives"
+          scripts/lore-release-archives.sh install amd64 "$RUNNER_TEMP/artifact-lore/archives" "$RUNNER_TEMP/artifact-lore/bin"
+          export SOURCELAB_TEST_LORE="$RUNNER_TEMP/artifact-lore/bin/lore"
+          export SOURCELAB_TEST_LORESERVER="$RUNNER_TEMP/artifact-lore/bin/loreserver"
+          bash scripts/test-ci-artifact-s3.sh

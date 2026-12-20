@@ -14,12 +14,16 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/Open-VCS/SourceLab/internal/cijob"
 	"github.com/Open-VCS/SourceLab/internal/civariable"
 	"github.com/Open-VCS/SourceLab/internal/lore"
 	"github.com/Open-VCS/SourceLab/internal/mirrorconfig"
 	"github.com/Open-VCS/SourceLab/internal/mirrorjob"
+	"github.com/Open-VCS/SourceLab/internal/ociregistry"
 	"github.com/Open-VCS/SourceLab/internal/repometadata"
+	"github.com/Open-VCS/SourceLab/internal/repositorywiki"
 	"github.com/Open-VCS/SourceLab/internal/store"
+	"github.com/Open-VCS/SourceLab/internal/workfeed"
 	"github.com/google/uuid"
 )
 
@@ -47,9 +51,10 @@ func newTestDB(t *testing.T) *sql.DB {
 	db.SetMaxOpenConns(1)
 	t.Cleanup(func() { _ = db.Close() })
 	for _, statement := range []string{
+		`CREATE TABLE ci_deployment_targets (repository_id TEXT NOT NULL)`,
 		`CREATE TABLE username_aliases (name_key TEXT PRIMARY KEY, user_id TEXT NOT NULL)`,
 		`CREATE TABLE users (id TEXT PRIMARY KEY, username TEXT NOT NULL UNIQUE, email TEXT NOT NULL, password_hash TEXT NOT NULL, created_at TEXT NOT NULL, suspended BOOLEAN NOT NULL DEFAULT FALSE)`,
-		`CREATE TABLE teams (id TEXT PRIMARY KEY, minimum_web_merge_approvals INTEGER NOT NULL DEFAULT 0, slug TEXT NOT NULL UNIQUE, name TEXT NOT NULL, created_at TEXT NOT NULL)`,
+		`CREATE TABLE teams (id TEXT PRIMARY KEY, pull_max_commits INTEGER NOT NULL DEFAULT 0, pause_new_issues BOOLEAN NOT NULL DEFAULT FALSE, pause_managed_mirrors BOOLEAN NOT NULL DEFAULT FALSE, pause_managed_deletion BOOLEAN NOT NULL DEFAULT FALSE, default_repository_issues_enabled BOOLEAN NULL, minimum_web_merge_approvals INTEGER NOT NULL DEFAULT 0, default_repository_visibility TEXT, require_private_repositories BOOLEAN NOT NULL DEFAULT FALSE, slug TEXT NOT NULL UNIQUE, name TEXT NOT NULL, created_at TEXT NOT NULL)`,
 		`CREATE TABLE memberships (id TEXT PRIMARY KEY, team_id TEXT NOT NULL, user_id TEXT NOT NULL, role TEXT NOT NULL, created_at TEXT NOT NULL)`,
 		`CREATE TABLE access_groups (id TEXT PRIMARY KEY, team_id TEXT)`,
 		`CREATE TABLE access_group_members (access_group_id TEXT, membership_id TEXT)`,
@@ -59,19 +64,24 @@ func newTestDB(t *testing.T) *sql.DB {
 		`CREATE TABLE access_group_repositories (access_group_id TEXT, repository_id TEXT, generation INTEGER)`,
 		`CREATE TABLE projects (id TEXT PRIMARY KEY, team_id TEXT NOT NULL, slug TEXT NOT NULL, name TEXT NOT NULL, created_at TEXT NOT NULL)`,
 		`CREATE TABLE repositories (
+			last_issue_number INTEGER NOT NULL DEFAULT 0, last_pull_request_number INTEGER NOT NULL DEFAULT 0,
+            pull_max_commits INTEGER NOT NULL DEFAULT 0,
+			require_code_owner_approval BOOLEAN NOT NULL DEFAULT FALSE,
 			id TEXT PRIMARY KEY, project_id TEXT NOT NULL, storage_id TEXT NOT NULL UNIQUE,
 			owner_id TEXT NOT NULL, slug TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', website TEXT NOT NULL DEFAULT '', topics_data TEXT NOT NULL DEFAULT '',
-			visibility TEXT NOT NULL, archived INTEGER NOT NULL DEFAULT 0, access_group_grant_generation INTEGER NOT NULL DEFAULT 0,
-			issues_enabled INTEGER NOT NULL DEFAULT 1, pulls_enabled INTEGER NOT NULL DEFAULT 1,
+			visibility TEXT NOT NULL, archived INTEGER NOT NULL DEFAULT 0, access_group_grant_generation INTEGER NOT NULL DEFAULT 0, template_sharing_generation TEXT NOT NULL DEFAULT '',
+			issues_enabled INTEGER NOT NULL DEFAULT 1, pause_new_issues BOOLEAN NOT NULL DEFAULT FALSE, pause_managed_mirrors BOOLEAN NOT NULL DEFAULT FALSE, pulls_enabled INTEGER NOT NULL DEFAULT 1,
 			lore_repository_id TEXT NULL, lore_remote_name TEXT NOT NULL UNIQUE,
 			provisioning_state TEXT NOT NULL, icon_version TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL,
 			UNIQUE(project_id, slug))`,
+		`ALTER TABLE teams ADD COLUMN repository_limit INTEGER NOT NULL DEFAULT 0`,
+		`CREATE TABLE team_read_grants (token_id TEXT NOT NULL, repository_id TEXT NOT NULL, project_id TEXT NOT NULL, native_id TEXT NOT NULL, PRIMARY KEY(token_id,repository_id))`,
 		`CREATE TABLE revision_status_reports (repository_id TEXT NOT NULL, revision TEXT, status_context TEXT, state TEXT)`,
 		`CREATE TABLE required_revision_checks (repository_id TEXT NOT NULL, status_context TEXT NOT NULL)`,
 		`CREATE TABLE revision_status_credentials (repository_id TEXT NOT NULL)`,
 		`CREATE TABLE revision_status_service_identities (repository_id TEXT NOT NULL)`,
 		`CREATE TABLE repository_icons (repository_id TEXT PRIMARY KEY, version TEXT NOT NULL, content_type TEXT NOT NULL, data BLOB NOT NULL)`,
-		`CREATE TABLE repository_creations (
+		`CREATE TABLE repository_creations (visibility TEXT, issues_enabled BOOLEAN, template_binding TEXT,
 			repository_id TEXT PRIMARY KEY, project_id TEXT NOT NULL, slug TEXT NOT NULL, owner_id TEXT NOT NULL,
 			storage_id TEXT NOT NULL, lore_id TEXT NOT NULL, remote_name TEXT NOT NULL UNIQUE, lease_id TEXT NOT NULL,
 			lease_until INTEGER NOT NULL, initial_files TEXT, initial_revision TEXT, governing_access_group_id TEXT, governing_team_id TEXT, native_attempted BOOL NOT NULL DEFAULT FALSE, UNIQUE(project_id, slug))`,
@@ -92,7 +102,8 @@ func newTestDB(t *testing.T) *sql.DB {
 			id TEXT PRIMARY KEY, endpoint_id TEXT NOT NULL,event TEXT NOT NULL,payload TEXT NOT NULL,state TEXT NOT NULL,
 			attempts INTEGER NOT NULL,due_at INTEGER NOT NULL,created_at INTEGER NOT NULL,lease_until INTEGER NOT NULL,
 			lease_id TEXT NOT NULL,status_code INTEGER NOT NULL,error TEXT NOT NULL)`,
-		`CREATE TABLE repository_audit_events (id TEXT PRIMARY KEY, repository_id TEXT NOT NULL, actor_id TEXT NOT NULL, action TEXT NOT NULL, occurred_at TEXT NOT NULL)`,
+		`CREATE TABLE repository_audit_events (id TEXT PRIMARY KEY, repository_id TEXT NOT NULL, actor_id TEXT NOT NULL, actor_kind TEXT NOT NULL DEFAULT 'user', actor_label TEXT NOT NULL DEFAULT '', issue_id TEXT, label_id TEXT, action TEXT NOT NULL, occurred_at TEXT NOT NULL)`,
+		`CREATE TABLE issue_label_bots (repository_id TEXT NOT NULL, revoked_at INTEGER NOT NULL)`,
 		`CREATE TABLE repository_packages (
 			id TEXT PRIMARY KEY, repository_id TEXT NOT NULL, name TEXT NOT NULL, version TEXT NOT NULL,
 			version_key TEXT NOT NULL, filename TEXT NOT NULL, sha256 TEXT NOT NULL, size_bytes INTEGER NOT NULL,
@@ -104,16 +115,25 @@ func newTestDB(t *testing.T) *sql.DB {
 			role TEXT NOT NULL, created_at TEXT NOT NULL,
 			UNIQUE(repository_id, user_id))`,
 		`CREATE TABLE issues (
+			work_number INTEGER,
 			id TEXT PRIMARY KEY, repository_id TEXT NOT NULL, author_id TEXT NOT NULL,
 			title TEXT NOT NULL, body TEXT NOT NULL, state TEXT NOT NULL,
 			created_at TEXT NOT NULL, closed_at TEXT NULL)`,
 		`CREATE TABLE issue_boards (repository_id TEXT PRIMARY KEY, revision INTEGER NOT NULL DEFAULT 0)`,
+		`CREATE TABLE issue_parents (child_id TEXT PRIMARY KEY, repository_id TEXT NOT NULL, parent_id TEXT NOT NULL)`,
+		`CREATE TABLE issue_dependencies (repository_id TEXT NOT NULL, blocker_id TEXT NOT NULL, blocked_id TEXT NOT NULL, PRIMARY KEY(repository_id, blocker_id, blocked_id))`,
+		`CREATE TABLE issue_duplicates (repository_id TEXT NOT NULL, duplicate_id TEXT NOT NULL, canonical_id TEXT NOT NULL, PRIMARY KEY(repository_id, duplicate_id))`,
 		`CREATE TABLE issue_board_cards (repository_id TEXT NOT NULL, issue_id TEXT NOT NULL, lane TEXT NOT NULL, position INTEGER NOT NULL, PRIMARY KEY(repository_id,issue_id))`,
+		`CREATE TABLE team_milestones(id TEXT PRIMARY KEY,team_id TEXT NOT NULL,title TEXT NOT NULL,state TEXT NOT NULL,revision INTEGER NOT NULL)`,
+		`CREATE TABLE team_milestone_issues(milestone_id TEXT NOT NULL,repository_id TEXT NOT NULL,issue_id TEXT NOT NULL, PRIMARY KEY(milestone_id,issue_id))`,
+		`CREATE TABLE team_project_boards (team_id TEXT PRIMARY KEY,revision INTEGER NOT NULL DEFAULT 0)`,
+		`CREATE TABLE team_project_board_cards (team_id TEXT NOT NULL,issue_id TEXT NOT NULL,repository_id TEXT NOT NULL,lane TEXT NOT NULL,position INTEGER NOT NULL,PRIMARY KEY(team_id,issue_id))`,
 		`CREATE TABLE issue_comments (
 			id TEXT PRIMARY KEY, issue_id TEXT NOT NULL, author_id TEXT NOT NULL,
 			body TEXT NOT NULL, created_at TEXT NOT NULL)`,
 		`CREATE TABLE pull_comparison_versions (pull_id TEXT NOT NULL, version_number INTEGER NOT NULL, base_revision TEXT NOT NULL, head_revision TEXT NOT NULL, reason TEXT NOT NULL, recorded_at TEXT NOT NULL, PRIMARY KEY (pull_id,version_number))`,
 		`CREATE TABLE pull_requests (
+			work_number INTEGER,
 			id TEXT PRIMARY KEY, repository_id TEXT NOT NULL, author_id TEXT NOT NULL,
 			title TEXT NOT NULL, description TEXT NOT NULL, state TEXT NOT NULL,
 			source_branch TEXT NOT NULL, target_branch TEXT NOT NULL, base_revision TEXT, head_revision TEXT,
@@ -121,7 +141,7 @@ func newTestDB(t *testing.T) *sql.DB {
 			created_at TEXT NOT NULL, updated_at TEXT NOT NULL, draft BOOLEAN NOT NULL DEFAULT FALSE)`,
 		`CREATE TABLE pull_request_discussion (pull_request_id TEXT NOT NULL)`,
 		`CREATE TABLE pull_review_drafts (pull_id TEXT NOT NULL)`,
-		`CREATE TABLE pull_review_threads (id TEXT PRIMARY KEY, pull_id TEXT NOT NULL)`,
+		`CREATE TABLE pull_review_threads (id TEXT PRIMARY KEY, pull_id TEXT NOT NULL, resolved_at TEXT)`,
 		`CREATE TABLE pull_review_replies (thread_id TEXT NOT NULL)`,
 		`CREATE TABLE pull_reviewed_files (pull_id TEXT NOT NULL)`,
 		`CREATE TABLE pull_request_people (pull_request_id TEXT NOT NULL, user_id TEXT NOT NULL, kind TEXT NOT NULL)`,
@@ -130,7 +150,6 @@ func newTestDB(t *testing.T) *sql.DB {
 		`CREATE TABLE repository_watches (id TEXT PRIMARY KEY, repository_id TEXT NOT NULL, user_id TEXT NOT NULL, started_at TEXT NOT NULL, UNIQUE(repository_id, user_id))`,
 		`CREATE TABLE repository_notification_reads (watch_id TEXT NOT NULL, kind TEXT NOT NULL, event_id TEXT NOT NULL, PRIMARY KEY(watch_id, kind, event_id))`,
 		`CREATE TABLE user_work_todos (repository_id TEXT NOT NULL)`,
-		`CREATE TABLE work_lore_revisions (repository_id TEXT NOT NULL)`,
 		`CREATE TABLE work_lore_native_cursors (repository_id TEXT NOT NULL)`,
 		`CREATE TABLE repository_lore_tokens (
 			id TEXT PRIMARY KEY, repository_id TEXT NOT NULL, lore_id TEXT NOT NULL,
@@ -145,7 +164,8 @@ func newTestDB(t *testing.T) *sql.DB {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := orm.AutoMigrate(&store.DefaultLabel{}, &civariable.Record{}, &mirrorjob.Job{}, &mirrorjob.ResolutionRecord{}, &mirrorconfig.ManagedPeer{}, &repometadata.Credential{}); err != nil {
+	models := []any{&store.IssueFieldDefinition{}, &store.IssueFieldChoice{}, &store.IssueFieldValue{}, &store.DefaultLabel{}, &civariable.Record{}, &cijob.PipelineCacheEntry{}, &mirrorjob.Job{}, &mirrorjob.ResolutionRecord{}, &mirrorconfig.ManagedPeer{}, &repometadata.Credential{}, &repositorywiki.Binding{}, &workfeed.LoreRevision{}}
+	if err := orm.AutoMigrate(append(models, ociregistry.SchemaModels()...)...); err != nil {
 		t.Fatal(err)
 	}
 
@@ -412,6 +432,14 @@ func TestBrowseAndCommitWithLoreEvents(t *testing.T) {
 				`{"tagName":"complete","data":{"status":0,"error":{"errorCode":0,"message":""}}}`,
 			}, "\n"), nil
 		case strings.Contains(joined, "file write"):
+			content := fileContent
+			switch argValue(args, "--path") {
+			case "README.md":
+			case "sub/nested/readme.md":
+				content = "only the requested folder\n"
+			default:
+				return "", errors.New("file not found")
+			}
 			output := ""
 			for i, arg := range args {
 				if arg == "--output" && i+1 < len(args) {
@@ -421,7 +449,7 @@ func TestBrowseAndCommitWithLoreEvents(t *testing.T) {
 			if output == "" {
 				return "", errors.New("missing output")
 			}
-			if err := os.WriteFile(output, []byte(fileContent), 0o600); err != nil {
+			if err := os.WriteFile(output, []byte(content), 0o600); err != nil {
 				return "", err
 			}
 			return `{"tagName":"complete","data":{"status":0,"error":{"errorCode":0,"message":""}}}`, nil
@@ -471,6 +499,22 @@ func TestBrowseAndCommitWithLoreEvents(t *testing.T) {
 		"/api/v1/repos/"+repoID+"/readme", seed.OwnerID, nil))
 	if readme.Content != fileContent || readme.Path != "README.md" || readme.Revision != history.Entries[0].Revision {
 		t.Fatalf("readme = %+v", readme)
+	}
+
+	pin := strings.Repeat("a", 64)
+	readmeRoute := "/api/v1/repos/" + repoID + "/readme"
+	folder := decode[readmeResponse](t, request(t, mux, http.MethodGet,
+		readmeRoute+"?path=sub%2Fnested&revision="+pin, seed.OwnerID, nil))
+	if folder.Path != "sub/nested/readme.md" || folder.Content != "only the requested folder\n" || folder.Revision != pin {
+		t.Fatalf("folder README = %+v", folder)
+	}
+	missing := request(t, mux, http.MethodGet, readmeRoute+"?path=sub", seed.OwnerID, nil)
+	if missing.Code != http.StatusNotFound {
+		t.Fatalf("folder without its own README = %d, %s", missing.Code, missing.Body)
+	}
+	invalid := request(t, mux, http.MethodGet, readmeRoute+"?path=sub%2F..", seed.OwnerID, nil)
+	if invalid.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("invalid README folder = %d, %s", invalid.Code, invalid.Body)
 	}
 
 	commit := decode[commitResponse](t, request(t, mux, http.MethodPost,
@@ -584,6 +628,14 @@ func TestOfficialLoreCLI(t *testing.T) {
 	commit := decode[commitResponse](t, rec)
 	if commit.Revision == "" {
 		t.Fatalf("official commit did not return a revision: %+v", commit)
+	}
+	var actor, title, origin string
+	if err := db.QueryRow(`SELECT actor_id, title, origin FROM work_lore_revisions WHERE repository_id = ? AND revision = ?`,
+		created.ID, commit.Revision).Scan(&actor, &title, &origin); err != nil {
+		t.Fatalf("read activity recorded for official commit: %v", err)
+	}
+	if actor != seed.OwnerID || title != "initial commit" || origin != "web" {
+		t.Fatalf("recorded commit activity = actor %q, title %q, origin %q", actor, title, origin)
 	}
 
 	readme := decode[readmeResponse](t, request(t, mux, http.MethodGet,

@@ -9,6 +9,7 @@ import (
 	"os"
 
 	"github.com/Open-VCS/SourceLab/internal/loreserver"
+	"github.com/Open-VCS/SourceLab/internal/mirrorbridge"
 )
 
 type operationalLog struct {
@@ -48,6 +49,10 @@ func (l operationalLog) loreReady(tls bool) {
 	}
 	l.emit(slog.LevelInfo, "lore.ready", "Lore ready ("+transport+")",
 		slog.String("transport", transport))
+}
+
+func (l operationalLog) sharedLoreReady(port uint16) {
+	l.emit(slog.LevelInfo, "lore.shared_port.ready", "Shared Lore TCP and authentication routes passed readiness", slog.Int("port", int(port)))
 }
 
 func (l operationalLog) loreStartFailed(err error) {
@@ -95,22 +100,37 @@ func operationalFailure(err error) string {
 	}
 }
 
-func (l operationalLog) mirrorFailed(status string) {
+func (l operationalLog) mirrorFailed(status string, stage mirrorbridge.LoreStageDiagnostic) {
 	// Only statuses defined by the runner are emitted. Unknown future
 	// statuses get a generic value rather than leaking arbitrary text.
 	switch status {
 	case "mirror_setup_failed", "network_policy_blocked", "lfs_origin_required",
-		"lfs_tracking_removed", "lfs_object_invalid", "lfs_transfer_failed",
+		"lfs_tracking_removed", "lfs_object_invalid", "lfs_transfer_failed", "lfs_dns_failed",
 		"git_dns_failed", "git_tls_failed", "git_http_rejected", "git_https_failed",
 		"git_tree_unsupported", "local_read_failed", "local_tip_unavailable",
 		"local_checkout_failed", "local_empty_directory_conflict",
 		"local_manifest_unsupported_node", "local_manifest_path_conflict",
-		"local_manifest_failed", "local_snapshot_failed":
+		"local_manifest_failed", "local_snapshot_failed", "local_publish_failed",
+		"local_publish_candidate_failed", "local_publish_candidate_pin_failed", "local_publish_candidate_stage_failed",
+		"local_publish_candidate_fs_full", "local_publish_candidate_fs_denied",
+		"local_publish_candidate_fs_failed", "local_publish_candidate_lore_stage_failed",
+		"local_publish_candidate_commit_failed", "local_publish_candidate_verify_failed",
+		"local_publish_push_unconfirmed", "local_publish_unverified":
 	default:
 		status = "sync_failed"
 	}
-	l.emit(slog.LevelWarn, "mirror.run_failed", "mirror run failed ("+status+")",
-		slog.String("reason", status))
+	message := "mirror run failed (" + status + ")"
+	if status == "local_publish_candidate_lore_stage_failed" && stage.Code != 0 {
+		attrs := []slog.Attr{slog.String("reason", status), slog.Int64("lore_error_code", int64(stage.Code))}
+		message = fmt.Sprintf("%s [Lore error %d]", message, stage.Code)
+		if stage.CaseRename {
+			attrs = append(attrs, slog.String("lore_stage_reason", "case_rename"))
+			message += " [case rename rejected]"
+		}
+		l.emit(slog.LevelWarn, "mirror.run_failed", message, attrs...)
+		return
+	}
+	l.emit(slog.LevelWarn, "mirror.run_failed", message, slog.String("reason", status))
 }
 
 func (l operationalLog) workerUnavailable(mirror bool) {
@@ -134,4 +154,8 @@ func (l operationalLog) mergeQueueUnavailable() {
 
 func (l operationalLog) usageTrendUnavailable() {
 	l.emit(slog.LevelWarn, "usage_trends.sample_unavailable", "daily instance usage counts could not be read or saved")
+}
+
+func (l operationalLog) workEmailQueueUnavailable() {
+	l.emit(slog.LevelWarn, "work_email.state_unavailable", "watched issue email queue could not read or persist its state")
 }

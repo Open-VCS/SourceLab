@@ -1,10 +1,9 @@
-<script lang="ts">
-  import type { UsageTrendPoint } from '$lib/api/usage-trends';
-
-  let { label, metric, points }: {
+<script lang="ts" generics="Metric extends string">
+  let { label, metric, points, latestLabel = 'at latest sample' }: {
     label: string;
-    metric: Exclude<keyof UsageTrendPoint, 'sampled_at'>;
-    points: UsageTrendPoint[];
+    metric: Metric;
+    points: ({ sampled_at: string } & Record<Metric, number>)[];
+    latestLabel?: string;
   } = $props();
 
   const dayMS = 86_400_000;
@@ -45,7 +44,7 @@
   <section class="trend-panel" aria-label={`${label} trend`}>
     <header>
       <h2>{label}</h2>
-      <p><strong>{number.format(latest[metric])}</strong> at latest sample</p>
+      <p><strong>{number.format(latest[metric])}</strong> {latestLabel}</p>
     </header>
     <div class="plot" aria-hidden="true">
       <div class="scale"><span>{number.format(maximum)}</span><span>0</span></div>
@@ -70,7 +69,7 @@
 <style>
   .trend-panel {
     min-width: 0; padding: var(--space-4); background: var(--color-surface-1);
-    border: 1px solid var(--color-line-1); border-radius: var(--radius-panel);
+    border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-panel);
   }
   header { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: var(--space-2); margin-bottom: var(--space-3); }
   h2, p { margin: 0; }

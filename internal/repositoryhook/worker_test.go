@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -250,6 +251,88 @@ func TestWebhookManualRetryKeepsOriginalAndHonorsLiveSubscription(t *testing.T) 
 				if calls != 0 || d.State != "failed" || d.Error != "subscription_unavailable" {
 					t.Fatalf("dispatched after opt-out: calls=%d %+v", calls, d)
 				}
+			}
+		})
+	}
+}
+
+func TestWebhookDeliveryPolicyPreservesQueuedAndExpiredAttempts(t *testing.T) {
+	for _, state := range []string{"queued", "sending"} {
+		t.Run(state, func(t *testing.T) {
+			db, err := gorm.Open(sqlite.Open(filepath.Join(t.TempDir(), "hooks.db")), &gorm.Config{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			sql, err := db.DB()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer sql.Close()
+			if err := db.AutoMigrate(&Endpoint{}, &Delivery{}); err != nil {
+				t.Fatal(err)
+			}
+			if err := db.Exec("CREATE TABLE repositories (id TEXT PRIMARY KEY, archived BOOLEAN, provisioning_state TEXT)").Error; err != nil {
+				t.Fatal(err)
+			}
+			if err := db.Exec("INSERT INTO repositories VALUES ('repo',FALSE,'active')").Error; err != nil {
+				t.Fatal(err)
+			}
+			now := time.Unix(1700000000, 0)
+			service := New(db, []byte(strings.Repeat("a", 32)))
+			service.now = func() time.Time { return now }
+			key := strings.Repeat("k", 32)
+			endpoint, err := service.Create(db, "repo", "https://ci.example.com/hooks", key)
+			if err != nil {
+				t.Fatal(err)
+			}
+			original := Delivery{ID: "fixture", EndpointID: endpoint.ID, Event: Ping, Payload: `{"event":"ping"}`,
+				State: state, DueAt: now.Unix() - 1, CreatedAt: now.Unix() - 5}
+			if state == "sending" {
+				original.LeaseID, original.LeaseUntil, original.Attempts = "expired", now.Unix()-1, 1
+			}
+			if err := db.Create(&original).Error; err != nil {
+				t.Fatal(err)
+			}
+			var sends atomic.Int32
+			receiver := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				sends.Add(1)
+				if r.Header.Get("X-SourceLab-Delivery") != original.ID || r.Header.Get("X-SourceLab-Signature") != "sha256="+signature([]byte(key), now.Unix(), original.ID, original.Payload) {
+					t.Error("resumed delivery lost its identity or signature")
+				}
+				w.WriteHeader(http.StatusNoContent)
+			}))
+			defer receiver.Close()
+			target, err := url.Parse(receiver.URL)
+			if err != nil {
+				t.Fatal(err)
+			}
+			service.post = postWithTransport(fixtureTransport(func(req *http.Request) (*http.Response, error) {
+				copy := req.Clone(req.Context())
+				copy.URL = target
+				return http.DefaultTransport.RoundTrip(copy)
+			}))
+			assertPaused := func() {
+				t.Helper()
+				if worked, err := service.once(t.Context()); worked || err != nil {
+					t.Fatalf("paused worker progressed: %v, %v", worked, err)
+				}
+				var stored Delivery
+				if err := db.First(&stored, "id=?", original.ID).Error; err != nil || stored != original || sends.Load() != 0 {
+					t.Fatalf("paused delivery was changed or sent: %+v / %d (%v)", stored, sends.Load(), err)
+				}
+			}
+			for _, pauseAt := range []int{1, 2, 3} {
+				calls := 0
+				service.PauseDeliveryWhen(func() bool { calls++; return calls >= pauseAt })
+				assertPaused()
+			}
+			service.PauseDeliveryWhen(func() bool { return false })
+			if worked, err := service.once(t.Context()); !worked || err != nil || sends.Load() != 1 {
+				t.Fatalf("normal delivery did not resume once: %v / %d (%v)", worked, sends.Load(), err)
+			}
+			var stored Delivery
+			if err := db.First(&stored, "id=?", original.ID).Error; err != nil || stored.State != "delivered" || stored.Attempts != original.Attempts+1 {
+				t.Fatalf("resumed attempt miscounted: %+v (%v)", stored, err)
 			}
 		})
 	}

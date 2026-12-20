@@ -22,7 +22,7 @@ func TestProductionConfigMigratesLegacyPolicyAndRetainsDatabase(t *testing.T) {
 	path := filepath.Join(dir, "sourcelab.toml")
 	databaseURL := "sqlite://" + filepath.Join(dir, "legacy.db") + "?mode=rwc"
 	t.Setenv("SOURCELAB_DATABASE_URL", databaseURL)
-	db, err := openMigratedDatabase(ctx, databaseURL)
+	db, err := openMigratedDatabase(ctx, config{databaseURL: databaseURL})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -137,7 +137,7 @@ func TestProductionConfigGeneratesOnFreshDB(t *testing.T) {
 	path := filepath.Join(dir, "sourcelab.toml")
 	databaseURL := "sqlite://" + filepath.Join(dir, "fresh.db") + "?mode=rwc"
 	t.Setenv("SOURCELAB_DATABASE_URL", databaseURL)
-	db, err := openMigratedDatabase(ctx, databaseURL)
+	db, err := openMigratedDatabase(ctx, config{databaseURL: databaseURL})
 	if err != nil {
 		t.Fatal(err)
 	}

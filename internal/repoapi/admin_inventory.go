@@ -23,6 +23,7 @@ type inventoryRepository struct {
 	Visibility    string `json:"visibility"`
 	State         string `json:"state"`
 	Archived      bool   `json:"archived"`
+	IssuesEnabled bool   `json:"issues_enabled"`
 }
 
 type inventoryPage struct {
@@ -38,6 +39,7 @@ type inventoryCursor struct {
 func (s *Server) registerRepositoryInventory(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/admin/repositories", s.listRepositoryInventory)
 	mux.HandleFunc("PUT /api/v1/admin/repositories/{repo_id}/archived", s.setRepositoryInventoryArchived)
+	s.registerIssueModeration(mux)
 }
 
 func (s *Server) canAdministerRepositoryInventory(ctx context.Context, actor string) (bool, error) {
@@ -78,9 +80,11 @@ func (s *Server) listRepositoryInventory(w http.ResponseWriter, r *http.Request)
 	args := r.URL.Query()
 	search := strings.TrimSpace(args.Get("q"))
 	visibility, state, after := args.Get("visibility"), args.Get("state"), args.Get("after")
+	teamID := args.Get("team_id")
 	if !utf8.ValidString(search) || len(search) > 255 ||
 		(visibility != "" && visibility != "public" && visibility != "private") ||
 		(state != "" && state != "active" && state != "archived" && state != "unavailable") ||
+		(teamID != "" && !isUUID(teamID)) ||
 		len(after) > 2048 {
 		fail(w, r, http.StatusBadRequest, "invalid repository inventory filter")
 		return
@@ -88,7 +92,7 @@ func (s *Server) listRepositoryInventory(w http.ResponseWriter, r *http.Request)
 	// Only return operational metadata, not private descriptions, clone
 	// addresses, file access, membership or credential details.
 	query := s.orm.WithContext(r.Context()).Table("repositories AS r").
-		Select("r.id, r.slug, COALESCE(u.username, '') AS owner, COALESCE(p.name, '') AS project, COALESCE(o.name, '') AS team_namespace, r.visibility, r.provisioning_state AS state, r.archived").
+		Select("r.id, r.slug, COALESCE(u.username, '') AS owner, COALESCE(p.name, '') AS project, COALESCE(o.name, '') AS team_namespace, r.visibility, r.provisioning_state AS state, r.archived, r.issues_enabled").
 		Joins("LEFT JOIN users u ON u.id=r.owner_id").
 		Joins("LEFT JOIN projects p ON p.id=r.project_id").
 		Joins("LEFT JOIN teams o ON o.id=p.team_id")
@@ -96,6 +100,9 @@ func (s *Server) listRepositoryInventory(w http.ResponseWriter, r *http.Request)
 		literal := strings.NewReplacer("!", "!!", "%", "!%", "_", "!_").Replace(strings.ToLower(search))
 		pattern := "%" + literal + "%"
 		query = query.Where("(LOWER(r.slug) LIKE ? ESCAPE '!' OR LOWER(u.username) LIKE ? ESCAPE '!' OR LOWER(p.name) LIKE ? ESCAPE '!' OR LOWER(o.name) LIKE ? ESCAPE '!')", pattern, pattern, pattern, pattern)
+	}
+	if teamID != "" {
+		query = query.Where("o.id = ?", teamID)
 	}
 	if visibility != "" {
 		query = query.Where("r.visibility = ?", visibility)
@@ -128,6 +135,9 @@ func (s *Server) listRepositoryInventory(w http.ResponseWriter, r *http.Request)
 		payload, _ := json.Marshal(inventoryCursor{Slug: last.Slug, ID: last.ID})
 		next := base64.RawURLEncoding.EncodeToString(payload)
 		reply.Next = &next
+	}
+	for i := range reply.Items {
+		reply.Items[i].State = publicRepositoryProvisioningState(reply.Items[i].State)
 	}
 	writeJSON(w, http.StatusOK, reply)
 }

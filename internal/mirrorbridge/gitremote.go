@@ -168,7 +168,7 @@ func (r GitHTTPSRemote) runWithGuardedDial(ctx context.Context, dir string, ep g
 		{"fetch.recurseSubmodules", "false"}, {"push.recurseSubmodules", "no"}, {"gc.auto", "0"},
 		{"transfer.fsckObjects", "true"}, {"http.lowSpeedLimit", "1024"}, {"http.lowSpeedTime", "15"},
 	}
-	var policyDenied atomic.Bool
+	var policyDenied, dnsFailed atomic.Bool
 	if r.GuardOutbound {
 		u, err := httpsURL(ep.url)
 		if err != nil {
@@ -178,6 +178,9 @@ func (r GitHTTPSRemote) runWithGuardedDial(ctx context.Context, dir string, ep g
 			conn, err := dial(ctx, network, addr)
 			if errors.Is(err, ErrPublicMirror) {
 				policyDenied.Store(true)
+			}
+			if errors.Is(err, ErrGitDNS) {
+				dnsFailed.Store(true)
 			}
 			return conn, err
 		})
@@ -209,6 +212,9 @@ func (r GitHTTPSRemote) runWithGuardedDial(ctx context.Context, dir string, ep g
 		}
 		if policyDenied.Load() {
 			return nil, ErrPublicMirror
+		}
+		if dnsFailed.Load() {
+			return nil, ErrGitDNS
 		}
 		return nil, diagnostic.failure()
 	}

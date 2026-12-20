@@ -12,6 +12,7 @@ import (
 
 	"github.com/Open-VCS/SourceLab/internal/lore"
 	"github.com/Open-VCS/SourceLab/internal/store"
+	"github.com/Open-VCS/SourceLab/internal/workqueue"
 	"github.com/google/uuid"
 )
 
@@ -46,6 +47,7 @@ func TestOfficialRemoteReviewSuggestion(t *testing.T) {
 	native := &suggestionRaceCLI{CLI: cli}
 	seed := seedBase(t, db)
 	mux := http.NewServeMux()
+	workqueue.Register(mux, db, testUserID)
 	service := RegisterWithOptions(mux, db, testUserID, native, Options{
 		Root: f.root, RemoteBaseURL: strings.TrimSuffix(f.remoteURL, "/owner/native-merge"),
 	})
@@ -117,6 +119,16 @@ func TestOfficialRemoteReviewSuggestion(t *testing.T) {
 	create(first, "replacement\nnew line", seed.OutsiderID, 201)
 	create(stale, "stale proposal", seed.OutsiderID, 201)
 	apply(first, seed.OutsiderID, 403)
+	native.beforePush = func() {
+		deleted := request(t, mux, http.MethodDelete, "/api/v1/user/work/pulls/"+pullID, seed.OwnerID, nil)
+		if deleted.Code != http.StatusConflict || !strings.Contains(deleted.Body.String(), "unconfirmed native update") {
+			t.Fatalf("destructive operation bypassed the admitted suggestion: %d %s", deleted.Code, deleted.Body)
+		}
+		var events int
+		if err := db.QueryRow("SELECT COUNT(*) FROM repository_audit_events WHERE action='delete_pull_request'").Scan(&events); err != nil || events != 0 {
+			t.Fatalf("denied deletion wrote audit data: %d %v", events, err)
+		}
+	}
 	applied := apply(first, seed.OwnerID, 200).AppliedRevision
 	if !fullMergeHash(applied, 64) || apply(first, seed.OwnerID, 200).AppliedRevision != applied {
 		t.Fatalf("invalid applied revision %q", applied)

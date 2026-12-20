@@ -9,9 +9,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"io/fs"
 	"net/http"
 	"os"
-	"path/filepath"
+	"path"
+	"strconv"
 	"strings"
 )
 
@@ -38,7 +41,7 @@ func supportedInitialLicense(id string) bool {
 	}
 }
 
-func makeRepositoryInitialFiles(readme bool, license string, repo repository) ([]repositoryInitialFile, error) {
+func makeRepositoryInitialFiles(readme bool, license string, repo repository, holder string) ([]repositoryInitialFile, error) {
 	var files []repositoryInitialFile
 	if readme {
 		text := "# " + repo.Slug + "\n"
@@ -53,11 +56,10 @@ func makeRepositoryInitialFiles(readme bool, license string, repo repository) ([
 			return nil, err
 		}
 		if license == "MIT" {
-			owner, _, ok := strings.Cut(repo.LoreRemoteName, "/")
-			if !ok || len(repo.CreatedAt) < 4 {
+			if holder == "" || len(repo.CreatedAt) < 4 {
 				return nil, errors.New("missing license copyright notice details")
 			}
-			text = bytes.ReplaceAll(text, []byte("<year> <copyright holders>"), []byte(repo.CreatedAt[:4]+" "+owner))
+			text = bytes.ReplaceAll(text, []byte("<year> <copyright holders>"), []byte(repo.CreatedAt[:4]+" "+holder))
 		}
 		files = append(files, repositoryInitialFile{"LICENSE", text})
 	}
@@ -190,7 +192,7 @@ func (s *Server) commitRepositoryInitialFiles(ctx context.Context, workspace str
 		default:
 			return &apiError{status: http.StatusConflict, message: "initial files cannot replace an existing Lore revision"}
 		}
-		if !fullMergeHash(revision, 64) || !s.verifyRepositoryInitialTree(ctx, workspace, revision, files) {
+		if !fullMergeHash(revision, 64) || !s.verifyRepositoryInitialTree(ctx, workspace, loreID, revision, files) {
 			return unavailable("could not verify the initial Lore commit")
 		}
 		result := s.orm.WithContext(ctx).Model(&repositoryCreation{}).
@@ -220,28 +222,38 @@ func (s *Server) commitRepositoryInitialFiles(ctx context.Context, workspace str
 // Verify immutable native bytes before publishing, including when recovering a
 // commit whose positive CLI response was lost. A directory or a committed path
 // outside of the requested set rejects recovery.
-func (s *Server) verifyRepositoryInitialTree(ctx context.Context, workspace, revision string, files []repositoryInitialFile) bool {
-	events, err := s.runLore(ctx, workspace, true, "repository", "dump", "--max-depth", "1", "--revision", revision)
-	if err != nil || verifiedBrowseTreeRevision(events, revision) != revision {
+func (s *Server) verifyRepositoryInitialTree(ctx context.Context, workspace, loreID, revision string, files []repositoryInitialFile) bool {
+	tree, err := initialRepositoryTree(files)
+	if err != nil {
 		return false
 	}
-	wanted := make(map[string][]byte, len(files))
-	for _, file := range files {
-		wanted[file.name] = file.data
+	events, err := s.runLore(ctx, workspace, true, "repository", "dump", "--max-depth", strconv.Itoa(tree.depth), "--revision", revision)
+	if err != nil {
+		return false
 	}
-	for _, event := range events {
-		if event.TagName != "repositoryStateDumpNode" {
-			continue
+	err = walkPinnedRoot(events, loreID, revision, func(node pinnedRootNode) error {
+		if directory, isDirectory := strings.CutSuffix(node.Name, "/"); isDirectory {
+			if !tree.directories[directory] || node.Flags != 0 || node.Mode != 0 || !strings.HasPrefix(node.TypeData, "child ") {
+				return errPinnedRootUnverified
+			}
+			delete(tree.directories, directory)
+			return nil
 		}
-		var node loreDumpNode
-		if json.Unmarshal(event.Data, &node) != nil || strings.HasPrefix(node.TypeData, "child") {
-			return false
+		data, ok := tree.files[node.Name]
+		size := int64(len(data))
+		// Initial files are created without executable permissions.
+		if !ok || !node.boundedRegularFile(size) || *node.Size != size || node.Mode&0o7111 != 0 {
+			return errPinnedRootUnverified
 		}
-		expected, ok := wanted[node.Name]
-		if !ok {
-			return false
-		}
-		extracted, err := s.fetchFileTemp(ctx, workspace, "", node.Name, revision)
+		delete(tree.files, node.Name)
+		return nil
+	})
+	if err != nil || len(tree.files) != 0 || len(tree.directories) != 0 {
+		return false
+	}
+	for _, file := range files {
+		expected := file.data
+		extracted, err := s.fetchFileTemp(ctx, workspace, "", file.name, revision)
 		if err != nil {
 			return false
 		}
@@ -255,36 +267,91 @@ func (s *Server) verifyRepositoryInitialTree(ctx context.Context, workspace, rev
 		if err != nil || !bytes.Equal(expected, data) {
 			return false
 		}
-		delete(wanted, node.Name)
 	}
-	return len(wanted) == 0
+	return true
+}
+
+type initialRepositoryPaths struct {
+	files       map[string][]byte
+	directories map[string]bool
+	depth       int
+}
+
+func initialRepositoryTree(files []repositoryInitialFile) (initialRepositoryPaths, error) {
+	tree := initialRepositoryPaths{files: make(map[string][]byte, len(files)), directories: make(map[string]bool), depth: 1}
+	for _, file := range files {
+		key, ok := portableZIPPath(file.name)
+		top, _, _ := strings.Cut(key, "/")
+		if !ok || top == ".lore" || tree.directories[file.name] {
+			return initialRepositoryPaths{}, errBranchSnapshotTree
+		}
+		if _, duplicate := tree.files[file.name]; duplicate {
+			return initialRepositoryPaths{}, errBranchSnapshotTree
+		}
+		tree.files[file.name] = file.data
+		tree.depth = max(tree.depth, 1+strings.Count(file.name, "/"))
+		for ancestor := path.Dir(file.name); ancestor != "."; ancestor = path.Dir(ancestor) {
+			if _, isFile := tree.files[ancestor]; isFile {
+				return initialRepositoryPaths{}, errBranchSnapshotTree
+			}
+			tree.directories[ancestor] = true
+		}
+	}
+	return tree, nil
 }
 
 func writeRepositoryInitialFiles(workspace string, files []repositoryInitialFile) error {
-	entries, err := os.ReadDir(workspace)
+	tree, err := initialRepositoryTree(files)
 	if err != nil {
 		return err
 	}
-	wanted := make(map[string][]byte, len(files))
-	for _, file := range files {
-		wanted[file.name] = file.data
+	root, err := os.OpenRoot(workspace)
+	if err != nil {
+		return err
 	}
-	for _, entry := range entries {
-		if entry.Name() == ".lore" && entry.IsDir() {
-			continue
+	defer root.Close()
+	if err := fs.WalkDir(root.FS(), ".", func(name string, entry fs.DirEntry, err error) error {
+		if err != nil || name == "." {
+			return err
 		}
-		expected, ok := wanted[entry.Name()]
+		if name == ".lore" && entry.IsDir() {
+			return fs.SkipDir
+		}
+		if entry.IsDir() {
+			if !tree.directories[name] {
+				return errors.New("unexpected workspace directory")
+			}
+			return nil
+		}
+		expected, ok := tree.files[name]
 		if !ok || !entry.Type().IsRegular() {
 			return errors.New("unexpected workspace entry")
 		}
-		data, err := os.ReadFile(filepath.Join(workspace, entry.Name()))
-		if err != nil || !bytes.Equal(data, expected) {
+		file, info, err := openSnapshotEntry(root, snapshotEntry{name, int64(len(expected))})
+		if err != nil {
+			return err
+		}
+		data, err := io.ReadAll(io.LimitReader(file, int64(len(expected))+1))
+		_ = file.Close()
+		if err != nil || info.Mode().Perm()&0o111 != 0 || !bytes.Equal(data, expected) {
 			return errors.New("existing workspace file is not the expected template")
 		}
-		delete(wanted, entry.Name())
+		delete(tree.files, name)
+		return nil
+	}); err != nil {
+		return err
 	}
-	for name, data := range wanted {
-		file, err := os.OpenFile(filepath.Join(workspace, name), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	for _, item := range files {
+		data, pending := tree.files[item.name]
+		if !pending {
+			continue
+		}
+		if parent := path.Dir(item.name); parent != "." {
+			if err := root.MkdirAll(parent, 0o755); err != nil {
+				return err
+			}
+		}
+		file, err := root.OpenFile(item.name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
 		if err != nil {
 			return err
 		}

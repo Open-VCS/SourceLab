@@ -19,3 +19,17 @@ access. Instance administrators authenticate through the regular web
 session and CSRF checks; changes recheck their authority in the transaction,
 use the current access group revision and record a durable minimal audit entry. An
 audit write failure rolls back the corresponding change.
+
+**View history** on an access group shows the administrative renames, ownership
+transfers and ownership repairs recorded for that exact group, newest first.
+The administrator’s current username is shown when available. Missing accounts
+and legacy email-shaped usernames are represented by the recorded actor ID. Historical names, previous/new owner identities,
+email addresses and repository data are not displayed. No-op saves, ordinary
+Team-owner changes and actions predating these audit records are not inferred.
+This read-only view does not change permissions or audit retention.
+
+`GET /api/v1/admin/access-groups/{id}/history` requires an instance administrator.
+Pages contain up to 25 entries. Pass the response’s `next_before` as `before`
+to read the next page; cursors are scoped to the selected access group. The
+history remains available when the instance restarts in read-only mode;
+rename and ownership controls are not offered there.

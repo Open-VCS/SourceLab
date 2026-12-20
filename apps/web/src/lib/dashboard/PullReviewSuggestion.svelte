@@ -61,9 +61,9 @@
 
 <style>
   .suggestion, form, label { display: grid; gap: var(--space-2); min-width: 0; }
-  .suggestion { border-top: 1px solid var(--color-line-2); padding-top: var(--space-2); }
-  pre, textarea { margin: 0; box-sizing: border-box; border: 1px solid var(--color-line-2); border-radius: var(--radius-control); padding: var(--space-2); color: var(--color-ink-1); background: var(--color-surface-2); font: var(--type-meta) var(--font-mono); }
+  .suggestion { border-top: var(--border-width) solid var(--color-line-2); padding-top: var(--space-2); }
+  pre, textarea { margin: 0; box-sizing: border-box; border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); padding: var(--space-2); color: var(--color-ink-1); background: var(--color-surface-2); font: var(--type-meta) var(--font-mono); }
   pre { overflow: auto; }
   textarea { width: 100%; }
-  button { justify-self: start; padding: var(--space-1) var(--space-2); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-2); }
+  button { justify-self: start; padding: var(--space-1) var(--space-2); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-2); }
 </style>

@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { type BrowserContext, expect, type Page, test } from './fixture';
 
 const repoId = '00000000-0000-4000-8000-000000000042';
 const main = { id: 'a'.repeat(32), name: 'main', category: '', revision: '1'.repeat(64), current: false };
@@ -7,10 +7,9 @@ const release = { id: 'c'.repeat(32), name: 'Release', category: '', revision: '
 const newBranch = { id: 'd'.repeat(32), name: 'Tools/Lighting', category: '', revision: main.revision, current: false };
 const route = '/river/renderer/branches';
 
-test('production surface filters Lore branch activity and publishes a pinned branch', async ({ page, context, baseURL }) => {
+async function setupCatalog(page: Page, context: BrowserContext, baseURL: string | undefined, featureName = feature.name) {
   if (!baseURL) throw new Error('Preview URL is required');
   await page.clock.setFixedTime(new Date('2026-12-07T18:00:00Z'));
-  await page.setViewportSize({ width: 390, height: 844 });
   await context.addCookies([
     { name: 'sourcelab_csrf', value: 'test-csrf', url: baseURL },
     { name: 'sourcelab_session', value: 'test-session', httpOnly: true, url: baseURL },
@@ -30,7 +29,7 @@ test('production surface filters Lore branch activity and publishes a pinned bra
     archived: false, issues_enabled: true, pulls_enabled: true,
   } }));
   await page.route(`**/api/v1/repos/${repoId}/branch-catalog*`, (request) => request.fulfill({ json: {
-    branches: [main, feature, release], default_id: main.id, can_publish: true,
+    branches: [main, { ...feature, name: featureName }, release], default_id: main.id, can_publish: true,
   } }));
   await page.route('**/branches/*/tip?*', (request) => {
     const url = new URL(request.request().url());
@@ -57,6 +56,46 @@ test('production surface filters Lore branch activity and publishes a pinned bra
       protected: url.pathname.includes(release.id),
     } });
   });
+}
+
+for (const width of [320, 1440]) {
+  test(`branch actions remain visible and keyboard accessible for long names at ${width}px`, async ({ page, context, baseURL }) => {
+    const name = 'CameraReplicationInterpolationDedicatedServerLateJoinCorrectionsStableForQAProjectIntegration';
+    await page.setViewportSize({ width, height: 680 });
+    await page.emulateMedia({ colorScheme: width === 320 ? 'dark' : 'light' });
+    await context.grantPermissions(['clipboard-write']);
+    await setupCatalog(page, context, baseURL, name);
+    await page.goto(route);
+
+    const row = page.getByRole('listitem').filter({ has: page.getByRole('link', { name: `Feature/${name}`, exact: true }) });
+    await expect(row.getByText('Behind', { exact: true })).toHaveCount(1);
+    const tabs = page.getByRole('navigation', { name: 'Branch views' }).getByRole('link');
+    await expect(tabs).toHaveCount(4);
+    expect(await tabs.evaluateAll((links) => new Set(links.map((link) => link.getBoundingClientRect().top)).size)).toBe(1);
+    await row.getByRole('button', { name: `Copy Feature/${name}` }).click();
+    await expect(page.getByRole('status').filter({ hasText: `Copied Feature/${name}.` })).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+
+    const trigger = row.locator('summary');
+    const archive = row.getByRole('button', { name: 'Archive branch' });
+    await trigger.press('Enter');
+    await expect(archive).toBeInViewport({ ratio: 1 });
+    await archive.press('Tab');
+    await expect(page.getByRole('link', { name: 'Release', exact: true })).toBeFocused();
+    await expect(archive).toBeHidden();
+
+    await trigger.press('Enter');
+    await row.getByRole('button', { name: 'Protect branch' }).press('Enter');
+    await expect(page.getByRole('dialog', { name: 'Protect this branch?' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(trigger).toBeFocused();
+    await expect(archive).toBeHidden();
+  });
+}
+
+test('production surface filters Lore branch activity and publishes a pinned branch', async ({ page, context, baseURL }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await setupCatalog(page, context, baseURL);
   let archiveRequests = 0;
   await page.route(`**/branches/${feature.id}/archive`, (request) => {
     expect(request.request().method()).toBe('POST');
@@ -101,13 +140,18 @@ test('production surface filters Lore branch activity and publishes a pinned bra
   await expect(protectedArchive).toBeDisabled();
   await expect(protectedArchive).toHaveAccessibleDescription(/Native protection must be removed/);
   await page.keyboard.press('Escape');
-  await page.getByRole('link', { name: 'All', exact: true }).click();
+  const all = page.getByRole('link', { name: 'All', exact: true });
+  await all.press('Enter');
+  await expect(all).toHaveAttribute('aria-current', 'page');
+  await expect(all).toBeFocused();
   await page.getByRole('searchbox', { name: 'Filter by branch name' }).fill('camera');
   await page.getByRole('button', { name: 'Search branches' }).click();
   await expect(page.getByRole('link', { name: 'Feature/Camera', exact: true })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Release', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Search branches' })).toBeFocused();
   await page.getByRole('button', { name: 'New branch' }).click();
   await expect(page.getByRole('dialog')).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Branch name' })).toBeFocused();
   await page.getByRole('textbox', { name: 'Branch name' }).fill(newBranch.name);
   await page.getByRole('button', { name: 'Create branch' }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
@@ -117,6 +161,7 @@ test('production surface filters Lore branch activity and publishes a pinned bra
   const menuArchive = visibleFeature.getByRole('button', { name: 'Archive branch' });
   await menuArchive.click();
   await page.getByRole('dialog', { name: 'Archive branch?' }).getByRole('button', { name: 'Cancel' }).click();
+  await expect(visibleFeature.locator('summary')).toBeFocused();
   expect(archiveRequests).toBe(0);
   const dialog = page.getByRole('dialog', { name: 'Archive branch?' });
   const confirm = dialog.getByRole('button', { name: 'Archive branch', exact: true });

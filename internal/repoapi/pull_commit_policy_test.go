@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
+	"github.com/Open-VCS/SourceLab/internal/store"
 )
 
 func TestCommitPolicyRechecksLiveConfigurationAtAdmission(t *testing.T) {
@@ -90,5 +91,44 @@ func TestPullCommitAdmissionUsesFreshNativeTips(t *testing.T) {
 	pull := decode[map[string]string](t, rec)["id"]
 	if err := db.QueryRow("SELECT base_revision, head_revision FROM pull_requests WHERE id=?", pull).Scan(&base, &head); err != nil || base != freshTarget || head != pullFeatureHash {
 		t.Fatalf("admitted incorrect revisions: %s %s: %v", base, head, err)
+	}
+}
+
+func TestPullCommitLimitsTrackOwningTeamAndCurrentCeiling(t *testing.T) {
+	db := newTestDB(t)
+	seed := seedBase(t, db)
+	id, _ := insertActiveRepository(t, db, seed, "private")
+	config, err := instanceconfig.Open(filepath.Join(t.TempDir(), "sourcelab.toml"), instanceconfig.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := config.Update(config.Snapshot().Revision, map[string]json.RawMessage{instanceconfig.PullMaxCommitsKey: json.RawMessage("6")}); err != nil {
+		t.Fatal(err)
+	}
+	orm, err := store.OpenGORMFromDB(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &Server{configuration: config}
+	for _, v := range []struct{ team, repo, effective int64 }{
+		{0, 0, 6}, {8, 9, 6}, {4, 7, 4}, {4, 3, 3}, {4, 0, 4}, {0, 0, 6},
+	} {
+		if _, err := db.Exec("UPDATE teams SET pull_max_commits=? WHERE id=?", v.team, seed.TeamNamespaceID); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec("UPDATE repositories SET pull_max_commits=? WHERE id=?", v.repo, id); err != nil {
+			t.Fatal(err)
+		}
+		got, err := s.readPullCommitLimits(orm, id)
+		want := pullCommitLimits{Instance: 6, Team: v.team, Repository: v.repo, Effective: v.effective}
+		if err != nil || got != want {
+			t.Fatalf("resolve Team %d and repository %d: got %+v, want %+v: %v", v.team, v.repo, got, want, err)
+		}
+		if err := s.admitPullCommitCount(orm, id, verifiedPullCommitCount{true, v.effective}); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.admitPullCommitCount(orm, id, verifiedPullCommitCount{true, v.effective + 1}); err == nil {
+			t.Fatal("accepted a count over the live ceiling")
+		}
 	}
 }

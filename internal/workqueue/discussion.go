@@ -37,7 +37,7 @@ func (discussionEventModel) TableName() string { return "pull_request_discussion
 
 type discussionEvent struct {
 	ID         string `json:"id"`
-	AuthorID   string `json:"author_id"`
+	AuthorID   string `json:"author_id,omitempty"`
 	Author     string `json:"author"`
 	Body       string `json:"body"`
 	Kind       string `json:"kind"`
@@ -51,11 +51,13 @@ type reviewSummary struct {
 }
 
 type discussionPage struct {
-	Items      []discussionEvent `json:"items"`
-	NextOffset *int              `json:"next_offset"`
-	CanComment bool              `json:"can_comment"`
-	CanReview  bool              `json:"can_review"`
-	Summary    reviewSummary     `json:"summary"`
+	PreparedOwnerUnavailable bool              `json:"prepared_owner_unavailable,omitempty"`
+	PreparedOwnerApproval    *preparedOwnerPin `json:"prepared_owner_approval,omitempty"`
+	Items                    []discussionEvent `json:"items"`
+	NextOffset               *int              `json:"next_offset"`
+	CanComment               bool              `json:"can_comment"`
+	CanReview                bool              `json:"can_review"`
+	Summary                  reviewSummary     `json:"summary"`
 }
 
 type discussionAccess struct {
@@ -76,7 +78,7 @@ var discussionReviewGrant = `(` + discussionWriteGrant + `
 )`
 
 var pullViewerScope = " FROM pull_requests work " + repositoryJoins +
-	" JOIN users u ON u.id = ? " + repositoryVisibility + " AND r.pulls_enabled = TRUE AND u.suspended = FALSE"
+	" JOIN users u ON u.id = ? " + repositoryVisibility + " AND r.pulls_enabled = TRUE AND u.suspended = FALSE AND work.state <> 'deleted'"
 
 func discussionGrant(ctx context.Context, q queryer, userID, pullID string) (discussionAccess, error) {
 	var allowed discussionAccess
@@ -89,23 +91,30 @@ func discussionGrant(ctx context.Context, q queryer, userID, pullID string) (dis
 	return allowed, err
 }
 
-func (h handler) discussion(w http.ResponseWriter, r *http.Request) {
-	userID := h.signedIn(w, r)
-	if userID == "" {
-		return
-	}
+func discussionOffset(r *http.Request) (int, bool) {
 	query, err := url.ParseQuery(r.URL.RawQuery)
 	if err != nil || len(query["offset"]) > 1 {
-		writeError(w, http.StatusBadRequest, "invalid discussion offset")
-		return
+		return 0, false
 	}
 	offset := 0
 	if raw := query.Get("offset"); raw != "" {
 		offset, err = strconv.Atoi(raw)
 		if err != nil || offset < 0 || offset > maxOffset {
-			writeError(w, http.StatusBadRequest, "invalid discussion offset")
-			return
+			return 0, false
 		}
+	}
+	return offset, true
+}
+
+func (h handler) discussion(w http.ResponseWriter, r *http.Request) {
+	userID := h.signedIn(w, r)
+	if userID == "" {
+		return
+	}
+	offset, ok := discussionOffset(r)
+	if !ok {
+		writeError(w, http.StatusBadRequest, "invalid discussion offset")
+		return
 	}
 	pullID := r.PathValue("id")
 	access, err := discussionGrant(r.Context(), h.db, userID, pullID)
@@ -120,6 +129,36 @@ func (h handler) discussion(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	result := discussionPage{Items: events, CanComment: access.canComment, CanReview: access.canReview}
+	if !access.canReview && h.preparedOwner != nil {
+		scope, err := h.readPreparedOwnerScope(r.Context(), h.db, userID, pullID)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			internalError(w, err)
+			return
+		}
+		if err == nil && !scope.AlreadyApproved && validReviewRevision(scope.Base) && validReviewRevision(scope.Head) && validReviewRevision(scope.Candidate) {
+			// A repository writer or assigned reviewer is not necessarily a Code
+			// Owner. Match only this prepared comparison, and recheck its SQL scope
+			// after the native read just as we do for pinned reviewer suggestions.
+			checkCtx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+			eligible, matchErr := scope.matches(checkCtx, userID, h.preparedOwner)
+			if checkCtx.Err() != nil {
+				matchErr = checkCtx.Err()
+			}
+			cancel()
+			current, err := h.readPreparedOwnerScope(r.Context(), h.db, userID, pullID)
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				internalError(w, err)
+				return
+			}
+			if err == nil && current == scope {
+				result.PreparedOwnerUnavailable = matchErr != nil
+				if eligible && matchErr == nil {
+					result.PreparedOwnerApproval = &scope.preparedOwnerPin
+				}
+			}
+		}
+	}
+
 	events, result.NextOffset = paginate.Trim(events, offset, pageSize, maxOffset)
 	result.Items = events
 	result.Summary, err = h.discussionSummary(r.Context(), pullID)
@@ -260,7 +299,7 @@ func writeDiscussionEvent(w http.ResponseWriter, ctx context.Context, tx *sql.Tx
 	result, err := tx.ExecContext(ctx, `
 		INSERT INTO pull_request_discussion (id, pull_request_id, author_id, body, kind, verdict, occurred_at, head_revision)
 		SELECT ?, p.id, ?, ?, ?, ?, ?, NULLIF(?, '')
-		FROM pull_requests p WHERE p.id=? AND (? = FALSE OR (p.state='open' AND COALESCE(p.merge_revision,'')='')) AND (? = FALSE OR
+		FROM pull_requests p WHERE p.id=? AND p.state <> 'deleted' AND (? = FALSE OR (p.state='open' AND COALESCE(p.merge_revision,'')='')) AND (? = FALSE OR
 			(? <> '' AND ? = p.head_revision) OR
 			(? = '' AND NOT p.source_refreshed AND NOT EXISTS (SELECT 1 FROM mirror_resolution_reviews mr WHERE mr.pull_id=p.id)))`, event.ID, event.AuthorID, event.Body, event.Kind, event.Verdict, event.OccurredAt,
 		submission.HeadRevision, pullID, isReview, decisive, submission.HeadRevision, submission.HeadRevision, submission.HeadRevision)

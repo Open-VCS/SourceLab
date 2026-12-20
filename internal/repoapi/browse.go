@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log"
 	"mime"
@@ -16,6 +17,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/Open-VCS/SourceLab/internal/httpjson"
 	"github.com/Open-VCS/SourceLab/internal/previewplugins"
 	"github.com/Open-VCS/SourceLab/internal/workfeed"
 )
@@ -83,8 +85,23 @@ func (s *Server) requireLore(w http.ResponseWriter, r *http.Request) bool {
 	return true
 }
 
-func (s *Server) repositoryWorkspace(ctx context.Context, repo *repository) (string, error) {
-	return s.workspacePath(repo.StorageID)
+func (s *Server) repositoryWorkspace(_ context.Context, repo *repository) (string, error) {
+	id := ""
+	if repo.LoreRepositoryID != nil {
+		id = *repo.LoreRepositoryID
+	}
+	return s.managedWorkspace(repo.StorageID, id)
+}
+
+func (s *Server) managedWorkspace(storageID, loreID string) (string, error) {
+	dir, err := s.workspacePath(storageID)
+	if err != nil {
+		return "", err
+	}
+	if err := s.managedWorkspaceRemote.Ensure(storageID, loreID); err != nil {
+		return "", err
+	}
+	return dir, nil
 }
 
 // syncFromRemote refreshes the shared workspace from the native Lore remote so
@@ -147,8 +164,11 @@ type browseWorkspace struct {
 
 // resolveBrowseWorkspace preserves the validation and visibility order common
 // to tree, history, README and compare. Handlers still own query validation,
-// response headers and when or how to synchronize the workspace.
+// other response headers, and when or how to synchronize the workspace.
 func (s *Server) resolveBrowseWorkspace(w http.ResponseWriter, r *http.Request) (browseWorkspace, bool) {
+	// Visibility and permissions can change even when the requested revision
+	// is immutable. Always check the current request, not a cached response.
+	w.Header().Set("Cache-Control", "private, no-store")
 	callerID, ok := s.caller(w, r, false)
 	if !ok {
 		return browseWorkspace{}, false
@@ -176,6 +196,18 @@ func (s *Server) resolveBrowseWorkspace(w http.ResponseWriter, r *http.Request) 
 }
 
 func (s *Server) getTree(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Query().Has("code_branch") {
+		user, repo, ok := s.workbenchRepo(w, r)
+		if !ok {
+			return
+		}
+		v, ok := s.publicCodeHTTP(w, r, user, repo)
+		if !ok {
+			return
+		}
+		s.servePublicTree(w, r, user, v)
+		return
+	}
 	target, ok := s.resolveBrowseWorkspace(w, r)
 	if !ok {
 		return
@@ -223,9 +255,9 @@ func (s *Server) getTree(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		kind := "file"
-		// Current Lore marks directories with a "child" payload and a trailing
-		// slash; mode is zero for both files and directories.
-		if strings.HasPrefix(node.TypeData, "child") || strings.HasSuffix(node.Name, "/") {
+		// A typed repository link retains its legacy, non-directory row.
+		// Lore 0.16 adds a slash to its label, not a directory to this tree.
+		if !node.isRepositoryLink() && (strings.HasPrefix(node.TypeData, "child") || strings.HasSuffix(node.Name, "/")) {
 			kind = "dir"
 		}
 		name := scopedTreePath(path, strings.TrimSuffix(node.Name, "/"))
@@ -237,22 +269,37 @@ func (s *Server) getTree(w http.ResponseWriter, r *http.Request) {
 	if revision == "" {
 		revision = "HEAD"
 	}
-	writeJSON(w, http.StatusOK, treeResponse{Entries: entries, Revision: revision, VerifiedRevision: verifiedRevision})
+	response := treeResponse{Entries: entries, Revision: revision, VerifiedRevision: verifiedRevision}
+	// This browser marker is only a measurement label. It never changes
+	// authorization, the read, the cache policy, or the response format.
+	countOverview := r.Method == http.MethodGet && path == "" &&
+		r.Header.Get("X-SourceLab-Web-Overview") == "1" && s.overviewTraffic.Recording(target.repoID)
+	if err := httpjson.WriteJSONResult(w, http.StatusOK, response); err == nil && countOverview && r.Context().Err() == nil {
+		s.overviewTraffic.Record(target.repoID, time.Now())
+	}
 }
 
-// readBrowseTree can reuse local data for an exact immutable pin after the
-// request has passed the repository ACL. A prefix or current tip still needs a
-// refresh; a missing or unverified local pin uses the existing refresh and
-// caller-authenticated remote fallback.
+// An exact immutable pin needs no workspace tip refresh. Try the local
+// cache first and, after an incomplete or missing local dump, read only that
+// revision from the remote using the transport identity of this caller.
+// Prefixes and current tips still use the existing workspace synchronization.
 func (s *Server) readBrowseTree(ctx context.Context, workspace, callerID, revision string, args []string) ([]loreEvent, error) {
 	if s.remote != "" && fullMergeHash(revision, 64) {
 		events, err := s.runLoreLimited(ctx, workspace, callerID, true, args...)
-		if err == nil && verifiedBrowseTreeRevision(events, revision) == strings.ToLower(revision) {
+		if err == nil && verifiedDumpPin(events, revision) {
 			return events, nil
 		}
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
+		events, err = s.runLoreLimited(ctx, workspace, callerID, false, append([]string{"--remote", "--cache"}, args...)...)
+		if err != nil {
+			return nil, err
+		}
+		if !verifiedDumpPin(events, revision) {
+			return nil, errors.New("could not verify the requested native tree revision")
+		}
+		return events, nil
 	}
 	s.syncForBrowse(ctx, workspace, callerID)
 	events, err := s.runLoreLimited(ctx, workspace, callerID, true, args...)
@@ -341,6 +388,9 @@ type browseFileTarget struct {
 // authorizeBrowseFile shares the existing repository and path checks between
 // file metadata, content inspection, and raw transfer.
 func (s *Server) authorizeBrowseFile(w http.ResponseWriter, r *http.Request) (browseFileTarget, bool) {
+	// Visibility and permissions can change even when the requested revision
+	// is immutable. Always check the current request, not a cached response.
+	w.Header().Set("Cache-Control", "private, no-store")
 	callerID, ok := s.caller(w, r, false)
 	if !ok {
 		return browseFileTarget{}, false
@@ -421,6 +471,18 @@ func (s *Server) prepareFileRead(w http.ResponseWriter, r *http.Request, target 
 }
 
 func (s *Server) getFile(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Query().Has("code_branch") {
+		user, repo, ok := s.workbenchRepo(w, r)
+		if !ok {
+			return
+		}
+		v, ok := s.publicCodeHTTP(w, r, user, repo)
+		if !ok {
+			return
+		}
+		s.servePublicFile(w, r, user, v)
+		return
+	}
 	target, ok := s.authorizeBrowseFile(w, r)
 	if !ok {
 		return
@@ -440,6 +502,10 @@ func (s *Server) getFile(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, http.StatusInternalServerError, "could not read file content")
 		return
 	}
+	writeJSON(w, http.StatusOK, formatBrowseFile(preview, size, truncated, filePath, revision))
+}
+
+func formatBrowseFile(preview []byte, size int64, truncated bool, filePath, revision string) fileResponse {
 	isBinary := bytes.IndexByte(preview, 0) >= 0
 	if truncated && !isBinary {
 		preview = trimPartialRune(preview)
@@ -451,7 +517,7 @@ func (s *Server) getFile(w http.ResponseWriter, r *http.Request) {
 	case truncated:
 		display = display + "\n... [truncated at 1 MiB]"
 	}
-	writeJSON(w, http.StatusOK, fileResponse{
+	return fileResponse{
 		Content:   display,
 		IsBinary:  isBinary,
 		Path:      filePath,
@@ -459,7 +525,7 @@ func (s *Server) getFile(w http.ResponseWriter, r *http.Request) {
 		Size:      size,
 		Truncated: truncated,
 		MIME:      fileMIME(filePath, isBinary),
-	})
+	}
 }
 
 func (s *Server) getRawFile(w http.ResponseWriter, r *http.Request) {
@@ -482,6 +548,18 @@ func (s *Server) getRawFile(w http.ResponseWriter, r *http.Request) {
 			fail(w, r, http.StatusServiceUnavailable, "image previews are busy; retry shortly")
 			return
 		}
+	}
+	if r.URL.Query().Has("code_branch") {
+		user, repo, ok := s.workbenchRepo(w, r)
+		if !ok {
+			return
+		}
+		v, ok := s.publicCodeHTTP(w, r, user, repo)
+		if !ok {
+			return
+		}
+		s.servePublicRaw(w, r, user, v, preview)
+		return
 	}
 	target, ok := s.authorizeBrowseFile(w, r)
 	if !ok {
@@ -506,9 +584,13 @@ func (s *Server) getRawFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	serveBrowseRaw(w, r, file, filePath, preview, info.Size())
+}
+
+func serveBrowseRaw(w http.ResponseWriter, r *http.Request, file io.ReadSeeker, filePath, preview string, size int64) {
 	if preview != "" {
 		media := imageContentTypes[strings.ToLower(path.Ext(filePath))]
-		if info.Size() > rawPreviewByteLimit(filePath, preview) {
+		if size > rawPreviewByteLimit(filePath, preview) {
 			fail(w, r, http.StatusRequestEntityTooLarge, "image exceeds the preview render limit")
 			return
 		}
@@ -519,7 +601,7 @@ func (s *Server) getRawFile(w http.ResponseWriter, r *http.Request) {
 			}
 			media = "image/svg+xml"
 		} else if comparisonRasterMIME(filePath) != "" {
-			switch rasterPreviewStatus(file, media, info.Size()) {
+			switch rasterPreviewStatus(file, media, size) {
 			case http.StatusRequestEntityTooLarge:
 				fail(w, r, http.StatusRequestEntityTooLarge, "image exceeds the comparison render limit")
 				return
@@ -535,11 +617,10 @@ func (s *Server) getRawFile(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Security-Policy", "sandbox; default-src 'none'")
 		if preview == "markdown" {
 			w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
-			w.Header().Set("Cache-Control", "private, no-store")
 		}
 		w.Header().Set("Content-Type", media)
 		w.Header().Set("X-Content-Type-Options", "nosniff")
-		w.Header().Set("Content-Length", strconv.FormatInt(info.Size(), 10))
+		w.Header().Set("Content-Length", strconv.FormatInt(size, 10))
 		w.WriteHeader(http.StatusOK)
 		if r.Method != http.MethodHead {
 			_, _ = io.Copy(w, file)
@@ -564,7 +645,7 @@ func (s *Server) getRawFile(w http.ResponseWriter, r *http.Request) {
 	disposition := rawDisposition(filePath, isBinary, r.URL.Query().Get("download") == "1")
 	w.Header().Set("Content-Type", contentType)
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	w.Header().Set("Content-Length", strconv.FormatInt(info.Size(), 10))
+	w.Header().Set("Content-Length", strconv.FormatInt(size, 10))
 	if disposition != "" {
 		w.Header().Set("Content-Disposition", disposition)
 	}
@@ -718,25 +799,32 @@ func rawDisposition(filePath string, isBinary, download bool) string {
 }
 
 func (s *Server) getHistory(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Query().Has("code_branch") {
+		user, repo, ok := s.workbenchRepo(w, r)
+		if !ok {
+			return
+		}
+		v, ok := s.publicCodeHTTP(w, r, user, repo)
+		if !ok {
+			return
+		}
+		limit, ok := browseHistoryLimit(w, r)
+		if !ok {
+			return
+		}
+		s.servePublicHistory(w, r, user, v, limit, strconv.Itoa(limit))
+		return
+	}
 	target, ok := s.resolveBrowseWorkspace(w, r)
 	if !ok {
 		return
 	}
 	s.syncForBrowse(r.Context(), target.workspace, target.callerID)
 
-	limit := 50
-	if value := r.URL.Query().Get("limit"); value != "" {
-		parsed, parseErr := strconv.Atoi(value)
-		if parseErr != nil || parsed < 1 {
-			fail(w, r, http.StatusUnprocessableEntity, "invalid history limit")
-			return
-		}
-		limit = parsed
+	limit, ok := browseHistoryLimit(w, r)
+	if !ok {
+		return
 	}
-	if limit > 200 {
-		limit = 200
-	}
-
 	revision := r.URL.Query().Get("revision")
 	if !validWorkbenchRevision(revision) {
 		fail(w, r, http.StatusUnprocessableEntity, "invalid revision")
@@ -761,6 +849,26 @@ func (s *Server) getHistory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	writeJSON(w, http.StatusOK, s.projectBrowseHistory(r.Context(), events, limit))
+}
+func browseHistoryLimit(w http.ResponseWriter, r *http.Request) (int, bool) {
+	limit := 50
+	if value := r.URL.Query().Get("limit"); value != "" {
+		parsed, parseErr := strconv.Atoi(value)
+		if parseErr != nil || parsed < 1 {
+			fail(w, r, http.StatusUnprocessableEntity, "invalid history limit")
+			return 0, false
+		}
+		limit = parsed
+	}
+	if limit > 200 {
+		limit = 200
+	}
+
+	return limit, true
+}
+
+func (s *Server) projectBrowseHistory(ctx context.Context, events []loreEvent, limit int) historyResponse {
 	entries := make([]historyEntryResponse, 0)
 	total := 0
 	for _, event := range events {
@@ -802,12 +910,12 @@ func (s *Server) getHistory(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	s.attachHistoryAuthors(r.Context(), entries)
-	writeJSON(w, http.StatusOK, historyResponse{
+	s.attachHistoryAuthors(ctx, entries)
+	return historyResponse{
 		Entries: entries,
 		HasMore: len(entries) >= limit,
 		Total:   total,
-	})
+	}
 }
 
 // historyEvents lists revisions, tolerating the sparse local workspaces Lore
@@ -835,20 +943,40 @@ func (s *Server) historyEvents(ctx context.Context, workspace, callerID string, 
 }
 
 func (s *Server) getReadme(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Query().Has("code_branch") {
+		user, repo, ok := s.workbenchRepo(w, r)
+		if !ok {
+			return
+		}
+		v, ok := s.publicCodeHTTP(w, r, user, repo)
+		if !ok {
+			return
+		}
+		s.servePublicReadme(w, r, user, v)
+		return
+	}
 	target, ok := s.resolveBrowseWorkspace(w, r)
 	if !ok {
 		return
 	}
-	s.syncForBrowse(r.Context(), target.workspace, target.callerID)
-
+	directory := r.URL.Query().Get("path")
+	if directory != "" && (!validRepositoryPath(directory) || strings.ContainsRune(directory, 0)) {
+		fail(w, r, http.StatusUnprocessableEntity, "invalid repository path")
+		return
+	}
 	revision := r.URL.Query().Get("revision")
 	if !validWorkbenchRevision(revision) {
 		fail(w, r, http.StatusUnprocessableEntity, "invalid revision")
 		return
 	}
+	// An exact README already has a revision. The file reader tries the
+	// workspace first and fetches from Lore only if those bytes are absent.
+	if !fullMergeHash(revision, 64) {
+		s.syncForBrowse(r.Context(), target.workspace, target.callerID)
+	}
 	revision = s.resolveRevision(r.Context(), target.workspace, target.callerID, revision)
-	candidates := []string{"README.md", "readme.md", "README.rst", "README.txt", "README"}
-	for _, candidate := range candidates {
+	for _, name := range readmeNames {
+		candidate := path.Join(directory, name)
 		temp, fileErr := s.fetchFileTemp(r.Context(), target.workspace, target.callerID, candidate, revision)
 		if fileErr != nil {
 			continue

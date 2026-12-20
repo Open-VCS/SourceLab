@@ -246,19 +246,19 @@
 
 <style>
   .status-settings { display: grid; gap: var(--space-3); min-width: 0; }
-  .panel { padding: var(--space-3); min-width: 0; border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); background: var(--color-surface-1); }
+  .panel { padding: var(--space-3); min-width: 0; border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-panel); background: var(--color-surface-1); }
   h2 { margin: 0; font: 650 var(--type-subheading) var(--font-ui); }
   p { margin: var(--space-2) 0 0; color: var(--color-ink-2); overflow-wrap: anywhere; }
   .danger, p[role='alert'] { color: var(--color-status-error); }
   form, .actions, li { display: flex; flex-wrap: wrap; align-items: end; gap: var(--space-2); }
   form { margin-block-start: var(--space-2); }
   label { display: grid; gap: var(--space-1); min-width: 0; }
-  input, select { max-width: 100%; box-sizing: border-box; padding: var(--space-1) var(--space-2); font: inherit; color: var(--color-ink-1); background: var(--color-surface-2); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); }
+  input:not([type='checkbox']), select { max-width: 100%; box-sizing: border-box; padding: var(--space-1) var(--space-2); font: var(--type-body) var(--font-ui); color: var(--color-ink-1); background: var(--color-surface-2); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); }
   input[type='number'] { width: 6.5rem; }
   button { cursor: pointer; }
   button:disabled { opacity: .6; cursor: not-allowed; }
-  .reveal { padding: var(--space-2); margin-block-start: var(--space-3); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); }
+  .reveal { padding: var(--space-2); margin-block-start: var(--space-3); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); }
   .reveal code { display: block; overflow-wrap: anywhere; margin-block: var(--space-2); }
   ul { list-style: none; padding: 0; margin: var(--space-2) 0 0; }
-  li { align-items: center; justify-content: space-between; padding-block: var(--space-2); border-top: 1px solid var(--color-line-1); overflow-wrap: anywhere; }
+  li { align-items: center; justify-content: space-between; padding-block: var(--space-2); border-top: var(--border-width) solid var(--color-line-1); overflow-wrap: anywhere; }
 </style>

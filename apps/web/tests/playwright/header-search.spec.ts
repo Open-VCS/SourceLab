@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixture';
 
 const viewports = [320, 390, 1440] as const;
 const themes = ['light', 'dark'] as const;

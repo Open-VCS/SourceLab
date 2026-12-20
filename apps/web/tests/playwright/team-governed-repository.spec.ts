@@ -1,4 +1,4 @@
-import { expect, test, type BrowserContext } from '@playwright/test';
+import { expect, test, type BrowserContext } from './fixture';
 
 for (const viewport of [{ width: 390, height: 860, mode: 'dark' }, { width: 1440, height: 920, mode: 'light' }] as const) {
   test(`real server: govern team repository creation and deletion at ${viewport.width}px`, async ({ browser, baseURL }, info) => {

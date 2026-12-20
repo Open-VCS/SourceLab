@@ -26,11 +26,14 @@ remembers its collapse state for this user in this browser.
 - **To-do list** stores personal work for later. Add an issue or pull request
   and complete it from the list. Stars and recently viewed resources are
   also saved to the signed-in account, not shared with other users.
-- **Teams** lists the user's memberships and repositories grouped by
-  project. **Milestones** shows Open, Closed, and All, name search, due dates,
-  and completion from linked issues. Maintainers can create or update a
-  milestone in a repository they manage; clicking it opens the repository's
-  filtered issue list. Assign or clear a milestone from the issue page.
+- **Teams** lists the user's memberships and repositories grouped by project.
+  The signed-in Team profile and work directory both offer **All**, **Active**
+  and **Archived**. Archived entries keep their canonical links and permissions.
+  Filtering does not change the public Team profile.
+- **Milestones** shows Open, Closed, and All, name search, due dates, and
+  completion from linked issues. Maintainers can create or update a milestone
+  in a repository they manage; clicking it opens the repository's filtered
+  issue list. Assign or clear a milestone from the issue page.
 - **Activity** includes available repository creation, web-published Lore
   revisions, issues opened/closed, issue comments, and pull requests,
   discussion and reviews. Filters show your own authored events, events from

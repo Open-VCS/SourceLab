@@ -300,7 +300,7 @@ func TestMigrateRepositoriesFinalSchema(t *testing.T) {
 	columns := tableInfo(t, db, "repositories")
 	wantColumns := []string{
 		"id", "project_id", "storage_id", "owner_id", "slug", "visibility",
-		"description", "archived", "issues_enabled", "pulls_enabled",
+		"description", "archived", "issues_enabled", "pause_new_issues", "pause_managed_mirrors", "pulls_enabled",
 		"lore_repository_id", "lore_remote_name", "provisioning_state", "created_at",
 	}
 	for _, name := range wantColumns {
@@ -362,23 +362,52 @@ func TestMigratePreservesExistingData(t *testing.T) {
 		"lore-1", "alice/widgets", "active", "2026-01-01T00:00:00Z",
 	)
 
+	mustExec(t, db, `INSERT INTO issues (id, repository_id, author_id, title, body, state, created_at)
+		VALUES ('old-issue','r1','u1','Legacy issue','Preserved body','open','2026-01-01T00:00:00Z')`)
+	for _, table := range []string{"issue_field_values", "issue_field_choices", "issue_field_definitions"} {
+		mustExec(t, db, "DROP TABLE "+table)
+	}
+
+	// Simulate an existing install predating repository-scoped issue intake.
+	mustExec(t, db, `ALTER TABLE repositories DROP COLUMN pause_new_issues`)
+	mustExec(t, db, `ALTER TABLE repositories DROP COLUMN pause_managed_mirrors`)
+	// This populated Team existed before managed deletion could be paused.
+	mustExec(t, db, `ALTER TABLE teams DROP COLUMN pause_managed_deletion`)
 	if err := Migrate(ctx, db); err != nil {
 		t.Fatalf("second Migrate: %v", err)
 	}
 
 	var (
-		username    string
-		remoteName  string
-		ownerID     string
-		provisioned string
+		username                            string
+		remoteName                          string
+		ownerID                             string
+		provisioned                         string
+		issuesEnabled, paused, mirrorPaused bool
 	)
 	if err := db.QueryRowContext(ctx, `
-		SELECT u."username", r."lore_remote_name", r."owner_id", r."provisioning_state"
+		SELECT u."username", r."lore_remote_name", r."owner_id", r."provisioning_state", r."issues_enabled", r."pause_new_issues", r."pause_managed_mirrors"
 		FROM "repositories" r
 		JOIN "users" u ON u."id" = r."owner_id"
 		WHERE r."id" = ?
-	`, "r1").Scan(&username, &remoteName, &ownerID, &provisioned); err != nil {
+	`, "r1").Scan(&username, &remoteName, &ownerID, &provisioned, &issuesEnabled, &paused, &mirrorPaused); err != nil {
 		t.Fatalf("select preserved repository: %v", err)
+	}
+	var deletionPaused bool
+	if err := db.QueryRowContext(ctx, "SELECT pause_managed_deletion FROM teams WHERE id='o1'").Scan(&deletionPaused); err != nil || deletionPaused {
+		t.Fatalf("existing Team must inherit deletion policy after migration: paused=%v err=%v", deletionPaused, err)
+	}
+	mustExec(t, db, "UPDATE teams SET pause_managed_deletion=TRUE WHERE id='o1'")
+	if err := Migrate(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRowContext(ctx, "SELECT pause_managed_deletion FROM teams WHERE id='o1'").Scan(&deletionPaused); err != nil || !deletionPaused {
+		t.Fatalf("repeated migration lost explicit Team pause: paused=%v err=%v", deletionPaused, err)
+	}
+	if mirrorPaused {
+		t.Fatal("a legacy repository must inherit its mirroring policy")
+	}
+	if !issuesEnabled || paused {
+		t.Fatalf("legacy repository changed issue availability: enabled=%t paused=%t", issuesEnabled, paused)
 	}
 	if username != "alice" || ownerID != "u1" || remoteName != "alice/widgets" || provisioned != "active" {
 		t.Errorf(
@@ -386,6 +415,16 @@ func TestMigratePreservesExistingData(t *testing.T) {
 			username, ownerID, remoteName, provisioned,
 		)
 	}
+	var title, body string
+	if err := db.QueryRowContext(ctx, "SELECT title, body FROM issues WHERE id='old-issue' AND repository_id='r1'").Scan(&title, &body); err != nil ||
+		title != "Legacy issue" || body != "Preserved body" {
+		t.Fatalf("adding issue fields modified a legacy issue: %q %q (%v)", title, body, err)
+	}
+	var fields int
+	if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM issue_field_values").Scan(&fields); err != nil || fields != 0 {
+		t.Fatalf("old issues must not get implicit field values: %d (%v)", fields, err)
+	}
+
 }
 
 func mustExec(t *testing.T, db *sql.DB, query string, args ...any) {
@@ -550,8 +589,10 @@ func TestLiveEngineMatrix(t *testing.T) {
 
 			// The portable path must produce the final repositories shape, not
 			// only the tables: owner_id is NOT NULL in the completed schema.
-			if !columnIsNotNull(t, db, dialect, "repositories", "owner_id") {
-				t.Errorf("repositories.owner_id must be NOT NULL on %s", dialect)
+			for _, column := range []string{"owner_id", "pause_new_issues"} {
+				if !columnIsNotNull(t, db, dialect, "repositories", column) {
+					t.Errorf("repositories.%s must be NOT NULL on %s", column, dialect)
+				}
 			}
 
 			username := "live-" + time.Now().UTC().Format("20060102150405.000000000")

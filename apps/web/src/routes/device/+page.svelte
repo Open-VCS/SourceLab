@@ -213,7 +213,7 @@
     width: 100%;
     max-width: 520px;
     padding: var(--space-8);
-    border: 1px solid var(--color-line-1);
+    border: var(--border-width) solid var(--color-line-1);
     border-radius: var(--radius-panel);
     background: var(--color-surface-1);
   }
@@ -249,7 +249,7 @@
   .device-code-block {
     margin-bottom: var(--space-6);
     padding: var(--space-4);
-    border: 1px solid var(--color-signal-subtle);
+    border: var(--border-width) solid var(--color-signal-subtle);
     border-radius: var(--radius-panel);
     background: var(--color-surface-2);
     text-align: center;
@@ -307,7 +307,7 @@
   .device-deny {
     min-height: 40px;
     padding: var(--space-2) var(--space-5);
-    border: 1px solid var(--color-line-2);
+    border: var(--border-width) solid var(--color-line-2);
     border-radius: var(--radius-control);
     font: 600 var(--type-body) var(--font-ui);
     cursor: pointer;
@@ -342,7 +342,7 @@
   .device-error {
     margin-bottom: var(--space-4);
     padding: var(--space-3);
-    border: 1px solid var(--color-status-error);
+    border: var(--border-width) solid var(--color-status-error);
     border-radius: var(--radius-control);
     color: var(--color-status-error);
     font: var(--type-meta) var(--font-ui);
@@ -351,7 +351,7 @@
   .device-settled {
     margin-top: var(--space-4);
     padding: var(--space-4);
-    border: 1px solid var(--color-signal-subtle);
+    border: var(--border-width) solid var(--color-signal-subtle);
     border-radius: var(--radius-control);
     background: var(--color-surface-2);
   }

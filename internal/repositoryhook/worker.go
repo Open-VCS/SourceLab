@@ -98,9 +98,12 @@ func (s *Service) Run(ctx context.Context, onError func()) {
 }
 
 func (s *Service) once(ctx context.Context) (bool, error) {
+	if s.isDeliveryPaused() {
+		return false, nil
+	}
 	db := s.db.WithContext(ctx).Session(&gorm.Session{Logger: logger.Discard})
 	now := s.now().Unix()
-	const due = "((state = 'queued' AND due_at <= ?) OR (state = 'sending' AND lease_until <= ?))"
+	const due = "((state = 'queued' AND due_at <= ?) OR (" + expiredDeliveryLease + "))"
 	var d Delivery
 	err := db.Where(due, now, now).Order("due_at, id").Take(&d).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -110,13 +113,25 @@ func (s *Service) once(ctx context.Context) (bool, error) {
 		return false, err
 	}
 	lease := uuid.NewString()
+	claimAttempts := d.Attempts + 1
 	claim := db.Model(&Delivery{}).Where("id = ? AND "+due, d.ID, now, now).Where("attempts = ?", d.Attempts).
-		Updates(map[string]any{"state": "sending", "lease_id": lease, "lease_until": now + 30, "attempts": d.Attempts + 1})
+		Updates(map[string]any{"state": "sending", "lease_id": lease, "lease_until": now + 30, "attempts": claimAttempts})
 	if claim.Error != nil || claim.RowsAffected != 1 {
 		return false, claim.Error
 	}
+	restoreUnsent := func() (bool, error) {
+		// Preserve an expired sending lease as well as an ordinary queued
+		// state. The pause must not consume an attempt or change its retry.
+		record := db.Model(&Delivery{}).Where("id=? AND lease_id=? AND attempts=?", d.ID, lease, claimAttempts).
+			Updates(map[string]any{"state": d.State, "lease_id": d.LeaseID, "lease_until": d.LeaseUntil, "attempts": claimAttempts - 1})
+		return false, record.Error
+	}
+	if s.isDeliveryPaused() {
+		return restoreUnsent()
+	}
 	d.Attempts++
 	state, reason, status, next := "failed", "", 0, int64(0)
+	started := false
 	lastAttempt := len(backoff) + 1
 	if d.RetryFrom > 0 {
 		lastAttempt = d.RetryFrom + 1
@@ -139,6 +154,10 @@ func (s *Service) once(ctx context.Context) (bool, error) {
 		} else if key, err := s.secret(e); err != nil {
 			reason = "key_unavailable"
 		} else {
+			if s.isDeliveryPaused() {
+				return restoreUnsent()
+			}
+			started = true
 			status, err = s.post(ctx, e, d, key, now)
 			switch {
 			case errors.Is(err, ErrEndpoint):
@@ -155,6 +174,9 @@ func (s *Service) once(ctx context.Context) (bool, error) {
 				reason = "receiver_rejected"
 			}
 		}
+	}
+	if !started && s.isDeliveryPaused() {
+		return restoreUnsent()
 	}
 	return true, db.Model(&Delivery{}).Where("id=? AND lease_id=?", d.ID, lease).
 		Updates(map[string]any{"state": state, "error": reason, "status_code": status, "due_at": next, "lease_id": "", "lease_until": 0}).Error

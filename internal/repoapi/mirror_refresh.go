@@ -22,39 +22,58 @@ func (s *Server) isMirrorResolution(ctx context.Context, pullID string) (bool, e
 // temporary branch and continue on the very same PR. It never advances refs,
 // changes the peer pin, or carries approvals over to a new revision.
 func (s *Server) refreshMirrorResolution(w http.ResponseWriter, r *http.Request) {
+	s.refreshMirrorResolutionAt(w, r, "", mergePullRecord{})
+}
+
+// For the web editor, never label another writer's revision as the submitted resolution.
+func (s *Server) refreshMirrorResolutionAt(w http.ResponseWriter, r *http.Request, expectedHead string, prior mergePullRecord) {
 	user, repo, pull, ok := s.pullForMerge(w, r)
 	if !ok {
+		return
+	}
+	deny := func(status int, message string) {
+		if expectedHead != "" {
+			message = "The resolution was published to the temporary source branch. Reload the pull request and refresh the source pin before retrying. " + message
+		}
+		fail(w, r, status, message)
+	}
+	if expectedHead != "" && (pull.BaseRevision != prior.BaseRevision || pull.HeadRevision != prior.HeadRevision || pull.TargetBranchID != prior.TargetBranchID || pull.SourceBranchID != prior.SourceBranchID) {
+		deny(http.StatusConflict, "The reviewed pins changed.")
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
 	resolution, err := s.isMirrorResolution(ctx, pull.ID)
 	if err != nil {
-		fail(w, r, http.StatusInternalServerError, "could not check resolution pull request")
+		deny(http.StatusInternalServerError, "could not check resolution pull request")
 		return
 	}
 	if !resolution || pull.State != "open" || pull.MergeRevision != "" {
-		fail(w, r, http.StatusConflict, "only an open, unmerged mirror resolution can be refreshed")
+		deny(http.StatusConflict, "only an open, unmerged mirror resolution can be refreshed")
 		return
 	}
 	workspace, err := s.repositoryWorkspace(ctx, repo)
 	if err != nil {
-		fail(w, r, http.StatusConflict, "repository workspace unavailable")
+		deny(http.StatusConflict, "repository workspace unavailable")
 		return
 	}
 	token, err := s.accessToken(ctx, user)
 	if err != nil {
-		fail(w, r, http.StatusServiceUnavailable, "native credential unavailable")
+		deny(http.StatusServiceUnavailable, "native credential unavailable")
 		return
 	}
 	target, err := s.mirrorBranchTip(ctx, workspace, token, pull.TargetBranchID)
 	if err != nil || target != pull.BaseRevision {
-		fail(w, r, http.StatusConflict, "mirror resolution target moved")
+		deny(http.StatusConflict, "mirror resolution target moved")
 		return
 	}
 	head, err := s.mirrorBranchTip(ctx, workspace, token, pull.SourceBranchID)
 	if err != nil || head == target {
-		fail(w, r, http.StatusConflict, "publish a new native commit to the resolution branch before refreshing")
+		deny(http.StatusConflict, "publish a new native commit to the resolution branch before refreshing")
+		return
+	}
+	if expectedHead != "" && head != expectedHead {
+		deny(http.StatusConflict, "The temporary source changed after publishing. Recheck the branch before refreshing.")
 		return
 	}
 	if head != pull.HeadRevision {
@@ -63,26 +82,26 @@ func (s *Server) refreshMirrorResolution(w http.ResponseWriter, r *http.Request)
 		// cannot relabel an unrelated branch history as a mirror resolution.
 		events, err := s.runMirrorLore(ctx, workspace, token, false, "--remote", "history", "--revision", pull.SourceBranchID+"@"+head, "--only-branch", "100")
 		if err != nil || !mirrorDescends(events, head, pull.HeadRevision) {
-			fail(w, r, http.StatusConflict, "the resolution must preserve the original temporary branch history")
+			deny(http.StatusConflict, "the resolution must preserve the original temporary branch history")
 			return
 		}
 		commitCount, err := s.verifyPullCommitPolicy(ctx, workspace, token, repo, pull.BaseRevision, head)
 		if err != nil {
 			api := normalizeError(err)
-			fail(w, r, api.status, api.message)
+			deny(api.status, api.message)
 			return
 		}
-		if commitCount.verified {
+		if commitCount.verified || expectedHead != "" {
 			verifiedHead, headErr := s.mirrorBranchTip(ctx, workspace, token, pull.SourceBranchID)
 			verifiedTarget, targetErr := s.mirrorBranchTip(ctx, workspace, token, pull.TargetBranchID)
 			if headErr != nil || targetErr != nil || verifiedHead != head || verifiedTarget != target {
-				fail(w, r, http.StatusConflict, "a native mirror branch moved during refresh; check again")
+				deny(http.StatusConflict, "a native mirror branch moved during refresh; check again")
 				return
 			}
 		}
 		errChanged := errors.New("mirror resolution changed before it could be refreshed")
 		err = s.orm.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-			if err := commitCount.permit(s.configuration.PullMaxCommits()); err != nil {
+			if err := s.admitPullCommitCount(tx, repo.ID, commitCount); err != nil {
 				return err
 			}
 			now := nowTimestamp()
@@ -102,13 +121,13 @@ func (s *Server) refreshMirrorResolution(w http.ResponseWriter, r *http.Request)
 			var limit *pullversion.LimitError
 			var response *apiError
 			if errors.As(err, &response) {
-				fail(w, r, response.status, response.message)
+				deny(response.status, response.message)
 			} else if errors.As(err, &limit) {
-				fail(w, r, http.StatusConflict, limit.Error())
+				deny(http.StatusConflict, limit.Error())
 			} else if errors.Is(err, errChanged) {
-				fail(w, r, http.StatusConflict, errChanged.Error())
+				deny(http.StatusConflict, errChanged.Error())
 			} else {
-				fail(w, r, http.StatusInternalServerError, "could not refresh mirror resolution comparison")
+				deny(http.StatusInternalServerError, "could not refresh mirror resolution comparison")
 			}
 			return
 		}

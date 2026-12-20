@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onDestroy } from 'svelte';
   import Icon from '$lib/components/Icon.svelte';
   import { loreSchemeFromRemote } from '$lib/lore';
 
@@ -18,9 +19,12 @@
   let dropdown = $state<HTMLDivElement>();
   let trigger = $state<HTMLButtonElement>();
   let menu = $state<HTMLElement>();
+  let valueInput = $state<HTMLInputElement>();
   let isOpen = $state(false);
   let activeTab: CloneTab = $state('lore-url');
-  let copied = $state(false);
+  let copyResult = $state<{ value: string; state: 'copied' | 'manual' }>();
+  let copyAttempt = 0;
+  let copyTimer: ReturnType<typeof setTimeout> | undefined;
 
   const scheme = $derived(loreSchemeFromRemote(loreRemoteUrl ?? ''));
 
@@ -33,9 +37,20 @@
     activeTab === 'lore-url' ? 'Lore URL' : 'Lore CLI command',
   );
 
+  const copyFeedback = $derived(copyResult?.value === currentUrl ? copyResult.state : undefined);
+  const copied = $derived(copyFeedback === 'copied');
+
+  function resetCopyFeedback(): void {
+    copyAttempt++;
+    clearTimeout(copyTimer);
+    copyResult = undefined;
+  }
+
+  onDestroy(resetCopyFeedback);
+
   const close = (restoreFocus = false): void => {
     isOpen = false;
-    copied = false;
+    resetCopyFeedback();
     if (restoreFocus) trigger?.focus();
   };
 
@@ -46,7 +61,7 @@
 
   function chooseTab(tab: CloneTab): void {
     activeTab = tab;
-    copied = false;
+    resetCopyFeedback();
   }
 
   function handleTabKey(event: KeyboardEvent): void {
@@ -94,14 +109,16 @@
       panel.style.width = `${width}px`;
       const below = vy + vh - edge - anchor.bottom - gap;
       const above = anchor.top - gap - vy - edge;
-      const desired = Math.min(448, vh * 0.55, panel.scrollHeight + panel.offsetHeight - panel.clientHeight);
+      const desired = panel.scrollHeight + panel.offsetHeight - panel.clientHeight;
       const openAbove = below < desired && above > below;
-      const height = Math.max(1, Math.min(desired, openAbove ? above : below));
+      // Limit scrolling by available room, not by the rounded content size.
+      const available = Math.max(1, openAbove ? above : below);
+      const height = Math.min(desired, available);
       const left = Math.min(Math.max(anchor.right - width, vx + edge), vx + vw - edge - width);
       const top = openAbove ? anchor.top - gap - height : anchor.bottom + gap;
       panel.style.left = `${left}px`;
       panel.style.top = `${Math.max(vy + edge, top)}px`;
-      panel.style.maxHeight = `${height}px`;
+      panel.style.maxHeight = `${available}px`;
     };
 
     update();
@@ -122,14 +139,26 @@
   });
 
   const copyToClipboard = async (): Promise<void> => {
+    resetCopyFeedback();
+    const attempt = copyAttempt;
+    const value = currentUrl;
+    const previousFocus = document.activeElement;
+    const stillCurrent = () => isOpen && attempt === copyAttempt && value === currentUrl;
+
     try {
-      await navigator.clipboard.writeText(currentUrl);
-      copied = true;
-      setTimeout(() => {
-        copied = false;
+      await navigator.clipboard.writeText(value);
+      if (!stillCurrent()) return;
+      copyResult = { value, state: 'copied' };
+      copyTimer = setTimeout(() => {
+        if (attempt === copyAttempt) copyResult = undefined;
       }, 2000);
     } catch {
-      // clipboard write failed — silently ignore
+      if (!stillCurrent()) return;
+      copyResult = { value, state: 'manual' };
+      if (document.activeElement === previousFocus) {
+        valueInput?.focus();
+        valueInput?.select();
+      }
     }
   };
 
@@ -196,6 +225,7 @@
           <input
             id={valueId}
             class="clone-url-input"
+            bind:this={valueInput}
             type="text"
             readonly
             value={currentUrl}
@@ -204,7 +234,7 @@
           <button
             type="button"
             class="copy-button"
-            class:copy-button--copied={copied}
+            data-success={copied} class:copy-button--copied={copied}
             aria-label={copied ? 'Copied' : 'Copy to clipboard'}
             onclick={() => { void copyToClipboard(); }}
           >
@@ -216,6 +246,10 @@
           </button>
         </div>
 
+        <p class="sr-only" role="status">{copied ? 'Copied to clipboard.' : ''}</p>
+        {#if copyFeedback === 'manual'}
+          <p class="code-menu__hint" role="alert">Could not copy automatically. Copy the text manually.</p>
+        {/if}
         <p class="code-menu__hint">
           Clone access uses your Lore personal access token. Create one in
           <a href="/@me/preferences">Preferences</a>
@@ -241,7 +275,7 @@
     gap: var(--space-2);
     min-height: 40px;
     padding: var(--space-2) var(--space-3);
-    border: 1px solid var(--color-signal-1);
+    border: var(--border-width) solid var(--color-signal-1);
     border-radius: var(--radius-control);
     color: var(--color-canvas);
     background: var(--color-signal-1);
@@ -257,7 +291,6 @@
     position: fixed;
     z-index: var(--z-popover);
     width: min(400px, calc(100vw - var(--space-8)));
-    max-height: min(28rem, 55dvh);
     overflow: auto;
     padding: var(--space-4);
   }
@@ -301,7 +334,7 @@
     display: flex;
     gap: 0;
     margin-bottom: var(--space-3);
-    border: 1px solid var(--color-line-1);
+    border: var(--border-width) solid var(--color-line-1);
     border-radius: var(--radius-control);
     overflow: hidden;
   }
@@ -339,7 +372,7 @@
     min-width: 0;
     min-height: 40px;
     padding: var(--space-2) var(--space-3);
-    border: 1px solid var(--color-line-1);
+    border: var(--border-width) solid var(--color-line-1);
     border-radius: var(--radius-control);
     color: var(--color-ink-2);
     background: var(--color-surface-1);
@@ -357,7 +390,7 @@
     flex: 0 0 40px;
     min-height: 40px;
     padding: 0;
-    border: 1px solid var(--color-line-1);
+    border: var(--border-width) solid var(--color-line-1);
     border-radius: var(--radius-control);
     color: var(--color-ink-2);
     background: var(--color-surface-1);

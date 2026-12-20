@@ -116,8 +116,8 @@ func TestRepositorySettingsGeneralUpdateAndPermissions(t *testing.T) {
 	if !permissions.CanView || !permissions.CanWrite || !permissions.CanAdmin {
 		t.Fatalf("owner permissions = %+v", permissions)
 	}
-	if !permissions.CanCreateIssue {
-		t.Fatalf("owner create-issue permission = %+v", permissions)
+	if permissions.CanCreateIssue || permissions.CanCommentOnIssue {
+		t.Fatalf("disabled issues should not advertise create or comment: %+v", permissions)
 	}
 }
 
@@ -165,7 +165,42 @@ func TestRepositoryPermissionsCanCreateIssueMatchesIssueAuthorization(t *testing
 			if permissions.CanCreateIssue != tc.want {
 				t.Fatalf("can_create_issue = %v, want %v (%+v)", permissions.CanCreateIssue, tc.want, permissions)
 			}
+			if permissions.CanCommentOnIssue != tc.want {
+				t.Fatalf("can_comment_on_issue = %v, want %v", permissions.CanCommentOnIssue, tc.want)
+			}
 		})
+	}
+	if _, err := db.Exec("UPDATE repositories SET pause_new_issues = TRUE WHERE id = ?", repoID); err != nil {
+		t.Fatal(err)
+	}
+	permissions := decode[repositoryPermissionsResponse](t, request(t, mux, http.MethodGet,
+		"/api/v1/repos/"+repoID+"/permissions", seed.OutsiderID, nil))
+	if permissions.CanCreateIssue || !permissions.CanCommentOnIssue {
+		t.Fatalf("pausing intake must allow existing discussions: %+v", permissions)
+	}
+	if _, err := db.Exec("UPDATE repository_collaborators SET role = 'developer' WHERE repository_id = ? AND user_id = ?", repoID, writeID); err != nil {
+		t.Fatal(err)
+	}
+	permissions = decode[repositoryPermissionsResponse](t, request(t, mux, http.MethodGet,
+		"/api/v1/repos/"+repoID+"/permissions", writeID, nil))
+	if permissions.CanCreateIssue || !permissions.CanCommentOnIssue || permissions.CanWrite || permissions.CanAdmin {
+		t.Fatalf("paused intake must not advertise creation to a legacy issue collaborator: %+v", permissions)
+	}
+	if _, err := db.Exec("UPDATE repositories SET pause_new_issues = FALSE WHERE id = ?", repoID); err != nil {
+		t.Fatal(err)
+	}
+	permissions = decode[repositoryPermissionsResponse](t, request(t, mux, http.MethodGet,
+		"/api/v1/repos/"+repoID+"/permissions", writeID, nil))
+	if !permissions.CanCreateIssue || !permissions.CanCommentOnIssue || permissions.CanWrite || permissions.CanAdmin {
+		t.Fatalf("legacy issue grant must not convey repository privileges: %+v", permissions)
+	}
+	if _, err := db.Exec("UPDATE repositories SET archived = TRUE WHERE id = ?", repoID); err != nil {
+		t.Fatal(err)
+	}
+	permissions = decode[repositoryPermissionsResponse](t, request(t, mux, http.MethodGet,
+		"/api/v1/repos/"+repoID+"/permissions", seed.OwnerID, nil))
+	if !permissions.Archived || permissions.CanCreateIssue || permissions.CanCommentOnIssue {
+		t.Fatalf("archived repositories must not offer mutations: %+v", permissions)
 	}
 }
 
@@ -434,6 +469,13 @@ func TestOwnershipTransfer(t *testing.T) {
 		t.Fatal(err)
 	}
 	repoID, _ := insertRepositoryWithSlug(t, db, seed, "transfer-repo", "private")
+	// Team placements are not transferable. Historical assignments cannot
+	// reappear if the repository is later transferred back to its old owner.
+	for _, id := range []string{uuid.NewString(), uuid.NewString()} {
+		if _, err := db.Exec("INSERT INTO team_milestone_issues(milestone_id,issue_id,repository_id) VALUES(?,?,?)", uuid.NewString(), id, repoID); err != nil {
+			t.Fatal(err)
+		}
+	}
 	mux := newTestMux(t, db, &fakeCLI{}, t.TempDir())
 
 	// Transfer requires admin.
@@ -454,6 +496,10 @@ func TestOwnershipTransfer(t *testing.T) {
 	transferred := decode[repositoryResponse](t, rec)
 	if transferred.Owner != "target" {
 		t.Fatalf("transferred owner = %q", transferred.Owner)
+	}
+	var remaining int
+	if err := db.QueryRow("SELECT COUNT(*) FROM team_milestone_issues WHERE repository_id=?", repoID).Scan(&remaining); err != nil || remaining != 0 {
+		t.Fatalf("old Team placements: %d, %v", remaining, err)
 	}
 	// The new owner can administer the repository.
 	settings := decode[repositorySettingsResponse](t, request(t, mux, http.MethodGet,
@@ -523,6 +569,10 @@ func TestRemoteDeletionFailureKeepsRowForRetry(t *testing.T) {
 	db := newTestDB(t)
 	seed := seedBase(t, db)
 	repoID, _ := insertRepositoryWithSlug(t, db, seed, "remote-delete", "public")
+	const nativeID = "1234567890abcdef1234567890abcdef"
+	if _, err := db.Exec("UPDATE repositories SET lore_repository_id=? WHERE id=?", nativeID, repoID); err != nil {
+		t.Fatal(err)
+	}
 	cli := &fakeCLI{}
 	var failDelete = true
 	var deleteArgs []string
@@ -553,8 +603,8 @@ func TestRemoteDeletionFailureKeepsRowForRetry(t *testing.T) {
 	if err := db.QueryRow(`SELECT provisioning_state FROM repositories WHERE id = ?`, repoID).Scan(&state); err != nil {
 		t.Fatal(err)
 	}
-	if state != "active" {
-		t.Fatalf("state after failed delete = %q, want active", state)
+	if state != managedDeletePending {
+		t.Fatalf("state after uncertain delete = %q, want managed pending", state)
 	}
 
 	failDelete = false
@@ -570,7 +620,7 @@ func TestRemoteDeletionFailureKeepsRowForRetry(t *testing.T) {
 		t.Fatal("repository row survived a successful delete")
 	}
 	joined := strings.Join(deleteArgs, " ")
-	if !strings.Contains(joined, "repository delete lore://127.0.0.1:41337/owner/remote-delete") {
+	if !strings.Contains(joined, "repository delete lore://127.0.0.1:41337/"+nativeID) {
 		t.Fatalf("native delete args = %v", deleteArgs)
 	}
 	if !containsArg(deleteArgs, "--access-token", "native-token") {

@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/Open-VCS/SourceLab/internal/authapi"
+	"github.com/Open-VCS/SourceLab/internal/ociregistry"
+	"github.com/Open-VCS/SourceLab/internal/personalapi"
 	"github.com/Open-VCS/SourceLab/internal/store"
 	"github.com/Open-VCS/SourceLab/internal/timeutil"
 	"github.com/google/uuid"
@@ -188,8 +190,18 @@ func (s *server) patchUser(
 
 		if suspended != nil && *suspended && !target.Suspended {
 			// A suspended account loses interactive sessions immediately and
-			// any managed Lore tokens are revoked at the same time.
-			now := formatTimestamp(s.now())
+			// managed Lore and registry credentials are revoked at the same time.
+			instant := s.now()
+			now := formatTimestamp(instant)
+			if err := store.RevokeTeamReadTokensForUser(tx, id, instant); err != nil {
+				return err
+			}
+			if err := personalapi.RevokeAccountCredentials(ctx, tx, id, instant); err != nil {
+				return err
+			}
+			if err := ociregistry.RevokeAccountCredentials(ctx, tx, id, instant); err != nil {
+				return err
+			}
 			if err := tx.Exec("DELETE FROM sessions WHERE user_id = ?", id).Error; err != nil {
 				return err
 			}
@@ -249,15 +261,23 @@ func (s *server) removeUserLocked(tx *gorm.DB, id, confirmation string) error {
 	if err := store.GuardTeamMembershipRemoval(tx, "", id); err != nil {
 		return err
 	}
+	if err := store.DeleteTeamReadTokensForUser(tx, id); err != nil {
+		return err
+	}
 	statements := []string{
 		"DELETE FROM sessions WHERE user_id = ?",
 		"DELETE FROM web_totp WHERE user_id = ?",
 		"DELETE FROM web_policy_acceptances WHERE user_id = ?",
 		"DELETE FROM web_passkeys WHERE user_id = ?",
+		"DELETE FROM account_email_verifications WHERE user_id = ?",
+		"DELETE FROM work_email_preferences WHERE user_id = ?",
+		"DELETE FROM work_email_pacing WHERE scope = ?",
 		"DELETE FROM web_oidc_identities WHERE user_id = ?",
 		"DELETE FROM web_oidc_flows WHERE user_id = ?",
 		"DELETE FROM lore_tokens WHERE user_id = ?",
 		"DELETE FROM repository_lore_tokens WHERE user_id = ?",
+		"DELETE FROM repository_registry_credentials WHERE user_id = ?",
+		"DELETE FROM personal_api_tokens WHERE user_id = ?",
 		"DELETE FROM repository_collaborators WHERE user_id = ?",
 		"DELETE FROM access_group_members WHERE membership_id IN (SELECT id FROM memberships WHERE user_id = ?)",
 		"DELETE FROM memberships WHERE user_id = ?",

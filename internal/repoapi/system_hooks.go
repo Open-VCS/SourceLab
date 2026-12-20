@@ -71,7 +71,7 @@ func (s *Server) listSystemHooks(w http.ResponseWriter, r *http.Request) {
 		webhookFailure(w, r, err)
 		return
 	}
-	writeJSON(w, 200, map[string]any{"items": items, "events": []string{repositoryhook.ReleasePublished}})
+	s.writeWebhookEndpoints(w, items, []string{repositoryhook.ReleasePublished})
 }
 
 func (s *Server) createSystemHook(w http.ResponseWriter, r *http.Request) {
@@ -116,7 +116,7 @@ func (s *Server) systemHookDeliveries(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.hooks.MarkRetryable(r.Context(), hook, items)
-	writeJSON(w, 200, map[string]any{"items": items})
+	s.writeWebhookDeliveries(w, items)
 }
 
 func (s *Server) deleteSystemHook(w http.ResponseWriter, r *http.Request) {

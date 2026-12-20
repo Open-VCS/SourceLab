@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixture';
 
 const repo = {
   id: '00000000-0000-4000-8000-000000000051', project_id: '00000000-0000-4000-8000-000000000050',
@@ -39,6 +39,7 @@ for (const { width, theme } of [
     let deliveryState = 'queued';
     let retries = 0;
     let ping = false;
+    let deliveryPolicy = 'instance_policy';
     await page.route(`${path}/webhooks**`, (route) => {
       const req = route.request();
       const endpointPath = new URL(req.url()).pathname;
@@ -55,7 +56,7 @@ for (const { width, theme } of [
         deliveryState = 'queued';
         return route.fulfill({ status: 202, json: { queued: true } });
       }
-      if (endpointPath.endsWith('/deliveries')) return route.fulfill({ json: { items: ping ? [{
+      if (endpointPath.endsWith('/deliveries')) return route.fulfill({ json: { delivery_pause_reason: deliveryPolicy, items: ping ? [{
         id: 'fixture-delivery', event: 'ping', state: deliveryState, attempts: deliveryState === 'delivered' ? 2 : (retries || deliveryState === 'failed' ? 1 : 0),
         next_attempt_unix: 0, created_unix: 1800000000, status_code: deliveryState === 'delivered' ? 204 : (deliveryState === 'failed' ? 503 : 0), error: '',
         can_retry: deliveryState === 'failed' && retries === 0,
@@ -74,11 +75,12 @@ for (const { width, theme } of [
         endpoint.events = req.postDataJSON().events;
         return route.fulfill({ json: endpoint });
       }
-      return route.fulfill({ json: { items: exists ? [endpoint] : [], events } });
+      return route.fulfill({ json: { items: exists ? [endpoint] : [], events, delivery_pause_reason: deliveryPolicy } });
     });
 
     await page.goto('/river/renderer/settings/webhooks');
     await expect(page.getByRole('heading', { name: 'Webhooks' })).toBeVisible();
+    await expect(page.getByText('Outbound webhook delivery is paused', { exact: false })).toBeVisible();
     await expect(page.getByLabel('Release published', { exact: true })).toBeChecked();
     await expect(page.getByLabel('Observed branch tip changed', { exact: true })).not.toBeChecked();
     await page.getByLabel('Public HTTPS endpoint').fill(endpoint.url);
@@ -111,6 +113,14 @@ for (const { width, theme } of [
     await expect(page.getByRole('list', { name: 'Recent webhook deliveries' })).toContainText('queued');
     await expect(page.getByRole('button', { name: 'Retry delivery' })).toHaveCount(0);
     expect(retries).toBe(1);
+    deliveryPolicy = 'instance_read_only';
+    await page.getByRole('button', { name: 'Refresh deliveries' }).click();
+    await expect(page.getByText('This instance is read-only.', { exact: false })).toBeVisible();
+    for (const name of ['Send test delivery', 'Add webhook', 'Remove webhook', 'Edit events']) {
+      await expect(page.getByRole('button', { name, exact: true })).toHaveCount(0);
+    }
+    await expect(page.getByRole('list', { name: 'Recent webhook deliveries' })).toContainText('queued');
+    deliveryPolicy = '';
     deliveryState = 'delivered';
     await page.getByRole('button', { name: 'Refresh deliveries' }).click();
     await expect(page.getByRole('list', { name: 'Recent webhook deliveries' })).toContainText('delivered');

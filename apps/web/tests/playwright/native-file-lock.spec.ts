@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixture';
 
 const repo = '00000000-0000-4000-8000-000000000041';
 const branch = 'a'.repeat(32);
@@ -27,6 +27,7 @@ for (const [width, scheme] of [[390, 'dark'], [1440, 'light']] as const) {
     } }));
     await page.route(`${api}/open-counts`, (req) => req.fulfill({ json: { open_issues: 0, open_pull_requests: 0 } }));
     await page.route(`${api}/branch-catalog`, (req) => req.fulfill({ json: { branches: [branchInfo], default_id: branch, can_publish: true } }));
+    await page.route(`${api}/tree**`, (req) => req.fulfill({ json: { entries: [{ path: file, kind: 'file' }], revision, verified_revision: revision } }));
     await page.route(`${api}/history?*`, (req) => req.fulfill({ json: { entries: [{ revision, summary: 'Import PROP' }], has_more: false, total: 1 } }));
     await page.route(`${api}/readme?*`, (req) => req.fulfill({ status: 404, json: { error: 'No README' } }));
     await page.route(`${api}/file?*`, (req) => req.fulfill({ json: { path: file, revision, content: '[binary file]', is_binary: true } }));

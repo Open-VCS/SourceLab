@@ -62,6 +62,13 @@ func TestOfficialLoreProjectRunnerPool(t *testing.T) {
 	if json.Unmarshal(body, &run) != nil || run.ID == "" || run.State != "queued" || run.RunnerID != "" || run.Revision != pin {
 		t.Fatalf("manual pipeline did not queue verified immutable input")
 	}
+	var history struct {
+		Items []struct{ ID, Revision, State string }
+	}
+	if b := admin(http.MethodGet, "/ci-pipeline-history", nil, 200); json.Unmarshal(b, &history) != nil ||
+		len(history.Items) != 1 || history.Items[0].ID != run.ID || history.Items[0].Revision != pin || history.Items[0].State != "queued" {
+		t.Fatalf("full repository router did not return the pinned pipeline history: %s", b)
+	}
 	// A new native push must not replace the manually requested exact source.
 	d.seed(t, repo, ".sourcelab-ci.yml", []byte("version: 1\nsteps:\n  - [printf, advanced-unexpected-message]\n"))
 	second := d.seed(t, repo, "input.txt", []byte("new branch tip"))
@@ -127,6 +134,10 @@ func TestOfficialLoreProjectRunnerPool(t *testing.T) {
 		t.Fatal("legacy registration no longer works")
 	}
 	expect(legacy, repoapi.CIPoolWorkerPath, claim, 401)
+	admin(http.MethodPut, "/ci-concurrency", map[string]int{"max_active": 1}, 200)
+	if code, _ := outsider.request(t, http.MethodPut, path+"/ci-concurrency", map[string]int{"max_active": 0}); code != 403 && code != 404 {
+		t.Fatalf("outsider can remove repository cap: HTTP %d", code)
+	}
 
 	results := make([]machineResult, len(workers))
 	var wg sync.WaitGroup
@@ -167,6 +178,7 @@ func TestOfficialLoreProjectRunnerPool(t *testing.T) {
 	expect(next, repoapi.CIPoolWorkerPath, update("heartbeat", a, ""), 409)
 	expect(other, repoapi.CIPoolWorkerPath, update("finish", a, "success"), 409)
 	expect(winner, repoapi.CIPoolWorkerPath, update("heartbeat", a, ""), 204)
+	expect(legacy, repoapi.CIWorkerPath, claim, 204) // legacy branch jobs cannot bypass the live pool lease
 	db, err := store.Open(t.Context(), "sqlite:"+d.dbPath)
 	if err != nil {
 		t.Fatal(err)
@@ -224,6 +236,78 @@ func TestOfficialLoreProjectRunnerPool(t *testing.T) {
 	if b := admin(http.MethodGet, "/revision-statuses?revision="+pin, nil, 200); strings.Contains(string(b), "success") {
 		t.Fatal("manual pipeline wrote an unintended revision status")
 	}
+	t.Run("retry-finished-run", func(t *testing.T) {
+		var failed, retried, duplicate cijob.PoolRun
+		if err := json.Unmarshal(admin(http.MethodPost, "/ci-pipelines", input(pin), 201), &failed); err != nil {
+			t.Fatal(err)
+		}
+		retryPath := "/ci-pipelines/" + failed.ID + "/retry"
+		admin(http.MethodPost, retryPath, nil, 409)                        // work still queued
+		admin(http.MethodPost, "/ci-pipelines/"+run.ID+"/retry", nil, 409) // successful run
+		var attempt map[string]string
+		if err := json.Unmarshal(expect(winner, repoapi.CIPoolWorkerPath, claim, 200), &attempt); err != nil || attempt["id"] != failed.ID {
+			t.Fatalf("failed run assignment: %v", err)
+		}
+		expect(winner, repoapi.CIPoolWorkerPath, update("finish", attempt, "failure"), 204)
+		if code, _ := outsider.request(t, http.MethodPost, path+retryPath, nil); code != 403 && code != 404 {
+			t.Fatalf("outsider can retry pipeline: HTTP %d", code)
+		}
+		if code, _ := d.owner.request(t, http.MethodPost, "/api/v1/repos/"+foreign.ID+retryPath, nil); code != 404 {
+			t.Fatalf("another repository can retry pipeline: HTTP %d", code)
+		}
+		if b := admin(http.MethodPost, retryPath, nil, 201); json.Unmarshal(b, &retried) != nil ||
+			retried.ID == "" || retried.ID == failed.ID || retried.RetryOf != failed.ID ||
+			retried.State != "queued" || retried.Revision != pin || retried.Branch != branch ||
+			retried.Attempts != 0 || retried.RunnerID != "" || retried.Finished != 0 {
+			t.Fatalf("retry did not create a fresh exact pipeline: %s", b)
+		}
+		if b := admin(http.MethodPost, retryPath, nil, 200); json.Unmarshal(b, &duplicate) != nil || duplicate.ID != retried.ID {
+			t.Fatalf("duplicate retry created a second active pipeline: %s", b)
+		}
+		if binary := os.Getenv("SOURCELAB_TEST_POOL_RUNNER"); binary != "" {
+			runCIPoolBinary(t, d, repo, bin, binary, winner.Token, final["native_repository_id"], retried.ID, pin)
+		} else {
+			var latestAttempt map[string]string
+			if err := json.Unmarshal(expect(winner, repoapi.CIPoolWorkerPath, claim, 200), &latestAttempt); err != nil ||
+				latestAttempt["id"] != retried.ID || latestAttempt["revision"] != pin || latestAttempt["lease"] == attempt["lease"] {
+				t.Fatalf("worker received wrong retry pin or lease: %v", err)
+			}
+			expect(winner, repoapi.CIPoolWorkerPath, update("finish", latestAttempt, "success"), 204)
+		}
+		listed := map[string]cijob.PoolRun{}
+		var history struct{ Items []cijob.PoolRun }
+		if b := admin(http.MethodGet, "/ci-pipeline-history", nil, 200); json.Unmarshal(b, &history) != nil {
+			t.Fatalf("could not read pipeline history: %s", b)
+		}
+		for _, row := range history.Items {
+			listed[row.ID] = row
+		}
+		if listed[failed.ID].State != "failure" || listed[retried.ID].State != "success" || listed[retried.ID].RetryOf != failed.ID {
+			t.Fatal("retry did not preserve and link the original result")
+		}
+		var audits int
+		if err := db.QueryRow("SELECT COUNT(*) FROM repository_audit_events WHERE repository_id=? AND action='retry_ci_pool_run'", repo.ID).Scan(&audits); err != nil || audits != 1 {
+			t.Fatalf("retry audit count: %d (%v)", audits, err)
+		}
+	})
+	t.Run("retry-retains-runner-selection", func(t *testing.T) {
+		var original, retried cijob.PoolRun
+		if b := admin(http.MethodPost, "/ci-pipelines", map[string]any{
+			"branch_id": branch, "revision": second, "executor": "docker", "tags": []string{"linux", "render"},
+		}, 201); json.Unmarshal(b, &original) != nil || original.Executor != "docker" {
+			t.Fatalf("could not queue a targeted pipeline: %s", b)
+		}
+		admin(http.MethodPost, "/ci-pipelines/"+original.ID+"/cancel", nil, 200)
+		if b := admin(http.MethodPost, "/ci-pipelines/"+original.ID+"/retry", nil, 201); json.Unmarshal(b, &retried) != nil ||
+			retried.Executor != original.Executor || retried.Revision != second {
+			t.Fatalf("retry changed the selected executor or pin: %s", b)
+		}
+		var tags string
+		if err := db.QueryRow("SELECT required_tags FROM ci_pool_runs WHERE id=?", retried.ID).Scan(&tags); err != nil || tags != `["linux","render"]` {
+			t.Fatalf("retry changed runner tags: %q (%v)", tags, err)
+		}
+		admin(http.MethodPost, "/ci-pipelines/"+retried.ID+"/cancel", nil, 200)
+	})
 	if os.Getenv("SOURCELAB_TEST_POOL_RUNNER") != "" {
 		t.Run("standalone-runner", func(t *testing.T) {
 			b := admin(http.MethodPost, "/ci-pipelines", input(pin), 201)
@@ -242,6 +326,9 @@ type machineHTTPResponse struct {
 }
 
 func machineRequest(url, token string, fields map[string]string) (machineHTTPResponse, error) {
+	return machineRequestWithHeaders(url, token, fields, nil)
+}
+func machineRequestWithHeaders(url, token string, fields map[string]string, headers http.Header) (machineHTTPResponse, error) {
 	raw, err := json.Marshal(fields)
 	if err != nil {
 		return machineHTTPResponse{}, err
@@ -252,6 +339,11 @@ func machineRequest(url, token string, fields map[string]string) (machineHTTPRes
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+token)
+	for name, values := range headers {
+		for _, value := range values {
+			req.Header.Add(name, value)
+		}
+	}
 	res, err := (&http.Client{Timeout: 10 * time.Second}).Do(req)
 	if err != nil {
 		return machineHTTPResponse{}, err
@@ -325,7 +417,7 @@ lore_repository_id=%q
 runner_token_file=%q
 lore_token_file=%q
 image=%q
-`, filepath.Join(dir, "state"), proxy.URL, d.loreURL+"/"+repo.Native, d.webURL, lore, docker, ca, repo.ID, native, runnerSecret, loreSecret, "sha256:"+strings.Repeat("a", 64))))
+`, filepath.Join(dir, "state"), proxy.URL, d.loreURL+"/"+repo.Native, d.webURL, runnerLoreFixture(t, lore), docker, ca, repo.ID, native, runnerSecret, loreSecret, "sha256:"+strings.Repeat("a", 64))))
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	cmd := exec.CommandContext(ctx, binary, "-config", cfg)

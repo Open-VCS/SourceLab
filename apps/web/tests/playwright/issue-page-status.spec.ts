@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixture';
 
 const repository = '/river/aurora';
 const issues = `${repository}/issues`;

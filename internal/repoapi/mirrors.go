@@ -12,7 +12,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
 	"github.com/Open-VCS/SourceLab/internal/mirrorbridge"
 	"github.com/Open-VCS/SourceLab/internal/mirrorconfig"
 	"github.com/Open-VCS/SourceLab/internal/mirrorjob"
@@ -34,6 +33,7 @@ type mirrorView struct {
 	LastRun         int64                  `json:"last_run"`
 	NextDue         int64                  `json:"next_due"`
 	ReviewID        string                 `json:"review_id"`
+	ReviewPending   bool                   `json:"review_pending"`
 	Running         bool                   `json:"running"`
 }
 
@@ -44,22 +44,6 @@ type mirrorPeerView struct {
 	Branch      string `json:"branch"`
 	Managed     bool   `json:"managed,omitempty"`
 	Unavailable bool   `json:"unavailable,omitempty"`
-}
-
-func (s *Server) mirrorPolicyPaused() bool {
-	if s.configuration == nil {
-		return false
-	}
-	enabled, ok := s.configuration.Value(instanceconfig.ManagedMirrorsEnabledKey).(bool)
-	return ok && !enabled
-}
-
-func (s *Server) requireMirrorPolicy(w http.ResponseWriter, r *http.Request) bool {
-	if s.mirrorPolicyPaused() {
-		fail(w, r, http.StatusForbidden, mirrorjob.ErrInstancePaused.Error())
-		return false
-	}
-	return true
 }
 
 func (s *Server) wakeMirror() {
@@ -73,6 +57,7 @@ func (s *Server) registerMirrors(mux *http.ServeMux) {
 	const base = "/api/v1/repos/{repo_id}/mirrors"
 	mux.HandleFunc("GET "+base, s.listMirrors)
 	mux.HandleFunc("POST "+base, s.createMirror)
+	mux.HandleFunc("PUT "+base+"/policy", s.setRepositoryMirrorPolicy)
 	mux.HandleFunc("PATCH "+base+"/{mirror_id}", s.updateMirror)
 	mux.HandleFunc("DELETE "+base+"/{mirror_id}", s.deleteMirror)
 	mux.HandleFunc("POST "+base+"/{mirror_id}/run", s.runMirror)
@@ -144,12 +129,19 @@ func (s *Server) mirrorJobPeer(ctx context.Context, job mirrorjob.Job) (mirrorco
 }
 
 func (s *Server) mirrorView(ctx context.Context, job mirrorjob.Job) mirrorView {
-	status := job.Status
+	status, reviewID := job.Status, job.ReviewID
 	if _, ok := s.mirrorJobPeer(ctx, job); !ok {
-		status = "peer_unavailable"
+		status, reviewID = "peer_unavailable", ""
+	} else if job.Direction == mirrorpolicy.TwoWay && reviewID != "" {
+		if closed, err := closedMirrorReview(ctx, s.orm, job); closed || err != nil {
+			reviewID = "" // Never advertise a closed or unverified review as actionable.
+			if closed && status == "awaiting_resolution" {
+				status = "review_closed"
+			}
+		}
 	}
 	return mirrorView{job.ID, job.LocalBranch, job.PeerRef, job.PeerBranch, job.Direction, job.Overwrite, job.Replay,
-		job.IntervalSeconds / 60, job.Enabled, status, job.LastRun, job.NextDue, job.ReviewID, job.LeaseUntil > time.Now().Unix()}
+		job.IntervalSeconds / 60, job.Enabled, status, job.LastRun, job.NextDue, reviewID, job.IntentKey != "", job.LeaseUntil > time.Now().Unix()}
 }
 
 func (s *Server) listMirrors(w http.ResponseWriter, r *http.Request) {
@@ -190,8 +182,19 @@ func (s *Server) listMirrors(w http.ResponseWriter, r *http.Request) {
 	for _, j := range jobs {
 		views = append(views, s.mirrorView(r.Context(), j))
 	}
-	paused := s.mirrorPolicyPaused()
-	writeJSON(w, http.StatusOK, map[string]any{"available": s.hasMirrorWorker() && !repo.Archived && !paused, "instance_paused": paused, "can_manage_peers": !repo.Archived && s.canManageMirrorPeers(), "can_add_lore_peer": !repo.Archived && s.canManageMirrorPeers() && len(s.trustedLoreMirrorOrigins()) > 0, "peers": peers, "mirrors": views, "commit_replay_allowed": s.mirrorReplayAllowed()})
+	policy, err := s.mirrorPauseState(r.Context(), repo.ID)
+	if err != nil {
+		fail(w, r, http.StatusInternalServerError, "could not load mirror policy")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"available":       s.hasMirrorWorker() && !repo.Archived && policy.denial() == nil,
+		"instance_paused": policy.instance, "team_paused": policy.scoped.Team, "repository_paused": policy.scoped.Repository,
+		"can_change_policy": !repo.Archived && !s.configuration.ReadOnlyMode(),
+		"can_manage_peers":  !repo.Archived && s.canManageMirrorPeers(),
+		"can_add_lore_peer": !repo.Archived && s.canManageMirrorPeers() && len(s.trustedLoreMirrorOrigins()) > 0,
+		"peers":             peers, "mirrors": views, "commit_replay_allowed": s.mirrorReplayAllowed(),
+	})
 }
 
 type mirrorChanges struct {
@@ -244,7 +247,7 @@ func (s *Server) createMirror(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if !s.requireMirrorPolicy(w, r) {
+	if !s.requireMirrorPolicy(w, r, repo.ID) {
 		return
 	}
 
@@ -349,10 +352,10 @@ func (s *Server) updateMirror(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, http.StatusUnprocessableEntity, "invalid direction, overwrite or interval")
 		return
 	}
-	// Only an explicit disable remains writable while the instance is
-	// paused. Reading configuration and removal are always available.
+	// Only an explicit disable remains writable while mirroring is
+	// paused by policy. Reading configuration and removal are always available.
 	if in.Enabled == nil || *in.Enabled || in.Direction != nil || in.Overwrite != nil || in.Replay != nil || in.IntervalMinutes != nil {
-		if !s.requireMirrorPolicy(w, r) {
+		if !s.requireMirrorPolicy(w, r, repo.ID) {
 			return
 		}
 	}
@@ -436,7 +439,7 @@ func (s *Server) runMirror(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if !s.requireMirrorPolicy(w, r) {
+	if !s.requireMirrorPolicy(w, r, repo.ID) {
 		return
 	}
 
@@ -506,8 +509,8 @@ func (r guardedMirrorReviews) SettleNative(ctx context.Context, reviewID, revisi
 }
 
 func (s *Server) openMirror(ctx context.Context, job mirrorjob.Job) (mirrorjob.Session, func(), error) {
-	if s.mirrorPolicyPaused() {
-		return mirrorjob.Session{}, nil, mirrorjob.ErrInstancePaused
+	if err := s.checkMirrorPolicy(ctx, job.RepositoryID); err != nil {
+		return mirrorjob.Session{}, nil, err
 	}
 	peer, ok := s.mirrorJobPeer(ctx, job)
 	if !ok {
@@ -518,8 +521,8 @@ func (s *Server) openMirror(ctx context.Context, job mirrorjob.Job) (mirrorjob.S
 	}
 	managed := strings.HasPrefix(peer.ID, managedPrefix)
 	check := func(ctx context.Context) error {
-		if s.mirrorPolicyPaused() {
-			return mirrorjob.ErrInstancePaused
+		if err := s.checkMirrorPolicy(ctx, job.RepositoryID); err != nil {
+			return err
 		}
 		if err := s.validateMirrorReplay(job, peer); err != nil {
 			return err
@@ -568,10 +571,19 @@ func (s *Server) openMirror(ctx context.Context, job mirrorjob.Job) (mirrorjob.S
 	if err != nil {
 		return mirrorjob.Session{}, cleanup, errors.New("could not open local mirror scratch")
 	}
-	local := localMirrorEndpoint{server: s, repositoryID: job.RepositoryID, branch: job.LocalBranch, actor: job.Actor, binary: s.mirrorBinary, workspace: workspace}
+	local := localMirrorEndpoint{server: s, repositoryID: job.RepositoryID, branch: job.LocalBranch, actor: job.Actor, binary: s.mirrorBinary, workspace: workspace, beforePublish: check}
 	session := mirrorjob.Session{
 		Local: guardedMirrorEndpoint{local, check}, Peer: guardedMirrorEndpoint{remote, check},
 		Reviews: guardedMirrorReviews{localMirrorReviews{local}, check},
+	}
+	if job.Direction == mirrorpolicy.TwoWay {
+		session.ReplaceClosedReview = func(ctx context.Context, recorded mirrorjob.Job, current string) (bool, string, string, error) {
+			if err := check(ctx); err != nil {
+				return false, "", "", err
+			}
+			reviews := localMirrorReviews{local}
+			return reviews.replacementBaseline(ctx, recorded, current)
+		}
 	}
 	if job.Replay && job.Direction == mirrorpolicy.Pull {
 		session.Replay = local.replayPullPipeline(remote, check)

@@ -20,6 +20,7 @@ const runner = z.object({
   id: z.uuid(), scope: z.enum(['instance', 'access_group', 'repository']), scope_id: z.union([z.literal(''), z.uuid()]),
   name: z.string().min(1).max(80), executor: runnerExecutor, os: z.literal('linux'),
   arch: z.enum(['amd64', 'arm64']), tags: runnerTagsSchema, run_untagged: z.boolean(),
+  registration_blocked: z.boolean().optional(),
   expires_at: z.number().int().min(0).max(253402300799),
 }).refine((value) => value.executor !== 'kubernetes' || value.arch === 'amd64');
 const registration = runner.safeExtend({ token: z.string().startsWith('sl_shared_runner_').max(256) });

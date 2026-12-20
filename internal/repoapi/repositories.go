@@ -14,12 +14,13 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Open-VCS/SourceLab/internal/instance"
 	"github.com/Open-VCS/SourceLab/internal/repositoryacl"
+	"github.com/Open-VCS/SourceLab/internal/repositorywiki"
 	"github.com/Open-VCS/SourceLab/internal/teamcreation"
 	"github.com/Open-VCS/SourceLab/internal/teamprofile"
 	"github.com/Open-VCS/SourceLab/internal/timeutil"
 	"github.com/google/uuid"
+	"gorm.io/gorm"
 )
 
 // newLoreRepositoryID allocates the immutable 32-character lowercase
@@ -49,26 +50,30 @@ func validLoreRepositoryID(value string) bool {
 }
 
 type createRepositoryRequest struct {
-	GoverningAccessGroupID string `json:"governing_access_group_id"`
-	Slug                   string `json:"slug"`
-	Description            string `json:"description"`
-	Visibility             string `json:"visibility"`
-	InitializeReadme       bool   `json:"initialize_readme"`
-	License                string `json:"license"`
+	Template               *repositoryTemplatePin `json:"template,omitempty"`
+	GoverningAccessGroupID string                 `json:"governing_access_group_id"`
+	Slug                   string                 `json:"slug"`
+	Description            string                 `json:"description"`
+	Visibility             string                 `json:"visibility"`
+	InitializeReadme       bool                   `json:"initialize_readme"`
+	License                string                 `json:"license"`
 }
 
 type updateRepositoryRequest struct {
-	Slug          *string   `json:"slug"`
-	Description   *string   `json:"description"`
-	Website       *string   `json:"website"`
-	Topics        *[]string `json:"topics"`
-	Visibility    *string   `json:"visibility"`
-	Archived      *bool     `json:"archived"`
-	IssuesEnabled *bool     `json:"issues_enabled"`
-	PullsEnabled  *bool     `json:"pulls_enabled"`
+	Slug           *string   `json:"slug"`
+	Description    *string   `json:"description"`
+	Website        *string   `json:"website"`
+	Topics         *[]string `json:"topics"`
+	Visibility     *string   `json:"visibility"`
+	Archived       *bool     `json:"archived"`
+	PauseNewIssues *bool     `json:"pause_new_issues"`
+	IssuesEnabled  *bool     `json:"issues_enabled"`
+	PullsEnabled   *bool     `json:"pulls_enabled"`
 }
 
 type repositoryResponse struct {
+	PublicCodeCache   bool     `json:"public_code_cache,omitempty"`
+	TemplateAvailable bool     `json:"template_available,omitempty"`
 	ID                string   `json:"id"`
 	ProjectID         string   `json:"project_id"`
 	Slug              string   `json:"slug"`
@@ -89,6 +94,8 @@ type repositoryResponse struct {
 
 func (s *Server) repositoryResponseFor(repo *repository, owner string) repositoryResponse {
 	response := repositoryResponse{
+		PublicCodeCache:   s.publicCode != nil && repo.isPublic() && repo.isUserVisible() && repo.LoreRepositoryID != nil && validLoreRepositoryID(*repo.LoreRepositoryID),
+		TemplateAvailable: repo.TemplateSharingGeneration != "" && repo.isPublic() && s.validStatusRepository(repo),
 		ID:                repo.ID,
 		ProjectID:         repo.ProjectID,
 		Slug:              repo.Slug,
@@ -99,7 +106,7 @@ func (s *Server) repositoryResponseFor(repo *repository, owner string) repositor
 		Archived:          repo.Archived,
 		IssuesEnabled:     repo.IssuesEnabled,
 		PullsEnabled:      repo.PullsEnabled,
-		ProvisioningState: repo.ProvisioningState,
+		ProvisioningState: publicRepositoryProvisioningState(repo.ProvisioningState),
 		LoreRemoteName:    repo.LoreRemoteName,
 		LoreRemoteURL:     nil,
 		IconVersion:       repo.IconVersion,
@@ -204,6 +211,10 @@ func (s *Server) createRepository(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, http.StatusUnprocessableEntity, err.Error())
 		return
 	}
+	if repositorywiki.IsCompanionName(slug) {
+		fail(w, r, http.StatusUnprocessableEntity, "the .wiki suffix is reserved for repository wikis")
+		return
+	}
 	requiredVisibility, special := teamprofile.RequiredVisibility(slug)
 	if special && body.Visibility == "" {
 		body.Visibility = requiredVisibility
@@ -212,21 +223,7 @@ func (s *Server) createRepository(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, http.StatusUnprocessableEntity, "team profile repositories require "+requiredVisibility+" visibility")
 		return
 	}
-	if body.Visibility == "" {
-		// The administrator-configurable instance default applies when a
-		// client omits visibility; an explicit value always wins.
-		if s.configuration == nil {
-			body.Visibility = instance.DefaultRepositoryVisibility(r.Context(), s.orm)
-		} else {
-			settings, err := instance.Policy(r.Context(), s.orm, s.configuration)
-			if err != nil {
-				fail(w, r, http.StatusServiceUnavailable, "instance settings unavailable")
-				return
-			}
-			body.Visibility = settings.DefaultRepositoryVisibility
-		}
-	}
-	if !validVisibility(body.Visibility) {
+	if body.Visibility != "" && !validVisibility(body.Visibility) {
 		fail(w, r, http.StatusUnprocessableEntity, "invalid visibility")
 		return
 	}
@@ -237,6 +234,17 @@ func (s *Server) createRepository(w http.ResponseWriter, r *http.Request) {
 	if !supportedInitialLicense(body.License) {
 		fail(w, r, http.StatusUnprocessableEntity, "unsupported repository license")
 		return
+	}
+
+	if body.Template != nil {
+		if !body.Template.valid() || special || body.InitializeReadme || body.License != "" {
+			fail(w, r, http.StatusUnprocessableEntity, "choose an exact template without separate README or license options")
+			return
+		}
+		if s.configuration.ReadOnlyMode() {
+			fail(w, r, http.StatusForbidden, "this SourceLab instance is read-only")
+			return
+		}
 	}
 
 	orgID, err := s.projectOrg(r.Context(), projectID)
@@ -302,7 +310,7 @@ func (s *Server) createRepository(w http.ResponseWriter, r *http.Request) {
 	repo := repository{
 		ID: uuid.NewString(), ProjectID: projectID, StorageID: uuid.NewString(), OwnerID: callerID, Slug: slug,
 		Description: strings.TrimSpace(body.Description), Visibility: body.Visibility,
-		IssuesEnabled: s.configuration.DefaultRepositoryIssuesEnabled(), PullsEnabled: true, LoreRemoteName: owner + "/" + slug, CreatedAt: nowTimestamp(),
+		PullsEnabled: true, LoreRemoteName: owner + "/" + slug, CreatedAt: nowTimestamp(),
 	}
 	if special {
 		repo.LoreRemoteName = teamprofile.RemoteName(orgID, slug)
@@ -321,7 +329,11 @@ func (s *Server) createRepository(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), repositoryCreationTimeout)
 	defer cancel()
-	initial, err := makeRepositoryInitialFiles(body.InitializeReadme, body.License, repo)
+	holder := owner
+	if !special {
+		holder, _, _ = strings.Cut(repo.LoreRemoteName, "/")
+	}
+	initial, err := makeRepositoryInitialFiles(body.InitializeReadme, body.License, repo, holder)
 	if err != nil {
 		fail(w, r, http.StatusInternalServerError, "could not load repository initial files")
 		return
@@ -330,7 +342,30 @@ func (s *Server) createRepository(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, http.StatusConflict, "initialize options cannot modify an existing repository")
 		return
 	}
-	provisioned, err := s.createRepositorySafely(ctx, repo, legacyID != "", initial, scope)
+	var previous []repositoryInitialFile
+	if special && body.License == "MIT" {
+		// A retained pre-upgrade receipt may already have staged the old
+		// notice. Only that exact fingerprint can select the old bytes.
+		nativeOwner, _, _ := strings.Cut(repo.LoreRemoteName, "/")
+		previous, err = makeRepositoryInitialFiles(body.InitializeReadme, body.License, repo, nativeOwner)
+		if err != nil {
+			fail(w, r, http.StatusInternalServerError, "could not load previous repository initial files")
+			return
+		}
+	}
+	if body.Template != nil {
+		if legacyID != "" || s.remote == "" {
+			fail(w, r, http.StatusConflict, "templates require a new managed Lore repository")
+			return
+		}
+		initial, err = s.prepareRepositoryTemplate(ctx, *body.Template, callerID)
+		if err != nil {
+			api := normalizeError(err)
+			fail(w, r, api.status, api.message)
+			return
+		}
+	}
+	provisioned, err := s.createRepositorySafely(ctx, repo, legacyID != "", initial, scope, previous, body.Template)
 	if err != nil {
 		api := normalizeError(err)
 		fail(w, r, api.status, api.message)
@@ -343,14 +378,26 @@ func (s *Server) createRepository(w http.ResponseWriter, r *http.Request) {
 // Lore server and binds the workspace to that remote. Web commits and native
 // clients therefore share one repository rather than independent copies.
 func (s *Server) provisionRemoteRepository(ctx context.Context, repo *repository, workspace, loreID string) error {
+	token, err := s.remoteRepositoryCreationToken(ctx, repo.OwnerID)
+	if err != nil {
+		return err
+	}
+	return s.provisionRemoteRepositoryWithToken(ctx, repo, workspace, loreID, token)
+}
+
+func (s *Server) remoteRepositoryCreationToken(ctx context.Context, actor string) (string, error) {
+	token, err := s.accessToken(ctx, actor)
+	if err != nil {
+		return "", &apiError{status: http.StatusServiceUnavailable, message: "native Lore credential unavailable"}
+	}
+	return token, nil
+}
+
+func (s *Server) provisionRemoteRepositoryWithToken(ctx context.Context, repo *repository, workspace, loreID, token string) error {
 	if !validLoreRemoteName(repo.LoreRemoteName) {
 		return &apiError{status: http.StatusUnprocessableEntity, message: "invalid Lore remote name"}
 	}
 	args := []string{"repository", "create", "--id", loreID}
-	token, err := s.accessToken(ctx, repo.OwnerID)
-	if err != nil {
-		return &apiError{status: http.StatusServiceUnavailable, message: "native Lore credential unavailable"}
-	}
 	if token != "" {
 		args = append([]string{"--access-token", token}, args...)
 	}
@@ -420,6 +467,10 @@ func (s *Server) getRepository(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	s.readRepositoryOverview(w, r, callerID)
+}
+
+func (s *Server) readRepositoryOverview(w http.ResponseWriter, r *http.Request, callerID string) {
 	repoID := r.PathValue("repo_id")
 	if !isUUID(repoID) {
 		fail(w, r, http.StatusUnprocessableEntity, "invalid repository ID")
@@ -490,11 +541,19 @@ func (s *Server) updateRepository(w http.ResponseWriter, r *http.Request) {
 				return allowed, err
 			}
 			if updates["visibility"] == "public" && current.Visibility != "public" {
-				return true, s.checkPublicVisibility(tx.orm, callerID)
+				teamID, err := tx.projectOrg(ctx, current.ProjectID)
+				if err != nil {
+					return false, err
+				}
+				policy, err := teamcreation.LockRepositoryVisibility(tx.orm, teamID)
+				if err != nil {
+					return false, err
+				}
+				return true, s.checkTeamPublicVisibility(tx.orm, policy, callerID)
 			}
 			return true, nil
 		},
-		func(tx *Server) error { return tx.updateRepositorySettings(ctx, repoID, updates) },
+		func(tx *Server) error { return tx.updateAuditedRepositorySettings(ctx, repoID, updates) },
 	); err != nil {
 		api := normalizeError(err)
 		fail(w, r, api.status, api.message)
@@ -524,6 +583,9 @@ func (s *Server) repositoryUpdates(
 			return nil, &apiError{status: http.StatusUnprocessableEntity, message: err.Error()}
 		}
 		if slug != repo.Slug {
+			if repositorywiki.IsCompanionName(slug) {
+				return nil, &apiError{status: http.StatusUnprocessableEntity, message: "the .wiki suffix is reserved for repository wikis"}
+			}
 			_, fromSpecial := teamprofile.RequiredVisibility(repo.Slug)
 			_, toSpecial := teamprofile.RequiredVisibility(slug)
 			if fromSpecial || toSpecial {
@@ -585,6 +647,9 @@ func (s *Server) repositoryUpdates(
 	if body.Archived != nil {
 		updates["archived"] = *body.Archived
 	}
+	if body.PauseNewIssues != nil {
+		updates["pause_new_issues"] = *body.PauseNewIssues
+	}
 	if body.IssuesEnabled != nil {
 		updates["issues_enabled"] = *body.IssuesEnabled
 	}
@@ -610,7 +675,7 @@ func (s *Server) deleteRepository(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, api.status, api.message)
 		return
 	}
-	if repo == nil || (!repo.isUserVisible() && repo.ProvisioningState != "deleting") {
+	if repo == nil || (!repo.isUserVisible() && !pendingRepositoryDeletion(repo.ProvisioningState)) {
 		fail(w, r, http.StatusNotFound, "repository not found")
 		return
 	}
@@ -622,6 +687,15 @@ func (s *Server) deleteRepository(w http.ResponseWriter, r *http.Request) {
 	}
 	if !allowed {
 		fail(w, r, http.StatusForbidden, "insufficient permissions to delete repository")
+		return
+	}
+	scope, err := s.managedDeletionScope(s.orm.WithContext(r.Context()), repo.ID)
+	if err == nil {
+		err = deletionPauseError(scope)
+	}
+	if err != nil {
+		api := normalizeError(err)
+		fail(w, r, api.status, api.message)
 		return
 	}
 	var body deleteRepositoryRequest
@@ -640,7 +714,7 @@ func (s *Server) deleteRepository(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, http.StatusUnprocessableEntity, "enter the full repository name to confirm deletion")
 		return
 	}
-	if err := s.deleteRepositoryEverywhere(r.Context(), repo); err != nil {
+	if err := s.deleteRepositoryEverywhere(r.Context(), repo, managedDeleteConfirmation{actor: callerID, slug: confirm}); err != nil {
 		api := normalizeError(err)
 		fail(w, r, api.status, api.message)
 		return
@@ -654,9 +728,16 @@ type deleteRepositoryRequest struct {
 }
 
 // deleteRepositoryEverywhere removes native storage first, then the SourceLab
-// row and its dependent metadata. The row is marked deleting first so a crash
-// after the remote call can be retried without losing the operation.
-func (s *Server) deleteRepositoryEverywhere(ctx context.Context, repo *repository) error {
+// row and its dependent metadata. Ordinary managed repositories record an
+// exact native acknowledgement before beginning local cleanup.
+func (s *Server) deleteRepositoryEverywhere(ctx context.Context, repo *repository, confirmation managedDeleteConfirmation) error {
+	var hasWiki bool
+	if err := s.orm.WithContext(ctx).Raw("SELECT EXISTS(SELECT 1 FROM repository_wikis WHERE repository_id=?)", repo.ID).Row().Scan(&hasWiki); err != nil {
+		return err
+	}
+	if hasWiki {
+		return &apiError{status: http.StatusConflict, message: "repository has a bound native wiki; remove the wiki before deleting its parent"}
+	}
 	var governed bool
 	if err := s.orm.WithContext(ctx).Raw("SELECT EXISTS(SELECT 1 FROM access_group_repository_lineage WHERE repository_id=?)", repo.ID).Row().Scan(&governed); err != nil {
 		return err
@@ -664,25 +745,59 @@ func (s *Server) deleteRepositoryEverywhere(ctx context.Context, repo *repositor
 	if governed && s.remote != "" && repo.Archived {
 		return &apiError{status: http.StatusConflict, message: "unarchive this governed repository before deleting it in Lore"}
 	}
-	wasDeleting := repo.ProvisioningState == "deleting"
-	if !wasDeleting {
-		if err := s.setProvisioningState(ctx, repo.ID, "deleting"); err != nil {
+	if managedRepositoryDeletionState(repo.ProvisioningState) || !governed && s.remote != "" {
+		if governed {
+			return &apiError{status: http.StatusConflict, message: "repository governance changed; deletion was not completed"}
+		}
+		if err := s.deleteOrdinaryManagedRepository(ctx, repo, confirmation); err != nil {
 			return err
 		}
+		s.removeDeletedRepositoryWorkspace(repo)
+		return nil
+	}
+	wasDeleting := repo.ProvisioningState == "deleting"
+	// Fence both initial and retry admissions; do not lock Team rows while holding
+	// the repository fence. Already-admitted cleanup below is allowed to complete.
+	if err := s.orm.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Exec("UPDATE repositories SET id=id WHERE id=?", repo.ID).Error; err != nil {
+			return err
+		}
+		scope, err := s.managedDeletionScope(tx, repo.ID)
+		if err != nil {
+			return err
+		}
+		if err := deletionPauseError(scope); err != nil {
+			return err
+		}
+		if wasDeleting {
+			var n int64
+			if err := tx.Model(&repositoryRow{}).Where("id=? AND provisioning_state='deleting' AND NOT EXISTS (SELECT 1 FROM repository_wikis WHERE repository_id=?)", repo.ID, repo.ID).Count(&n).Error; err != nil {
+				return err
+			}
+			if n != 1 {
+				return &apiError{http.StatusConflict, "repository changed or gained a bound wiki; reload before deleting"}
+			}
+			return nil
+		}
+		result := tx.Model(&repositoryRow{}).
+			Where("id=? AND provisioning_state=? AND NOT EXISTS (SELECT 1 FROM repository_wikis WHERE repository_id=?)",
+				repo.ID, repo.ProvisioningState, repo.ID).Update("provisioning_state", "deleting")
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected != 1 {
+			return &apiError{http.StatusConflict, "repository changed or gained a bound wiki; reload before deleting"}
+		}
+		return nil
+	}, managedDeletionTxOptions(s.orm)...); err != nil {
+		return err
 	}
 	if s.remote != "" && validLoreRemoteName(repo.LoreRemoteName) {
 		if s.lore == nil {
 			s.restoreProvisioningState(ctx, repo, wasDeleting)
 			return &apiError{status: http.StatusServiceUnavailable, message: "lore integration is not available"}
 		}
-		tolerateMissing := wasDeleting || repo.ProvisioningState != "active"
-		var err error
-		if governed {
-			err = s.deleteGovernedNativeRepository(ctx, repo)
-		} else {
-			err = s.deleteRemoteRepository(ctx, repo, tolerateMissing)
-		}
-		if err != nil {
+		if err := s.deleteGovernedNativeRepository(ctx, repo); err != nil {
 			s.restoreProvisioningState(ctx, repo, wasDeleting)
 			return err
 		}
@@ -690,12 +805,16 @@ func (s *Server) deleteRepositoryEverywhere(ctx context.Context, repo *repositor
 	if err := s.deleteRepositoryMetadata(ctx, repo.ID); err != nil {
 		return err
 	}
+	s.removeDeletedRepositoryWorkspace(repo)
+	return nil
+}
+
+func (s *Server) removeDeletedRepositoryWorkspace(repo *repository) {
 	if workspace, err := s.workspacePath(repo.StorageID); err == nil {
 		if removeErr := os.RemoveAll(workspace); removeErr != nil {
 			log.Printf("sourcelab: repository_cleanup repository=%s error=%v", repo.ID, removeErr)
 		}
 	}
-	return nil
 }
 
 func (s *Server) restoreProvisioningState(ctx context.Context, repo *repository, wasDeleting bool) {
@@ -703,38 +822,6 @@ func (s *Server) restoreProvisioningState(ctx context.Context, repo *repository,
 		return
 	}
 	_ = s.setProvisioningState(ctx, repo.ID, repo.ProvisioningState)
-}
-
-// deleteRemoteRepository deletes the repository from the native Lore server
-// using the repository owner's credential. Lore is the authority for its own
-// storage; SourceLab never removes native files directly.
-func (s *Server) deleteRemoteRepository(ctx context.Context, repo *repository, tolerateMissing bool) error {
-	token, err := s.accessToken(ctx, repo.OwnerID)
-	if err != nil {
-		return &apiError{status: http.StatusServiceUnavailable, message: "native Lore credential unavailable"}
-	}
-	args := []string{"--non-interactive", "--no-pager"}
-	if token != "" {
-		args = append(args, "--access-token", token)
-	}
-	args = append(args, "repository", "delete", s.remote+"/"+repo.LoreRemoteName)
-	if _, err := s.lore.Run(ctx, "", false, args...); err != nil {
-		if !tolerateMissing || s.remoteRepositoryExists(ctx, repo, token) {
-			return &apiError{status: http.StatusBadGateway, message: "native Lore repository deletion failed"}
-		}
-		return nil
-	}
-	return nil
-}
-
-func (s *Server) remoteRepositoryExists(ctx context.Context, repo *repository, token string) bool {
-	args := []string{"--non-interactive", "--no-pager"}
-	if token != "" {
-		args = append(args, "--access-token", token)
-	}
-	args = append(args, "repository", "info", s.remote+"/"+repo.LoreRemoteName)
-	_, err := s.lore.Run(ctx, "", false, args...)
-	return err == nil
 }
 
 func (s *Server) getRepositoryByPath(w http.ResponseWriter, r *http.Request) {

@@ -6,7 +6,9 @@ import {
   labelSummarySchema,
   milestoneSummarySchema,
 } from './labels';
+import { listPageSchema } from './list-page';
 import { requestJson } from './request';
+import { workNumberSchema } from './work-number';
 
 export const issueStateSchema = z.enum(['open', 'closed']);
 export const issueSortSchema = z.enum(['created', 'title']);
@@ -14,6 +16,7 @@ export const issueOrderSchema = z.enum(['asc', 'desc']);
 
 export const issueResponseSchema = z.object({
   id: z.uuid(),
+  number: workNumberSchema,
   repository_id: z.uuid(),
   title: z.string().min(1),
   body: z.string(),
@@ -27,19 +30,16 @@ export const issueResponseSchema = z.object({
   milestone: milestoneSummarySchema.nullable().default(null),
   assignees: z.array(assigneeSummarySchema).default([]),
   comments_count: z.number().int().nonnegative().default(0),
+  can_close: z.boolean().optional(),
+  can_delete: z.boolean().optional(),
 });
 
-export const issuePageSchema = z.object({
-  items: z.array(issueResponseSchema),
-  total: z.number().int().nonnegative(),
-  page: z.number().int().nonnegative(),
-  per_page: z.number().int().nonnegative(),
-  total_pages: z.number().int().nonnegative(),
-});
+export const issuePageSchema = listPageSchema(issueResponseSchema);
 
 export const commentResponseSchema = z.object({
   id: z.uuid(),
   issue_id: z.uuid(),
+  author_username: z.string().optional(),
   body: z.string(),
   created_at: z.string(),
 });
@@ -94,6 +94,7 @@ export type UpdateCommentInput = z.infer<typeof updateCommentInputSchema>;
 export type IssueListOptions = {
   state?: IssueState;
   q?: string;
+  number?: string;
   labels?: string[];
   milestone?: string | 'none';
   assignee?: string | 'none';
@@ -126,6 +127,7 @@ const paginationQuery = (
   const query = new URLSearchParams();
   if ('state' in options && options.state) query.set('state', options.state);
   if ('q' in options && options.q) query.set('q', options.q);
+  if ('number' in options && options.number) query.set('number', options.number);
   if ('labels' in options && options.labels && options.labels.length > 0) {
     query.set('labels', options.labels.join(','));
   }

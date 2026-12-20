@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -27,6 +28,35 @@ func newPullSettingsDB(t *testing.T) *sql.DB {
 
 func samePullSettings(got, want pullSettings) bool {
 	got.ApprovalPolicy = nil
+	if got.RefreshedSourceApprovalPolicy == nil || *got.RefreshedSourceApprovalPolicy != (mergeRequirementPolicy{Effective: want.InvalidateApprovalsOnSourceRefresh}) {
+		return false
+	}
+	got.RefreshedSourceApprovalPolicy = nil
+	if got.PullCommitPolicy == nil || *got.PullCommitPolicy != (pullCommitLimits{Repository: want.PullMaxCommits, Effective: want.PullMaxCommits}) {
+		return false
+	}
+	got.PullCommitPolicy = nil
+	if got.MergeHeadRevisionPolicy == nil || got.MergeHeadRevisionPolicy.Effective != want.RequireMergeHeadRevision {
+		return false
+	}
+	got.MergeHeadRevisionPolicy = nil
+	if got.MergeDiscussionPolicy == nil || got.MergeDiscussionPolicy.Effective != want.RequireResolvedMergeThreads {
+		return false
+	}
+	got.MergeDiscussionPolicy = nil
+	if got.MergeSourceBranchPolicy == nil || *got.MergeSourceBranchPolicy != (mergeRequirementPolicy{Effective: want.RetainMergeSourceBranch}) {
+		return false
+	}
+	got.MergeSourceBranchPolicy = nil
+	codeOwnerPolicy := mergeRequirementPolicy{Effective: want.RequireCodeOwnerApproval}
+	if got.CodeOwnerApprovalPolicy == nil || *got.CodeOwnerApprovalPolicy != codeOwnerPolicy {
+		return false
+	}
+	got.CodeOwnerApprovalPolicy = nil
+	if got.RequiredCheckPolicy == nil || !slices.Equal(got.RequiredCheckPolicy.Effective, want.RequiredCheckContexts) {
+		return false
+	}
+	got.RequiredCheckPolicy = nil
 	if len(got.RequiredCheckContexts) == 0 {
 		got.RequiredCheckContexts = nil
 	}
@@ -38,8 +68,13 @@ func TestPullSettingsPersistenceAndPermissions(t *testing.T) {
 	seed := seedBase(t, db)
 	repoID, _ := insertActiveRepository(t, db, seed, "public")
 	otherID, _ := insertActiveRepository(t, db, seed, "private")
-	for _, column := range []string{"minimum_pull_approvals", "merge_message_template", "invalidate_approvals_on_source_refresh"} {
+	for _, column := range []string{"pull_max_commits", "minimum_pull_approvals", "merge_message_template", "invalidate_approvals_on_source_refresh", "require_merge_head_revision", "require_resolved_merge_threads", "retain_merge_source_branch"} {
 		if _, err := db.Exec("ALTER TABLE repositories DROP COLUMN " + column); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, column := range []string{"require_code_owner_approval", "retain_merge_source_branch"} {
+		if _, err := db.Exec("ALTER TABLE teams DROP COLUMN " + column); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -61,7 +96,7 @@ func TestPullSettingsPersistenceAndPermissions(t *testing.T) {
 	if got := get(repoID); !samePullSettings(got, pullSettings{PullsEnabled: true, InvalidateApprovalsOnSourceRefresh: true}) {
 		t.Fatalf("wrong defaults: %+v", got)
 	}
-	valid := pullSettings{PullsEnabled: true, MinimumApprovals: 2, MergeMessageTemplate: "%{title}\nMerge %{source_branch} into %{target_branch}"}
+	valid := pullSettings{PullsEnabled: true, RetainMergeSourceBranch: true, RequireMergeHeadRevision: true, RequireCodeOwnerApproval: true, MinimumApprovals: 2, MergeMessageTemplate: "%{title}\nMerge %{source_branch} into %{target_branch}"}
 	for _, method := range []string{http.MethodGet, http.MethodPatch} {
 		for _, visitor := range []struct {
 			user string
@@ -151,14 +186,15 @@ func TestReviewPolicyUsesOnlyLatestReviewFromUniqueEligibleParticipants(t *testi
 	}
 	exec(`INSERT INTO pull_requests (id, repository_id, author_id, title, description, state, source_branch, target_branch, created_at, updated_at)
 		VALUES (?, ?, ?, 'Test', '', 'open', 'feature', 'main', ?, ?)`, id, repoID, seed.OwnerID, nowTimestamp(), nowTimestamp())
-	check := func(want int64) {
+	checkWithInstance := func(required bool, want int64) {
 		t.Helper()
-		res := exec("UPDATE pull_requests SET updated_at = ? WHERE id = ? AND "+mergeReviewPolicy, nowTimestamp(), id, 0)
+		res := exec("UPDATE pull_requests SET updated_at = ? WHERE id = ? AND "+mergeReviewPolicy, nowTimestamp(), id, required, 0, 0)
 		got, err := res.RowsAffected()
 		if err != nil || got != want {
 			t.Fatalf("atomic authorization = %d want %d (%v)", got, want, err)
 		}
 	}
+	check := func(want int64) { t.Helper(); checkWithInstance(false, want) }
 	writeReview := func(user, verdict, at string) {
 		t.Helper()
 		exec(`INSERT INTO pull_request_discussion (id, pull_request_id, author_id, body, kind, verdict, occurred_at)
@@ -192,4 +228,17 @@ func TestReviewPolicyUsesOnlyLatestReviewFromUniqueEligibleParticipants(t *testi
 	exec(`INSERT INTO memberships (id, team_id, user_id, role, created_at) VALUES (?, ?, ?, 'guest', ?)`,
 		uuid.NewString(), seed.TeamNamespaceID, seed.OutsiderID, nowTimestamp())
 	check(1)
+
+	newHead := strings.Repeat("a", 64)
+	exec("UPDATE pull_requests SET head_revision = ?, source_refreshed = TRUE WHERE id = ?", newHead, id)
+	exec("UPDATE repositories SET invalidate_approvals_on_source_refresh = FALSE WHERE id = ?", repoID)
+	check(1) // Existing repository opt-out is preserved when neither parent requires a fresh approval.
+	checkWithInstance(true, 0)
+	exec("UPDATE teams SET require_refreshed_source_approval = TRUE WHERE id = ?", seed.TeamNamespaceID)
+	check(0)
+	exec("UPDATE teams SET require_refreshed_source_approval = FALSE WHERE id = ?", seed.TeamNamespaceID)
+	check(1)
+	exec("UPDATE teams SET require_refreshed_source_approval = TRUE WHERE id = ?", seed.TeamNamespaceID)
+	exec("UPDATE pull_request_discussion SET head_revision = ? WHERE pull_request_id = ? AND author_id = ?", newHead, id, seed.OutsiderID)
+	checkWithInstance(true, 1)
 }

@@ -129,9 +129,12 @@
       <p>See how much data is tracked on the default Lore branch.</p>
     </div>
     {#if repositoryId}
-      <button class="control" type="button" onclick={() => { scan += 1; }} disabled={calculating}>
-        {calculating ? 'Calculating…' : 'Recalculate usage'}
-      </button>
+      <div class="usage-actions">
+        <a class="control" href={`${repoHref}/usage/traffic`}>Overview traffic</a>
+        <button class="control" type="button" onclick={() => { scan += 1; }} disabled={calculating}>
+          {calculating ? 'Calculating…' : 'Recalculate usage'}
+        </button>
+      </div>
     {/if}
   </header>
 
@@ -225,9 +228,11 @@
 </div>
 
 <style>
+  .usage-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+  .usage-actions a { display: inline-flex; align-items: center; text-decoration: none; }
   .usage { padding-block: var(--space-4); }
   .usage-heading { display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: var(--space-3); margin-bottom: var(--space-5); }
-  .control { background: var(--color-surface-3); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); cursor: pointer; padding: var(--space-2) var(--space-3); min-height: 40px; font: 600 var(--type-body) var(--font-ui); }
+  .control { background: var(--color-surface-3); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); cursor: pointer; padding: var(--space-2) var(--space-3); min-height: 40px; font: 600 var(--type-body) var(--font-ui); }
   .control:hover:enabled, .control[aria-pressed="true"] { background: var(--color-surface-selected); border-color: var(--color-signal-1); }
   .control:disabled { color: var(--color-ink-2); opacity: 0.65; cursor: not-allowed; }
   .views { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-block: var(--space-3); }
@@ -237,8 +242,8 @@
   h1 { font: 650 var(--type-title) var(--font-ui); }
   h2 { font: 650 var(--type-subheading) var(--font-ui); }
   p { margin-top: var(--space-1); color: var(--color-ink-2); font: var(--type-body) var(--font-ui); overflow-wrap: anywhere; }
-  .notice { padding: var(--space-3); background: var(--color-surface-2); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); margin-bottom: var(--space-3); }
-  .breakdown { background: var(--color-surface-2); border: 1px solid var(--color-line-2); border-radius: var(--radius-panel); padding: clamp(var(--space-2), 2vw, var(--space-5)); min-width: 0; }
+  .notice { padding: var(--space-3); background: var(--color-surface-2); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); margin-bottom: var(--space-3); }
+  .breakdown { background: var(--color-surface-2); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-panel); padding: clamp(var(--space-2), 2vw, var(--space-5)); min-width: 0; }
   .summary { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: var(--space-1) var(--space-3); margin: var(--space-5) 0 var(--space-2); color: var(--color-ink-2); font: var(--type-body) var(--font-ui); }
   .summary strong { font: 650 var(--type-heading) var(--font-ui); color: var(--color-ink-1); }
   .chart { display: flex; background: var(--color-surface-3); border-radius: var(--radius-pill); height: var(--space-3); overflow: hidden; margin: var(--space-3) 0; }
@@ -251,7 +256,7 @@
   [data-color='4'] { background: color-mix(in srgb, var(--color-status-info) 60%, var(--color-status-error)); }
   [data-color='5'] { background: var(--color-ink-3); }
   table { width: 100%; border-collapse: collapse; font: var(--type-body) var(--font-ui); font-variant-numeric: tabular-nums; }
-  th, td { border-bottom: 1px solid var(--color-line-1); padding: var(--space-2); }
+  th, td { border-bottom: var(--border-width) solid var(--color-line-1); padding: var(--space-2); }
   thead th { color: var(--color-ink-2); font-weight: 600; vertical-align: bottom; }
   tbody th { font-weight: 500; }
   th:first-child { text-align: start; overflow-wrap: anywhere; }

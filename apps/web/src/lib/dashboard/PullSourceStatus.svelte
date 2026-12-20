@@ -1,10 +1,11 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { observePullSource, type PullSourceObservation, type WorkPullDetail } from '$lib/api/work';
+  import { observePullSource, pullNativeCheckKey, type PullSourceObservation, type WorkPullDetail } from '$lib/api/work';
 
-  let { pull, showRefreshOptions }: {
+  let { pull, showRefreshOptions, settledKey = $bindable() }: {
     pull: WorkPullDetail;
     showRefreshOptions: () => Promise<void>;
+    settledKey?: string;
   } = $props();
 
   let observed = $state<PullSourceObservation['state']>();
@@ -12,9 +13,9 @@
   let session: AbortController | undefined;
   const eligible = $derived(pull.state === 'open' && /^[0-9a-f]{64}$/i.test(pull.head_revision ?? '') &&
     /^[0-9a-f]{64}$/i.test(pull.base_revision ?? ''));
-  const observationKey = $derived(eligible ? JSON.stringify([pull.repository_id, pull.id, pull.base_revision, pull.head_revision]) : undefined);
+  const observationKey = $derived(pullNativeCheckKey(pull));
 
-  async function check(controller: AbortController, repositoryID: string, id: string, head: string): Promise<void> {
+  async function check(controller: AbortController, repositoryID: string, id: string, head: string, key: string): Promise<void> {
     checking = true;
     const timeout = setTimeout(() => controller.abort('source-check-deadline'), 5500);
     try {
@@ -27,14 +28,15 @@
       if (session === controller) observed = 'unavailable';
     } finally {
       clearTimeout(timeout);
-      if (session === controller) checking = false;
+      if (session === controller) { checking = false; settledKey = key; }
     }
   }
 
-  function start(repositoryID: string, id: string, head: string): void {
+  function start(repositoryID: string, id: string, head: string, key: string): void {
     session?.abort();
     session = new AbortController();
-    void check(session, repositoryID, id, head);
+    settledKey = undefined;
+    void check(session, repositoryID, id, head, key);
   }
 
   $effect(() => {
@@ -43,11 +45,11 @@
     // after another action updates the detail in place.
     observed = undefined;
     checking = false;
-    if (key) {
+    if (eligible) {
       untrack(() => {
-        if (pull.head_revision) start(pull.repository_id, pull.id, pull.head_revision);
+        if (pull.head_revision) start(pull.repository_id, pull.id, pull.head_revision, key);
       });
-    }
+    } else settledKey = key;
     return () => {
       const previous = session;
       session = undefined;
@@ -78,7 +80,7 @@
           {/if}
         {/if}
         <button type="button" disabled={checking} onclick={() => {
-          if (pull.head_revision) start(pull.repository_id, pull.id, pull.head_revision);
+          if (pull.head_revision) start(pull.repository_id, pull.id, pull.head_revision, observationKey);
         }}>Check source again</button>
       </div>
     {/if}
@@ -86,10 +88,10 @@
 {/if}
 
 <style>
-  .source-observation { display: grid; min-width: 0; gap: var(--space-2); margin-block: var(--space-3); padding: var(--space-3); border: 1px solid var(--color-line-2); border-radius: var(--radius-panel); overflow-wrap: anywhere; }
+  .source-observation { display: grid; min-width: 0; gap: var(--space-2); margin-block: var(--space-3); padding: var(--space-3); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-panel); overflow-wrap: anywhere; }
   .source-observation.moved { border-color: var(--color-signal-1); background: var(--color-surface-2); }
   p { margin: 0; }
   .source-actions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); }
   a { color: var(--color-signal-1); }
-  button { padding: var(--space-2) var(--space-3); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); background: var(--color-surface-2); color: var(--color-ink-1); cursor: pointer; }
+  button { padding: var(--space-2) var(--space-3); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); background: var(--color-surface-2); color: var(--color-ink-1); cursor: pointer; }
 </style>

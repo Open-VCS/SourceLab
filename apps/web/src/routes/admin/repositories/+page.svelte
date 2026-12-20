@@ -1,12 +1,17 @@
 <script lang="ts">
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
-  import { onDestroy, tick } from 'svelte';
+  import { page } from '$app/state';
+  import { onDestroy, tick, untrack } from 'svelte';
   import { repositoryInventory, setInventoryRepositoryArchived, type AdminRepository, type InventoryFilters } from '$lib/api/admin-repositories';
+  import { isRequestAccessDenied } from '$lib/api/request';
   import { authState, initialiseAuth } from '$lib/auth.svelte';
+  import { instanceInfo } from '$lib/instance-info.svelte';
+  import IssueModerationDialog from './IssueModerationDialog.svelte';
 
   initialiseAuth();
   const defaults: InventoryFilters = { q: '', visibility: '', state: '' };
+  const selectedTeam = $derived(page.url.searchParams.get('team_id') || undefined);
   let q = $state('');
   let visibility = $state<InventoryFilters['visibility']>('');
   let stateFilter = $state<InventoryFilters['state']>('');
@@ -18,17 +23,40 @@
   let success = $state('');
   let actionError = $state('');
   let chosen = $state<AdminRepository>();
+  let issueDialog = $state<ReturnType<typeof IssueModerationDialog>>();
   let confirmation = $state<HTMLButtonElement>();
   let trigger: HTMLButtonElement | undefined;
   let saving = $state(false);
   let controller: AbortController | undefined;
   let active = true;
+  let scopeGeneration = 0;
   onDestroy(() => { active = false; controller?.abort(); });
 
+  function clearInventory() {
+    items = [];
+    next = null;
+    chosen = undefined;
+    trigger = undefined;
+    actionError = '';
+    success = '';
+  }
+
   $effect(() => {
+    const actor = authState.user?.id;
+    const team = selectedTeam;
+    clearInventory();
+    saving = false;
+    loadingError = '';
     if (authState.status === 'anonymous') void goto(resolve('/sign-in'), { replaceState: true });
-    else if (authState.isAdmin) void load(defaults);
-    return () => controller?.abort();
+    else if (authState.isAdmin && actor) {
+      const criteria = { ...untrack(() => ({ ...filters })), team_id: team };
+      filters = criteria;
+      void load(criteria);
+    }
+    return () => {
+      scopeGeneration += 1;
+      controller?.abort();
+    };
   });
 
   async function load(criteria: InventoryFilters, after?: string) {
@@ -44,7 +72,10 @@
       items = after ? [...items, ...outcome.items] : outcome.items;
       next = outcome.next_after;
     } catch (cause) {
-      if (!request.signal.aborted && active) loadingError = cause instanceof Error ? cause.message : 'Could not load repositories.';
+      if (!request.signal.aborted && active) {
+        if (isRequestAccessDenied(cause)) clearInventory();
+        loadingError = cause instanceof Error ? cause.message : 'Could not load repositories.';
+      }
     } finally {
       if (!request.signal.aborted && active) loading = false;
     }
@@ -52,7 +83,7 @@
 
   function search(event: SubmitEvent) {
     event.preventDefault();
-    filters = { q: q.trim(), visibility, state: stateFilter };
+    filters = { q: q.trim(), visibility, state: stateFilter, team_id: selectedTeam };
     void load(filters);
   }
 
@@ -73,13 +104,14 @@
   }
 
   async function submitArchive() {
-    if (!chosen || saving) return;
+    if (!chosen || saving || loading) return;
     const repo = chosen;
+    const generation = scopeGeneration;
     saving = true;
     actionError = '';
     try {
       await setInventoryRepositoryArchived(repo.id, !repo.archived);
-      if (!active) return;
+      if (!active || generation !== scopeGeneration) return;
       chosen = undefined;
       success = `${repo.slug} ${repo.archived ? 'unarchived' : 'archived'}.`;
       if ((filters.state === 'active' && !repo.archived) || (filters.state === 'archived' && repo.archived)) {
@@ -90,9 +122,15 @@
         trigger?.focus();
       }
     } catch (cause) {
-      if (active) actionError = cause instanceof Error ? cause.message : 'Could not change repository archive status.';
+      if (active && generation === scopeGeneration) {
+        const message = cause instanceof Error ? cause.message : 'Could not change repository archive status.';
+        if (isRequestAccessDenied(cause)) {
+          clearInventory();
+          loadingError = message;
+        } else actionError = message;
+      }
     } finally {
-      if (active) saving = false;
+      if (active && generation === scopeGeneration) saving = false;
     }
   }
 </script>
@@ -112,6 +150,9 @@
   {:else if !authState.isAdmin}
     <p role="alert">Only an instance administrator can manage this inventory.</p>
   {:else}
+    {#if selectedTeam}
+      <p>Showing repositories for {items[0]?.team || 'the selected Team'}. <a href={resolve('/admin/repositories')}>Clear Team filter</a></p>
+    {/if}
     <form class="filters" onsubmit={search}>
       <label class="search">Find a repository
         <input type="search" bind:value={q} maxlength="255" placeholder="Repository, owner, project or team" />
@@ -147,8 +188,14 @@
               <span>{repo.state !== 'active' ? 'Unavailable' : repo.archived ? 'Archived' : 'Active'}</span>
             </div>
             {#if repo.state === 'active'}
-              <button type="button" disabled={Boolean(chosen)} onclick={(event) => void choose(repo, event.currentTarget)}
-                aria-label={`${repo.archived ? 'Unarchive' : 'Archive'} ${repo.slug}`}>{repo.archived ? 'Unarchive' : 'Archive'}</button>
+              <div class="row-actions">
+                <button type="button" disabled={loading || Boolean(chosen)} onclick={(event) => void choose(repo, event.currentTarget)}
+                  aria-label={`${repo.archived ? 'Unarchive' : 'Archive'} ${repo.slug}`}>{repo.archived ? 'Unarchive' : 'Archive'}</button>
+                {#if !repo.archived && repo.issues_enabled !== false && instanceInfo.repositoryWritesEnabled}
+                  <button type="button" disabled={loading || Boolean(chosen)} aria-label={`Manage issue in ${repo.slug}`}
+                    onclick={() => { success = ''; void issueDialog?.open(repo); }}>Manage issue</button>
+                {/if}
+              </div>
             {:else}
               <span class="hint">Unavailable repositories cannot be archived.</span>
             {/if}
@@ -159,13 +206,14 @@
                     : 'Archiving makes this repository read-only and removes its team repository grants. You’ll need to grant them again after unarchiving.'}</p>
                 {#if actionError}<p role="alert">{actionError}</p>{/if}
                 <button type="button" bind:this={confirmation} disabled={saving} onclick={() => void cancel()}>Cancel</button>
-                <button type="button" disabled={saving} onclick={() => void submitArchive()}>{saving ? 'Saving…' : repo.archived ? 'Unarchive repository' : 'Archive repository'}</button>
+                <button type="button" disabled={saving || loading} onclick={() => void submitArchive()}>{saving ? 'Saving…' : repo.archived ? 'Unarchive repository' : 'Archive repository'}</button>
               </section>
             {/if}
           </li>
         {/each}
       </ul>
     {/if}
+    <IssueModerationDialog bind:this={issueDialog} onComplete={(message) => { success = message; }} />
     {#if loadingError}<p role="alert">{loadingError}</p>{/if}
     {#if next || loadingError}
       <button type="button" disabled={loading || saving} onclick={() => void load(filters, next ?? undefined)}>
@@ -182,20 +230,20 @@
   h2 { font: 650 var(--type-body) var(--font-ui); }
   p { color: var(--color-ink-2); }
   .eyebrow { color: var(--color-signal-1); }
-  .filters, .tags { display: flex; gap: var(--space-2); flex-wrap: wrap; }
-  .filters { align-items: end; padding-block: var(--space-3); border-block: 1px solid var(--color-line-1); }
+  .filters, .tags, .row-actions { display: flex; gap: var(--space-2); flex-wrap: wrap; }
+  .filters { align-items: end; padding-block: var(--space-3); border-block: var(--border-width) solid var(--color-line-1); }
   label { display: grid; gap: var(--space-1); min-width: 0; }
   .search { flex: 1 1 16rem; }
-  button, select, input { padding: var(--space-2) var(--space-3); min-width: 0; max-width: 100%; border: 1px solid var(--color-line-2); border-radius: var(--radius-control); color: inherit; background: var(--color-surface-1); font: inherit; }
+  button, select, input { padding: var(--space-2) var(--space-3); min-width: 0; max-width: 100%; border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-2); font: var(--type-body) var(--font-ui); }
   button { cursor: pointer; justify-self: start; }
   button:disabled { opacity: .55; cursor: not-allowed; }
-  .repos { margin: 0; padding: 0; list-style: none; border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); }
+  .repos { margin: 0; padding: 0; list-style: none; border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-panel); }
   .repos li { padding: var(--space-3); display: flex; justify-content: space-between; gap: var(--space-2); align-items: center; flex-wrap: wrap; }
-  .repos li + li { border-top: 1px solid var(--color-line-1); }
+  .repos li + li { border-top: var(--border-width) solid var(--color-line-1); }
   .repository { flex: 1 1 16rem; min-width: 0; }
   .tags span, .hint { color: var(--color-ink-2); font: var(--type-caption) var(--font-ui); }
-  .tags span { border: 1px solid var(--color-line-2); padding: var(--space-1) var(--space-2); border-radius: var(--radius-pill); }
-  .confirmation { flex: 1 0 100%; min-width: 0; border-top: 1px solid var(--color-line-1); padding-block-start: var(--space-2); }
+  .tags span { border: var(--border-width) solid var(--color-line-2); padding: var(--space-1) var(--space-2); border-radius: var(--radius-pill); }
+  .confirmation { flex: 1 0 100%; min-width: 0; border-top: var(--border-width) solid var(--color-line-1); padding-block-start: var(--space-2); }
   .confirmation p { margin-block-end: var(--space-2); }
   p[role='alert'] { color: var(--color-status-error); }
 </style>

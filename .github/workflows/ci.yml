@@ -22,24 +22,19 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v5
-
-      - uses: actions/setup-go@v6
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
-          go-version-file: go.mod
-          cache: true
+          persist-credentials: false
 
-      - name: Check pinned Lore release handling
-        run: scripts/test-lore-version.sh
-
-      - name: Check SourceLab image channel policy
-        run: bash scripts/test-image-build-identity.sh
-
-      - name: Test Stable promotion scripts
-        run: |
-          bash scripts/test-stable-promotion.sh
-          bash scripts/test-stable-draft.sh
-          bash scripts/test-stable-image.sh
+      # Only Stable validation needs the prior commit. Check out the exact
+      # event SHA without keeping credentials in either workspace.
+      - name: Check out the prior Stable commit
+        if: (github.event_name == 'pull_request' && github.base_ref == 'stable') || (github.event_name == 'push' && github.ref == 'refs/heads/stable')
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ github.event.pull_request.base.sha || github.event.before }}
+          path: .stable-validation-base
+          persist-credentials: false
 
       - name: Validate Stable version advances
         if: (github.event_name == 'pull_request' && github.base_ref == 'stable') || (github.event_name == 'push' && github.ref == 'refs/heads/stable')
@@ -47,10 +42,29 @@ jobs:
           STABLE_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
           set -euo pipefail
-          [[ $STABLE_BASE =~ ^[0-9a-f]{40}$ && $STABLE_BASE != 0000000000000000000000000000000000000000 ]]
-          git fetch --no-tags origin "$STABLE_BASE"
-          version=$(bash scripts/stable-version.sh read HEAD)
-          bash scripts/stable-version.sh check "$STABLE_BASE" "$version"
+          bash scripts/stable-version.sh check-checkout .stable-validation-base "$STABLE_BASE"
+          rm -rf -- .stable-validation-base
+
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Check pinned Lore release handling
+        run: scripts/test-lore-version.sh
+
+      - name: Check the upstream OCI registry authorization boundary
+        run: bash scripts/test-oci-distribution.sh
+
+      - name: Check SourceLab image channel policy
+        run: bash scripts/test-image-build-identity.sh
+
+      - name: Test Stable promotion scripts
+        run: |
+          bash scripts/test-stable-promotion.sh
+          bash scripts/test-wait-for-main-ci.sh
+          bash scripts/test-stable-draft.sh
+          bash scripts/test-stable-image.sh
 
       - name: Check formatting
         run: |
@@ -69,6 +83,18 @@ jobs:
       - name: Test
         run: go test -count=1 ./...
 
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: tools/tear/package-lock.json
+
+      - name: Check test result reporting
+        run: node --test scripts/test-report.test.mjs scripts/test-command.test.mjs
+
+      - name: Check mirror queue with Tear
+        run: bash scripts/test-tear-mirror.sh
+
   web:
     name: Frontend checks, tests, and browser smoke
     runs-on: ubuntu-24.04
@@ -77,9 +103,13 @@ jobs:
       run:
         working-directory: apps/web
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+          lfs: true
+          fetch-depth: 2 # Compare the tested PR merge with its first parent.
 
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: 24
           cache: npm
@@ -115,7 +145,7 @@ jobs:
       - name: Preview smoke tests
         run: npx playwright test --project=preview --grep 'landing|production surface'
 
-      - uses: actions/setup-go@v6
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
           go-version-file: go.mod
           cache: true
@@ -127,12 +157,27 @@ jobs:
           export SOURCELAB_TEST_PASSKEYS_BROWSER="$PWD/apps/web/scripts/native-passkeys-browser.mjs"
           go test -count=1 -v -run '^TestPasskeysBrowser$' ./cmd/sourcelab
 
-      - name: Real SourceLab terms and privacy browser tests
+      - name: Real SourceLab email verification browser tests
+        working-directory: .
+        run: |
+          export SOURCELAB_TEST_EMAIL_VERIFICATION_WEB="$PWD/apps/web/build"
+          export SOURCELAB_TEST_EMAIL_VERIFICATION_BROWSER="$PWD/apps/web/scripts/native-email-verification-browser.mjs"
+          go test -count=1 -v -run '^TestEmailVerificationBrowser$' ./cmd/sourcelab
+
+      - name: Real SourceLab watched issue email browser tests
+        working-directory: .
+        run: |
+          export SOURCELAB_TEST_ISSUE_EMAIL_WEB="$PWD/apps/web/build"
+          export SOURCELAB_TEST_ISSUE_EMAIL_BROWSER="$PWD/apps/web/scripts/native-issue-email-browser.mjs"
+          go test -count=1 -v -run '^TestIssueEmailBrowser$' ./cmd/sourcelab
+
+      - name: Real SourceLab policy and personal API token browser tests
         working-directory: .
         run: |
           export SOURCELAB_TEST_POLICY_WEB="$PWD/apps/web/build"
           export SOURCELAB_TEST_POLICY_BROWSER="$PWD/apps/web/scripts/native-web-policy-browser.mjs"
-          go test -count=1 -v -run '^TestWebPolicyBrowser$' ./cmd/sourcelab
+          export SOURCELAB_TEST_PERSONAL_API_WEB_DIR="$PWD/apps/web/build"
+          go test -count=1 -v -run '^(TestWebPolicyBrowser|TestPersonalAPITokensInBrowser)$' ./cmd/sourcelab
 
       - name: Real SourceLab Markdown embeds browser tests
         working-directory: .
@@ -155,14 +200,121 @@ jobs:
           export SOURCELAB_TEST_ISSUE_PAGINATION_BROWSER="$PWD/apps/web/scripts/native-repository-issue-pagination-browser.mjs"
           go test -count=1 -v -run '^TestRepositoryIssuePaginationBrowser$' ./cmd/sourcelab
 
+      - name: Real SourceLab administration browser tests
+        working-directory: .
+        run: |
+          export SOURCELAB_TEST_INSTANCE_STATS_WEB="$PWD/apps/web/build"
+          export SOURCELAB_TEST_INSTANCE_STATS_BROWSER="$PWD/apps/web/scripts/native-instance-stats-browser.mjs"
+          go test -count=1 -v -run '^TestInstanceStatsBrowser$' ./cmd/sourcelab
+          SOURCELAB_TEST_ACCESS_GROUP_HISTORY_WEB="$PWD/apps/web/build" go test -count=1 -v -run '^TestAccessGroupHistoryBrowser$' ./cmd/sourcelab
+
+      - name: Real SourceLab repository audit retention browser test
+        working-directory: .
+        run: |
+          export SOURCELAB_TEST_REPOSITORY_AUDIT_WEB="$PWD/apps/web/build"
+          export SOURCELAB_TEST_REPOSITORY_AUDIT_BROWSER="$PWD/apps/web/scripts/native-repository-audit-retention-browser.mjs"
+          go test -count=1 -v -run '^TestRepositoryAuditRetentionBrowser$' ./cmd/sourcelab
+
+      - name: Real SourceLab Activity and conflict-resolution browser tests
+        working-directory: .
+        timeout-minutes: 7
+        env:
+          PUSH_BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          base=
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]] && git rev-parse --verify 'HEAD^2^{commit}' >/dev/null 2>&1; then
+            base="$(git rev-parse --verify 'HEAD^1^{commit}' 2>/dev/null || true)"
+          elif [[ "$GITHUB_EVENT_NAME" == push && "${PUSH_BEFORE:-}" =~ ^[0-9a-f]{40}$ ]]; then
+            base="$(git rev-parse --verify "${PUSH_BEFORE}^{commit}" 2>/dev/null || true)"
+          fi
+          # Skip only if Git positively confirms no relevant changes.
+          changed() { [[ -z "$base" ]] || ! git diff --quiet --no-ext-diff --no-textconv "$base" HEAD -- "$@"; }
+
+          activity=false
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]] && changed \
+            .github/workflows/ci.yml config/lore.version go.{mod,sum} \
+            scripts/lore-{release-archives,version}.sh \
+            cmd/sourcelab/{main,integration_ports_test,main_test,authenticated_lore_mirror_integration_test,lore_e2e_test,production_restore_drill_test,repository_commit_activity_native_test}.go \
+            internal/{authapi,instanceconfig,lore,loreauth,loreserver,repositoryacl,store,workfeed} \
+            ':(top,glob)internal/repoapi/*activity*.go' \
+            internal/repoapi/{branch_webhooks,browse,lore,permissions,pull_merge_native,repoapi,repositories,store,workbench}.go \
+            apps/web/{package.json,package-lock.json,tsconfig.json,vite.config.ts,vite-glb-frame.ts,sveltekit-options.ts} \
+            apps/web/scripts/native-repository-commit-activity-browser.mjs \
+            apps/web/tests/playwright/repository-activity.spec.ts \
+            ':(top,glob)apps/web/src/*.css' apps/web/src/app.html \
+            apps/web/src/lib/{auth.svelte.ts,repositories} \
+            apps/web/src/lib/api/{auth,read-deadline,repository-activity,repos,request}.ts \
+            apps/web/src/lib/components/{PageNavigation,RepositoryNav,UsageTrendChart}.svelte \
+            apps/web/src/routes/+layout.svelte \
+            ':(top,literal)apps/web/src/routes/[username]/[reponame]/+layout.svelte' \
+            ':(top,literal)apps/web/src/routes/[username]/[reponame]/activity'; then
+            activity=true
+          fi
+          conflicts=false
+          if changed .github/workflows/ci.yml config/lore.version scripts/lore-{release-archives,version}.sh \
+            ':(top,glob)internal/repoapi/mirror_conflict*.go' internal/repoapi/pull_conflicts.go \
+            cmd/sourcelab/mirror_browser_resolution_integration_test.go \
+            apps/web/src/lib/dashboard/{ConflictFileEditor.svelte,PullConflictResolver.svelte,PullConflictStatus.svelte,MergeCodePane.svelte,MergeConflictWorkspace.svelte,conflict-draft.ts,conflict-ranges.ts,merge-pane.ts} \
+            apps/web/src/lib/components/{HighlightedSource,SyntaxTokens}.svelte \
+            apps/web/src/lib/repositories/{syntax-highlight,syntax-language}.ts apps/web/src/app.css \
+            apps/web/src/lib/api/pull-conflicts.ts apps/web/scripts/native-mirror-conflict-resolution.mjs \
+            apps/web/tests/{conflict-draft.test.ts,playwright/pull-merge.spec.ts}; then
+            conflicts=true
+          fi
+          code_live=false
+          if changed .github/workflows/ci.yml config/lore.version scripts/lore-{release-archives,version}.sh \
+            cmd/sourcelab/{main,code_live_browser_test,public_code_cache_browser_test,native_push_recovery_test,authenticated_lore_mirror_integration_test}.go \
+            internal/loreserver internal/repoapi/{branch_updates,branch_updates_test,branches,browse,native_activity,permissions,repoapi,workbench}.go \
+            ':(top,glob)internal/repoapi/public_code_*.go' \
+            apps/web/src/lib/api/{branches,lore,repos}.ts apps/web/src/lib/repositories/public-code.ts \
+            apps/web/scripts/{native-code-live-browser,public-code-cache-browser}.mjs \
+            ':(top,literal)apps/web/src/routes/[username]/[reponame]/+page.svelte' \
+            ':(top,literal)apps/web/src/routes/[username]/[reponame]/RepositoryBrowser.svelte' \
+            ':(top,literal)apps/web/src/routes/[username]/[reponame]/branches'; then
+            code_live=true
+          fi
+          if ! "$activity" && ! "$conflicts" && ! "$code_live"; then echo "No relevant native browser changes."; exit 0; fi
+
+          test -s apps/web/build/index.html
+          fixture="$(mktemp -d "${RUNNER_TEMP:?}/web-lore.XXXXXX")"
+          trap 'rm -rf -- "$fixture"' EXIT
+          scripts/lore-release-archives.sh download amd64 "$fixture/archives"
+          scripts/lore-release-archives.sh install amd64 "$fixture/archives" "$fixture/bin"
+          export SOURCELAB_TEST_LORE="$fixture/bin/lore"
+          export SOURCELAB_TEST_LORESERVER="$fixture/bin/loreserver"
+          if "$activity"; then
+            export SOURCELAB_TEST_ACTIVITY_WEB="$PWD/apps/web/build"
+            export SOURCELAB_TEST_ACTIVITY_BROWSER="$PWD/apps/web/scripts/native-repository-commit-activity-browser.mjs"
+            go test -count=1 -v -run '^TestOfficialLoreRepositoryCommitActivity$' ./cmd/sourcelab
+          fi
+          if "$code_live"; then
+            export SOURCELAB_TEST_CODE_LIVE_WEB="$PWD/apps/web/build"
+            export SOURCELAB_TEST_CODE_LIVE_BROWSER="$PWD/apps/web/scripts/native-code-live-browser.mjs"
+            export SOURCELAB_TEST_PUBLIC_CODE_BROWSER="$PWD/apps/web/scripts/public-code-cache-browser.mjs"
+            go test -json -count=1 -run '^TestOfficialLore(NativePushCodeLiveBrowser|SharedPublicCodeCache)$' ./cmd/sourcelab | tee "$fixture/code-live.jsonl"
+            jq -es '
+              any(.[]; .Action == "pass" and .Test == "TestOfficialLoreNativePushCodeLiveBrowser") and
+              any(.[]; .Action == "pass" and .Test == "TestOfficialLoreSharedPublicCodeCache")
+            ' "$fixture/code-live.jsonl"
+          fi
+          if "$conflicts"; then
+            export SOURCELAB_TEST_MIRROR_RESOLUTION_WEB="$PWD/apps/web/build"
+            export SOURCELAB_TEST_MIRROR_RESOLUTION_BROWSER="$PWD/apps/web/scripts/native-mirror-conflict-resolution.mjs"
+            go test -json -count=1 -run '^TestOfficialBrowserMirrorConflictResolution$' ./cmd/sourcelab | tee "$fixture/result.jsonl"
+            jq -es 'any(.[]; .Action == "pass" and .Test == "TestOfficialBrowserMirrorConflictResolution/chromium")' "$fixture/result.jsonl"
+          fi
+
   lore-integration:
     name: Official Lore integration
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-go@v6
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
           go-version-file: go.mod
           cache: true
@@ -170,7 +322,7 @@ jobs:
       - name: Stage official Lore release archives
         run: scripts/lore-release-archives.sh download amd64 "$RUNNER_TEMP/lore-input/archives"
 
-      - uses: docker/setup-buildx-action@v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       - name: Install staged Lore binaries with build networking disabled
         run: |
@@ -184,31 +336,11 @@ jobs:
           install -m 0755 "$RUNNER_TEMP/lore-stage/out/lore" "$RUNNER_TEMP/lore-stage/out/loreserver" "$bin/"
           echo "$bin" >> "$GITHUB_PATH"
 
-      # Older Lore Desktop builds ship this client protocol. This binary is
-      # test-only: SourceLab still ships its pinned official v0.15.0 tools.
-      - name: Download the official Lore 0.14 compatibility client
-        env:
-          LORE_014_CLI_SHA256: c2fe93b416a99fd7375ff9e94426c380bf3239fd4f9af9c9673000002fad52c3
-        run: |
-          set -euo pipefail
-          dir="$RUNNER_TEMP/lore-014"
-          mkdir -p "$dir"
-          curl -fsSLo "$dir/lore.tar.gz" https://github.com/EpicGames/lore/releases/download/v0.14.0/lore-v0.14.0-x86_64-unknown-linux-gnu.tar.gz
-          echo "${LORE_014_CLI_SHA256}  $dir/lore.tar.gz" | sha256sum -c -
-          tar -xzf "$dir/lore.tar.gz" -C "$dir" ./lore
-
-      # Verifies the CLI version and runs the Lore CLI integration tests.
-      - name: Lore CLI integration tests
-        env:
-          SOURCELAB_TEST_LORESERVER: ${{ runner.temp }}/lore-bin/loreserver
-        run: scripts/test-go-lore.sh
-
-      - name: Lore server and permission integration tests
+      - name: Pinned Lore CLI, server and permission integration tests
         env:
           SOURCELAB_TEST_LORE: ${{ runner.temp }}/lore-bin/lore
-          SOURCELAB_TEST_LORE_014: ${{ runner.temp }}/lore-014/lore
           SOURCELAB_TEST_LORESERVER: ${{ runner.temp }}/lore-bin/loreserver
-        run: go test -count=1 ./cmd/sourcelab ./internal/loreserver ./internal/loreauth ./internal/repoapi
+        run: scripts/test-go-lore.sh --with-server
 
       - name: Repository mirror transfers and job integration
         env:
@@ -264,9 +396,11 @@ jobs:
           --health-cmd "${{ matrix.healthcheck }}"
           --health-interval 5s --health-timeout 4s --health-retries 20
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-go@v6
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
           go-version-file: go.mod
           cache: true
@@ -302,9 +436,14 @@ jobs:
       packages: write
     outputs:
       version: ${{ steps.build-identity.outputs.version }}
+      image: ${{ steps.build-identity.outputs.image }}
+      fresh_digest: ${{ steps.build.outputs.digest }}
       digest: ${{ steps.candidate.outputs.digest || steps.build.outputs.digest }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+          lfs: true
 
       - name: Resolve SourceLab build identity
         id: build-identity
@@ -313,6 +452,7 @@ jobs:
         run: |
           set -euo pipefail
           bash scripts/image-build-identity.sh "$SOURCE_REF" "$GITHUB_RUN_NUMBER" >> "$GITHUB_OUTPUT"
+          printf 'image=ghcr.io/%s\n' "${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
           # A published managed Stable release copies the candidate index
           # in the release workflow. Its tag push must not rebuild it.
           if [[ $SOURCE_REF == refs/tags/* ]] &&
@@ -321,16 +461,16 @@ jobs:
             echo 'managed_release=true' >> "$GITHUB_OUTPUT"
           fi
 
-      - uses: docker/setup-qemu-action@v4
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
         if: steps.build-identity.outputs.managed_release != 'true'
 
-      - uses: docker/setup-buildx-action@v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         if: steps.build-identity.outputs.managed_release != 'true'
 
       - name: Image metadata
         if: steps.build-identity.outputs.managed_release != 'true'
         id: meta
-        uses: docker/metadata-action@v6
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
           images: ghcr.io/${{ github.repository }}
           flavor: latest=false
@@ -341,13 +481,12 @@ jobs:
             type=ref,event=tag
             type=semver,pattern={{version}}
             type=sha,format=short,enable=${{ steps.build-identity.outputs.stable != 'true' }}
-            type=raw,value=candidate-${{ steps.build-identity.outputs.version }}-${{ steps.build-identity.outputs.revision }},enable=${{ steps.build-identity.outputs.stable == 'true' }}
             type=raw,value=dev,enable=${{ steps.build-identity.outputs.dev == 'true' }}
             type=raw,value=${{ steps.build-identity.outputs.version }},enable=${{ steps.build-identity.outputs.dev == 'true' }}
 
       - name: Log in to GHCR
         if: steps.build-identity.outputs.managed_release != 'true'
-        uses: docker/login-action@v4
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -361,36 +500,77 @@ jobs:
           REVISION: ${{ steps.build-identity.outputs.revision }}
         run: |
           set -euo pipefail
-          digest=$(bash scripts/stable-image.sh probe "ghcr.io/${GITHUB_REPOSITORY,,}:candidate-$VERSION-$REVISION")
+          digest=$(bash scripts/stable-image.sh probe-candidate "$GITHUB_REPOSITORY" "$VERSION" "$REVISION")
           printf 'digest=%s\n' "$digest" >> "$GITHUB_OUTPUT"
 
       - name: Build and push
         id: build
         if: steps.build-identity.outputs.managed_release != 'true' && steps.candidate.outputs.digest == ''
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           file: ./Dockerfile
           platforms: linux/amd64,linux/arm64
-          push: true
+          # Refresh the base image and Ubuntu security packages without
+          # invalidating the cached Go, frontend, and Lore build stages.
+          pull: true
+          no-cache-filters: runtime
+          # Stable indexes are uploaded by digest. The candidate tag becomes
+          # reusable only once the attestation and exact index are verified.
+          push: ${{ steps.build-identity.outputs.stable != 'true' }}
+          outputs: ${{ steps.build-identity.outputs.stable == 'true' && format('type=image,name={0},push=true,push-by-digest=true,name-canonical=true', steps.build-identity.outputs.image) || '' }}
           build-args: |
             SOURCELAB_BUILD_VERSION=${{ steps.build-identity.outputs.version }}
             SOURCELAB_BUILD_REVISION=${{ steps.build-identity.outputs.revision }}
-          tags: ${{ steps.meta.outputs.tags }}
+          tags: ${{ steps.build-identity.outputs.stable != 'true' && steps.meta.outputs.tags || '' }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
+  stable-candidate:
+    name: Attest and record the tested Stable candidate
+    if: github.ref == 'refs/heads/stable'
+    needs: docker
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+      packages: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - name: Attest the freshly built index
+        if: needs.docker.outputs.fresh_digest != ''
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ needs.docker.outputs.image }}
+          subject-digest: ${{ needs.docker.outputs.fresh_digest }}
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Verify provenance before recording the candidate tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.docker.outputs.version }}
+          DIGEST: ${{ needs.docker.outputs.digest }}
+        run: bash scripts/stable-image.sh record-candidate "$GITHUB_REPOSITORY" "$VERSION" "$GITHUB_SHA" "$DIGEST"
+
   stable-draft:
     name: Record draft Stable release
     if: github.event_name == 'push' && github.ref == 'refs/heads/stable'
-    needs: docker
+    needs: [docker, stable-candidate]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
       - name: Create draft without publishing

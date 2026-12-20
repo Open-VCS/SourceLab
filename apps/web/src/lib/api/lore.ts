@@ -1,7 +1,9 @@
+import { publicPullEndpoint } from './public-pull-endpoint';
+import { addCodeBranch } from '../repositories/public-code';
 import { previewPluginIds } from './preview-plugins';
 import { z } from 'zod';
 import { repositoryEndpoint, withQuery } from './repository-endpoint';
-import { requestJson, requestOptionalJson } from './request';
+import { requestErrorWithStatus, requestJson, requestOptionalJson } from './request';
 
 // Tree entry schema
 export const treeEntrySchema = z.object({
@@ -120,11 +122,16 @@ export const fetchTree = async (
   repoId: string,
   path?: string,
   revision?: string,
+  options: { webOverview?: boolean; codeBranch?: string } = {},
 ): Promise<TreeResponse> => {
   const params = new URLSearchParams();
   if (path) params.set('path', path);
   if (revision) params.set('revision', revision);
-  const payload = await requestJson(withQuery(repositoryEndpoint(repoId, 'tree'), params));
+  addCodeBranch(params, options.codeBranch);
+  const payload = await requestJson(withQuery(repositoryEndpoint(repoId, 'tree'), params), {
+    headers: options.webOverview ? { 'X-SourceLab-Web-Overview': '1' } : undefined,
+    createError: requestErrorWithStatus,
+  });
   return treeResponseSchema.parse(payload);
 };
 
@@ -135,10 +142,15 @@ export const fetchFile = async (
   repoId: string,
   path: string,
   revision?: string,
+  signal?: AbortSignal,
+  codeBranch?: string,
 ): Promise<FileResponse> => {
   const params = new URLSearchParams({ path });
   if (revision) params.set('revision', revision);
-  const payload = await requestJson(withQuery(repositoryEndpoint(repoId, 'file'), params));
+  addCodeBranch(params, codeBranch);
+  const payload = await requestJson(withQuery(repositoryEndpoint(repoId, 'file'), params), {
+    signal, createError: requestErrorWithStatus,
+  });
   return fileResponseSchema.parse(payload);
 };
 
@@ -147,9 +159,13 @@ export const fetchFileOrAssetMetadata = async (
   repoId: string,
   path: string,
   revision: string,
+  codeBranch?: string,
 ): Promise<FileResponse | AssetMetadata> => {
   const params = new URLSearchParams({ path, revision, view: 'asset-metadata' });
-  const payload = await requestJson(withQuery(repositoryEndpoint(repoId, 'file'), params));
+  addCodeBranch(params, codeBranch);
+  const payload = await requestJson(withQuery(repositoryEndpoint(repoId, 'file'), params), {
+    createError: requestErrorWithStatus,
+  });
   const result = z.union([assetMetadataSchema, fileResponseSchema]).parse(payload);
   if ('view' in result && (result.path !== path || result.revision !== revision)) {
     throw new Error('File metadata did not match the requested revision and path.');
@@ -158,15 +174,18 @@ export const fetchFileOrAssetMetadata = async (
 };
 
 /** Raw content is intentionally returned as a same-origin URL for browser downloads/previews. */
-export const rawFileUrl = (repoId: string, path: string, revision: string, download = false): string => {
+export const rawFileUrl = (
+  repoId: string, path: string, revision: string, download = false, codeBranch?: string,
+): string => {
   const params = new URLSearchParams({ path, revision });
   if (download) params.set('download', '1');
+  addCodeBranch(params, codeBranch);
   return withQuery(repositoryEndpoint(repoId, 'raw'), params);
 };
 
 /** A size- and type-checked preview at a full immutable Lore revision. */
-export const imagePreviewUrl = (repoId: string, path: string, revision: string) =>
-  `${rawFileUrl(repoId, path, revision)}&preview=image`;
+export const imagePreviewUrl = (repoId: string, path: string, revision: string, codeBranch?: string) =>
+  `${rawFileUrl(repoId, path, revision, false, codeBranch)}&preview=image`;
 
 export const rasterPreviewUrl = (repoId: string, path: string, revision: string) =>
   `${rawFileUrl(repoId, path, revision)}&preview=raster`;
@@ -182,11 +201,15 @@ export const fetchHistory = async (
   repoId: string,
   limit?: number,
   revision?: string,
+  codeBranch?: string,
 ): Promise<HistoryResponse> => {
   const params = new URLSearchParams();
   if (limit) params.set('limit', limit.toString());
   if (revision) params.set('revision', revision);
-  const payload = await requestJson(withQuery(repositoryEndpoint(repoId, 'history'), params));
+  addCodeBranch(params, codeBranch);
+  const payload = await requestJson(withQuery(repositoryEndpoint(repoId, 'history'), params), {
+    createError: requestErrorWithStatus,
+  });
   return historyResponseSchema.parse(payload);
 };
 
@@ -202,10 +225,18 @@ export async function fetchOptionalReadme(repoId: string, signal?: AbortSignal):
   return payload === undefined ? undefined : readmeResponseSchema.parse(payload);
 }
 
-export const fetchReadme = async (repoId: string, revision?: string): Promise<ReadmeResponse> => {
+export const fetchReadme = async (
+  repoId: string,
+  revision?: string,
+  options: { path?: string; signal?: AbortSignal; codeBranch?: string } = {},
+): Promise<ReadmeResponse> => {
   const params = new URLSearchParams();
   if (revision) params.set('revision', revision);
-  const payload = await requestJson(withQuery(repositoryEndpoint(repoId, 'readme'), params));
+  if (options.path) params.set('path', options.path);
+  addCodeBranch(params, options.codeBranch);
+  const payload = await requestJson(withQuery(repositoryEndpoint(repoId, 'readme'), params), {
+    signal: options.signal, createError: requestErrorWithStatus,
+  });
   return readmeResponseSchema.parse(payload);
 };
 
@@ -240,9 +271,14 @@ export const fetchCompare = async (
   return compareResponseSchema.parse(payload);
 };
 
-export async function findRepositoryFiles(repoId: string, q: string, revision?: string) {
+export async function fetchPublicPullCompare(repoId: string, pullId: string): Promise<CompareResponse> {
+  return compareResponseSchema.parse(await requestJson(`${publicPullEndpoint(repoId, pullId)}/compare`, { cache: 'no-store' }));
+}
+
+export async function findRepositoryFiles(repoId: string, q: string, revision?: string, codeBranch?: string) {
   const params = new URLSearchParams({ q });
   if (revision) params.set('revision', revision);
+  addCodeBranch(params, codeBranch);
   return z.object({ items: z.array(treeEntrySchema), truncated: z.boolean() }).parse(
     await requestJson(withQuery(repositoryEndpoint(repoId, 'find-files'), params), { cache: 'no-store' }),
   );

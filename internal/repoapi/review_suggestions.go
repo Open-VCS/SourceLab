@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Open-VCS/SourceLab/internal/repositoryacl"
+	"gorm.io/gorm"
 )
 
 type suggestionThread struct {
@@ -57,7 +58,7 @@ func (s *Server) suggestionContext(w http.ResponseWriter, r *http.Request) (stri
 	}
 	var repoID string
 	err := s.orm.WithContext(r.Context()).Raw(`SELECT p.repository_id FROM pull_requests p
-		JOIN users u ON u.id=? AND u.suspended=FALSE WHERE p.id=?`, user, pullID).Row().Scan(&repoID)
+		JOIN users u ON u.id=? AND u.suspended=FALSE WHERE p.id=? AND p.state <> 'deleted'`, user, pullID).Row().Scan(&repoID)
 	if err != nil {
 		fail(w, r, 404, "review thread not found")
 		return "", nil, mergePullRecord{}, suggestionThread{}, false
@@ -269,13 +270,23 @@ func (s *Server) applyReviewSuggestion(w http.ResponseWriter, r *http.Request) {
 			fail(w, r, 503, "could not retain the verified replacement")
 			return
 		}
-		claim := s.orm.WithContext(ctx).Exec(`UPDATE pull_review_suggestions SET prepared_revision=?
+		var admitted bool
+		claimErr := s.orm.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+			// Serialize recording the native publication receipt with pull
+			// deletion, using the same pull row fence as merge admission.
+			if err := tx.Exec("UPDATE pull_requests SET id=id WHERE id=? AND repository_id=?", pull.ID, repo.ID).Error; err != nil {
+				return err
+			}
+			claim := tx.Exec(`UPDATE pull_review_suggestions SET prepared_revision=?
 			WHERE thread_id=? AND prepared_revision='' AND applied_revision='' AND EXISTS (
 			SELECT 1 FROM pull_requests WHERE id=? AND repository_id=? AND base_revision=? AND head_revision=?
 				AND source_branch_id=? AND state='open' AND COALESCE(merge_revision,'')='' AND `+mergeRepoPermission+`)
 			`, revision, row.ID, pull.ID, repo.ID, row.Base, row.Head, pull.SourceBranchID, user)
-		if claim.Error != nil || claim.RowsAffected != 1 {
-			if claim.Error == nil {
+			admitted = claim.RowsAffected == 1
+			return claim.Error
+		})
+		if claimErr != nil || !admitted {
+			if claimErr == nil {
 				_ = os.RemoveAll(dest)
 			}
 			fail(w, r, 409, "the review changed while preparing the suggestion")

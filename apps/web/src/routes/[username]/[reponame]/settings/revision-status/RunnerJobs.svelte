@@ -86,7 +86,7 @@
 </div>
 
 <style>
-  .jobs { flex-basis: 100%; padding: var(--space-2); min-width: 0; border: 1px solid var(--color-line-1); border-radius: var(--radius-control); }
+  .jobs { flex-basis: 100%; padding: var(--space-2); min-width: 0; border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-control); }
   p { margin-block: var(--space-2); }
   p[role='alert'] { color: var(--color-status-error); }
   li { display: flex; gap: var(--space-2); flex-wrap: wrap; align-items: baseline; padding-block: var(--space-1); overflow-wrap: anywhere; }

@@ -128,12 +128,39 @@ sourcelab verify /backups/sourcelab-2026-12-06.tar.gz
 # 4. Restore.
 sourcelab restore /backups/sourcelab-2026-12-06.tar.gz --confirm
 
-# 5. Start SourceLab and confirm readiness.
+# 5. Start SourceLab with external access blocked and confirm readiness.
 curl -fsS http://127.0.0.1:8080/ready
 ```
 
 `restore --dry-run` verifies and prints the plan without writing; it does not
 require `--confirm`.
+
+### Review restored access before reopening
+
+Keep the restored instance away from public web and native Lore traffic while
+you verify it. A restore brings back the database state at the archive's
+timestamp, including sessions, active credentials and access rules. It does not
+carry forward account suspensions, password changes, token revocations,
+membership removals or branch policy changes made after that point.
+
+1. Compare the archive timestamp with your administrative audit records and
+   incident notes. Reapply security changes made after the archive before
+   reopening. Use the surviving logs or records from outside the restored
+   database if the local history ended at the same timestamp.
+2. Check privileged memberships, private repository access and protected
+   branches. Use Administration → Users to reapply account restrictions.
+   Account owners can revoke their own obsolete managed credentials in
+   Preferences → Lore tokens. Review integration credentials separately; a
+   database rollback does not change secrets already held by external systems.
+3. Test from a separate authorized account and from an account that should
+   not have access, using a fresh official Lore connection as well as the web
+   interface. A green `/ready` is a startup check, not an access check.
+   Keep external access blocked if you cannot establish the correct state.
+
+Read-only mode alone is not an isolation boundary: authorized sign-in, reads
+and clones can still work in that mode. Use the deployment's network controls
+to keep both listeners private until these checks are complete. See the
+[offline restore drill](PRODUCTION_DRILLS.md) for a disposable rehearsal.
 
 ### Overwrite behaviour
 
@@ -141,9 +168,14 @@ Without `--overwrite`, restore refuses to replace an existing SQLite database
 or to merge into a non-empty repository or Lore data directory. With
 `--overwrite`:
 
-- an existing SQLite database is renamed to
-  `<database>.pre-restore-<UTC timestamp>`, together with its `-wal` and `-shm`
-  sidecars, before the restored file is installed atomically;
+- the restored SQLite file is staged and flushed before the existing database
+  is moved. Each restore keeps the previous database and its `-wal` and `-shm`
+  sidecars in a unique directory named
+  `<database>.pre-restore-<UTC timestamp>-<suffix>/`. The successful restore
+  reports the path to the previous database within that directory. If the new
+  file cannot be installed, SourceLab attempts to put the original files back.
+  A database path with orphaned sidecars is not a safe destination; preserve
+  the files and use a clean path;
 - an existing PostgreSQL, MySQL, or MariaDB database may be restored into;
   PostgreSQL runs the dump in a single transaction with `ON_ERROR_STOP`, while
   MySQL/MariaDB DDL is not transactional, so a failed MySQL restore may need a
@@ -264,7 +296,12 @@ restic_password_file = "" # operator-only; required for incremental mode
   whether the last verified copy is still at the configured destination and
   matches its recorded size and modification time. This does not re-read the
   archive, run a restore, or inspect restic snapshots. Run `sourcelab verify`
-  before relying on a moved or changed archive.
+  before relying on a moved or changed archive. The panel also reports
+  whether a runner holds the scheduling lock for an unfinished attempt. An attempt without a runner or a recorded outcome is
+  not a verified backup. A held lock does not prove progress, and an unknown
+  lock state is not treated as a failure. Check the runner logs before
+  relying on an unfinished attempt. If a status check times out, use **Refresh status**
+  to read it again. This does not start a backup or mean that a backup failed.
 
 The configuration file, its state/lock siblings, and the mounted destination
 must persist across container runs. Ensure the same service and one-off
@@ -373,6 +410,51 @@ tool into clean destinations. For full data scope, also restore both trees to
 the configured paths while SourceLab is offline. Restore configuration and
 operator secrets separately and confirm startup and representative repos.
 Do not point restic straight at live stores using its restore target.
+
+#### Optional Backblaze B2 destination
+
+To store these encrypted incremental snapshots off-site, create a **private** B2
+bucket and an application key restricted to that bucket and, if used, its
+repository prefix. Allow listing and reading objects, creating objects and
+removing restic lock objects. Use the exact S3 endpoint shown for your bucket.
+See the [Backblaze restic guide](https://help.backblaze.com/hc/en-us/articles/4403944998811-Quickstart-Guide-for-Restic-and-Backblaze-B2-Cloud-Storage).
+Create a protected JSON file with the keys `key_id` and `application_key`.
+Mount it read-only, mode `0400` or `0600`, readable by the SourceLab service
+identity. Keep both this file and the restic password outside archived directories.
+
+```toml
+[backups]
+enabled = true
+scope = "database" # or "full", which still requires the offline runner
+mode = "incremental"
+restic_password_file = "/run/secrets/sourcelab-backup-password"
+restic_b2_repository = "s3:https://s3.us-west-002.backblazeb2.com/my-private-bucket/sourcelab"
+restic_b2_key_file = "/run/secrets/sourcelab-b2-key.json"
+```
+
+Initialize the exact repository **once** on an administrative machine using
+restic and the same password. Supply the bucket credentials to that restic
+process as `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` using your secret
+manager. For example, after injecting those environment variables:
+
+```sh
+export RESTIC_PASSWORD_FILE=/run/secrets/sourcelab-backup-password
+export RESTIC_REPOSITORY=s3:https://s3.us-west-002.backblazeb2.com/my-private-bucket/sourcelab
+restic -o s3.region=us-west-002 -o s3.bucket-lookup=path init
+```
+
+Run the `snapshots` and `restore` commands above with the same endpoint,
+credentials, password and `-o` options instead of `--repo /backups`. The backup
+schedule needs no local backup mount in B2 mode, but still uses private local
+database staging and its regular status file. The independent automatic
+database backup remains local and unchanged. Setting this destination does not
+copy or remove previous local archives. Full-archive retention does not apply
+to B2 snapshots; schedule retention separately using restic and never configure
+bucket rules to delete current objects belonging to the live repository. B2
+version history can continue consuming storage after restic deletes an object;
+review lifecycle rules for non-current object versions. Uploads and verification
+downloads can incur charges. This configures a backup destination, not a live
+Lore storage backend, and retains the existing incremental scope limitations.
 
 For a database-only tar archive, use
 `sourcelab restore <archive> --confirm --database-only` after stopping the

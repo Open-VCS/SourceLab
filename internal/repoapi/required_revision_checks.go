@@ -2,52 +2,95 @@ package repoapi
 
 import (
 	"context"
-	"errors"
 	"fmt"
+	"slices"
 
+	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
 	"github.com/Open-VCS/SourceLab/internal/revisionstatus"
 )
 
-const maxRequiredRevisionChecks = 20
+// Evaluate all persisted scopes against the same locked pull and its exact pin.
+const successfulRevisionReport = `report.repository_id = pull_requests.repository_id
+ AND report.revision = pull_requests.head_revision AND report.state = 'success'`
 
-// Correlated with the locked PR row at claim and with its exact pins at final
-// authorization. An absent report is never a success.
 const mergeRevisionPolicy = `NOT EXISTS (
-	SELECT 1 FROM required_revision_checks required
-	WHERE required.repository_id = pull_requests.repository_id AND NOT EXISTS (
-		SELECT 1 FROM revision_status_reports report
-		WHERE report.repository_id = required.repository_id
-		  AND report.status_context = required.status_context
-		  AND report.revision = pull_requests.head_revision AND report.state = 'success'
-	)
-)`
+ SELECT 1 FROM required_revision_checks required
+ WHERE required.repository_id = pull_requests.repository_id AND NOT EXISTS (
+  SELECT 1 FROM revision_status_reports report WHERE ` + successfulRevisionReport + `
+   AND report.status_context = required.status_context
+ )
+) AND NOT EXISTS (
+ SELECT 1 FROM repositories r JOIN projects p ON p.id = r.project_id
+ JOIN team_required_revision_checks required ON required.team_id = p.team_id
+ WHERE r.id = pull_requests.repository_id AND NOT EXISTS (
+  SELECT 1 FROM revision_status_reports report WHERE ` + successfulRevisionReport + `
+   AND report.status_context = required.status_context
+ )
+) AND (SELECT COUNT(*) FROM revision_status_reports report WHERE ` + successfulRevisionReport + `
+ AND report.status_context IN ?) = ?`
+
+// These arguments bind the live TOML/environment policy to each admission query.
+func (s *Server) instanceRevisionCheckArgs() []any {
+	contexts := instanceconfig.RequiredWebMergeChecks(s.configuration)
+	return []any{contexts, len(contexts)}
+}
 
 type requiredRevisionCheck struct {
 	Context string `gorm:"column:status_context"`
 	State   string
 }
 
-func (s *Server) requiredRevisionChecks(ctx context.Context, repoID, revision string) ([]requiredRevisionCheck, error) {
-	items := make([]requiredRevisionCheck, 0)
-	err := s.orm.WithContext(ctx).Raw(`SELECT required.status_context, COALESCE(report.state, '') AS state
-		FROM required_revision_checks required LEFT JOIN revision_status_reports report
-		ON report.repository_id = required.repository_id AND report.status_context = required.status_context AND report.revision = ?
-		WHERE required.repository_id = ? ORDER BY required.status_context`, revision, repoID).Scan(&items).Error
-	return items, err
+type requiredCheckPolicy struct {
+	Instance  []string `json:"instance"`
+	Team      []string `json:"team"`
+	Effective []string `json:"effective"`
 }
 
-func validateRequiredRevisionChecks(contexts []string) error {
-	if len(contexts) > maxRequiredRevisionChecks {
-		return errors.New("at most 20 check contexts can be required")
+func (s *Server) readRequiredCheckPolicy(ctx context.Context, repoID string) ([]string, requiredCheckPolicy, error) {
+	var rows []struct {
+		Context   string `gorm:"column:status_context"`
+		TeamScope bool
 	}
-	seen := make(map[string]bool, len(contexts))
-	for _, name := range contexts {
-		if !revisionstatus.ValidContext(name) || seen[name] {
-			return errors.New("check contexts must be unique valid lowercase revision status names")
+	err := s.orm.WithContext(ctx).Raw(`SELECT required.status_context, FALSE AS team_scope
+  FROM required_revision_checks required WHERE required.repository_id = ?
+  UNION ALL SELECT required.status_context, TRUE AS team_scope
+  FROM repositories r JOIN projects p ON p.id = r.project_id
+  JOIN team_required_revision_checks required ON required.team_id = p.team_id
+  WHERE r.id = ? ORDER BY status_context`, repoID, repoID).Scan(&rows).Error
+	local := []string{}
+	policy := requiredCheckPolicy{Instance: append([]string{}, instanceconfig.RequiredWebMergeChecks(s.configuration)...), Team: []string{}}
+	slices.Sort(policy.Instance)
+	for _, row := range rows {
+		if row.TeamScope {
+			policy.Team = append(policy.Team, row.Context)
+		} else {
+			local = append(local, row.Context)
 		}
-		seen[name] = true
 	}
-	return nil
+	policy.Effective = revisionstatus.UnionRequiredContexts(policy.Instance, policy.Team, local)
+	return local, policy, err
+}
+
+func (s *Server) requiredRevisionChecks(ctx context.Context, repoID, revision string) ([]requiredRevisionCheck, error) {
+	_, policy, err := s.readRequiredCheckPolicy(ctx, repoID)
+	if err != nil || len(policy.Effective) == 0 {
+		return nil, err
+	}
+	var reports []requiredRevisionCheck
+	err = s.orm.WithContext(ctx).Raw(`SELECT status_context, state FROM revision_status_reports
+  WHERE repository_id = ? AND revision = ? AND status_context IN ?`, repoID, revision, policy.Effective).Scan(&reports).Error
+	if err != nil {
+		return nil, err
+	}
+	states := make(map[string]string, len(reports))
+	for _, report := range reports {
+		states[report.Context] = report.State
+	}
+	checks := make([]requiredRevisionCheck, 0, len(policy.Effective))
+	for _, name := range policy.Effective {
+		checks = append(checks, requiredRevisionCheck{Context: name, State: states[name]})
+	}
+	return checks, nil
 }
 
 func (s *Server) replaceRequiredRevisionChecks(ctx context.Context, repoID string, contexts []string) error {
@@ -75,26 +118,28 @@ func (s *Server) revisionChecklistItem(ctx context.Context, repoID, revision str
 		return mergeCheck(key, checkPassed, "No external checks are required for web merges.")
 	}
 	passed := 0
-	var first requiredRevisionCheck
+	var blocker, blockerState, result string
 	for _, item := range list {
-		if item.State == "success" {
+		state, status := "not reported", checkPending
+		switch item.State {
+		case "success":
 			passed++
-		} else if first.Context == "" {
-			first = item
+			continue
+		case "pending", "running":
+			state = item.State
+		case "failure":
+			state, status = "failed", checkFailed
+		case "cancelled":
+			state, status = "cancelled", checkFailed
+		}
+		// Show a failure before an unfinished check, retaining the stable
+		// context order when blockers have the same severity.
+		if blocker == "" || (status == checkFailed && result != checkFailed) {
+			blocker, blockerState, result = item.Context, state, status
 		}
 	}
 	if passed == len(list) {
 		return mergeCheck(key, checkPassed, fmt.Sprintf("All %d required external checks passed for the pinned source revision.", passed))
 	}
-	state := "not reported"
-	result := checkPending
-	switch first.State {
-	case "pending", "running":
-		state = first.State
-	case "failure":
-		state, result = "failed", checkFailed
-	case "cancelled":
-		state, result = "cancelled", checkFailed
-	}
-	return mergeCheck(key, result, fmt.Sprintf("%d of %d required external checks passed. %s: %s.", passed, len(list), first.Context, state))
+	return mergeCheck(key, result, fmt.Sprintf("%d of %d required external checks passed. %s: %s.", passed, len(list), blocker, blockerState))
 }

@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import { readJsonWithDeadline } from './read-deadline';
+import { ReadTimeoutError, readJsonWithDeadline } from './read-deadline';
+import { RequestStatusError, requestErrorWithStatus } from './request';
 
 const count = z.int().nonnegative();
 const resourceUsageSchema = z.object({
@@ -60,21 +61,31 @@ const instanceStatsSchema = z.object({
 
 export type InstanceStats = z.infer<typeof instanceStatsSchema>;
 
+export function canRetryInstanceStats(error: unknown): boolean {
+  return error instanceof ReadTimeoutError ||
+    error instanceof TypeError ||
+    (error instanceof RequestStatusError && error.status >= 500);
+}
+
 export async function fetchInstanceStats(lifecycle?: AbortSignal): Promise<InstanceStats> {
   return instanceStatsSchema.parse(await readJsonWithDeadline(
     '/api/v1/admin/stats',
-    { signal: lifecycle, errorLabel: 'Instance statistics API' },
+    {
+      signal: lifecycle,
+      errorLabel: 'Instance statistics API',
+      createError: requestErrorWithStatus,
+    },
     'SourceLab did not respond to the statistics request.',
   ));
 }
 
 
-const resourceStatsSchema = instanceStatsSchema.pick({ resource_usage: true });
+const resourceStatsSchema = instanceStatsSchema.pick({ resource_usage: true }).extend({ observed_at: z.iso.datetime().optional() });
 
 export async function fetchInstanceResourceStats(lifecycle: AbortSignal): Promise<z.infer<typeof resourceStatsSchema>> {
   return resourceStatsSchema.parse(await readJsonWithDeadline(
     '/api/v1/admin/stats/resources',
-    { signal: lifecycle, errorLabel: 'Instance resource statistics API' },
+    { signal: lifecycle, errorLabel: 'Instance resource statistics API', createError: requestErrorWithStatus },
     'SourceLab did not respond to the resource statistics request.',
   ));
 }

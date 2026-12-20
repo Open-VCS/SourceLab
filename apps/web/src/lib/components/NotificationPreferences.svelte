@@ -1,10 +1,10 @@
 <script lang="ts">
-  import SettingsPanel from '$lib/components/SettingsPanel.svelte';
   import { resolve } from '$app/paths';
   import {
-    readNotificationPreferences, saveNotificationPreference, type NotificationCategory,
-    type NotificationPreferences,
+    type NotificationCategory, type NotificationPreferences,
+    readNotificationPreferences, saveNotificationPreference,
   } from '$lib/api/notification-preferences';
+  import SettingsPanel from '$lib/components/SettingsPanel.svelte';
 
   const heading = $props.id();
   const categories = [
@@ -59,7 +59,9 @@
         <div class="option">
           <label>
             <input type="checkbox" checked={enabled[category.key]} aria-describedby={description}
-              disabled={saving[category.key]} onchange={(event) => { void save(category.key, category.title, event.currentTarget.checked); }} />
+              aria-disabled={saving[category.key] || undefined}
+              onclick={(event) => { if (saving[category.key]) event.preventDefault(); }}
+              onchange={(event) => { void save(category.key, category.title, event.currentTarget.checked); }} />
             <span class="label">{category.title}</span>
           </label>
           <p id={description}>{category.detail}</p>
@@ -80,8 +82,9 @@
 
 <style>
   .options { display: grid; gap: var(--space-2); }
-  .option { display: grid; gap: var(--space-1); padding-block: var(--space-2); border-block-start: 1px solid var(--color-line-1); }
+  .option { display: grid; gap: var(--space-1); padding-block: var(--space-2); border-block-start: var(--border-width) solid var(--color-line-1); }
   label { display: flex; align-items: center; gap: var(--space-2); min-width: 0; width: fit-content; min-height: 32px; color: var(--color-ink-1); font: 650 var(--type-body) var(--font-ui); }
   label input { flex: none; width: 1.15rem; height: 1.15rem; margin: 0; accent-color: var(--color-signal-1); }
+  input[aria-disabled='true'] { cursor: wait; opacity: .75; }
   a { color: var(--color-signal-1); }
 </style>

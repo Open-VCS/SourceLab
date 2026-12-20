@@ -17,6 +17,16 @@ already started may take time to stop; it cannot publish once cancellation
 wins. Mirror conflict resolution and prepared legacy merges keep their
 existing workflow.
 
+The requester can also choose to delete the source branch after a successful
+merge. That choice is stored on the job and requires current repository
+administration permission when the job is queued and again before publication.
+After the exact merge revision is confirmed, SourceLab archives the source
+branch through Lore only if it still points to the reviewed source revision
+and is not the default or protected branch. A branch archive failure is
+reported on the job without undoing the recorded merge. A repository
+administrator can also delete the source branch later from the merged pull
+request.
+
 Queued jobs recheck the requesting user's current repository permissions,
 approval rules, required status checks, draft state and exact native
 branches/revisions. A scoped credential is minted when needed for one

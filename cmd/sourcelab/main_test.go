@@ -30,6 +30,7 @@ import (
 	"github.com/Open-VCS/SourceLab/internal/internaltls"
 	"github.com/Open-VCS/SourceLab/internal/lore"
 	"github.com/Open-VCS/SourceLab/internal/loreserver"
+	"github.com/Open-VCS/SourceLab/internal/nativepush"
 	"github.com/Open-VCS/SourceLab/internal/store"
 )
 
@@ -539,7 +540,7 @@ func TestOfficialServeLifecycleAndAuthenticatedReadiness(t *testing.T) {
 	loreServer := os.Getenv("SOURCELAB_TEST_LORESERVER")
 	loreCLI := os.Getenv("SOURCELAB_TEST_LORE")
 	if loreServer == "" || loreCLI == "" {
-		t.Skip("set SOURCELAB_TEST_LORESERVER and SOURCELAB_TEST_LORE to official v0.15.0 binaries")
+		t.Skip("set SOURCELAB_TEST_LORESERVER and SOURCELAB_TEST_LORE to the pinned official Lore binaries")
 	}
 
 	root := t.TempDir()
@@ -703,68 +704,11 @@ func TestOfficialServeLifecycleAndAuthenticatedReadiness(t *testing.T) {
 	}
 }
 
-// Keep previously issued ports distinct within this test process, even after
-// closing the probes so that the real subprocesses can bind them.
-var integrationPorts = struct {
-	sync.Mutex
-	used map[int]struct{}
-}{used: make(map[int]struct{})}
-
-func freePort(t *testing.T) int {
-	t.Helper()
-	integrationPorts.Lock()
-	defer integrationPorts.Unlock()
-	for attempt := 0; attempt < 64; attempt++ {
-		listener, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
-		if err != nil {
-			t.Fatal(err)
-		}
-		addr := listener.Addr().(*net.TCPAddr)
-		if _, used := integrationPorts.used[addr.Port]; !used {
-			// Official Lore binds both gRPC (TCP) and QUIC (UDP) on the
-			// public port. Probe UDP while the TCP port is still held.
-			packet, err := net.ListenUDP("udp4", &net.UDPAddr{IP: addr.IP, Port: addr.Port})
-			if err == nil {
-				integrationPorts.used[addr.Port] = struct{}{}
-				_ = packet.Close()
-				_ = listener.Close()
-				return addr.Port
-			}
-		}
-		_ = listener.Close()
-	}
-	t.Fatal("could not find a unique loopback port available for TCP and UDP")
-	return 0
-}
-
-func TestIntegrationPortsAreDistinctAndReleased(t *testing.T) {
-	const assigned = 32
-	seen := make(map[int]bool, assigned)
-	for range assigned {
-		port := freePort(t)
-		if seen[port] {
-			t.Fatalf("port %d was returned twice", port)
-		}
-		seen[port] = true
-		loopback := net.IPv4(127, 0, 0, 1)
-		listener, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: loopback, Port: port})
-		if err != nil {
-			t.Fatalf("TCP port %d not released: %v", port, err)
-		}
-		packet, err := net.ListenUDP("udp4", &net.UDPAddr{IP: loopback, Port: port})
-		_ = listener.Close()
-		if err != nil {
-			t.Fatalf("UDP port %d not released: %v", port, err)
-		}
-		_ = packet.Close()
-	}
-}
-
 func TestOfficialServeUnexpectedChildExit(t *testing.T) {
 	loreServer := os.Getenv("SOURCELAB_TEST_LORESERVER")
 	loreCLI := os.Getenv("SOURCELAB_TEST_LORE")
 	if loreServer == "" || loreCLI == "" {
-		t.Skip("set SOURCELAB_TEST_LORESERVER and SOURCELAB_TEST_LORE to official v0.15.0 binaries")
+		t.Skip("set SOURCELAB_TEST_LORESERVER and SOURCELAB_TEST_LORE to the pinned official Lore binaries")
 	}
 	root := t.TempDir()
 	t.Setenv("SOURCELAB_LORE_SERVER_BINARY", loreServer)
@@ -873,6 +817,13 @@ func findLorePID(t *testing.T, marker string) int {
 }
 
 func TestMain(m *testing.M) {
+	// Stock Lore invokes the same SourceLab executable which launched it. For
+	// integration tests that's this test binary: use the true CLI dispatcher,
+	// not a fixture with an equivalent-looking wire format.
+	if len(os.Args) > 1 && os.Args[1] == nativepush.Command {
+		main()
+		os.Exit(0)
+	}
 	// Keep generated signing keys out of the source tree; tests that start the
 	// real server derive their default key path from SOURCELAB_DATA_DIR.
 	if os.Getenv("SOURCELAB_DATA_DIR") == "" {
@@ -925,7 +876,7 @@ func TestOfficialNativeManagedTokenClonePushAndDeniedAccess(t *testing.T) {
 	loreServer := os.Getenv("SOURCELAB_TEST_LORESERVER")
 	loreCLI := os.Getenv("SOURCELAB_TEST_LORE")
 	if loreServer == "" || loreCLI == "" {
-		t.Skip("set SOURCELAB_TEST_LORESERVER and SOURCELAB_TEST_LORE to official v0.15.0 binaries")
+		t.Skip("set SOURCELAB_TEST_LORESERVER and SOURCELAB_TEST_LORE to the pinned official Lore binaries")
 	}
 
 	const (
@@ -1144,7 +1095,7 @@ func testOfficialRepositoryOperations(t *testing.T, internalMode string) {
 	loreServer := os.Getenv("SOURCELAB_TEST_LORESERVER")
 	loreCLI := os.Getenv("SOURCELAB_TEST_LORE")
 	if loreServer == "" || loreCLI == "" {
-		t.Skip("set SOURCELAB_TEST_LORESERVER and SOURCELAB_TEST_LORE to official v0.15.0 binaries")
+		t.Skip("set SOURCELAB_TEST_LORESERVER and SOURCELAB_TEST_LORE to the pinned official Lore binaries")
 	}
 
 	const (
@@ -1392,7 +1343,7 @@ func TestOfficialRevocationDeniedOnNextSession(t *testing.T) {
 	loreServer := os.Getenv("SOURCELAB_TEST_LORESERVER")
 	loreCLI := os.Getenv("SOURCELAB_TEST_LORE")
 	if loreServer == "" || loreCLI == "" {
-		t.Skip("set SOURCELAB_TEST_LORESERVER and SOURCELAB_TEST_LORE to official v0.15.0 binaries")
+		t.Skip("set SOURCELAB_TEST_LORESERVER and SOURCELAB_TEST_LORE to the pinned official Lore binaries")
 	}
 
 	const (
@@ -1550,7 +1501,7 @@ func TestOfficialReadOnlyTokenCannotMutateRepository(t *testing.T) {
 	loreServer := os.Getenv("SOURCELAB_TEST_LORESERVER")
 	loreCLI := os.Getenv("SOURCELAB_TEST_LORE")
 	if loreServer == "" || loreCLI == "" {
-		t.Skip("set SOURCELAB_TEST_LORESERVER and SOURCELAB_TEST_LORE to official v0.15.0 binaries")
+		t.Skip("set SOURCELAB_TEST_LORESERVER and SOURCELAB_TEST_LORE to the pinned official Lore binaries")
 	}
 
 	const (

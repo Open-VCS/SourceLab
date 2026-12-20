@@ -1,5 +1,6 @@
 <script lang="ts">
   import { tick } from 'svelte';
+  import type { RelativeMarkdownLink } from '$lib/markdown';
   import MarkdownView from './MarkdownView.svelte';
 
   type Props = {
@@ -8,12 +9,28 @@
     placeholder?: string;
     rows?: number;
     disabled?: boolean;
+    required?: boolean;
+    maxlength?: number;
+    preview?: boolean;
+    previewLabel?: string;
+    help?: string;
+    relativeLink?: RelativeMarkdownLink;
   };
 
-  let { value = $bindable(''), label, placeholder, rows = 9, disabled = false }: Props = $props();
+  let {
+    value = $bindable(''), label, placeholder, rows = 9, disabled = false, relativeLink,
+    required = false, maxlength, preview = $bindable(false), previewLabel,
+    help = 'Markdown supported',
+  }: Props = $props();
   const id = $props.id();
   let field = $state<HTMLTextAreaElement>();
-  let preview = $state(false);
+  let overLimitDraft = $state<string>();
+
+  export async function focus() {
+    preview = false;
+    await tick();
+    field?.focus();
+  }
 
   const actions = [
     { label: 'Bold', icon: 'B', prefix: '**', suffix: '**', example: 'bold' },
@@ -35,7 +52,13 @@
     const before = action.block && start > 0 && value[start - 1] !== '\n' ? '\n' : '';
     const after = action.block && end < value.length && value[end] !== '\n' ? '\n' : '';
     const inside = start + before.length + action.prefix.length;
-    value = value.slice(0, start) + before + action.prefix + selection + action.suffix + after + value.slice(end);
+    const next = value.slice(0, start) + before + action.prefix + selection + action.suffix + after + value.slice(end);
+    if (maxlength !== undefined && next.length > maxlength) {
+      overLimitDraft = value;
+      return;
+    }
+    overLimitDraft = undefined;
+    value = next;
     await tick();
     field?.focus();
     field?.setSelectionRange(inside, inside + selection.length);
@@ -46,10 +69,8 @@
   <label for={id}>{label}</label>
   <div class="editor">
     <div class="editor-header">
-      <fieldset class="mode" aria-label={`${label} mode`}>
-        <button type="button" aria-pressed={!preview} onclick={() => { preview = false; }}>Write</button>
-        <button type="button" aria-pressed={preview} onclick={() => { preview = true; }}>Preview</button>
-      </fieldset>
+      <button type="button" aria-pressed={preview} title={preview ? 'Return to writing' : 'Preview Markdown'}
+        onclick={() => { if (preview) void focus(); else preview = true; }}>Preview</button>
       {#if !preview}
         <fieldset class="formatting" aria-label={`${label} formatting`}>
           {#each actions as action (action.label)}
@@ -62,28 +83,31 @@
         </fieldset>
       {/if}
     </div>
-    <textarea {id} bind:this={field} bind:value {rows} {placeholder} {disabled} hidden={preview}></textarea>
+    <textarea {id} bind:this={field} bind:value {rows} {placeholder} {disabled} {required} {maxlength}
+      aria-describedby={`${id}-help`} oninput={() => { overLimitDraft = undefined; }} hidden={preview}></textarea>
     {#if preview}
-      <section class="preview" aria-label={`${label} preview`}>
+      <section class="preview" aria-label={previewLabel ?? `${label} preview`}>
         {#if value.trim()}
-          <MarkdownView source={value} compact />
+          <MarkdownView source={value} compact {relativeLink} />
         {:else}
           <p>Nothing to preview yet.</p>
         {/if}
       </section>
     {/if}
   </div>
-  <small>Markdown supported</small>
+  <small id={`${id}-help`}>{help}</small>
+  {#if overLimitDraft === value && !preview}<small role="alert">Shorten the text before adding formatting.</small>{/if}
 </div>
 
 <style>
   .composer { display: grid; gap: var(--space-2); min-width: 0; }
   label { color: var(--color-ink-1); font: 600 var(--type-meta) var(--font-ui); }
   small { color: var(--color-ink-3); font: var(--type-caption) var(--font-ui); }
-  .editor { min-width: 0; border: 1px solid var(--color-line-2); border-radius: var(--radius-control); background: var(--color-surface-1); }
-  .editor-header, .mode, .formatting { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); }
+  small[role="alert"] { color: var(--color-status-error); }
+  .editor { min-width: 0; border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); background: var(--color-surface-1); }
+  .editor-header, .formatting { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); }
   fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
-  .editor-header { padding: var(--space-1); border-bottom: 1px solid var(--color-line-1); justify-content: space-between; }
+  .editor-header { padding: var(--space-1); border-bottom: var(--border-width) solid var(--color-line-1); justify-content: space-between; }
   button { min-height: 34px; min-width: 32px; padding: 0 var(--space-2); border: 0; border-radius: var(--radius-control); background: transparent; color: var(--color-ink-2); font: 650 var(--type-caption) var(--font-ui); cursor: pointer; }
   button:hover, button[aria-pressed="true"] { color: var(--color-signal-1); background: var(--color-surface-selected); }
   button:disabled { cursor: not-allowed; opacity: .5; }

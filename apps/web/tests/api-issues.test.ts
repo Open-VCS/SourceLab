@@ -288,6 +288,12 @@ describe('comment schemas', () => {
   it('parses a valid comment', () => {
     const parsed = commentResponseSchema.parse(validComment);
     expect(parsed.body).toBe('A comment');
+    expect(parsed.author_username).toBeUndefined();
+  });
+
+  it('keeps the public comment author when supplied', () => {
+    const parsed = commentResponseSchema.parse({ ...validComment, author_username: 'river' });
+    expect(parsed.author_username).toBe('river');
   });
 
   it('rejects a comment with a non-uuid issue_id', () => {

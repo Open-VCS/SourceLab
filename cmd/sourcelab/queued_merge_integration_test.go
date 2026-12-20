@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"net/http"
 	"os"
@@ -9,7 +10,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
 	"github.com/Open-VCS/SourceLab/internal/store"
+	"github.com/google/uuid"
 )
 
 func TestOfficialLoreQueuedProtectedMergeAfterRestart(t *testing.T) {
@@ -19,7 +22,8 @@ func TestOfficialLoreQueuedProtectedMergeAfterRestart(t *testing.T) {
 	}
 	d := startMirrorInstance(t, bin, daemon)
 	repo := d.create(t, "queued-protected")
-	base := d.seed(t, repo, "base.txt", []byte("protected target"))
+	d.seed(t, repo, "base.txt", []byte("protected target"))
+	base := d.seed(t, repo, "CODEOWNERS", []byte("feature.txt @queuewriter\n"))
 	repoURL := "/api/v1/repos/" + repo.ID
 	native := d.loreURL + "/" + repo.Native
 	home := filepath.Join(t.TempDir(), "owner")
@@ -64,7 +68,11 @@ func TestOfficialLoreQueuedProtectedMergeAfterRestart(t *testing.T) {
 	pins := map[string]string{"head_revision": head, "base_revision": base}
 	type jobResponse struct {
 		Enabled bool
-		Job     *struct{ ID, State, Revision, Reason string }
+		Job     *struct {
+			ID, State, Revision, Reason string
+			SourceBranchDeleted         bool   `json:"source_branch_deleted"`
+			SourceBranchDeleteError     string `json:"source_branch_delete_error"`
+		}
 	}
 	read := func(client *sessionClient, method, url string, input any, want int) jobResponse {
 		t.Helper()
@@ -97,10 +105,27 @@ func TestOfficialLoreQueuedProtectedMergeAfterRestart(t *testing.T) {
 	}
 	defer db.Close()
 
+	code, body = d.owner.request(t, http.MethodPatch, repoURL+"/pull-settings", map[string]bool{"require_code_owner_approval": true})
+	if code != http.StatusOK {
+		t.Fatalf("enable pinned Code Owner rule: %d %s", code, body)
+	}
+	read(d.owner, "POST", path, pins, http.StatusConflict)
+	review := uuid.NewString()
+	if _, err = db.Exec(`INSERT INTO pull_request_discussion(id,pull_request_id,author_id,body,kind,verdict,head_revision,occurred_at)
+	VALUES(?,?,?,'Pinned owner approves','review','approve',?,?)`, review, pull.ID, writerID, base, time.Now().UTC().Format(time.RFC3339Nano)); err != nil {
+		t.Fatal(err)
+	}
+	read(d.owner, "POST", path, pins, http.StatusConflict)
+	if _, err = db.Exec("UPDATE pull_request_discussion SET head_revision=? WHERE id=?", head, review); err != nil {
+		t.Fatal(err)
+	}
+
 	// Prevent claims while the first browser request disconnects and SourceLab
 	// restarts, making the durable queue prerequisite deterministic.
-	if _, err = db.Exec(`CREATE TRIGGER hold_disposable_merge_claim BEFORE UPDATE ON web_merge_jobs
-		WHEN NEW.state='preparing' BEGIN SELECT RAISE(ABORT,'fixture worker hold'); END`); err != nil {
+	const holdClaim = `CREATE TRIGGER hold_disposable_merge_claim BEFORE UPDATE ON web_merge_jobs
+		WHEN NEW.state='preparing' BEGIN SELECT RAISE(ABORT,'fixture worker hold'); END`
+	const releaseClaim = "DROP TRIGGER hold_disposable_merge_claim"
+	if _, err = db.Exec(holdClaim); err != nil {
 		t.Fatal(err)
 	}
 	read(d.owner, "POST", path, map[string]string{"head_revision": strings.Repeat("a", 64), "base_revision": base}, 409)
@@ -117,7 +142,91 @@ func TestOfficialLoreQueuedProtectedMergeAfterRestart(t *testing.T) {
 	if cancelled.Job == nil || cancelled.Job.State != "cancelled" {
 		t.Fatal("queued cancellation was not persisted")
 	}
-	second := read(d.owner, "POST", path, pins, 202)
+	// Tightening the live instance policy after admission must be observed by
+	// the actual background worker, not just by the HTTP server.
+	setInstancePolicy := func(t *testing.T, key string, value any) {
+		t.Helper()
+		const endpoint = "/api/v1/admin/configuration"
+		var snapshot instanceconfig.Snapshot
+		drillJSON(t, d.owner, http.MethodGet, endpoint, nil, &snapshot, http.StatusOK)
+		drillJSON(t, d.owner, http.MethodPatch, endpoint, map[string]any{
+			"revision": snapshot.Revision, "changes": map[string]any{key: value},
+		}, nil, http.StatusOK)
+	}
+	for _, change := range []struct {
+		key           string
+		enable, reset any
+	}{
+		// The exact-head Code Owner approval above already satisfies a minimum of one.
+		{instanceconfig.MinimumWebMergeApprovalsKey, 2, 0},
+		{instanceconfig.RequiredWebMergeChecksKey, []string{"ci/instance-required"}, []string{}},
+	} {
+		t.Run(change.key, func(t *testing.T) {
+			var requested jobResponse
+			drillJSON(t, d.owner, http.MethodPost, path, pins, &requested, http.StatusAccepted)
+			if requested.Job == nil || requested.Job.State != "queued" {
+				t.Fatalf("policy regression fixture did not queue: %+v", requested)
+			}
+			setInstancePolicy(t, change.key, change.enable)
+			if _, err = db.Exec(releaseClaim); err != nil {
+				t.Fatal(err)
+			}
+			deadline := time.Now().Add(12 * time.Second)
+			for {
+				var result jobResponse
+				drillJSON(t, d.owner, http.MethodGet, path, nil, &result, http.StatusOK)
+				if result.Job == nil || result.Job.ID != requested.Job.ID {
+					t.Fatal("worker replaced durable identity")
+				}
+				if result.Job.State == "failed" {
+					if result.Job.Revision != "" || !strings.Contains(result.Job.Reason, "review requirements changed") {
+						t.Fatalf("policy change was not enforced before publication: %+v", result.Job)
+					}
+					break
+				}
+				if result.Job.State != "queued" && result.Job.State != "preparing" || time.Now().After(deadline) {
+					t.Fatalf("worker did not stop on changed instance policy: %+v", result.Job)
+				}
+				time.Sleep(100 * time.Millisecond)
+			}
+			raw := mirrorCLI(t, bin, dir, home, d.ca, "--remote", "branch", "info", branch)
+			if actual := mirrorField(t, raw, "branchInfo", "latestRemote"); actual != base {
+				t.Fatal("native target advanced despite changed instance policy")
+			}
+			if _, err = db.Exec(holdClaim); err != nil {
+				t.Fatal(err)
+			}
+			setInstancePolicy(t, change.key, change.reset)
+		})
+		if t.Failed() {
+			t.FailNow()
+		}
+	}
+	setInstancePolicy(t, instanceconfig.RequiredWebMergeChecksKey, []string{"ci/queue-proof"})
+	read(d.owner, "POST", path, pins, http.StatusConflict)
+	waitPins := map[string]any{"head_revision": head, "base_revision": base, "wait_for_required_checks": true, "delete_source_branch": true}
+	// External checks are not the sole blocker until the exact Code Owner
+	// review is present. An explicit waiting request must respect both.
+	if _, err = db.Exec("UPDATE pull_request_discussion SET head_revision=? WHERE id=?", base, review); err != nil {
+		t.Fatal(err)
+	}
+	read(d.owner, "POST", path, waitPins, http.StatusConflict)
+	if _, err = db.Exec("UPDATE pull_request_discussion SET head_revision=? WHERE id=?", head, review); err != nil {
+		t.Fatal(err)
+	}
+	waiting := read(d.owner, "POST", path, waitPins, http.StatusAccepted)
+	if waiting.Job == nil || waiting.Job.State != "waiting_checks" {
+		t.Fatal("explicit exact wait was not durably recorded")
+	}
+	cancelWait := read(d.owner, "DELETE", path+"?job_id="+waiting.Job.ID, nil, http.StatusOK)
+	if cancelWait.Job == nil || cancelWait.Job.State != "cancelled" {
+		t.Fatal("waiting job could not be cancelled")
+	}
+	var credential struct{ Token string }
+	drillJSON(t, d.owner, http.MethodPost, repoURL+"/revision-status-credentials", map[string]any{
+		"context": "ci/queue-proof", "expires_in_days": 30,
+	}, &credential, http.StatusCreated)
+	second := read(d.owner, "POST", path, waitPins, 202)
 	if second.Job == nil || second.Job.ID == first.Job.ID {
 		t.Fatal("explicit new request did not create new receipt")
 	}
@@ -126,8 +235,8 @@ func TestOfficialLoreQueuedProtectedMergeAfterRestart(t *testing.T) {
 	d.stop()
 	d.stop = startMirrorProcess(t, d.root, d.webURL, config)
 	out := read(d.owner, "GET", path, nil, 200)
-	if out.Job == nil || out.Job.ID != second.Job.ID || out.Job.State != "queued" {
-		t.Fatal("queue did not survive restart")
+	if out.Job == nil || out.Job.ID != second.Job.ID || out.Job.State != "waiting_checks" {
+		t.Fatal("exact waiting receipt did not survive restart")
 	}
 	// Hold the web receipt after Lore has accepted the push. This makes the
 	// restart fixture exercise read-back, not a second execution.
@@ -135,8 +244,28 @@ func TestOfficialLoreQueuedProtectedMergeAfterRestart(t *testing.T) {
 		WHEN NEW.state='merged' BEGIN SELECT RAISE(ABORT,'fixture receipt hold'); END`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = db.Exec("DROP TRIGGER hold_disposable_merge_claim"); err != nil {
+	if _, err = db.Exec(releaseClaim); err != nil {
 		t.Fatal(err)
+	}
+	// The official native source revision must receive the authenticated report;
+	// preparation is still subject to the ordinary publication path below.
+	statusPayload, err := json.Marshal(map[string]string{"branch_id": source, "revision": head, "state": "success", "description": "Exact native wait completed"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	report, err := http.NewRequestWithContext(t.Context(), http.MethodPost, d.webURL+"/api/v1/ci/revision-status", bytes.NewReader(statusPayload))
+	if err != nil {
+		t.Fatal(err)
+	}
+	report.Header.Set("Authorization", "Bearer "+credential.Token)
+	report.Header.Set("Content-Type", "application/json")
+	reported, err := (&http.Client{Timeout: 10 * time.Second}).Do(report)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = reported.Body.Close()
+	if reported.StatusCode != http.StatusNoContent {
+		t.Fatalf("native check report was not accepted: %d", reported.StatusCode)
 	}
 	// This independent owner request uses the pre-existing synchronous
 	// readiness reader (transparent stock branch-info), not job state.
@@ -185,9 +314,16 @@ func TestOfficialLoreQueuedProtectedMergeAfterRestart(t *testing.T) {
 			if out.Job.Revision != accepted || out.Job.Revision == base || out.Job.Revision == head {
 				t.Fatal("verified merge has invalid revision")
 			}
+			if !out.Job.SourceBranchDeleted || out.Job.SourceBranchDeleteError != "" {
+				t.Fatalf("queued merge did not confirm the requested archive: %+v", out.Job)
+			}
 			var recorded string
 			if err := db.QueryRow("SELECT merged_revision FROM pull_requests WHERE id=?", pull.ID).Scan(&recorded); err != nil || recorded != accepted {
 				t.Fatalf("receipt did not record verified native revision: %v", err)
+			}
+			archivedSource := mirrorCLI(t, bin, dir, home, d.ca, "--remote", "branch", "info", source)
+			if !strings.Contains(archivedSource, `"archived":true`) || !strings.Contains(archivedSource, head) {
+				t.Fatalf("queued merge did not archive the source branch while keeping its history: %s", archivedSource)
 			}
 			read(d.owner, "DELETE", path+"?job_id="+second.Job.ID, nil, 409)
 			return

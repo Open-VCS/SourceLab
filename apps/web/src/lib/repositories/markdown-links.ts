@@ -1,3 +1,4 @@
+import { addCodeBranch } from './public-code';
 import { maxVisibleSourceLines, restoreSourceRange } from './source-lines';
 
 export type RepositoryMarkdownContext = {
@@ -7,6 +8,7 @@ export type RepositoryMarkdownContext = {
   readonly path: string;
   readonly revision?: string;
   readonly branch?: string | null;
+  readonly codeBranch?: string;
 };
 
 const hasControl = (value: string): boolean =>
@@ -34,21 +36,16 @@ function safeRepositoryHref(value: string): boolean {
   });
 }
 
-/**
- * Translate a relative Markdown destination into the current SourceLab
- * repository viewer. Split before decoding so encoded ? and # may be literal
- * filename characters. Never pass through query keys that can change the view,
- * branch, or revision in the constructed link.
- */
-export function resolveRepositoryMarkdownLink(href: string, context: RepositoryMarkdownContext): string | null {
-  if (!safeRepositoryHref(context.repositoryHref) || hasControl(href) || /^[a-z][a-z0-9+.-]*:/i.test(href) || /^[\\/?#]/.test(href)) return null;
+/** Resolve a relative Markdown path without escaping the repository root. */
+export function resolveRelativeMarkdownPath(href: string, documentPath: string) {
+  if (hasControl(href) || /^[a-z][a-z0-9+.-]*:/i.test(href) || /^[\\/?#]/.test(href)) return null;
   const hashAt = href.indexOf('#');
   const hash = hashAt < 0 ? '' : href.slice(hashAt);
   const beforeHash = hashAt < 0 ? href : href.slice(0, hashAt);
   const queryAt = beforeHash.indexOf('?');
   const pathname = queryAt < 0 ? beforeHash : beforeHash.slice(0, queryAt);
   const query = new URLSearchParams(queryAt < 0 ? '' : beforeHash.slice(queryAt + 1));
-  const segments = context.path.split('/').slice(0, -1);
+  const segments = documentPath.split('/').slice(0, -1);
   if (!pathname || segments.some((part) => !part || part === '.' || part === '..' || part.includes('\\') || hasControl(part))) return null;
 
   const rawSegments = pathname.split('/');
@@ -64,10 +61,18 @@ export function resolveRepositoryMarkdownLink(href: string, context: RepositoryM
     } else segments.push(part);
   }
 
+  return { path: segments.join('/'), segments, directory, query, hash };
+}
+
+/** Translate a relative Markdown destination into the current repository viewer. */
+export function resolveRepositoryMarkdownLink(href: string, context: RepositoryMarkdownContext): string | null {
+  if (!safeRepositoryHref(context.repositoryHref)) return null;
+  const target = resolveRelativeMarkdownPath(href, context.path);
+  if (!target) return null;
+  const { path, segments, directory, query, hash } = target;
   const params = new URLSearchParams();
   if (context.branch) params.set('branch', context.branch);
   if (context.revision) params.set('revision', context.revision);
-  const path = segments.join('/');
   if (directory) {
     if (path) params.set('path', path);
   } else {
@@ -97,5 +102,6 @@ export function resolveRepositoryMarkdownImage(src: string, context: RepositoryM
   const path = new URLSearchParams(resolved.slice(context.repositoryHref.length)).get('file');
   if (!path || !/\.(?:png|jpe?g|svg)$/i.test(path)) return null;
   const params = new URLSearchParams({ path, revision, preview: 'markdown' });
+  addCodeBranch(params, context.codeBranch);
   return `/api/v1/repos/${encodeURIComponent(repositoryId)}/raw?${params}`;
 }

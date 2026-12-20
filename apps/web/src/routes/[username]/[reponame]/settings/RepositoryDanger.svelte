@@ -2,12 +2,18 @@
   import { tick } from 'svelte';
   import { dismissOnBackdrop } from '$lib/components/dismiss-on-backdrop';
   import { goto } from '$app/navigation';
+  import { instanceInfo } from '$lib/instance-info.svelte';
   import { archiveRepository, deleteRepository, searchUsers, transferRepository, unarchiveRepository, type UserSummary } from '$lib/api/settings';
   import SettingsSection from './SettingsSection.svelte';
   import type { RepositorySettingsSession } from './settings-session.svelte';
 
   let { session }: { session: RepositorySettingsSession } = $props();
   const settings = $derived(session.settings);
+  const readOnly = $derived(instanceInfo.readOnly);
+  const deletionAllowed = $derived(!readOnly && settings.managed_deletion_allowed !== false);
+  const deletionReason = $derived(settings.managed_deletion_pause_scope === 'team'
+    ? 'Team policy pauses repository deletion through SourceLab.'
+    : 'Instance policy pauses repository deletion through SourceLab.');
   // Dialogs
   type Dialog = 'archive' | 'unarchive' | 'transfer' | 'delete' | null;
   let dialog = $state<Dialog>(null);
@@ -23,7 +29,7 @@
   let deleteConfirm = $state('');
 
   const openDialog = async (next: NonNullable<Dialog>): Promise<void> => {
-    if (confirmation?.open || actionBusy) return;
+    if (readOnly || confirmation?.open || actionBusy || (next === 'delete' && !deletionAllowed)) return;
     actionError = null;
     deleteConfirm = '';
     transferQuery = '';
@@ -67,7 +73,7 @@
   };
 
   const confirmArchive = async (archived: boolean): Promise<void> => {
-    if (actionBusy) return;
+    if (readOnly || actionBusy) return;
     actionBusy = true;
     actionError = null;
     try {
@@ -87,7 +93,7 @@
   };
 
   const confirmTransfer = async (): Promise<void> => {
-    if (actionBusy || !transferTarget) return;
+    if (readOnly || actionBusy || !transferTarget) return;
     const target = transferTarget;
     actionBusy = true;
     actionError = null;
@@ -106,7 +112,7 @@
   };
 
   const confirmDelete = async (): Promise<void> => {
-    if (actionBusy || deleteConfirm !== settings.repository.slug) return;
+    if (actionBusy || !deletionAllowed || deleteConfirm !== settings.repository.slug) return;
     actionBusy = true;
     actionError = null;
     try {
@@ -124,6 +130,9 @@
 </script>
 
 <SettingsSection id="danger" title="Danger zone" danger>
+  {#if readOnly}
+    <p id="repository-danger-readonly" class="section-intro" role="status">This SourceLab instance is read-only. Repositories cannot be archived, transferred, or deleted.</p>
+  {/if}
   <div class="danger-row">
     <div>
       <strong>{settings.repository.archived ? 'Unarchive this repository' : 'Archive this repository'}</strong>
@@ -131,7 +140,7 @@
         ? 'Restores write access for authorised users and native clients.'
         : 'Makes the repository read-only. Authorised users keep read access, but no web or native changes are accepted.'}</p>
     </div>
-    <button type="button" class="button" onclick={() => openDialog(settings.repository.archived ? 'unarchive' : 'archive')}>
+    <button type="button" class="button" disabled={readOnly} aria-describedby={readOnly ? 'repository-danger-readonly' : undefined} onclick={() => openDialog(settings.repository.archived ? 'unarchive' : 'archive')}>
       {settings.repository.archived ? 'Unarchive' : 'Archive'}
     </button>
   </div>
@@ -141,15 +150,19 @@
       <strong>Transfer ownership</strong>
       <p>Moves repository administration to another registered SourceLab user. The native Lore remote name does not change.</p>
     </div>
-    <button type="button" class="button" onclick={() => openDialog('transfer')}>Transfer</button>
+    <button type="button" class="button" disabled={readOnly} aria-describedby={readOnly ? 'repository-danger-readonly' : undefined} onclick={() => openDialog('transfer')}>Transfer</button>
   </div>
 
   <div class="danger-row">
     <div>
       <strong>Delete this repository</strong>
-      <p>Permanently removes the native repository, its SourceLab metadata, issues, pull requests, collaborators, and access grants. This cannot be undone.</p>
+      {#if deletionAllowed}
+        <p>Permanently removes the native repository, its SourceLab metadata, issues, pull requests, collaborators, and access grants. This cannot be undone.</p>
+      {:else if !readOnly}
+        <p id="repository-deletion-policy">{deletionReason} You can still archive this repository.</p>
+      {/if}
     </div>
-    <button type="button" class="button button--danger" onclick={() => openDialog('delete')}>Delete repository</button>
+    <button type="button" class="button button--danger" disabled={!deletionAllowed} aria-describedby={readOnly ? 'repository-danger-readonly' : !deletionAllowed ? 'repository-deletion-policy' : undefined} onclick={() => openDialog('delete')}>Delete repository</button>
   </div>
 </SettingsSection>
 
@@ -160,7 +173,9 @@
     <div class="confirmation-content">
       {#if dialog === 'delete'}
         <h2 id="dialog-title">Delete {settings.repository.slug}?</h2>
-        <p id="dialog-explanation">This permanently deletes the repository and all associated data. Enter the full repository name to confirm.</p>
+        <p id="dialog-explanation">{deletionAllowed
+          ? 'This permanently deletes the repository and all associated data. Enter the full repository name to confirm.'
+          : deletionReason}</p>
         <label class="field">
           <span>Repository name</span>
           <input type="text" bind:value={deleteConfirm} placeholder={settings.repository.slug} autocomplete="off" />
@@ -168,13 +183,13 @@
         {#if actionError}<p class="message message--error" role="alert">{actionError}</p>{/if}
         <div class="actions">
           <button type="button" class="button" bind:this={cancelButton} onclick={closeDialog} disabled={actionBusy}>Cancel</button>
-          <button type="button" class="button button--danger" disabled={actionBusy || deleteConfirm !== settings.repository.slug} onclick={() => void confirmDelete()}>
+          <button type="button" class="button button--danger" disabled={actionBusy || !deletionAllowed || deleteConfirm !== settings.repository.slug} onclick={() => void confirmDelete()}>
             {actionBusy ? 'Deleting…' : 'Permanently delete'}
           </button>
         </div>
       {:else if dialog === 'transfer'}
         <h2 id="dialog-title">Transfer ownership</h2>
-        <p id="dialog-explanation">The selected user becomes the repository owner with full administration. Clone URLs are unchanged because native Lore v0.15.0 does not support rename.</p>
+        <p id="dialog-explanation">The selected user becomes the repository owner with full administration. Clone URLs are unchanged because this only transfers ownership in SourceLab.</p>
         <form class="search-row" onsubmit={(event) => { event.preventDefault(); void runTransferSearch(); }}>
           <label class="field field--inline">
             <span class="visually-hidden">Search users</span>
@@ -199,7 +214,7 @@
         {#if actionError}<p class="message message--error" role="alert">{actionError}</p>{/if}
         <div class="actions">
           <button type="button" class="button" bind:this={cancelButton} onclick={closeDialog} disabled={actionBusy}>Cancel</button>
-          <button type="button" class="button button--primary" disabled={actionBusy || !transferTarget} onclick={() => void confirmTransfer()}>
+          <button type="button" class="button button--primary" disabled={actionBusy || readOnly || !transferTarget} onclick={() => void confirmTransfer()}>
             {actionBusy ? 'Transferring…' : transferTarget ? `Transfer to ${transferTarget.username}` : 'Transfer'}
           </button>
         </div>
@@ -211,7 +226,7 @@
         {#if actionError}<p class="message message--error" role="alert">{actionError}</p>{/if}
         <div class="actions">
           <button type="button" class="button" bind:this={cancelButton} onclick={closeDialog} disabled={actionBusy}>Cancel</button>
-          <button type="button" class="button button--primary" disabled={actionBusy} onclick={() => void confirmArchive(dialog === 'archive')}>
+          <button type="button" class="button button--primary" disabled={actionBusy || readOnly} onclick={() => void confirmArchive(dialog === 'archive')}>
             {actionBusy ? 'Working…' : dialog === 'archive' ? 'Archive' : 'Unarchive'}
           </button>
         </div>

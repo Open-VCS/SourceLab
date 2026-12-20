@@ -6,7 +6,7 @@ root="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 tmp="$(mktemp -d)"
 trap 'rm -rf -- "$tmp"' EXIT
 mkdir -p "$tmp/scripts" "$tmp/config" "$tmp/bin"
-for script in lore-version lore-release-archives test-go-lore test-lore-e2e test-native-lore-snapshot-mirror; do
+for script in lore-version lore-release-archives lore-compatibility-client test-go-lore test-lore-e2e test-native-lore-snapshot-mirror; do
     cp -- "$root/scripts/$script.sh" "$tmp/scripts/"
 done
 
@@ -71,3 +71,49 @@ if "$tmp/scripts/lore-release-archives.sh" install amd64 "$tmp/archives" "$tmp/o
 fi
 grep -q 'FAILED' "$tmp/stdout"
 test ! -e "$tmp/out"
+
+# Compatibility fixtures only accept explicitly pinned official releases.
+rm -f "$LORE_TEST_CALLS"
+if "$tmp/scripts/lore-compatibility-client.sh" 0.16.0 "$tmp/legacy" > "$tmp/stdout" 2> "$tmp/stderr"; then
+    printf 'unexpectedly accepted an unconfigured compatibility release\n' >&2
+    exit 1
+fi
+grep -q 'Unsupported Lore compatibility fixture' "$tmp/stderr"
+test ! -e "$LORE_TEST_CALLS"
+for legacy in 0.14.0 0.15.0; do
+    if "$tmp/scripts/lore-compatibility-client.sh" "$legacy" "$tmp/legacy"; then
+        printf 'expected the test curl to stop the fixture download\n' >&2
+        exit 1
+    fi
+    grep -Fxq "https://github.com/EpicGames/lore/releases/download/v$legacy/lore-v$legacy-x86_64-unknown-linux-gnu.tar.gz" "$LORE_TEST_CALLS"
+    test ! -e "$tmp/legacy"
+done
+
+# Assert the package selection without running the expensive native suite here.
+# Standalone use must keep its original pair; the hosted gate runs each package
+# once in a single invocation and cannot silently omit server fixtures.
+cat > "$tmp/bin/lore" <<'CLI'
+#!/bin/sh
+test "$1" = --version || exit 1
+printf 'lore %s+fixture\n' "$LORE_TEST_VERSION"
+CLI
+cat > "$tmp/bin/go" <<'GO'
+#!/bin/sh
+test "$SOURCELAB_TEST_LORE" = "$LORE_TEST_CLI" || exit 1
+printf '%s\n' "$*" >> "$LORE_TEST_CALLS"
+GO
+export LORE_TEST_VERSION="$expected" LORE_TEST_CLI="$tmp/bin/lore"
+: > "$LORE_TEST_CALLS"
+"$tmp/scripts/test-go-lore.sh" "$LORE_TEST_CLI"
+SOURCELAB_TEST_LORESERVER="$tmp/bin/loreserver" \
+    "$tmp/scripts/test-go-lore.sh" --with-server "$LORE_TEST_CLI"
+if SOURCELAB_TEST_LORESERVER="$tmp/missing" \
+    "$tmp/scripts/test-go-lore.sh" --with-server "$LORE_TEST_CLI"; then
+    printf 'server suite accepted a missing loreserver\n' >&2
+    exit 1
+fi
+cat > "$tmp/expected" <<'CALLS'
+test -count=1 -v ./internal/lore ./cmd/sourcelab
+test -count=1 -v ./internal/lore ./cmd/sourcelab ./internal/loreserver ./internal/loreauth ./internal/repoapi
+CALLS
+diff -u "$tmp/expected" "$LORE_TEST_CALLS"

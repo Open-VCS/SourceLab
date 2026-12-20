@@ -3,6 +3,7 @@
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
+  import { tick } from 'svelte';
   import { fetchPersonalProfile, savePersonalProfile, type PersonalProfile, type ProfileContent } from '$lib/api/personal-profile';
   import { authState, initialiseAuth } from '$lib/auth.svelte';
   import MarkdownView from '$lib/components/MarkdownView.svelte';
@@ -13,6 +14,9 @@
 
   initialiseAuth();
 
+  const editorId = $props.id();
+  const editorHeadingId = `${editorId}-heading`;
+
   let profile = $state<PersonalProfile | null>(null);
   let loading = $state(true);
   let error = $state(false);
@@ -22,6 +26,7 @@
   let outcome = $state('');
   let saveError = $state('');
   let editorToggle = $state<HTMLButtonElement>();
+  let editorHeading = $state<HTMLHeadingElement>();
 
   const memberSince = $derived(formatMemberSince(profile?.joined));
 
@@ -32,29 +37,33 @@
     return new Intl.DateTimeFormat(undefined, { dateStyle: 'long', timeZone: 'UTC' }).format(date);
   }
 
-  function startEditing(value: PersonalProfile) {
+  async function startEditing(value: PersonalProfile) {
     const { display_name, bio, readme, published } = value;
     edit = { display_name, bio, readme, published };
     outcome = '';
+    await tick();
+    editorHeading?.focus();
   }
 
-  function closeEditor() {
+  function closeEditor(restoreFocus = true) {
     edit = undefined;
     saveError = '';
-    editorToggle?.focus();
+    if (restoreFocus) editorToggle?.focus();
   }
 
   async function save(event: SubmitEvent) {
     event.preventDefault();
     if (saving || !edit || !profile) return;
     const current = profile;
+    const form = event.currentTarget;
     saving = true;
     saveError = '';
     try {
       const saved = await savePersonalProfile(edit);
       if (profile === current) {
         profile = { ...current, ...saved };
-        closeEditor();
+        // The form disappears on success. Restore focus only if it was still inside.
+        closeEditor(form instanceof HTMLFormElement && form.contains(document.activeElement));
         outcome = 'Profile saved.';
       }
     } catch (cause) {
@@ -135,7 +144,9 @@
             {#if profile.published}
               <a href={resolve('/users/[username]/profile', { username: profile.username })}>View public profile</a>
             {/if}
-            <button type="button" class="button" bind:this={editorToggle} aria-expanded={Boolean(edit)} onclick={() => { if (profile && !edit) startEditing(profile); else if (!saving) closeEditor(); }}>Edit profile</button>
+            <button type="button" class="button" bind:this={editorToggle} aria-expanded={Boolean(edit)}
+              aria-controls={edit ? editorId : undefined}
+              onclick={() => { if (profile && !edit) void startEditing(profile); else if (!saving) closeEditor(); }}>Edit profile</button>
             <a class="settings" href={resolve('/@me/preferences')}>Account settings</a>
             {#if outcome}<span role="status">{outcome}</span>{/if}
           </div>
@@ -148,8 +159,8 @@
 
       <div class="overview">
         {#if edit}
-          <form class="editor panel" onsubmit={save}>
-            <h2>Edit profile</h2>
+          <form id={editorId} class="editor panel" aria-labelledby={editorHeadingId} onsubmit={save}>
+            <h2 id={editorHeadingId} bind:this={editorHeading} tabindex="-1">Edit profile</h2>
             <label>Display name <input maxlength="80" bind:value={edit.display_name} /></label>
             <label>Bio <textarea rows="3" maxlength="320" bind:value={edit.bio}></textarea></label>
             <label>Profile README (Markdown) <textarea rows="8" maxlength="16384" bind:value={edit.readme}></textarea></label>
@@ -157,8 +168,8 @@
             <p class="muted">A public profile shows your username, display name, bio, README and public repositories to people who can browse this instance. Recorded contributions from public repositories are also visible. Your email and private repositories stay hidden.</p>
             {#if saveError}<p role="alert">{saveError}</p>{/if}
             <div class="form-actions">
-              <button class="button" type="button" disabled={saving} onclick={closeEditor}>Cancel</button>
-              <button class="button primary" type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save profile'}</button>
+              <button class="button" type="button" disabled={saving} onclick={() => closeEditor()}>Cancel</button>
+              <button class="button primary" type="submit" aria-disabled={saving || undefined}>{saving ? 'Saving…' : 'Save profile'}</button>
             </div>
           </form>
         {/if}
@@ -207,16 +218,16 @@
   .identity, .overview { display: grid; gap: var(--space-3); min-width: 0; overflow-wrap: anywhere; }
   .overview { gap: var(--space-5); }
   .initial, .repository-avatar { display: grid; place-items: center; background: var(--color-surface-selected); color: var(--color-signal-1); font-weight: 700; }
-  .initial { width: min(100%, 176px); aspect-ratio: 1; border: 1px solid var(--color-line-2); border-radius: 50%; font-size: clamp(24px, 6vw, 68px); }
+  .initial { width: min(100%, 176px); aspect-ratio: 1; border: var(--border-width) solid var(--color-line-2); border-radius: 50%; font-size: clamp(24px, 6vw, 68px); }
   h1 { margin: 0; color: var(--color-ink-1); font: 700 var(--type-title) var(--font-ui); letter-spacing: -.025em; overflow-wrap: anywhere; }
   .eyebrow, .handle, .muted, .bio { margin: 0; }
   .eyebrow, .handle, .muted { color: var(--color-ink-2); font: var(--type-meta) var(--font-ui); }
   .eyebrow { font-weight: 650; }
   .bio, .repository-card p { white-space: pre-line; overflow-wrap: anywhere; }
   .identity-actions { display: flex; flex-flow: column wrap; align-items: start; gap: var(--space-2); }
-  .button { display: inline-flex; align-items: center; justify-content: center; min-height: 40px; padding: var(--space-2) var(--space-3); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); background: var(--color-surface-2); color: var(--color-ink-1); font: 650 var(--type-meta) var(--font-ui); cursor: pointer; }
-  .button:not(:disabled):hover { background: var(--color-surface-3); }
-  .button:disabled { cursor: not-allowed; opacity: .65; }
+  .button { display: inline-flex; align-items: center; justify-content: center; min-height: 40px; padding: var(--space-2) var(--space-3); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); background: var(--color-surface-2); color: var(--color-ink-1); font: 650 var(--type-meta) var(--font-ui); cursor: pointer; }
+  .button:not(:disabled, [aria-disabled='true']):hover { background: var(--color-surface-3); }
+  .button:is(:disabled, [aria-disabled='true']) { cursor: not-allowed; opacity: .65; }
   .primary { color: var(--color-signal-1); background: var(--color-surface-selected); border-color: var(--color-signal-1); }
   .profile :is(a, button, input, textarea):focus-visible { outline: 2px solid var(--color-signal-1); outline-offset: 2px; }
   .section-heading, .form-actions { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--space-2); margin-block-end: var(--space-3); }
@@ -224,18 +235,18 @@
   h2 { margin: 0; font: 650 var(--type-subheading) var(--font-ui); }
   .profile a { color: var(--color-signal-1); font-weight: 650; overflow-wrap: anywhere; }
   .profile a:hover { text-decoration: underline; }
-  .panel, .notice { border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); background: var(--color-surface-1); }
+  .panel, .notice { border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-panel); background: var(--color-surface-1); }
   .repository-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr)); gap: var(--space-3); padding: 0; margin: 0; list-style: none; }
   .repository-card { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: var(--space-3); min-width: 0; padding: var(--space-4); }
   .repository-avatar { width: 32px; aspect-ratio: 1; border-radius: var(--radius-control); font-size: 11px; }
   .repository-card p { margin: var(--space-1) 0 0; color: var(--color-ink-2); }
   .badges { display: flex; flex-wrap: wrap; gap: var(--space-1); margin-block-start: var(--space-2); }
-  .badge { color: var(--color-ink-2); padding: 2px var(--space-2); border: 1px solid var(--color-line-1); border-radius: var(--radius-pill); font: var(--type-caption) var(--font-ui); text-transform: capitalize; }
+  .badge { color: var(--color-ink-2); padding: 2px var(--space-2); border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-pill); font: var(--type-caption) var(--font-ui); text-transform: capitalize; }
   .notice, .editor { min-width: 0; margin: 0; padding: var(--space-4); }
-  .readme h2 { padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--color-line-1); }
+  .readme h2 { padding: var(--space-3) var(--space-4); border-bottom: var(--border-width) solid var(--color-line-1); }
   .editor { display: grid; gap: var(--space-3); }
   .editor label { display: grid; gap: var(--space-1); font: 650 var(--type-meta) var(--font-ui); }
-  .editor :is(input:not([type="checkbox"]), textarea) { width: 100%; min-width: 0; padding: var(--space-2); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); background: var(--color-surface-2); color: var(--color-ink-1); font: var(--type-body) var(--font-ui); }
+  .editor :is(input:not([type="checkbox"]), textarea) { width: 100%; min-width: 0; padding: var(--space-2); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); background: var(--color-surface-2); color: var(--color-ink-1); font: var(--type-body) var(--font-ui); }
   .editor textarea { resize: vertical; }
   .editor .visibility { display: flex; align-items: center; gap: var(--space-2); min-height: 32px; }
   @media (max-width: 690px) {

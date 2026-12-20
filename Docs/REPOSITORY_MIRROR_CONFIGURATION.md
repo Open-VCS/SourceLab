@@ -15,13 +15,23 @@ Operator-configured destinations and Lore peers still use their pinned remote
 branch. To change an existing pair, remove its mapping and add the new one;
 this does not delete either branch or its commits.
 
-Public Git HTTPS and its Git LFS storage do not require approval. Connections
+Public Git HTTPS does not require instance-level private-network approval. Connections
 use only public IP addresses by default, with TLS verification and no redirects.
 For a Git server on a private network, add its exact HTTPS origin once under
 **Server settings → Mirroring → Trusted private Git mirror origins**. Add a
 private LFS storage origin separately if it differs. Trust is checked at each
 new connection; other origins remain public-only, and loopback, link-local
 and platform metadata services are never allowed.
+
+The standard Batch endpoints for [GitHub.com](https://docs.github.com/en/actions/reference/runners/larger-runners)
+and [Bitbucket Cloud](https://support.atlassian.com/bitbucket-cloud/kb/troubleshoot-git-lfs-in-bitbucket/)
+automatically recognize those providers’ documented LFS object hosts.
+These exact defaults apply to existing mappings as well as new ones. They
+do not forward Git credentials to the storage hosts or allow redirects.
+Other Git providers can use the Git origin itself without configuration;
+for separate storage, list the exact trusted origin in the destination's
+**Advanced: Git LFS storage** settings. Private origins still require
+instance-level approval.
 
 For Lore, an instance administrator lists exact `lores://host:port` origins once
 under **Server settings → Mirroring → Trusted Lore mirror origins**. Repository
@@ -88,7 +98,12 @@ after cutover, wait for the mirror's **Synced** status before editing the same
 Lore branch again. To pause without losing the checkpoint, edit the existing
 mapping and clear **Enabled** after the current run finishes. This does not
 revert any previously published changes. Reconcile both tips before enabling
-it again or changing direction.
+it again or changing direction. If the sync review is closed without merging,
+the next manual or scheduled sync checks the current tips. Matching snapshots
+settle without publishing. If both branches still exist and differ, SourceLab
+opens a new pinned review and links to it. The old review stays closed. This
+does not move either mapped branch or bypass normal merge checks. To stop
+automatic retries, disable the mapping's schedule.
 
 The native integration test
 `TestOfficialMirrorResolveKeepsIndependentChanges` rehearses this with stock
@@ -213,9 +228,33 @@ overwrite the local branch, including on the first run if the trees differ.
 Without pull requests enabled, clean pulls still work and conflicts pause.
 Two-way mirrors open a resolution PR rather than overwriting either side.
 
-Resolve conflicting files on the temporary branch with stock Lore, then push
-and refresh the pin on the PR before approving and merging. A sync also closes
-an open mirror PR if both tracked file snapshots already match after a direct
+For an open mirror-resolution PR, a contributor with repository **Write** access
+can use **Resolve conflicts** to compare the two versions, pick source or target lines independently for each conflict,
+or edit the resulting text. Non-conflicting changes from both sides are retained. Saving commits to the original temporary source branch
+and updates the PR to review that new revision. It does not update the target,
+approve the PR, merge it, or contact the Git peer. The normal review and merge
+requirements still apply.
+When a native conflict has a provable location in both pinned versions, the editor shows the **actual source and target files** with their own context and line numbers. Click a highlighted block, or its arrow in the middle, to use that side in the Result. Curved connectors join corresponding changes; **Link scrolling**, **Previous conflict** and **Next conflict** let you move through a file without changing any choices. Small screens stack the two panes. If repeated text or a missing position makes a location ambiguous, the editor shows the exact conflict alternatives instead of guessing a line number.
+
+The source, target and Result preview use the file browser's syntax colours for supported file types. Unknown formats and files beyond the highlighting limit remain readable as plain text. **Edit entire result** opens a plain-text editor; **Preview edited result** shows your edits with highlighting without saving them. **Continue editing** returns to the same draft.
+
+The browser supports up to eight existing ordinary UTF-8 text files modified
+on both branches (256 KiB per file). It does not guess at binary, renamed,
+deleted, linked, permission-changing or ambiguous marker-bearing files.
+Reading the preview uses stock Lore's read-only, path-scoped three-way diff of
+both exact revisions. A preview is limited to 512 conflict regions per file
+and 8 MiB of JSON; it never commits or updates either branch. For unsupported conflicts, resolve them on the
+temporary branch with stock Lore, push there, then refresh the PR's source
+pin. If either reviewed branch moves while the editor is open, reload before
+submitting. A protected or default source branch cannot be edited this way.
+
+The save rechecks both tips and never forces a push. The native source push
+and the database review refresh are separate operations: if publication
+succeeds but refresh fails, check the source and use
+**Refresh resolution branch** rather than applying the edits again. A target
+change is never overwritten; it requires a new review of the current pins.
+
+A sync also closes an open mirror PR if both tracked file snapshots already match after a direct
 push. Pull-only jobs can also recognise a native merge of the reviewed Lore
 branch. A native merge
 does not use SourceLab's web review policy. Neither resolution writes back to
@@ -240,6 +279,13 @@ SourceLab never forwards the Git Basic credential to a different origin.
 An alternate Batch origin must accept anonymous requests or provide access
 independently of the Git credential; signed object-action URLs and headers
 are supported. Redirects from the Batch/action endpoints are not followed.
+For the standard GitHub.com endpoint, SourceLab also accepts a signed
+`lfs.github.com` upload-verification action only for the exact repository
+and object being verified. This exception never authorizes Batch, download or
+upload requests to that origin. When an origin is rejected, the mirror status
+identifies whether it was the endpoint, download, upload or upload verification;
+it never displays signed URLs or credentials.
+
 Provider file limits and quotas still apply. Keep the intended Git tracking
 rules in the mirrored `.gitattributes` files. A Git-to-Lore run copies the
 real bytes, not the pointer, and an upload failure leaves the Git branch

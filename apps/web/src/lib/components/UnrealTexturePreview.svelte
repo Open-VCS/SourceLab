@@ -21,7 +21,7 @@
 </section>
 
 <style>
-  .texture { display: grid; gap: var(--space-3); padding: var(--space-3); border: 1px solid var(--color-line-1); border-radius: var(--radius-control); min-width: 0; }
+  .texture { display: grid; gap: var(--space-3); padding: var(--space-3); border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-control); min-width: 0; }
   h5, dl, dd { margin: 0; }
   dd { color: var(--color-ink-2); }
   dl { display: grid; grid-template-columns: minmax(0, max-content) minmax(0, 1fr); gap: var(--space-2); }

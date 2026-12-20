@@ -9,6 +9,7 @@ import (
 	"github.com/Open-VCS/SourceLab/internal/mirrorpolicy"
 	"github.com/Open-VCS/SourceLab/internal/pullversion"
 	"github.com/Open-VCS/SourceLab/internal/repositoryacl"
+	slstore "github.com/Open-VCS/SourceLab/internal/store"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 	"path/filepath"
@@ -151,8 +152,14 @@ func (m localMirrorReviews) Ensure(ctx context.Context, conflict mirrorjob.Confl
 	id := mirrorIdentity("review", conflict.Key).String()
 	branchID := strings.ReplaceAll(mirrorIdentity("branch", conflict.Key).String(), "-", "")
 	name := "mirror-sync-" + conflict.Key[:12]
-	ancestor := conflict.CommonLocal
-	description := "Both mirror branches changed since their last matching snapshot. Review and resolve this pull request to resume synchronization."
+	ancestor, ancestorBranch := conflict.CommonLocal, m.branch
+	if conflict.PreviousReviewID != "" {
+		ancestor, ancestorBranch, err = m.followupAncestor(ctx, repo, base, token, conflict)
+		if err != nil {
+			return mirrorjob.Review{}, err
+		}
+	}
+	description := "Both mirror branches changed since their last matching snapshot. Review this pull request to reconcile them before syncing again. Divergence does not necessarily mean the same files conflict."
 	if conflict.Direction == mirrorpolicy.Pull {
 		description = "The incoming mirror differs from the protected SourceLab branch. Review the incoming files and resolve any conflicts before merging. This pull-only mirror never writes back to the remote."
 	}
@@ -207,7 +214,7 @@ func (m localMirrorReviews) Ensure(ctx context.Context, conflict mirrorjob.Confl
 			return mirrorjob.Review{}, errors.Join(mirrorjob.ErrReviewCommitPolicy, err)
 		}
 	} else {
-		dir, clean, err := m.pinnedClone(ctx, repo, token, m.branch, ancestor)
+		dir, clean, err := m.pinnedClone(ctx, repo, token, ancestorBranch, ancestor)
 		if err != nil {
 			return mirrorjob.Review{}, err
 		}
@@ -242,15 +249,19 @@ func (m localMirrorReviews) Ensure(ctx context.Context, conflict mirrorjob.Confl
 	}
 	now := nowTimestamp()
 	err = m.server.orm.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := commitCount.permit(m.server.configuration.PullMaxCommits()); err != nil {
+		number, err := slstore.ReserveRepositoryWorkNumber(tx, repo.ID, slstore.PullRequestNumber)
+		if err != nil {
+			return err
+		}
+		if err := m.server.admitPullCommitCount(tx, repo.ID, commitCount); err != nil {
 			return err
 		}
 		r := tx.Exec(`INSERT INTO pull_requests
-			(id, repository_id, author_id, title, description, state, source_branch, target_branch, created_at, updated_at, base_revision, head_revision, source_branch_id, target_branch_id)
-			SELECT ?,r.id,?,'Resolve mirror sync conflict',?,'open',?,?,?,?,?,?,?,? FROM repositories r
+			(id, repository_id, work_number, author_id, title, description, state, source_branch, target_branch, created_at, updated_at, base_revision, head_revision, source_branch_id, target_branch_id)
+			SELECT ?,r.id,?,?,'Review diverged mirror branches',?,'open',?,?,?,?,?,?,?,? FROM repositories r
 			WHERE r.id=? AND r.archived=FALSE AND r.pulls_enabled=TRUE AND r.provisioning_state='active'
 			AND `+repositoryacl.Canonical.SQL(repositoryacl.PushRepository, "r", "?")+``,
-			id, m.actor, description, name, targetLabel, now, now, tip, candidate, branchID, m.branch, repo.ID, m.actor, m.actor, m.actor)
+			id, number, m.actor, description, name, targetLabel, now, now, tip, candidate, branchID, m.branch, repo.ID, m.actor, m.actor, m.actor)
 		if r.Error != nil {
 			return r.Error
 		}

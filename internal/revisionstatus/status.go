@@ -8,7 +8,10 @@ import (
 	"crypto/subtle"
 	"encoding/base64"
 	"encoding/hex"
+	"errors"
+	"maps"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/google/uuid"
@@ -88,3 +91,39 @@ type RequiredCheck struct {
 }
 
 func (RequiredCheck) TableName() string { return "required_revision_checks" }
+
+// TeamRequiredCheck is a Team requirement that follows its repositories.
+type TeamRequiredCheck struct {
+	TeamID  string `gorm:"column:team_id;type:varchar(36);primaryKey"`
+	Context string `gorm:"column:status_context;type:varchar(80);primaryKey"`
+}
+
+func (TeamRequiredCheck) TableName() string { return "team_required_revision_checks" }
+
+const MaxRequiredContexts = 20
+
+// ValidateRequiredContexts is shared by the instance, Team and repository policies.
+func ValidateRequiredContexts(contexts []string) error {
+	if len(contexts) > MaxRequiredContexts {
+		return errors.New("at most 20 check contexts can be required per scope")
+	}
+	seen := make(map[string]bool, len(contexts))
+	for _, name := range contexts {
+		if !ValidContext(name) || seen[name] {
+			return errors.New("check contexts must be unique valid lowercase revision status names")
+		}
+		seen[name] = true
+	}
+	return nil
+}
+
+// UnionRequiredContexts returns a deterministic, deduplicated list of enforced checks.
+func UnionRequiredContexts(scopes ...[]string) []string {
+	unique := make(map[string]struct{})
+	for _, scope := range scopes {
+		for _, name := range scope {
+			unique[name] = struct{}{}
+		}
+	}
+	return append([]string{}, slices.Sorted(maps.Keys(unique))...)
+}

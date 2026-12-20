@@ -7,6 +7,7 @@ import RevisionStatuses from '$lib/components/RevisionStatuses.svelte';
 import Icon from '$lib/components/Icon.svelte';
 
 import { useRepositoryWorkspace } from '$lib/repositories/workspace.svelte';
+import { publicCodeBranch, supportsSharedPublicCode } from '$lib/repositories/public-code';
 
 initialiseAuth();
 const workspace = useRepositoryWorkspace();
@@ -19,6 +20,9 @@ const isExact = (revision: string) => /^[a-f0-9]{64}$/i.test(revision);
 const selectedRevision = $derived(
   page.url.searchParams.get('revision') ?? '',
 );
+const selectedBranch = $derived(page.url.searchParams.get('branch'));
+const explicitRevision = $derived(page.url.searchParams.get('revision'));
+let retry = $state(0);
 let loading = $state(true);
 let error = $state<string | null>(null);
 let repository = $state<Repository | null>(null);
@@ -31,8 +35,11 @@ const isSelected = (revision: string): boolean =>
 
 $effect(() => {
   if (authState.status === 'loading' || !username || !reponame) return;
+  void retry;
   let stale = false;
   const selected = /^[a-f\d]{64}$/i.test(selectedRevision) ? selectedRevision : undefined;
+  const branch = selectedBranch;
+  const revisionParam = explicitRevision;
   loading = true;
   error = null;
   commits = [];
@@ -43,7 +50,10 @@ $effect(() => {
       if (stale) return;
       repository = data;
       if (data.provisioning_state !== 'active') return;
-      const history = selected ? await fetchHistory(data.id, 200, selected) : await fetchHistory(data.id, 200);
+      const sharedBranch = publicCodeBranch(data, revisionParam, branch);
+      if (supportsSharedPublicCode(data, revisionParam) && !sharedBranch) throw new Error('This branch is unavailable.');
+      const history = sharedBranch ? await fetchHistory(data.id, 200, selected, sharedBranch)
+        : selected ? await fetchHistory(data.id, 200, selected) : await fetchHistory(data.id, 200);
       if (stale) return;
       commits = history.entries;
       total = history.total ?? history.entries.length;
@@ -70,6 +80,7 @@ $effect(() => {
   <div class="commits-status commits-status--error" role="alert">
     <h1>Commits unavailable</h1>
     <p>{error}</p>
+    {#if publicCodeBranch(repository, explicitRevision, selectedBranch)}<button class="button button--secondary" type="button" onclick={() => retry++}>Retry</button>{/if}
     <a href="/{username}/{reponame}">Back to repository</a>
   </div>
 {:else}
@@ -119,18 +130,18 @@ $effect(() => {
   .commits-status--error { align-content: center; gap: var(--space-3); text-align: center; }
   .commits-status--error h1 { margin: 0; color: var(--color-ink-1); font: 650 var(--type-title) var(--font-ui); }
   .commits-status a { color: var(--color-signal-1); }
-  .commits-header { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); margin-top: var(--space-4); padding-bottom: var(--space-4); border-bottom: 1px solid var(--color-line-1); }
+  .commits-header { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); margin-top: var(--space-4); padding-bottom: var(--space-4); border-bottom: var(--border-width) solid var(--color-line-1); }
   .commits-header h1 { display: flex; align-items: center; gap: var(--space-2); margin: 0; color: var(--color-ink-1); font: 650 var(--type-title) var(--font-ui); }
-  .commits-summary { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-2); margin-top: var(--space-5); padding: var(--space-3) var(--space-4); border: 1px solid var(--color-line-1); border-bottom: 0; border-radius: var(--radius-panel) var(--radius-panel) 0 0; color: var(--color-ink-3); background: var(--color-surface-1); font: var(--type-caption) var(--font-ui); }
-  .commit-list { margin: 0; padding: 0; overflow: hidden; border: 1px solid var(--color-line-1); border-radius: 0 0 var(--radius-panel) var(--radius-panel); background: var(--color-surface-2); list-style: none; }
-  .commit-row { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: var(--space-4); padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--color-line-1); }
+  .commits-summary { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-2); margin-top: var(--space-5); padding: var(--space-3) var(--space-4); border: var(--border-width) solid var(--color-line-1); border-bottom: 0; border-radius: var(--radius-panel) var(--radius-panel) 0 0; color: var(--color-ink-3); background: var(--color-surface-1); font: var(--type-caption) var(--font-ui); }
+  .commit-list { margin: 0; padding: 0; overflow: hidden; border: var(--border-width) solid var(--color-line-1); border-radius: 0 0 var(--radius-panel) var(--radius-panel); background: var(--color-surface-2); list-style: none; }
+  .commit-row { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: var(--space-4); padding: var(--space-3) var(--space-4); border-bottom: var(--border-width) solid var(--color-line-1); }
   .commit-row:last-child { border-bottom: 0; }
   .commit-row--selected { background: var(--color-surface-selected); }
   .commit-revision { color: var(--color-signal-1); font: var(--type-caption) var(--font-mono); text-decoration: none; }
   .commit-revision:hover { text-decoration: underline; text-underline-offset: var(--space-1); }
   .commit-summary { text-decoration: none; overflow-wrap: anywhere; color: var(--color-ink-1); font: var(--type-body) var(--font-ui); }
   a.commit-summary:hover { text-decoration: underline; text-underline-offset: var(--space-1); }
-  .commits-empty { margin-top: var(--space-5); padding: var(--space-8); border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); color: var(--color-ink-2); background: var(--color-surface-2); font: var(--type-body) var(--font-ui); }
+  .commits-empty { margin-top: var(--space-5); padding: var(--space-8); border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-panel); color: var(--color-ink-2); background: var(--color-surface-2); font: var(--type-body) var(--font-ui); }
   a:focus-visible { outline: 2px solid var(--color-signal-1); outline-offset: 4px; }
   @media (max-width: 640px) { .commits-header { align-items: flex-start; flex-direction: column; } .commit-row { grid-template-columns: 1fr; gap: var(--space-1); } }
 </style>

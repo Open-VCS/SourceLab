@@ -4,6 +4,12 @@ The repository pool remains compatible with existing workers. The shared
 worker protocol uses a different credential. A runner registration is not a
 repository read credential and cannot select a checkout URL.
 
+The registry lists unexpired, non-revoked registrations. **Registration
+blocked** means the original authorisation no longer matches the current
+scope. A current administrator can still revoke that registration and create
+a replacement. This is not a runner heartbeat or a guarantee that a job will
+be assigned: repository consent, tags and dispatch policy are checked separately.
+
 | Scope | Who registers | What may be assigned |
 | --- | --- | --- |
 | Repository | Active repository administrator | The one native repository identity on the registration |
@@ -26,6 +32,18 @@ substitute for actual platform or executor capability, repository authority,
 or an eligible isolation policy. The initial queue runs one manually requested
 pipeline at one exact Lore pin. Tags select the worker for that run, not
 individual parallel jobs.
+
+The repository **Pipelines** page shows retained manual runs in batches of
+30. Use **Older pipelines** and **Newer pipelines** to move between batches.
+New runs do not shift the older-page boundary. The newest page refreshes
+automatically while a run is queued or running. Historical pages can be
+refreshed manually; the existing retention limit still applies.
+
+For API clients, `GET /api/v1/repos/{repo_id}/ci-pipelines` returns the
+latest 30 as an array. Use `GET /api/v1/repos/{repo_id}/ci-pipeline-history`
+for a page with an `items` array and an optional `next_before` cursor.
+Pass that cursor as `before` to retrieve the next older page. These reads
+require repository administration access and do not change runner behaviour.
 
 Machine requests use HTTPS and the dedicated `sl_shared_runner_` bearer
 credential. The worker may claim or submit an action for an exact job ID and

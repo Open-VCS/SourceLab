@@ -7,8 +7,20 @@ or that the archive was taken at a consistent point across stores.
 
 ## Repeatable SQLite upgrade and restore drill
 
-From a full SourceLab Git checkout with both commits present and the Go version
-listed in `go.mod`, run:
+Once this workflow is on the default branch, open **Actions → Offline restore
+drill → Run workflow** on GitHub and select the SourceLab ref to verify. The job also runs on pull requests that change
+the restore-drill workflow or its runner script. Routine pushes, unrelated
+pull requests, and timers do not trigger it. A passing run records the baseline and tested
+commit, official Lore version, elapsed time, and recovered historical
+revision, branch tip, and file digest in the run summary. A skipped or
+missing test cannot pass the job.
+
+The workflow creates its own disposable data and does not read an existing
+backup. It does not verify a production recovery point or the native
+[S3 and DynamoDB backend](LORE_OBJECT_STORAGE.md#upgrades-and-recovery).
+
+To run the same drill locally, use a full SourceLab Git checkout with both
+commits present and the Go version listed in `go.mod`:
 
 ```sh
 SOURCELAB_TEST_LORE=/absolute/path/to/lore \
@@ -18,7 +30,7 @@ bash scripts/test-source-restore-drill.sh
 
 Use the official, unmodified binaries at the version pinned by
 `config/lore.version`. This drill builds the earlier SourceLab from
-[commit 1d01915](https://github.com/Open-VCS/SourceLab/commit/1d01915e8c9bbb2ca0025ff68d59cffc0dabf615)
+[commit b38ebd5](https://github.com/Open-VCS/SourceLab/commit/b38ebd532b9ed9b51061656c4fa67f5f7bc4805a)
 (the database CI matrix, before browser credentials were hashed at rest) and
 builds the new binary from the current checkout. Use a clean checkout for a
 reproducible comparison. An alternate `SOURCELAB_DRILL_BASELINE` must be an
@@ -119,3 +131,18 @@ point-in-time full backup by pausing a process, sleeping for a flush
 interval, or combining independent volume snapshots. For this managed local
 deployment, gracefully stop SourceLab and its supervised Lore server before
 taking the backup, then test recovery with the stock client.
+
+### Encrypted incremental backups over the B2 S3-compatible API
+
+Run the isolated HTTPS drill with stock restic 0.20.0 and RustFS 1.0.7:
+
+```sh
+SOURCELAB_TEST_RESTIC=/absolute/path/to/restic \
+SOURCELAB_TEST_RUSTFS=/absolute/path/to/rustfs \
+  bash scripts/test-restic-b2.sh
+```
+
+It checks the exact configured B2 URI and SigV4 region before substituting a
+disposable loopback endpoint for the restic process. It verifies creation,
+read-back and restoration of a scheduled snapshot, compares SQLite and file
+contents, and rejects a wrong signing key. No live B2 account is used.

@@ -100,15 +100,15 @@ func (h handler) pullPeople(r *http.Request, pullID string) ([]person, []request
 }
 
 type pullContext struct {
-	repositoryID, authorID string
+	repositoryID, authorID, baseRevision, headRevision string
 }
 
 func (h handler) manageablePull(w http.ResponseWriter, r *http.Request, q queryer, userID string) (pullContext, bool) {
 	ctx := r.Context()
 	var pull pullContext
 	var state string
-	err := q.QueryRowContext(ctx, "SELECT r.id, work.author_id, work.state"+pullScope+" AND work.id = ?",
-		userID, userID, userID, r.PathValue("id")).Scan(&pull.repositoryID, &pull.authorID, &state)
+	err := q.QueryRowContext(ctx, "SELECT r.id, work.author_id, work.state, COALESCE(work.base_revision,''), COALESCE(work.head_revision,'')"+pullScope+" AND work.id = ?",
+		userID, userID, userID, r.PathValue("id")).Scan(&pull.repositoryID, &pull.authorID, &state, &pull.baseRevision, &pull.headRevision)
 	if errors.Is(err, sql.ErrNoRows) {
 		writeError(w, http.StatusNotFound, "pull request not found")
 		return pull, false
@@ -183,14 +183,45 @@ func (h handler) changePerson(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
+	var selection *pullContext
+	if r.Method == http.MethodPut {
+		q := r.URL.Query()
+		if q.Has("base_revision") || q.Has("head_revision") {
+			base, head := q.Get("base_revision"), q.Get("head_revision")
+			if len(q["base_revision"]) != 1 || len(q["head_revision"]) != 1 || !validReviewRevision(base) || !validReviewRevision(head) {
+				writeError(w, http.StatusBadRequest, "supply both exact pull request revisions")
+				return
+			}
+			initial, ok := h.manageablePull(w, r, h.db, userID)
+			if !ok {
+				return
+			}
+			if !matchesPullPeopleSelection(w, initial, base, head) {
+				return
+			}
+			selection = &initial
+		}
+	}
 	tx, err := h.db.BeginTx(ctx, nil)
 	if err != nil {
 		internalError(w, err)
 		return
 	}
 	defer tx.Rollback()
+	if selection != nil {
+		// Acquire the same pull-row lock as prepared Code Owner approval,
+		// before the first consistent read in this transaction. InnoDB may
+		// otherwise retain an earlier snapshot after waiting for a refresh.
+		if _, err := tx.ExecContext(ctx, "UPDATE pull_requests SET id=id WHERE id=? AND repository_id=? AND state='open'", pullID, selection.repositoryID); err != nil {
+			internalError(w, err)
+			return
+		}
+	}
 	pull, ok := h.manageablePull(w, r, tx, userID)
 	if !ok {
+		return
+	}
+	if selection != nil && !matchesPullPeopleSelection(w, pull, selection.baseRevision, selection.headRevision) {
 		return
 	}
 	if r.Method != http.MethodDelete && kind == "reviewer" && candidate == pull.authorID {
@@ -208,10 +239,7 @@ func (h handler) changePerson(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if err == nil {
-			_, err = tx.ExecContext(ctx, `INSERT INTO pull_request_people (pull_request_id, user_id, kind, requested_at)
-				SELECT ?, ?, ?, ? WHERE NOT EXISTS (
-					SELECT 1 FROM pull_request_people WHERE pull_request_id = ? AND user_id = ? AND kind = ?
-				)`, pullID, candidate, kind, time.Now().UTC().Format(workTimestampFormat), pullID, candidate, kind)
+			_, err = insertPullPerson(ctx, tx, pullID, candidate, kind, time.Now().UTC().Format(workTimestampFormat))
 		}
 	}
 	if err == nil {
@@ -222,4 +250,21 @@ func (h handler) changePerson(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func insertPullPerson(ctx context.Context, tx *sql.Tx, pullID, candidate, kind, requestedAt string) (sql.Result, error) {
+	return tx.ExecContext(ctx, `INSERT INTO pull_request_people (pull_request_id, user_id, kind, requested_at)
+		SELECT ?, ?, ?, ? WHERE NOT EXISTS (
+			SELECT 1 FROM pull_request_people WHERE pull_request_id = ? AND user_id = ? AND kind = ?
+		)`, pullID, candidate, kind, requestedAt, pullID, candidate, kind)
+}
+
+// matchesPullPeopleSelection checks the comparison used to select somebody,
+// not whether that person is a Code Owner. Normal reviewer ACLs still apply.
+func matchesPullPeopleSelection(w http.ResponseWriter, pull pullContext, base, head string) bool {
+	if pull.baseRevision == base && pull.headRevision == head {
+		return true
+	}
+	writeError(w, http.StatusConflict, "the pull request revisions changed; reload before saving the assignment")
+	return false
 }

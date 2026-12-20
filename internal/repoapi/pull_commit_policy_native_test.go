@@ -153,8 +153,21 @@ func TestOfficialPullCommitPolicyCountsSecondParentsAndExcludesSharedCommits(t *
 	if oneParent := difference(feature.Latest, target.Latest, true); initial <= oneParent {
 		t.Fatalf("second-parent DAG fixture is not discriminating: full=%d first-parent=%d", initial, oneParent)
 	}
-	set(strconv.Itoa(initial - 1))
-	create("second parent must count", http.StatusConflict)
+	setTeam := func(limit int) {
+		t.Helper()
+		if _, err := db.Exec("UPDATE teams SET pull_max_commits=? WHERE id=?", limit, seed.TeamNamespaceID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	setRepo := func(limit int) {
+		t.Helper()
+		if _, err := db.Exec("UPDATE repositories SET pull_max_commits=? WHERE id=?", limit, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	setTeam(initial - 1)
+	setRepo(initial + 1)
+	create("second parent must count even when the repository ceiling is higher", http.StatusConflict)
 	if root, script := os.Getenv("SOURCELAB_TEST_PULL_COMMIT_WEB"), os.Getenv("SOURCELAB_TEST_PULL_COMMIT_BROWSER"); root != "" && script != "" {
 		mux.Handle("GET /_app/", http.FileServer(http.Dir(root)))
 		mux.HandleFunc("GET /api/v1/auth/me", func(w http.ResponseWriter, _ *http.Request) {
@@ -180,7 +193,8 @@ func TestOfficialPullCommitPolicyCountsSecondParentsAndExcludesSharedCommits(t *
 		}
 		t.Log(string(output))
 	}
-	set(strconv.Itoa(initial))
+	setTeam(0)
+	setRepo(initial)
 	pull := create("at the independently verified count", http.StatusCreated)
 	f.commit(work, "followup.txt", "Fourth source-only commit")
 	updated := f.get(work, "feature", false)
@@ -198,6 +212,7 @@ func TestOfficialPullCommitPolicyCountsSecondParentsAndExcludesSharedCommits(t *
 	}
 	refresh(feature.Latest, http.StatusConflict)
 	set(strconv.Itoa(advanced))
+	setRepo(0)
 	refresh(feature.Latest, http.StatusOK)
 	f.run(work, "branch", "switch", "main")
 	mergeSide()

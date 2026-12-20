@@ -37,7 +37,10 @@ export async function fetchBranchActions({ repositoryId, branch, base, signal }:
   ));
 }
 
-export async function archiveRepositoryBranch(repositoryId: string, branch: RepositoryBranch): Promise<void> {
+export async function archiveRepositoryBranch(
+  repositoryId: string,
+  branch: Pick<RepositoryBranch, 'id' | 'revision'>,
+): Promise<void> {
   await requestJson(`${route(repositoryId, branch.id)}/archive`, {
     method: 'POST',
     headers: mutationHeaders(),

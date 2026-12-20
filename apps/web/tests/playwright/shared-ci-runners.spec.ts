@@ -1,4 +1,4 @@
-import { expect, type Page, test } from '@playwright/test';
+import { expect, type Page, test } from './fixture';
 
 const uuid = (suffix: string) => `00000000-0000-4000-8000-0000000000${suffix}`;
 const org = { id: uuid('91'), slug: 'studio', name: 'Studio', created_at: '2026-12-01T00:00:00Z' };
@@ -18,9 +18,10 @@ const token = 'sl_shared_runner_browser-fixture';
 const branch = { id: 'a'.repeat(32), name: 'main', category: '', revision: 'c'.repeat(64), current: true };
 
 async function routeCommon(page: Page, admin = true) {
-  await page.route('**/api/v1/**', (route) => route.fulfill({ status: 404, json: { error: 'Not found' } }));
+
   await page.route('**/api/v1/auth/me', (route) => route.fulfill({ json: { user: { ...user, is_admin: admin } } }));
   await page.route('**/api/v1/instance', (route) => route.fulfill({ json: { name: 'SourceLab', allow_public_registration: true } }));
+  await page.route('**/api/v1/user/work/directory?*', (route) => route.fulfill({ json: { items: [], next_offset: null } }));
   await page.route('**/api/v1/user/work/recent', (route) => route.fulfill({ status: 204 }));
   await page.route('**/api/v1/repos/by-path/river/renderer', (route) => route.fulfill({ json: repo }));
   await page.route(`${api}/settings*`, (route) => admin ? route.fulfill({ json: {
@@ -62,9 +63,10 @@ for (const [width, theme, executor] of [[1280, 'light', 'docker'], [390, 'dark',
         executor, os: 'linux', arch: executor === 'docker' ? 'arm64' : 'amd64', tags: ['Build-GPU', 'ue.5'], run_untagged: false,
       };
       let active = false;
+      let blocked = false;
       await page.route(`${path}**`, (route) => {
         const request = route.request();
-        if (request.method() === 'GET') return route.fulfill({ json: active ? [runner] : [] });
+        if (request.method() === 'GET') return route.fulfill({ json: active ? [{ ...runner, registration_blocked: blocked }] : [] });
         expect(request.headers()['x-csrf-token']).toBe(csrf);
         if (request.method() === 'DELETE') {
           expect(request.url()).toContain(`/${runner.id}`);
@@ -115,7 +117,10 @@ for (const [width, theme, executor] of [[1280, 'light', 'docker'], [390, 'dark',
       await expect(panel.getByLabel('Runner token')).toHaveValue(token);
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
       await panel.getByRole('button', { name: 'Hide runner token' }).click();
+      await expect(panel.getByText(/Registration blocked:/)).toHaveCount(0);
+      blocked = true;
       await panel.getByRole('button', { name: 'Refresh runners' }).click();
+      await expect(panel.getByText('Registration blocked: its original authorisation is no longer valid. Revoke it and register a replacement if needed.')).toBeVisible();
       await expect(panel.getByLabel('Runner token')).toHaveCount(0);
       await expect(panel.getByText('Tags: Build-GPU, ue.5 · Tagged jobs only')).toBeVisible();
       await panel.getByRole('button', { name: `Revoke ${runner.name}` }).click();
@@ -153,15 +158,19 @@ test('repository administrator opts in and out, then submits a manual pipeline w
   await page.route(`${api}/branches/*/tip?*`, (route) => route.fulfill({ json: {
     revision: branch.revision, summary: 'Native revision', committed_at: org.created_at,
   } }));
+  const run = {
+    id: uuid('a1'), repository_id: repo.id, branch_id: branch.id, revision: branch.revision,
+    state: 'queued', attempts: 0, created_at: 1799990000, finished_at: 0, executor: 'kubernetes',
+  };
+  let queued = false;
+  await page.route(`${api}/ci-pipeline-history`, (route) => route.fulfill({ json: { items: queued ? [run] : [] } }));
   await page.route(`${api}/ci-pipelines`, (route) => {
     const request = route.request();
-    if (request.method() === 'GET') return route.fulfill({ json: [] });
+    expect(request.method()).toBe('POST');
     expect(request.headers()['x-csrf-token']).toBe(csrf);
     expect(request.postDataJSON()).toEqual({ branch_id: branch.id, revision: branch.revision, tags: ['GPU', 'gpu'], executor: 'kubernetes' });
-    return route.fulfill({ status: 201, json: {
-      id: uuid('a1'), repository_id: repo.id, branch_id: branch.id, revision: branch.revision,
-      state: 'queued', attempts: 0, created_at: 1799990000, finished_at: 0, executor: 'kubernetes',
-    } });
+    queued = true;
+    return route.fulfill({ status: 201, json: run });
   });
 
   await page.goto(`${origin}/settings/runners`);

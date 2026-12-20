@@ -1,132 +1,34 @@
 <script lang="ts">
   import { resolve } from '$app/paths';
-  import { tick } from 'svelte';
+  import { HeaderMenu } from './header-menu.svelte';
   import { authState, signOut } from '$lib/auth.svelte';
   import Icon from './Icon.svelte';
 
-  let { onopen }: { onopen?: () => void } = $props();
-
-  let open = $state(false);
-  let root = $state<HTMLDivElement>();
-  let trigger = $state<HTMLButtonElement>();
-  let menu = $state<HTMLDivElement>();
+  const account = new HeaderMenu();
 
   const username = $derived(authState.user?.username ?? '');
   const email = $derived(authState.user?.email ?? '');
   const initial = $derived(username.slice(0, 1).toUpperCase() || '?');
 
-  const menuItems = (): HTMLElement[] =>
-    menu
-      ? Array.from(menu.querySelectorAll<HTMLElement>('[role="menuitem"]'))
-      : [];
-
-  const focusItem = (index: number): void => {
-    const items = menuItems();
-    if (items.length === 0) return;
-    const bounded = ((index % items.length) + items.length) % items.length;
-    const item = items[bounded];
-    if (!item || !menu) return;
-    item.focus({ preventScroll: true });
-    const panel = menu.getBoundingClientRect();
-    const row = item.getBoundingClientRect();
-    if (row.bottom > panel.bottom) menu.scrollTop += row.bottom - panel.bottom + 4;
-    else if (row.top < panel.top) menu.scrollTop -= panel.top - row.top + 4;
-  };
-
-  const openMenu = async (focus: 'first' | 'last' | 'none' = 'first'): Promise<void> => {
-    if (open) return;
-    onopen?.();
-    open = true;
-    await tick();
-    if (focus === 'first') focusItem(0);
-    else if (focus === 'last') focusItem(menuItems().length - 1);
-  };
-
-  const closeMenu = (returnFocus = false): void => {
-    open = false;
-    if (returnFocus) trigger?.focus();
-  };
-
-  const toggle = async (): Promise<void> => {
-    if (open) closeMenu();
-    else await openMenu();
-  };
-
-  const handleWindowClick = (event: MouseEvent): void => {
-    if (!open) return;
-    const target = event.target;
-    if (target instanceof Node && root?.contains(target)) return;
-    closeMenu();
-  };
-
-  const handleWindowKeydown = (event: KeyboardEvent): void => {
-    if (!open) return;
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      closeMenu(true);
-    }
-  };
-
-  const handleTriggerKeydown = (event: KeyboardEvent): void => {
-    if (event.key === 'ArrowDown') {
-      event.preventDefault();
-      void openMenu('first');
-    } else if (event.key === 'ArrowUp') {
-      event.preventDefault();
-      void openMenu('last');
-    }
-  };
-
-  const handleMenuKeydown = (event: KeyboardEvent): void => {
-    const items = menuItems();
-    const current = document.activeElement;
-    const index = current instanceof HTMLElement ? items.indexOf(current) : -1;
-
-    switch (event.key) {
-      case 'ArrowDown':
-        event.preventDefault();
-        focusItem(index + 1);
-        break;
-      case 'ArrowUp':
-        event.preventDefault();
-        focusItem(index - 1);
-        break;
-      case 'Home':
-        event.preventDefault();
-        focusItem(0);
-        break;
-      case 'End':
-        event.preventDefault();
-        focusItem(items.length - 1);
-        break;
-      case 'Tab':
-        event.preventDefault();
-        closeMenu(true);
-        break;
-    }
-  };
-
   const handleSignOut = async (): Promise<void> => {
-    closeMenu();
+    account.close();
     await signOut();
   };
 </script>
 
-<svelte:window onclick={handleWindowClick} onkeydown={handleWindowKeydown} />
-
-<div class="user-menu" bind:this={root}>
+<div class="user-menu">
   <button
-    bind:this={trigger}
+    bind:this={account.trigger}
     id="user-menu-trigger"
     class="user-menu__trigger"
-    class:user-menu__trigger--open={open}
+    class:user-menu__trigger--open={account.open}
     type="button"
     aria-haspopup="menu"
-    aria-expanded={open}
+    aria-expanded={account.open}
     aria-controls="user-menu"
     aria-label="Account menu for {username}"
-    onclick={() => void toggle()}
-    onkeydown={handleTriggerKeydown}
+    onclick={account.toggle}
+    onkeydown={account.triggerKeydown}
   >
     <span class="user-menu__avatar" aria-hidden="true">{initial}</span>
     <span class="user-menu__name">{username}</span>
@@ -135,15 +37,15 @@
     </span>
   </button>
 
-  {#if open}
+  {#if account.open}
     <div
-      bind:this={menu}
+      bind:this={account.panel}
       id="user-menu"
       class="user-menu__panel overlay-glass"
       role="menu"
       tabindex="-1"
       aria-labelledby="user-menu-trigger"
-      onkeydown={handleMenuKeydown}
+      onkeydown={account.menuKeydown}
     >
       <div class="user-menu__identity" role="presentation">
         <span class="user-menu__identity-name">{username}</span>
@@ -157,7 +59,7 @@
         role="menuitem"
         tabindex="-1"
         href={resolve('/@me')}
-        onclick={() => closeMenu()}
+        onclick={() => account.close()}
       >Profile</a>
 
       <a
@@ -165,7 +67,7 @@
         role="menuitem"
         tabindex="-1"
         href={resolve('/@me/preferences')}
-        onclick={() => closeMenu()}
+        onclick={() => account.close()}
       >Settings</a>
 
       {#if authState.isAdmin}
@@ -174,14 +76,14 @@
           role="menuitem"
           tabindex="-1"
           href={resolve('/admin')}
-          onclick={() => closeMenu()}
+          onclick={() => account.close()}
         >Administration</a>
         <a
           class="user-menu__item"
           role="menuitem"
           tabindex="-1"
           href={resolve('/admin/repository-reports')}
-          onclick={() => closeMenu()}
+          onclick={() => account.close()}
         >Abuse reports</a>
       {/if}
 
@@ -208,9 +110,9 @@
     align-items: center;
     gap: var(--space-2);
     min-height: 40px;
-    max-width: 220px;
+    max-width: min(17vw, 220px);
     padding: var(--space-1) var(--space-2) var(--space-1) var(--space-1);
-    border: 1px solid transparent;
+    border: var(--border-width) solid transparent;
     border-radius: var(--radius-control);
     color: var(--color-ink-2);
     background: transparent;
@@ -254,7 +156,7 @@
     flex: none;
     align-items: center;
     color: var(--color-ink-3);
-    transition: transform 120ms ease;
+    transition: transform var(--motion-fast) var(--ease-out);
   }
 
   .user-menu__trigger--open .user-menu__chevron {
@@ -340,6 +242,8 @@
     }
 
     .user-menu__trigger {
+      min-width: 40px;
+      justify-content: center;
       padding: var(--space-1);
     }
   }

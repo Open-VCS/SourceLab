@@ -10,6 +10,7 @@
 package issueapi
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -20,8 +21,11 @@ import (
 	"time"
 
 	"github.com/Open-VCS/SourceLab/internal/httpjson"
+	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
+	"github.com/Open-VCS/SourceLab/internal/listpage"
 	"github.com/Open-VCS/SourceLab/internal/timeutil"
 	"github.com/Open-VCS/SourceLab/internal/uuidutil"
+	"github.com/Open-VCS/SourceLab/internal/worksearch"
 )
 
 // Register mounts the issue, comment, and pull request listing routes on mux.
@@ -29,15 +33,34 @@ import (
 // userID resolves the authenticated caller from the request. Returning an error
 // or an empty id is treated as unauthenticated.
 func Register(mux *http.ServeMux, db *sql.DB, userID func(*http.Request) (string, error)) {
-	st := newSQLStore(db)
-	register(mux, st, userID)
-	registerIssueBoard(mux, st, userID)
+	RegisterWithConfiguration(mux, db, userID, nil)
 }
 
-func register(mux *http.ServeMux, st store, userID func(*http.Request) (string, error)) {
+// RegisterWithConfiguration uses the live instance policy for issue intake.
+func RegisterWithConfiguration(mux *http.ServeMux, db *sql.DB, userID func(*http.Request) (string, error), config *instanceconfig.Manager) *RepositoryReads {
+	st := newSQLStore(db)
+	st.newIssueRestriction = config.NewIssueRestriction
+	st.configuration = config
+	h := register(mux, st, userID, config)
+	registerIssueBoard(mux, st, userID)
+	registerIssueHierarchy(mux, st, userID, config)
+	registerIssueDependencies(mux, st, userID, config)
+	registerIssueDuplicates(mux, st, userID, config)
+	registerIssueFields(mux, st, userID, config)
+	registerTeamIssueBoard(mux, st, userID)
+	registerTeamProjectBoard(mux, st, userID)
+	registerTeamMilestones(mux, st, userID)
+	return &RepositoryReads{handler: h, store: st}
+}
+
+func register(mux *http.ServeMux, st store, userID func(*http.Request) (string, error), configs ...*instanceconfig.Manager) *handler {
+	var config *instanceconfig.Manager
+	if len(configs) > 0 {
+		config = configs[0]
+	}
 	labels, _ := st.(labelStore)
 	assignees, _ := st.(assigneeStore)
-	h := &handler{store: st, labels: labels, assignees: assignees, userID: userID}
+	h := &handler{store: st, labels: labels, assignees: assignees, userID: userID, configuration: config}
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}/issues", h.listRepositoryIssues)
 	mux.HandleFunc("POST /api/v1/repos/{repo_id}/issues", h.createIssue)
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}/issues/{issue_id}", h.getIssue)
@@ -65,13 +88,15 @@ func register(mux *http.ServeMux, st store, userID func(*http.Request) (string, 
 	mux.HandleFunc("GET /api/v1/repos/{repo_id}/issues/{issue_id}/assignees", h.listIssueAssignees)
 	mux.HandleFunc("PUT /api/v1/repos/{repo_id}/issues/{issue_id}/assignees", h.replaceIssueAssignees)
 	mux.HandleFunc("PATCH /api/v1/repos/{repo_id}/issues/{issue_id}/milestone", h.setIssueMilestone)
+	return h
 }
 
 type handler struct {
-	store     store
-	labels    labelStore
-	assignees assigneeStore
-	userID    func(*http.Request) (string, error)
+	store         store
+	labels        labelStore
+	assignees     assigneeStore
+	userID        func(*http.Request) (string, error)
+	configuration *instanceconfig.Manager
 }
 
 func (h *handler) authenticate(w http.ResponseWriter, r *http.Request) (string, bool) {
@@ -95,32 +120,35 @@ func (h *handler) optionalCaller(r *http.Request) string {
 }
 
 func (h *handler) listRepositoryIssues(w http.ResponseWriter, r *http.Request) {
+	h.listRepositoryIssuesAs(w, r, h.optionalCaller(r), h.store.authorizeRepository)
+}
+
+func (h *handler) listRepositoryIssuesAs(w http.ResponseWriter, r *http.Request, caller string, authorize func(context.Context, string, string) error) {
 	repoID := r.PathValue("repo_id")
 	if !validUUID(repoID) {
 		writeError(w, http.StatusUnprocessableEntity, "invalid repository ID")
 		return
 	}
 
-	filter, page, err := parseIssueFilter(r)
+	filter, page, err := parseIssueFilter(r, h.configuration.RepositoryWorkItemsPerPage())
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 
 	ctx := r.Context()
-	caller := h.optionalCaller(r)
-	if err := h.store.authorizeRepository(ctx, repoID, caller); err != nil {
+	if err := authorize(ctx, repoID, caller); err != nil {
 		writeStoreError(w, err)
 		return
 	}
 
-	items, total, err := h.store.listRepositoryIssues(ctx, repoID, filter, page.limit, page.offset)
+	items, total, err := h.store.listRepositoryIssues(ctx, repoID, filter, page.Size, page.Offset())
 	if err != nil {
 		writeStoreError(w, err)
 		return
 	}
 
-	writeJSON(w, http.StatusOK, newPage(items, total, page))
+	writeJSON(w, http.StatusOK, listpage.NewResult(items, total, page))
 }
 
 func (h *handler) listUserIssues(w http.ResponseWriter, r *http.Request) {
@@ -284,6 +312,7 @@ func parseIssueCreateOptions(request createIssueRequest) (issueCreateOptions, er
 }
 
 func (h *handler) getIssue(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "private, no-store")
 	issueID := r.PathValue("issue_id")
 	if !validUUID(issueID) {
 		writeError(w, http.StatusUnprocessableEntity, "invalid issue ID")
@@ -299,15 +328,37 @@ func (h *handler) getIssue(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, issue)
 }
 
+func (h *handler) lifecycleIssueID(w http.ResponseWriter, r *http.Request) (string, bool) {
+	issueID := r.PathValue("issue_id")
+	if !validUUID(issueID) {
+		writeError(w, http.StatusUnprocessableEntity, "invalid issue ID")
+		return "", false
+	}
+	repoID := r.PathValue("repo_id")
+	if !validUUID(repoID) {
+		writeError(w, http.StatusUnprocessableEntity, "invalid repository ID")
+		return "", false
+	}
+	actual, err := h.store.issueRepository(r.Context(), issueID)
+	if err != nil {
+		writeStoreError(w, err)
+		return "", false
+	}
+	if actual != repoID {
+		writeError(w, http.StatusNotFound, "issue not found")
+		return "", false
+	}
+	return issueID, true
+}
+
 func (h *handler) updateIssue(w http.ResponseWriter, r *http.Request) {
 	caller, ok := h.authenticate(w, r)
 	if !ok {
 		return
 	}
 
-	issueID := r.PathValue("issue_id")
-	if !validUUID(issueID) {
-		writeError(w, http.StatusUnprocessableEntity, "invalid issue ID")
+	issueID, ok := h.lifecycleIssueID(w, r)
+	if !ok {
 		return
 	}
 
@@ -342,9 +393,8 @@ func (h *handler) closeIssue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	issueID := r.PathValue("issue_id")
-	if !validUUID(issueID) {
-		writeError(w, http.StatusUnprocessableEntity, "invalid issue ID")
+	issueID, ok := h.lifecycleIssueID(w, r)
+	if !ok {
 		return
 	}
 
@@ -362,9 +412,8 @@ func (h *handler) reopenIssue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	issueID := r.PathValue("issue_id")
-	if !validUUID(issueID) {
-		writeError(w, http.StatusUnprocessableEntity, "invalid issue ID")
+	issueID, ok := h.lifecycleIssueID(w, r)
+	if !ok {
 		return
 	}
 
@@ -382,9 +431,8 @@ func (h *handler) deleteIssue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	issueID := r.PathValue("issue_id")
-	if !validUUID(issueID) {
-		writeError(w, http.StatusUnprocessableEntity, "invalid issue ID")
+	issueID, ok := h.lifecycleIssueID(w, r)
+	if !ok {
 		return
 	}
 
@@ -517,36 +565,12 @@ type pageParams struct {
 }
 
 func parsePagination(r *http.Request) (pageParams, error) {
-	p := pageParams{page: 1, perPage: 20}
-	q := r.URL.Query()
-
-	if raw := q.Get("page"); raw != "" {
-		n, err := strconv.Atoi(raw)
-		if err != nil || n < 0 {
-			return pageParams{}, fmt.Errorf("invalid page")
-		}
-		p.page = n
+	page, err := listpage.Parse(r.URL.Query(), 20)
+	if err != nil {
+		return pageParams{}, err
 	}
-	if raw := q.Get("per_page"); raw != "" {
-		n, err := strconv.Atoi(raw)
-		if err != nil || n < 0 {
-			return pageParams{}, fmt.Errorf("invalid per_page")
-		}
-		p.perPage = n
-	}
-
-	if p.page < 1 {
-		p.page = 1
-	}
-	p.perPage = clamp(p.perPage, 1, 100)
-	p.limit = p.perPage
-	p.offset = (p.page - 1) * p.perPage
-	return p, nil
+	return pageParams{page: page.Number, perPage: page.Size, limit: page.Size, offset: page.Offset()}, nil
 }
-
-// maxIssueSearchLength bounds the free-text filter so one request cannot push
-// an unbounded pattern into the database.
-const maxIssueSearchLength = 256
 
 // maxIssueFilterValues bounds the comma-separated label filter.
 const maxIssueFilterValues = 100
@@ -554,10 +578,10 @@ const maxIssueFilterValues = 100
 // parseIssueFilter reads the additive repository issue filters. Unknown states
 // remain ignored for backwards compatibility; malformed additive values are
 // rejected with a 4xx instead of reaching the store.
-func parseIssueFilter(r *http.Request) (issueFilter, pageParams, error) {
-	page, err := parsePagination(r)
+func parseIssueFilter(r *http.Request, defaultSize int) (issueFilter, listpage.Request, error) {
+	page, err := listpage.Parse(r.URL.Query(), defaultSize)
 	if err != nil {
-		return issueFilter{}, pageParams{}, err
+		return issueFilter{}, listpage.Request{}, err
 	}
 
 	query := r.URL.Query()
@@ -569,17 +593,25 @@ func parseIssueFilter(r *http.Request) (issueFilter, pageParams, error) {
 	}
 
 	if raw := query.Get("q"); raw != "" {
-		filter.Query = clampString(raw, maxIssueSearchLength)
+		filter.Query = clampString(raw, worksearch.MaxBytes)
+	}
+
+	if raw := query.Get("number"); raw != "" {
+		number, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil || number < 1 {
+			return issueFilter{}, listpage.Request{}, fmt.Errorf("invalid issue number")
+		}
+		filter.Number = number
 	}
 
 	if raw := query.Get("labels"); raw != "" {
 		values := splitCommaList(raw)
 		if len(values) > maxIssueFilterValues {
-			return issueFilter{}, pageParams{}, fmt.Errorf("too many labels")
+			return issueFilter{}, listpage.Request{}, fmt.Errorf("too many labels")
 		}
 		labelIDs, err := normalizeIDs(values)
 		if err != nil {
-			return issueFilter{}, pageParams{}, fmt.Errorf("invalid label filter")
+			return issueFilter{}, listpage.Request{}, fmt.Errorf("invalid label filter")
 		}
 		filter.LabelIDs = labelIDs
 	}
@@ -596,7 +628,7 @@ func parseIssueFilter(r *http.Request) (issueFilter, pageParams, error) {
 			id := value
 			filter.Milestone = &id
 		default:
-			return issueFilter{}, pageParams{}, fmt.Errorf("invalid milestone filter")
+			return issueFilter{}, listpage.Request{}, fmt.Errorf("invalid milestone filter")
 		}
 	}
 
@@ -612,7 +644,7 @@ func parseIssueFilter(r *http.Request) (issueFilter, pageParams, error) {
 			id := value
 			filter.Assignee = &id
 		default:
-			return issueFilter{}, pageParams{}, fmt.Errorf("invalid assignee filter")
+			return issueFilter{}, listpage.Request{}, fmt.Errorf("invalid assignee filter")
 		}
 	}
 
@@ -622,7 +654,7 @@ func parseIssueFilter(r *http.Request) (issueFilter, pageParams, error) {
 	case "title":
 		filter.Sort = "title"
 	default:
-		return issueFilter{}, pageParams{}, fmt.Errorf("invalid sort")
+		return issueFilter{}, listpage.Request{}, fmt.Errorf("invalid sort")
 	}
 
 	switch order := query.Get("order"); order {
@@ -631,7 +663,7 @@ func parseIssueFilter(r *http.Request) (issueFilter, pageParams, error) {
 	case "asc":
 		filter.Order = "asc"
 	default:
-		return issueFilter{}, pageParams{}, fmt.Errorf("invalid order")
+		return issueFilter{}, listpage.Request{}, fmt.Errorf("invalid order")
 	}
 
 	return filter, page, nil
@@ -662,15 +694,6 @@ func clampString(value string, maximum int) string {
 		maximum--
 	}
 	return value[:maximum]
-}
-func clamp(value, minimum, maximum int) int {
-	if value < minimum {
-		return minimum
-	}
-	if value > maximum {
-		return maximum
-	}
-	return value
 }
 
 // page is the JSON shape of PaginatedResponse used by repository listings.
@@ -705,7 +728,7 @@ func writeStoreError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusNotFound, err.Error())
 	case errors.Is(err, errForbidden):
 		writeError(w, http.StatusForbidden, err.Error())
-	case errors.Is(err, errIssuesDisabled):
+	case errors.Is(err, errIssuesDisabled), errors.Is(err, errNewIssuesPaused):
 		writeError(w, http.StatusConflict, err.Error())
 	case errors.Is(err, errConflict):
 		writeError(w, http.StatusConflict, err.Error())

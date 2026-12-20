@@ -29,6 +29,7 @@ type configurationField struct {
 	Source         string          `json:"source"`
 	Environment    string          `json:"environment"`
 	Value          json.RawMessage `json:"value"`
+	RunningValue   json.RawMessage `json:"running_value"`
 	Default        json.RawMessage `json:"default"`
 	Editable       bool            `json:"editable"`
 	Sensitive      bool            `json:"sensitive"`
@@ -283,7 +284,7 @@ func TestPublicInstanceContainsOnlyRuntimeProfile(t *testing.T) {
 		}
 	}
 	public := decodeJSONBody[map[string]any](t, rec)
-	if len(public) != 9 || public["minimum_password_length"] != float64(12) || public["name"] != "Community Forge" || public["allow_public_registration"] != false || public["default_repository_visibility"] != "public" ||
+	if len(public) != 10 || public["landing_mode"] != "sign_in" || public["minimum_password_length"] != float64(12) || public["name"] != "Community Forge" || public["allow_public_registration"] != false || public["default_repository_visibility"] != "public" ||
 		public["allow_invitation_registration"] != true || public["allow_user_public_visibility"] != false || public["allow_user_repository_creation"] != false || public["allow_user_team_creation"] != true || public["allow_user_access_group_creation"] != true {
 		t.Fatalf("unexpected public instance profile: %+v", public)
 	}
@@ -293,14 +294,14 @@ func TestConfigurationReportsRestartPending(t *testing.T) {
 	env, path := configurationFixture(t, nil)
 	admin := env.register("alice", "alice@example.test", "password-alice")
 	initial := configurationResponse(t, env.request(http.MethodGet, configurationEndpoint, admin, nil))
-	if bind := initial.field(t, "server.bind_address"); !bind.Restart || bind.RestartPending || !bind.Editable {
+	if bind := initial.field(t, "server.bind_address"); !bind.Restart || bind.RestartPending || !bind.Editable || bind.RunningValue != nil {
 		t.Fatalf("initial bind setting state = %+v", bind)
 	}
 
 	const bindAddress = "127.0.0.1:9090"
 	changes := configurationPatch(initial.Revision, map[string]any{"server.bind_address": bindAddress})
 	after := configurationResponse(t, env.request(http.MethodPatch, configurationEndpoint, admin, changes))
-	if bind := after.field(t, "server.bind_address"); !bind.RestartPending || string(bind.Value) != `"127.0.0.1:9090"` {
+	if bind := after.field(t, "server.bind_address"); !bind.RestartPending || string(bind.Value) != `"127.0.0.1:9090"` || !bytes.Equal(bind.RunningValue, initial.field(t, "server.bind_address").Value) {
 		t.Fatalf("restart-bound change was not reported as pending: %+v", bind)
 	}
 
@@ -312,7 +313,7 @@ func TestConfigurationReportsRestartPending(t *testing.T) {
 		t.Fatalf("reopened config uses bind address %v, want %q", got, bindAddress)
 	}
 	for _, field := range reopened.Snapshot().Settings {
-		if field.Key == "server.bind_address" && field.RestartPending {
+		if field.Key == "server.bind_address" && (field.RestartPending || field.RunningValue != nil) {
 			t.Fatal("bind address should no longer be pending after reopening")
 		}
 	}
@@ -342,7 +343,7 @@ func TestRestartSettingCanBeStagedAndRevertedWithoutChangingDeploymentOverrides(
 	}
 	revert := configurationPatch(fresh.Revision, map[string]any{"lore.port": port.Value})
 	reverted := configurationResponse(t, env.request(http.MethodPatch, configurationEndpoint, admin, revert))
-	if reverted.field(t, "lore.port").RestartPending {
+	if got := reverted.field(t, "lore.port"); got.RestartPending || got.RunningValue != nil {
 		t.Fatal("reverting to the running port left a pending restart")
 	}
 	if bytes.Contains(readConfigurationTestFile(t, path), []byte(liveURL)) {

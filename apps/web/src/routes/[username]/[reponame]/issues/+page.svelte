@@ -1,8 +1,11 @@
 <script lang="ts">
 import IssuePageStatus from './IssuePageStatus.svelte';
-import { dismissOnBackdrop } from '$lib/components/dismiss-on-backdrop';
-import { tick } from 'svelte';
+import '$lib/components/stretched-row-link.css';
+import '$lib/components/work-state-tones.css';
 import { page } from '$app/state';
+import { goto } from '$app/navigation';
+import WorkSearch from '$lib/repositories/WorkSearch.svelte';
+import { correctedWorkListPage, workListHref, workListPage, workListPageHref } from '$lib/repositories/work-list';
 
 import {
   type Issue,
@@ -23,9 +26,10 @@ import {
 import type { Repository } from '$lib/api/repos';
 import type { RepositoryPermissions } from '$lib/api/settings';
 import { authState, initialiseAuth } from '$lib/auth.svelte';
+import { instanceInfo } from '$lib/instance-info.svelte';
 import Icon from '$lib/components/Icon.svelte';
 import PageNavigation from '$lib/components/PageNavigation.svelte';
-import IssueComposer from '$lib/components/IssueComposer.svelte';
+import NewIssueDialog from './NewIssueDialog.svelte';
 
 import { useRepositoryWorkspace } from '$lib/repositories/workspace.svelte';
 
@@ -39,23 +43,6 @@ type StateFilter = IssueState | 'all';
 type SortMode = 'created-desc' | 'created-asc' | 'title-asc' | 'title-desc';
 
 let loading = $state(true);
-let composerDialog = $state<HTMLDialogElement>();
-let composerMounted = $state(false);
-let composerSubmitting = $state(false);
-
-async function openComposer(event: MouseEvent): Promise<void> {
-  if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || !composerDialog) return;
-  event.preventDefault();
-  if (composerDialog.open) return;
-  composerMounted = true;
-  await tick();
-  if (!composerDialog?.open) composerDialog?.showModal();
-  composerDialog?.querySelector<HTMLElement>('[data-issue-title]')?.focus();
-}
-
-function closeComposer(): void {
-  composerDialog?.close();
-}
 let error = $state<string | null>(null);
 let repository = $state<Repository | null>(null);
 let permissions = $state<RepositoryPermissions | null>(null);
@@ -63,32 +50,24 @@ let issues = $state<Issue[]>([]);
 let total = $state(0);
 let listLoading = $state(true);
 let listError = $state<string | null>(null);
-let issuePage = $state(1);
+const issuePage = $derived(workListPage(page.url.searchParams.get('page')));
 let visiblePage = $state(1);
 let totalPages = $state(0);
 let retryList = $state(0);
 function initialState(value: string | null): StateFilter {
   return value === 'all' || value === 'closed' ? value : 'open';
 }
-let stateFilter = $state(initialState(page.url.searchParams.get('state')));
+const stateFilter = $derived(initialState(page.url.searchParams.get('state')));
 
 let labels = $state<Label[]>([]);
 let milestones = $state<Milestone[]>([]);
-let searchDraft = $state('');
-let searchQuery = $state('');
+const searchQuery = $derived(page.url.searchParams.get('q')?.trim() ?? '');
 let labelFilters = $state<string[]>([]);
 function initialMilestone(value: string | null): string {
-  return value && /^[a-f0-9-]{36}$/i.test(value) ? value : '';
+  return value && (value === 'none' || /^[a-f0-9-]{36}$/i.test(value)) ? value : '';
 }
 
-let milestoneFilter = $state(initialMilestone(page.url.searchParams.get('milestone')));
-
-$effect(() => {
-  const query = page.url.searchParams;
-  stateFilter = initialState(query.get('state'));
-  milestoneFilter = initialMilestone(query.get('milestone'));
-  issuePage = 1;
-});
+const milestoneFilter = $derived(initialMilestone(page.url.searchParams.get('milestone')));
 
 let assigneeFilter = $state<AssigneeCandidate | null>(null);
 let sortMode = $state<SortMode>('created-desc');
@@ -105,16 +84,13 @@ const isAuthenticated = $derived(authState.isAuthenticated);
 const canCreateIssue = $derived(
   isAuthenticated && permissions?.can_create_issue === true,
 );
-const newIssueHref = $derived(`/${username}/${reponame}/issues/new`);
 const signInHref = $derived(
   `/sign-in?return_to=${encodeURIComponent(`/${username}/${reponame}/issues/new`)}`,
 );
-const hasActiveFilters = $derived(
-  searchQuery.length > 0 ||
-    labelFilters.length > 0 ||
-    milestoneFilter.length > 0 ||
-    assigneeFilter !== null,
+const hasOtherFilters = $derived(
+  labelFilters.length > 0 || milestoneFilter.length > 0 || assigneeFilter !== null,
 );
+const hasActiveFilters = $derived(searchQuery.length > 0 || hasOtherFilters);
 const emptyMessage = $derived(
   hasActiveFilters
     ? 'No issues match the selected filters.'
@@ -209,12 +185,12 @@ $effect(() => {
 
   listLoading = true;
   listError = null;
-  void listRepositoryIssues(data.id, options, request.signal).then((result) => {
+  void listRepositoryIssues(data.id, options, request.signal).then(async (result) => {
     if (request.signal.aborted) return;
-    const lastPage = Math.max(1, result.total_pages);
-    if ((options.page ?? 1) > lastPage) {
-      issuePage = lastPage;
-      return;
+    const corrected = correctedWorkListPage(page.url, result.total_pages);
+    if (corrected) {
+      await goto(corrected, { replaceState: true, reset: false });
+      if (request.signal.aborted || (options.page ?? 1) > Math.max(1, result.total_pages)) return;
     }
     issues = result.items.map(normaliseIssue);
     total = result.total;
@@ -228,37 +204,32 @@ $effect(() => {
   return () => request.abort();
 });
 
+const applyFilters = (q: string, state: StateFilter = stateFilter, milestone = milestoneFilter): void => {
+  const href = workListHref(page.url, { q, state: state === 'open' ? null : state, milestone });
+  if (href !== page.url.pathname + page.url.search) {
+    void goto(href, { reset: false });
+  }
+};
+
 const selectFilter = (filter: StateFilter): void => {
-  if (stateFilter === filter) return;
-  stateFilter = filter;
-  issuePage = 1;
+  if (stateFilter !== filter) applyFilters(searchQuery, filter);
 };
 
-const submitSearch = (): void => {
-  searchQuery = searchDraft.trim();
-  issuePage = 1;
-};
-
-const clearSearch = (): void => {
-  searchDraft = '';
-  searchQuery = '';
-  issuePage = 1;
+const resetPage = (): void => {
+  if (page.url.searchParams.has('page')) void goto(workListPageHref(page.url, 1), { replaceState: true, reset: false });
 };
 
 const toggleLabel = (labelId: string): void => {
-  issuePage = 1;
   labelFilters = labelFilters.includes(labelId)
     ? labelFilters.filter((candidate) => candidate !== labelId)
     : [...labelFilters, labelId];
+  resetPage();
 };
 
 const clearFilters = (): void => {
-  searchDraft = '';
-  searchQuery = '';
-  issuePage = 1;
   labelFilters = [];
-  milestoneFilter = '';
   assigneeFilter = null;
+  applyFilters('', stateFilter, '');
 };
 
 const findAssignees = async (): Promise<void> => {
@@ -280,7 +251,7 @@ const findAssignees = async (): Promise<void> => {
 
 const selectAssignee = (candidate: AssigneeCandidate): void => {
   assigneeFilter = candidate;
-  issuePage = 1;
+  resetPage();
   assigneeQuery = '';
   assigneeResults = [];
   assigneeSearchAttempted = false;
@@ -288,7 +259,7 @@ const selectAssignee = (candidate: AssigneeCandidate): void => {
 
 const clearAssignee = (): void => {
   assigneeFilter = null;
-  issuePage = 1;
+  resetPage();
 };
 </script>
 
@@ -307,7 +278,8 @@ const clearAssignee = (): void => {
         <h1><Icon name="file-text" /> Issues</h1>
         <p class="issues-subtitle">
           {#if repository.issues_enabled}
-            {total} {total === 1 ? 'issue' : 'issues'} tracked in this repository.
+            {total} {total === 1 ? 'issue' : 'issues'} {hasActiveFilters ? 'matching the selected filters.' : 'tracked in this repository.'}
+            {#if permissions?.issue_creation_restriction}{permissions.issue_creation_restriction}{/if}
           {:else}
             Issues are disabled for this repository.
           {/if}
@@ -317,34 +289,13 @@ const clearAssignee = (): void => {
         <div class="issues-header__actions">
           <a class="button" href={`/${username}/${reponame}/issues/board`}>Issue board</a>
           {#if canCreateIssue}
-            <a class="button button--primary" href={newIssueHref} aria-haspopup="dialog" onclick={(event) => { void openComposer(event); }}>
-              <Icon name="plus" /> New issue
-            </a>
-          {:else if !isAuthenticated}
+            <NewIssueDialog repositoryId={repository.id} issuesHref={`/${username}/${reponame}/issues`} canManage={permissions?.can_write === true} />
+          {:else if !isAuthenticated && instanceInfo.repositoryWritesEnabled}
             <a class="button" href={signInHref}>Sign in to create an issue</a>
           {/if}
         </div>
       {/if}
     </header>
-
-    {#if canCreateIssue && repository.issues_enabled}
-      <dialog use:dismissOnBackdrop bind:this={composerDialog} aria-labelledby="new-issue-title"
-        oncancel={(event) => { if (composerSubmitting) event.preventDefault(); }}>
-        <div class="composer-header">
-          <h2 id="new-issue-title">New issue</h2>
-          <button type="button" class="button composer-close" aria-label="Close new issue" disabled={composerSubmitting} onclick={closeComposer}>
-            <Icon name="close" />
-          </button>
-        </div>
-        {#if composerMounted}
-          {#key repository.id}
-            <IssueComposer repositoryId={repository.id} issuesHref={`/${username}/${reponame}/issues`}
-              canManage={permissions?.can_write === true} bind:submitting={composerSubmitting}
-              onCancel={closeComposer} onSaved={closeComposer} />
-          {/key}
-        {/if}
-      </dialog>
-    {/if}
 
     {#if !repository.issues_enabled}
       <section class="issues-notice" role="status">
@@ -385,35 +336,11 @@ const clearAssignee = (): void => {
         </div>
 
         <div class="issue-toolbar">
-          <form
-            class="issue-search"
-            onsubmit={(event) => {
-              event.preventDefault();
-              submitSearch();
-            }}
-          >
-            <label class="field field--inline">
-              <span class="visually-hidden">Search issues by title or body</span>
-              <input
-                type="search"
-                bind:value={searchDraft}
-                placeholder="Search issues"
-                aria-label="Search issues"
-              />
-            </label>
-            <button type="submit" class="button button--small">Search</button>
-            {#if searchQuery.length > 0}
-              <button
-                type="button"
-                class="button button--small"
-                onclick={clearSearch}>Clear search</button
-              >
-            {/if}
-          </form>
+          <WorkSearch label="Search issues" query={searchQuery} onSearch={applyFilters} />
 
           <label class="field field--inline">
             <span>Sort</span>
-            <select bind:value={sortMode} onchange={() => { issuePage = 1; }} aria-label="Sort issues">
+            <select bind:value={sortMode} onchange={resetPage} aria-label="Sort issues">
               <option value="created-desc">Newest first</option>
               <option value="created-asc">Oldest first</option>
               <option value="title-asc">Title A–Z</option>
@@ -447,7 +374,7 @@ const clearAssignee = (): void => {
             {#if milestones.length > 0}
               <label class="field field--inline">
                 <span>Milestone</span>
-                <select bind:value={milestoneFilter} onchange={() => { issuePage = 1; }} aria-label="Filter by milestone">
+                <select value={milestoneFilter} onchange={(event) => applyFilters(searchQuery, stateFilter, event.currentTarget.value)} aria-label="Filter by milestone">
                   <option value="">Any milestone</option>
                   <option value="none">No milestone</option>
                   {#each milestones as milestone (milestone.id)}
@@ -513,7 +440,7 @@ const clearAssignee = (): void => {
           </section>
         {/if}
 
-        {#if hasActiveFilters}
+        {#if hasOtherFilters}
           <div class="active-filters">
             <button type="button" class="button button--small" onclick={clearFilters}>
               Clear all filters
@@ -532,18 +459,18 @@ const clearAssignee = (): void => {
         {:else}
           <ul class="issue-rows">
             {#each issues as issue (issue.id)}
-              <li class="issue-row">
+              <li class="issue-row stretched-row">
                 <span
-                  class="state-badge state-badge--{issue.state}"
+                  class="state-badge state-badge--{issue.state}" data-work-terminal-state={issue.state}
                 >
                   <span class="visually-hidden">State: </span>{issue.state}
                 </span>
                 <div class="issue-row__body">
-                  <a class="issue-row__title" href={issueHref(issue)}>
+                  <a class="issue-row__title stretched-row__link" href={issueHref(issue)}>
                     {issue.title}
                   </a>
                   <p class="issue-row__meta">
-                    #{issue.id.slice(0, 7)} opened {formatDate(issue.created_at)}
+                    {#if issue.number}{`#${issue.number} `}{/if}opened {formatDate(issue.created_at)}
                     {#if issue.assignees.length > 0}
                       · Assigned to {issue.assignees
                         .map((assignee) => assignee.username)
@@ -566,85 +493,75 @@ const clearAssignee = (): void => {
                     </span>
                   {/if}
                 </div>
-                <a
-                  class="issue-row__link"
-                  href={issueHref(issue)}
-                  aria-label={`Open issue ${issue.title}`}
-                >
+                <span class="issue-row__arrow" aria-hidden="true">
                   <Icon name="arrow-right" />
-                </a>
+                </span>
               </li>
             {/each}
           </ul>
         {/if}
         <PageNavigation label="Issue pages" page={visiblePage} {totalPages}
-          busy={listLoading || listError !== null} onPage={(value) => { issuePage = value; }} />
+          busy={listLoading || listError !== null} hrefForPage={(value) => workListPageHref(page.url, value)} />
       </section>
     {/if}
   </div>
 {/if}
 
 <style>
-  dialog { position: fixed; inset: 0; box-sizing: border-box; width: min(60rem, calc(100% - var(--space-6) * 2)); max-height: calc(100dvh - var(--space-6) * 2); overflow: auto; overscroll-behavior: contain; color: var(--color-ink-1); background: var(--color-surface-2); border: 1px solid var(--color-line-2); border-radius: var(--radius-panel); padding: var(--space-5); }
-  dialog::backdrop { background: rgb(0 0 0 / 55%); }
-  .composer-header { display: flex; gap: var(--space-3); align-items: center; justify-content: space-between; padding-bottom: var(--space-3); margin-bottom: var(--space-4); border-bottom: 1px solid var(--color-line-1); }
-  .composer-header h2 { margin: 0; font: 650 var(--type-subheading) var(--font-ui); }
-  .composer-close { min-width: 36px; padding: var(--space-1); }
-  @media (max-width: 640px) { dialog { width: calc(100% - var(--space-2) * 2); max-height: calc(100dvh - var(--space-2) * 2); padding: var(--space-3); } }
 
-  .issues-header { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-4); flex-wrap: wrap; margin-top: var(--space-4); padding-bottom: var(--space-4); border-bottom: 1px solid var(--color-line-1); }
+  .issues-header { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-4); flex-wrap: wrap; margin-top: var(--space-4); padding-bottom: var(--space-4); border-bottom: var(--border-width) solid var(--color-line-1); }
   .issues-header__titles { display: grid; gap: var(--space-1); }
   .issues-header__actions { display: flex; gap: var(--space-2); flex-wrap: wrap; }
   .issues-header h1 { display: flex; align-items: center; gap: var(--space-2); margin: 0; color: var(--color-ink-1); font: 650 var(--type-title) var(--font-ui); }
   .issues-subtitle { margin: 0; color: var(--color-ink-3); font: var(--type-caption) var(--font-ui); }
-  .issues-notice { margin-top: var(--space-6); padding: var(--space-6); border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); background: var(--color-surface-2); }
+  .issues-notice { margin-top: var(--space-6); padding: var(--space-6); border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-panel); background: var(--color-surface-2); }
   .issues-notice h2 { margin: 0 0 var(--space-2); color: var(--color-ink-1); font: 600 var(--type-subheading) var(--font-ui); }
   .issues-notice p { margin: 0; color: var(--color-ink-2); font: var(--type-body) var(--font-ui); }
   .issue-list { margin-top: var(--space-6); }
   .issue-list h2 { margin: 0 0 var(--space-3); color: var(--color-ink-1); font: 600 var(--type-subheading) var(--font-ui); }
-  .button { display: inline-flex; align-items: center; gap: var(--space-2); justify-content: center; min-height: 38px; padding: var(--space-2) var(--space-4); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-2); background: var(--color-surface-1); font: 500 var(--type-body) var(--font-ui); text-decoration: none; cursor: pointer; }
-  .button--primary { border-color: var(--color-signal-1); color: var(--color-surface-1); background: var(--color-signal-1); }
+  .button { display: inline-flex; align-items: center; gap: var(--space-2); justify-content: center; min-height: 38px; padding: var(--space-2) var(--space-4); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-2); background: var(--color-surface-1); font: 500 var(--type-body) var(--font-ui); text-decoration: none; cursor: pointer; }
   .button--small { min-height: 30px; padding: var(--space-1) var(--space-3); font-size: var(--type-caption); }
   .button:disabled { color: var(--color-ink-disabled); cursor: not-allowed; }
-  .button:focus-visible, .filter:focus-visible, .issue-row__title:focus-visible, .issue-row__link:focus-visible, .label-chip--button:focus-visible, .chip-remove:focus-visible { outline: 2px solid var(--color-signal-1); outline-offset: 2px; }
+  .button:focus-visible, .filter:focus-visible, .label-chip--button:focus-visible, .chip-remove:focus-visible { outline: 2px solid var(--color-signal-1); outline-offset: 2px; }
   .issue-list__header { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); flex-wrap: wrap; }
-  .issue-filters { display: inline-flex; gap: var(--space-1); padding: var(--space-1); border: 1px solid var(--color-line-1); border-radius: var(--radius-pill); background: var(--color-surface-1); }
+  .issue-filters { display: inline-flex; gap: var(--space-1); padding: var(--space-1); border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-pill); background: var(--color-surface-1); }
   .filter { min-height: 30px; padding: var(--space-1) var(--space-3); border: none; border-radius: var(--radius-pill); color: var(--color-ink-2); background: transparent; font: 500 var(--type-caption) var(--font-ui); cursor: pointer; }
   .filter--active { color: var(--color-signal-1); background: var(--color-surface-selected); }
-  .issue-toolbar { display: flex; align-items: flex-end; gap: var(--space-3); flex-wrap: wrap; margin: var(--space-4) 0; padding: var(--space-3); border: 1px solid var(--color-line-1); border-radius: var(--radius-control); background: var(--color-surface-2); }
-  .issue-search { display: flex; align-items: flex-end; gap: var(--space-2); flex: 1; min-width: 240px; }
+  .issue-toolbar { display: flex; align-items: flex-end; gap: var(--space-3); flex-wrap: wrap; margin: var(--space-4) 0; padding: var(--space-3); border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-control); background: var(--color-surface-2); }
   .field { display: grid; gap: var(--space-1); color: var(--color-ink-3); font: 500 var(--type-caption) var(--font-ui); }
   .field--inline { flex: 1; }
-  .field input, .field select { min-height: 34px; padding: var(--space-1) var(--space-2); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-1); font: var(--type-body) var(--font-ui); }
-  .field input:focus-visible, .field select:focus-visible { outline: 2px solid var(--color-signal-1); outline-offset: 2px; }
-  .filter-panel { display: flex; align-items: flex-start; gap: var(--space-5); flex-wrap: wrap; margin-bottom: var(--space-3); padding: var(--space-3); border: 1px solid var(--color-line-1); border-radius: var(--radius-control); background: var(--color-surface-2); }
+  .field select { min-height: 34px; padding: var(--space-1) var(--space-2); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-2); font: var(--type-body) var(--font-ui); }
+  .field select:focus-visible { outline: 2px solid var(--color-signal-1); outline-offset: 2px; }
+  .filter-panel { display: flex; align-items: flex-start; gap: var(--space-5); flex-wrap: wrap; margin-bottom: var(--space-3); padding: var(--space-3); border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-control); background: var(--color-surface-2); }
   .filter-group { display: grid; gap: var(--space-2); }
   .filter-group__label { color: var(--color-ink-3); font: 500 var(--type-caption) var(--font-ui); }
   .label-filters { display: flex; gap: var(--space-1); flex-wrap: wrap; }
-  .label-chip { display: inline-flex; align-items: center; padding: 1px var(--space-2); border: 1px solid currentcolor; border-radius: var(--radius-pill); font: 500 var(--type-caption) var(--font-ui); line-height: 1.6; }
+  .label-chip { display: inline-flex; align-items: center; padding: 1px var(--space-2); border: var(--border-width) solid currentcolor; border-radius: var(--radius-pill); font: 500 var(--type-caption) var(--font-ui); line-height: 1.6; }
   .label-chip--button { background: transparent; cursor: pointer; opacity: 0.75; }
   .label-chip--button:hover { opacity: 1; }
   .label-chip--active { background: var(--color-surface-selected); opacity: 1; }
   .assignee-search { display: flex; gap: var(--space-1); }
-  .assignee-search input { min-height: 30px; width: 140px; padding: var(--space-1) var(--space-2); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-1); font: var(--type-caption) var(--font-ui); }
+  .assignee-search input { min-height: 30px; width: 140px; padding: var(--space-1) var(--space-2); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-2); font: var(--type-body) var(--font-ui); }
   .assignee-results { display: flex; gap: var(--space-1); margin: 0; padding: 0; list-style: none; flex-wrap: wrap; }
-  .assignee-chip { display: inline-flex; align-items: center; gap: var(--space-1); padding: var(--space-1) var(--space-2); border: 1px solid var(--color-line-2); border-radius: var(--radius-pill); color: var(--color-ink-1); background: var(--color-surface-1); font: 500 var(--type-caption) var(--font-ui); }
+  .assignee-chip { display: inline-flex; align-items: center; gap: var(--space-1); padding: var(--space-1) var(--space-2); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-pill); color: var(--color-ink-1); background: var(--color-surface-1); font: 500 var(--type-caption) var(--font-ui); }
   .chip-remove { padding: 0 var(--space-1); border: none; color: var(--color-ink-3); background: transparent; font: var(--type-caption) var(--font-ui); cursor: pointer; }
   .chip-remove:hover { color: var(--color-status-error); }
   .filter-hint { margin: 0; color: var(--color-ink-3); font: var(--type-caption) var(--font-ui); }
   .active-filters { display: flex; justify-content: flex-end; margin-bottom: var(--space-3); }
-  .issue-empty { margin: 0; padding: var(--space-8); border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); text-align: center; color: var(--color-ink-3); background: var(--color-surface-2); font: var(--type-body) var(--font-ui); }
-  .issue-rows { display: grid; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
-  .issue-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); border: 1px solid var(--color-line-1); border-radius: var(--radius-control); background: var(--color-surface-2); }
-  .state-badge { padding: var(--space-1) var(--space-2); border: 1px solid var(--color-line-2); border-radius: var(--radius-pill); font: 600 var(--type-caption) var(--font-ui); text-transform: capitalize; }
+  .issue-empty { margin: 0; padding: var(--space-8); border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-panel); text-align: center; color: var(--color-ink-3); background: var(--color-surface-2); font: var(--type-body) var(--font-ui); }
+  .issue-rows { border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-panel); display: grid; margin: 0; padding: 0; list-style: none; }
+  .issue-row + .issue-row { border-top: var(--border-width) solid var(--color-line-1); }
+  .issue-row:hover { background: var(--color-surface-2); }
+  .issue-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--space-3); padding: var(--space-4); }
+  .state-badge { padding: var(--space-1) var(--space-2); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-pill); font: 600 var(--type-caption) var(--font-ui); text-transform: capitalize; }
   .state-badge--open { border-color: var(--color-signal-1); color: var(--color-signal-1); }
-  .state-badge--closed { color: var(--color-ink-3); }
+  .state-badge--closed { border-color: var(--work-state-ink); color: var(--work-state-ink); background: var(--work-state-fill); }
   .issue-row__title { color: var(--color-ink-1); font: 600 var(--type-body) var(--font-ui); text-decoration: none; }
   .issue-row__title:hover { color: var(--color-signal-1); }
   .issue-row__meta { margin: var(--space-1) 0 0; color: var(--color-ink-3); font: var(--type-caption) var(--font-ui); }
   .issue-row__labels { display: flex; gap: var(--space-1); flex-wrap: wrap; margin-top: var(--space-2); }
-  .issue-row__link { display: inline-flex; color: var(--color-ink-3); text-decoration: none; }
-  .issue-row__link:hover { color: var(--color-signal-1); }
+  .issue-row__arrow { display: inline-flex; color: var(--color-ink-3); }
+  .issue-row:hover .issue-row__arrow { color: var(--color-signal-1); }
   .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-  @media (max-width: 640px) { .issue-row { grid-template-columns: auto minmax(0, 1fr); } .issue-row__link { display: none; } .issue-toolbar, .issue-search { flex-direction: column; align-items: stretch; } }
+  @media (max-width: 640px) { .issue-row { grid-template-columns: auto minmax(0, 1fr); } .issue-row__arrow { display: none; } .issue-toolbar { flex-direction: column; align-items: stretch; } }
 </style>

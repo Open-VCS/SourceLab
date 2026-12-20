@@ -1,4 +1,4 @@
-import { expect, type Page, test } from '@playwright/test';
+import { expect, type Page, test } from './fixture';
 
 const png = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAEElEQVR4nGNg6DjzH4xhDABNPAlNgB7YMgAAAABJRU5ErkJggg==',
@@ -79,10 +79,12 @@ test('production surface uploads and resets an instance icon without mobile over
   ]);
   const fixture = await instance(page);
   await page.goto('/admin/settings');
-  const upload = page.getByLabel('Instance icon', { exact: true });
+  const upload = page.getByRole('button', { name: 'Choose instance icon' });
   const save = page.getByRole('button', { name: 'Save changes' });
   await expect(upload).toBeVisible();
-  await upload.setInputFiles({
+  const invalidChooser = page.waitForEvent('filechooser');
+  await upload.click();
+  await (await invalidChooser).setFiles({
     name: 'example.svg',
     mimeType: 'image/svg+xml',
     buffer: Buffer.from('<svg/>'),
@@ -93,7 +95,9 @@ test('production surface uploads and resets an instance icon without mobile over
     }),
   ).toBeVisible();
   await expect(save).toBeDisabled();
-  await upload.setInputFiles({
+  const validChooser = page.waitForEvent('filechooser');
+  await upload.click();
+  await (await validChooser).setFiles({
     name: 'example.png',
     mimeType: 'image/png',
     buffer: png,
@@ -103,7 +107,7 @@ test('production surface uploads and resets an instance icon without mobile over
   ).toBeVisible();
   await expect(
     page.getByRole('link', { name: 'SourceLab home' }).locator('img'),
-  ).toHaveCount(0);
+  ).toHaveAttribute('src', '/branding/sourcelab.svg');
   await save.click();
   const brand = page
     .getByRole('link', { name: 'SourceLab home' })
@@ -121,7 +125,7 @@ test('production surface uploads and resets an instance icon without mobile over
   await expect(brand).toBeVisible();
   await page.getByRole('button', { name: 'Use default icon' }).click();
   await save.click();
-  await expect(brand).toHaveCount(0);
+  await expect(brand).toHaveAttribute('src', '/branding/sourcelab.svg');
   await expect(page.locator('link[rel="icon"]')).toHaveAttribute(
     'href',
     /branding\/sourcelab\.svg$/,

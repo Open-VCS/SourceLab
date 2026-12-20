@@ -5,7 +5,7 @@
   import PasskeySignIn from './PasskeySignIn.svelte';
   import { instanceInfo } from '$lib/instance-info.svelte';
   import { goto } from '$app/navigation';
-  import { browser } from '$app/environment';
+  import { browser } from '$app/env';
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
   import { authenticate, authState } from '$lib/auth.svelte';
@@ -51,10 +51,10 @@
 </script>
 
 <svelte:head>
-  <title>Sign in — SourceLab</title>
+  <title>Sign in — {instanceInfo.name}</title>
 </svelte:head>
 
-<AuthPage title="Sign in to SourceLab" titleId="sign-in-title" error={authState.error}>
+<AuthPage title="Sign in to {instanceInfo.name}" titleId="sign-in-title" error={authState.error}>
 
     <form onsubmit={handleSubmit} novalidate>
       <div class="auth-field">

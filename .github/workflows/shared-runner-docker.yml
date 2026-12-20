@@ -3,8 +3,22 @@ name: Shared Runner real Docker
 on:
   pull_request:
     paths:
+      - 'go.mod'
+      - 'go.sum'
+      - 'config/lore.version'
+      - 'scripts/lore-version.sh'
+      - 'scripts/lore-release-archives.sh'
+      - 'scripts/lore-compatibility-client.sh'
+      - 'cmd/sourcelab/lore_version_integration_test.go'
       - '.github/workflows/shared-runner-docker.yml'
       - 'cmd/sourcelab/runner_shared_docker_integration_test.go'
+      - 'cmd/sourcelab/runner_approval_docker_fixture_test.go'
+      - 'cmd/sourcelab/ci_variables_native_test.go'
+      - 'cmd/sourcelab/runner_variables_docker_integration_test.go'
+      - 'internal/civariable/**'
+      - 'internal/repoapi/ci_variables*'
+      - 'cmd/sourcelab/ci_pipeline_approval_native_test.go'
+      - 'cmd/sourcelab/ci_pipeline_cache_native_test.go'
       - 'internal/repoapi/ci_pool*'
       - 'internal/cijob/**'
       - 'internal/loreauth/runner_checkout*'
@@ -19,25 +33,45 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-go@v6
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
           go-version-file: go.mod
           cache: true
       - name: Prepare exact runner and official Lore artifacts
         env:
           RUNNER_REVISION: 23c9ee57960cce3a7f009817a41b3ef4b2cb5872
+          RUNNER_DAG_REVISION: 31ba24add708b0d821b177bf0008110ff1619864
+          RUNNER_OUTPUT_REVISION: adc15df24d7059ae8f6bb51af8a3e993a5311782
+          RUNNER_APPROVAL_REVISION: 79960c9ca40937115a076594e636e4da513ceb14
+          RUNNER_CACHE_REVISION: 79960c9ca40937115a076594e636e4da513ceb14
+          RUNNER_LIVE_LOG_REVISION: f313c907d4f0e08048329591109996a31b7b8d8d
+          RUNNER_VARIABLES_REVISION: 6c7767e0a5063759bf79315e8d15a865bdf9da53
         run: |
           set -euo pipefail
           dir="$RUNNER_TEMP/shared-runner-source"
           git init -q "$dir"
-          git -C "$dir" fetch -q --depth=1 \
-            https://github.com/Open-VCS/sourcelab-runner.git "$RUNNER_REVISION"
-          git -C "$dir" checkout --detach FETCH_HEAD
-          test "$(git -C "$dir" rev-parse HEAD)" = "$RUNNER_REVISION"
-          (cd "$dir" && CGO_ENABLED=0 go build -trimpath -o "$RUNNER_TEMP/shared-runner" ./cmd/sourcelab-runner)
+          build_runner() {
+            local revision="$1" output="$2"
+            git -C "$dir" fetch -q --depth=1 \
+              https://github.com/Open-VCS/sourcelab-runner.git "$revision"
+            git -C "$dir" checkout --detach FETCH_HEAD
+            test "$(git -C "$dir" rev-parse HEAD)" = "$revision"
+            (cd "$dir" && CGO_ENABLED=0 go build -trimpath -o "$output" ./cmd/sourcelab-runner)
+          }
+          build_runner "$RUNNER_REVISION" "$RUNNER_TEMP/shared-runner"
+          build_runner "$RUNNER_DAG_REVISION" "$RUNNER_TEMP/shared-dag-runner"
+          build_runner "$RUNNER_OUTPUT_REVISION" "$RUNNER_TEMP/shared-output-runner"
+          build_runner "$RUNNER_LIVE_LOG_REVISION" "$RUNNER_TEMP/shared-live-log-runner"
+          build_runner "$RUNNER_APPROVAL_REVISION" "$RUNNER_TEMP/shared-approval-runner"
+          build_runner "$RUNNER_CACHE_REVISION" "$RUNNER_TEMP/shared-cache-runner"
+          build_runner "$RUNNER_VARIABLES_REVISION" "$RUNNER_TEMP/shared-variables-runner"
           scripts/lore-release-archives.sh download amd64 "$RUNNER_TEMP/shared-lore/archives"
           scripts/lore-release-archives.sh install amd64 "$RUNNER_TEMP/shared-lore/archives" "$RUNNER_TEMP/shared-lore/bin"
+          # The exact Runner revisions still enforce their own 0.15.0 pin.
+          scripts/lore-compatibility-client.sh 0.15.0 "$RUNNER_TEMP/runner-lore"
       - name: Verify actual no-swap checkout and Docker job
         env:
           SOURCELAB_TEST_SHARED_DOCKER_IMAGE: docker.io/library/debian@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
@@ -52,4 +86,52 @@ jobs:
           export SOURCELAB_TEST_SHARED_RUNNER="$RUNNER_TEMP/shared-runner"
           export SOURCELAB_TEST_LORE="$RUNNER_TEMP/shared-lore/bin/lore"
           export SOURCELAB_TEST_LORESERVER="$RUNNER_TEMP/shared-lore/bin/loreserver"
+          export SOURCELAB_TEST_RUNNER_LORE="$RUNNER_TEMP/runner-lore/lore"
+          test -x "$SOURCELAB_TEST_RUNNER_LORE"
           go test -count=1 -v -run '^TestOfficialSharedRunnerRealDocker$' ./cmd/sourcelab
+          export SOURCELAB_TEST_VARIABLE_DOCKER_RUNNER="$RUNNER_TEMP/shared-variables-runner"
+          test -x "$SOURCELAB_TEST_VARIABLE_DOCKER_RUNNER"
+          go test -count=1 -v -run '^TestOfficialSharedRunnerRealDockerVariables$' ./cmd/sourcelab
+          export SOURCELAB_TEST_SHARED_RUNNER="$RUNNER_TEMP/shared-dag-runner"
+          test -x "$SOURCELAB_TEST_SHARED_RUNNER"
+          go test -count=1 -v -run '^TestOfficialSharedRunnerRealDockerParallelPipeline$' ./cmd/sourcelab
+          export SOURCELAB_TEST_SHARED_RUNNER="$RUNNER_TEMP/shared-output-runner"
+          test -x "$SOURCELAB_TEST_SHARED_RUNNER"
+          go test -count=1 -v -run '^TestOfficialSharedRunnerRealDockerParallelOutputs$' ./cmd/sourcelab
+          export SOURCELAB_TEST_APPROVAL_DOCKER_RUNNER="$RUNNER_TEMP/shared-approval-runner"
+          test -x "$SOURCELAB_TEST_APPROVAL_DOCKER_RUNNER"
+          go test -count=1 -v -run '^TestOfficialLoreApprovalCheckoutBoundary$' ./cmd/sourcelab
+      - name: Verify live output while exact named Docker jobs are still running
+        env:
+          SOURCELAB_TEST_SHARED_DOCKER_IMAGE: docker.io/library/debian@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
+          SOURCELAB_TEST_SHARED_LIVE_LOGS: "1"
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/shared-no-swap"
+          sudo mount -t tmpfs -o "uid=$(id -u),gid=$(id -g),mode=0700,size=64M,noswap,nosuid,nodev,noexec" tmpfs "$dir"
+          trap 'sudo umount "$dir"' EXIT
+          export SOURCELAB_TEST_SHARED_CREDENTIAL_ROOT="$dir"
+          export SOURCELAB_TEST_SHARED_RUNNER="$RUNNER_TEMP/shared-live-log-runner"
+          export SOURCELAB_TEST_LORE="$RUNNER_TEMP/shared-lore/bin/lore"
+          export SOURCELAB_TEST_LORESERVER="$RUNNER_TEMP/shared-lore/bin/loreserver"
+          export SOURCELAB_TEST_RUNNER_LORE="$RUNNER_TEMP/runner-lore/lore"
+          test -x "$SOURCELAB_TEST_RUNNER_LORE"
+          test -x "$SOURCELAB_TEST_SHARED_RUNNER"
+          go test -count=1 -v -run '^TestOfficialSharedRunnerRealDockerParallelOutputs$' ./cmd/sourcelab
+
+      - name: Verify a real Docker job saves a cold cache and a different worker restores it
+        env:
+          SOURCELAB_TEST_SHARED_DOCKER_IMAGE: docker.io/library/debian@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/shared-no-swap"
+          sudo mount -t tmpfs -o "uid=$(id -u),gid=$(id -g),mode=0700,size=64M,noswap,nosuid,nodev,noexec" tmpfs "$dir"
+          trap 'sudo umount "$dir"' EXIT
+          export SOURCELAB_TEST_SHARED_CREDENTIAL_ROOT="$dir"
+          export SOURCELAB_TEST_CACHE_DOCKER_RUNNER="$RUNNER_TEMP/shared-cache-runner"
+          export SOURCELAB_TEST_LORE="$RUNNER_TEMP/shared-lore/bin/lore"
+          export SOURCELAB_TEST_LORESERVER="$RUNNER_TEMP/shared-lore/bin/loreserver"
+          export SOURCELAB_TEST_RUNNER_LORE="$RUNNER_TEMP/runner-lore/lore"
+          test -x "$SOURCELAB_TEST_RUNNER_LORE"
+          test -x "$SOURCELAB_TEST_CACHE_DOCKER_RUNNER"
+          go test -count=1 -v -run '^TestOfficialLoreSharedPipelineCacheDocker$' ./cmd/sourcelab

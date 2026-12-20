@@ -134,6 +134,11 @@ func TestAuthenticationGateBlocksAnonymousBrowsing(t *testing.T) {
 
 	for _, path := range []string{
 		"/api/v1/repos/by-path/missing/missing",
+		"/api/v1/public/repositories/demo/pulls/example",
+		"/api/v1/public/repositories/demo/pulls/example/discussion",
+		"/api/v1/public/repositories/demo/pulls/example/compare",
+		"/api/v1/public/repositories/demo/pulls/example/review-threads",
+		"/api/v1/public/repositories/demo/pulls/example/review-threads/thread/replies",
 		"/api/v1/teams",
 		"/api/v1/admin/settings",
 	} {

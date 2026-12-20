@@ -137,11 +137,11 @@ hosting the web UI alone is not sufficient. Keep the advertised native Lore
 endpoint and HTTPS browser URL reachable from the client, and trust the
 configured CA when using `lores://` with a private certificate.
 
-**Compatibility checks:** Stock Linux x86-64 Lore 0.15 is the managed server
-and primary tested CLI. Interactive private-repo listing, clone, push, and
-denied sign-in are exercised with stock CLI clients 0.15 and 0.14.0+2389 using
-native TLS; current-client coverage also exercises plaintext native loopback
-and HTTP/HTTPS auth listeners. A separate check drove the stock 0.14.0
+**Compatibility checks:** Normal CI tests the stock Linux x86-64 server and
+CLI from `config/lore.version`. Interactive sign-in, private repository
+listing, clone, push and permission denials are covered. The older 0.14 and
+0.15 interactive-client checks are available [on demand](#testing) rather
+than gating each build. A separate check drove the stock 0.14.0
 `liblore` interactive authentication and repository list calls used by
 Desktop against a real SourceLab browser approval. The packaged Desktop GUI,
 other platforms, and third-party reverse proxy configurations are not
@@ -272,15 +272,16 @@ ID and preserves the workspace. A conflicting or unverifiable identity is
 never reset or deleted automatically. An explicit repository deletion keeps
 its separate `deleting` row until cleanup completes.
 
-Upstream Lore v0.15.0 returns `UNIMPLEMENTED` for repository rename. Changing SourceLab display metadata must not silently change the native repository identity.
+SourceLab does not invoke native repository rename when changing repository display metadata. Keep the native repository identity and clone URLs stable.
 
 ## Repository administration
 
 Repository settings are owned by SourceLab and never write Lore internals.
 
-- **Rename** updates SourceLab display metadata only. Stock Lore v0.15.0
-  returns `UNIMPLEMENTED` for `repository rename`, so the native repository
-  name, identity, and clone URL stay stable. The settings UI states this.
+- **Rename** updates SourceLab display metadata only, keeping the native
+  repository name, identity and clone URL stable. Do not independently rename
+  a SourceLab-managed native repository using the new Lore 0.16 command;
+  SourceLab does not reconcile an out-of-band native rename.
 - **Visibility** and **collaborator permissions** are read from SourceLab's
   database on every native authorization call. Changes apply to new native
   calls immediately. As with revocation, an already-open QUIC session can keep
@@ -288,12 +289,12 @@ Repository settings are owned by SourceLab and never write Lore internals.
 - **Archive** keeps read access but caps every native permission set at read;
   SourceLab's web commit endpoint also rejects writes. Unarchiving restores the
   normal permission mapping.
-- **Delete** is confirmed with the full repository name. SourceLab marks the
-  row `deleting`, calls the official `lore repository delete <url>` with the
-  repository owner's credential, then removes the repository row together with
-  its collaborators, issues, comments, and pull requests. If the native call
-  fails the row is restored for retry; an interrupted operation can be retried
-  by immutable identity.
+- **Delete** is confirmed with the full repository name. For an ordinary managed
+  repository, SourceLab calls Lore with the saved native ID and the repository
+  owner's credential. It records a successful acknowledgement before removing
+  the repository row and dependent data. Unconfirmed results retain the row
+  and workspace. See [repository deletion policy](MANAGED_REPOSITORY_DELETION.md)
+  for retries and operator reconciliation.
 - **Ownership transfer** changes SourceLab's repository owner and immediate
   permission precedence. It does not rename the native remote, so clone URLs
   remain unchanged.
@@ -337,7 +338,35 @@ Run the native suite with:
 scripts/test-go-lore.sh /absolute/path/to/lore
 ```
 
-Set `SOURCELAB_TEST_LORESERVER` and `SOURCELAB_TEST_LORE` to exercise authentication, clone, push, and denied operations against the real binaries. Mocks are useful for unit tests but do not prove the Lore integration works.
+To reproduce the CI CLI/server step, use the matching pinned server and CLI:
+
+```sh
+SOURCELAB_TEST_LORESERVER=/absolute/path/to/loreserver \
+  scripts/test-go-lore.sh --with-server /absolute/path/to/lore
+```
+
+The server, permission, repository API, CLI adapter and application tests run
+once each. Mirror transfers still run in a separate CI step. To additionally
+exercise interactive authentication with older clients on Linux x86-64, stage
+the checksum-pinned binaries and enable their subtests explicitly:
+
+```sh
+(
+set -e
+fixtures="$(mktemp -d)"
+trap 'rm -rf -- "$fixtures"' EXIT
+scripts/lore-compatibility-client.sh 0.14.0 "$fixtures/014"
+scripts/lore-compatibility-client.sh 0.15.0 "$fixtures/015"
+SOURCELAB_TEST_LORE_014="$fixtures/014/lore" \
+SOURCELAB_TEST_LORE_015="$fixtures/015/lore" \
+SOURCELAB_TEST_LORE=/absolute/path/to/lore \
+SOURCELAB_TEST_LORESERVER=/absolute/path/to/loreserver \
+  go test -count=1 -v -run '^TestOfficialLoreTLSDiscoveryPATClonePushAndScope$/^interactive-0[.](14|15)$' ./cmd/sourcelab
+)
+```
+
+Neither older CLI replaces the pinned primary CLI or server. Separate Runner
+qualification continues to use the client version shipped with that Runner.
 
 ### Instance policy for new device sign-ins
 
@@ -367,3 +396,37 @@ separate.
 
 Set `authentication.lore_device_credential_lifetime_hours` in TOML or
 override it with `SOURCELAB_LORE_DEVICE_CREDENTIAL_LIFETIME_HOURS`.
+
+For a new deployment with native Lore repository data on S3 and DynamoDB,
+see [Lore object storage](LORE_OBJECT_STORAGE.md).
+
+### Live public Code reads
+
+An active managed public repository (including a public archive) advertises `public_code_cache: true` in
+its repository metadata. The Code page asks for `code_branch=default` or an
+exact lowercase native branch ID. Signed-in and anonymous readers then see the
+same native revision, tree, README, file bytes and commit history. Signing in
+does not create a second content cache. Permissions, starred state and actions
+are still personal. This is application-side caching: HTTP responses remain
+`private, no-store`, with current access checked even on a hot cache hit.
+
+A native post-push signal invalidates the branch data and starts refreshing
+the root and its README without a visitor. Other folders and files are filled
+on demand against the verified head. Concurrent reads of the same content share
+the fill. If a signal is missed, mutable branch data is rechecked after two
+seconds; immutable bytes can only be reused for their verified revision.
+Already-open tabs need their normal refresh/poll to display an updated view.
+Signed-in Code subscriptions use this same shared, verified tip on a push.
+Archives and instances without an available hook retain TTL-validated reads,
+without requiring a write or a visitor to sign in.
+
+This mode reads the repository's own tree through a short-lived, single-repo
+read-only Lore credential kept on the server. It does not follow repository
+links, grant guest tokens, or share permission-gated previews. A verified
+folder with no README returns 404. A changed head conflicting with the page's
+revision constraint returns 409; a failed native refresh is reported as
+unavailable rather than showing stale content or a pretend empty repository.
+Unmarked explicit revision URLs retain their normal immutable browsing behavior.
+Automatic text, README and raster previews refuse to materialize files larger
+than 8 MiB: stock Lore does not provide a bounded prefix read. Explicit large
+original downloads instead stream from disk without occupying the memory cache.

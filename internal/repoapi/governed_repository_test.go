@@ -111,6 +111,25 @@ func TestGovernedCreateAndTeamDeletionFences(t *testing.T) {
 	expect("POST", createPath, seed.OwnerID, map[string]string{"slug": "unlisted", "governing_access_group_id": team}, 403)
 	expect("POST", createPath, seed.OutsiderID, map[string]string{"slug": "unconfirmed"}, 409)
 	expect("POST", createPath, seed.OutsiderID, map[string]string{"slug": "foreign-scope", "governing_access_group_id": uuid.NewString()}, 409)
+
+	// A failed credential preflight cannot be mistaken for a native write
+	// that would permanently fence deletion or lock these init choices.
+	broken := http.NewServeMux()
+	remote := &remoteCLI{}
+	RegisterWithOptions(broken, db, testUserID, remote, Options{
+		Root: t.TempDir(), Configuration: cfg, RemoteBaseURL: "lore://127.0.0.1:41337",
+		Tokens: TokenProviderFunc(func(context.Context, string) (string, error) { return "", context.DeadlineExceeded }),
+	})
+	beforeNative := request(t, broken, http.MethodPost, createPath, seed.OutsiderID, map[string]any{
+		"slug": "created-by-team", "governing_access_group_id": team, "initialize_readme": true,
+	})
+	if beforeNative.Code != http.StatusServiceUnavailable || remote.attempts != 0 {
+		t.Fatalf("governed preflight reached native creation: %d %s (attempts %d)", beforeNative.Code, beforeNative.Body, remote.attempts)
+	}
+	var falseClaims int
+	if err := db.QueryRow("SELECT COUNT(*) FROM repository_creations WHERE governing_access_group_id=?", team).Scan(&falseClaims); err != nil || falseClaims != 0 {
+		t.Fatalf("credential failure left a governed creation claim: %d %v", falseClaims, err)
+	}
 	done := make(chan *httptest.ResponseRecorder, 1)
 	payload, _ := json.Marshal(map[string]string{"slug": "created-by-team", "governing_access_group_id": team})
 	go func() {

@@ -18,7 +18,7 @@ import (
 func TestOfficialLoreRevisionStatusCredentialsAndNativePins(t *testing.T) {
 	bin, daemon := os.Getenv("SOURCELAB_TEST_LORE"), os.Getenv("SOURCELAB_TEST_LORESERVER")
 	if bin == "" || daemon == "" {
-		t.Skip("official stock 0.15.0 binaries not supplied")
+		t.Skip("the pinned official Lore binaries not supplied")
 	}
 	t.Setenv("NO_PROXY", "localhost,127.0.0.1,::1")
 	t.Setenv("no_proxy", "localhost,127.0.0.1,::1")

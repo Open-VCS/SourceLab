@@ -8,6 +8,7 @@
     type RegistrationInvite,
     type RegistrationInviteList,
   } from '$lib/api/registration-invitations';
+  import { isRequestAccessDenied } from '$lib/api/request';
   import { authState, initialiseAuth } from '$lib/auth.svelte';
 
   initialiseAuth();
@@ -21,58 +22,91 @@
   let error = $state('');
   let notice = $state('');
 
+  let generation = 0;
+  const adminId = () => authState.isAdmin ? authState.user?.id : undefined;
+  const isCurrent = (actor: string | undefined, epoch: number) =>
+    !!actor && actor === adminId() && epoch === generation;
+
+  function clearInvitations() {
+    generation += 1;
+    list = undefined;
+    created = undefined;
+    pendingRevoke = undefined;
+    email = '';
+    notice = '';
+    busy = false;
+    loading = false;
+  }
+
+  function reportError(cause: unknown, fallback: string) {
+    if (isRequestAccessDenied(cause))
+      clearInvitations();
+    error = cause instanceof Error ? cause.message : fallback;
+  }
+
   async function load(cursor: string | null = null) {
+    const actor = adminId();
+    if (!actor) return;
+    const epoch = generation;
     loading = true;
     error = '';
-    const actor = authState.user?.id;
     try {
       const result = await listRegistrationInvites(cursor);
-      if (authState.isAdmin && actor === authState.user?.id)
+      if (isCurrent(actor, epoch))
         list = cursor && list ? { ...result, items: [...list.items, ...result.items] } : result;
     } catch (cause) {
-      error = cause instanceof Error ? cause.message : 'Could not load invitations.';
+      if (isCurrent(actor, epoch)) reportError(cause, 'Could not load invitations.');
     } finally {
-      loading = false;
+      if (isCurrent(actor, epoch)) loading = false;
     }
   }
+
   $effect(() => {
-    if (authState.isAdmin && authState.user?.id) void load();
-    else { list = undefined; created = undefined; pendingRevoke = undefined; }
+    clearInvitations();
+    error = '';
+    if (adminId()) void load();
+    return () => { generation += 1; };
   });
+
   async function create(event: SubmitEvent) {
     event.preventDefault();
-    if (busy || !list?.invitations_enabled || created || !email) return;
-    const actor = authState.user?.id;
+    const actor = adminId();
+    if (!actor || busy || loading || !list?.invitations_enabled || created || !email) return;
+    const epoch = generation;
     busy = true;
     notice = '';
     error = '';
     try {
       const result = await createRegistrationInvite(email);
-      if (authState.isAdmin && actor === authState.user?.id) {
+      if (isCurrent(actor, epoch)) {
         created = result;
         email = '';
         await load();
       }
     } catch (cause) {
-      error = cause instanceof Error ? cause.message : 'Could not create invitation.';
+      if (isCurrent(actor, epoch)) reportError(cause, 'Could not create invitation.');
     } finally {
-      busy = false;
+      if (isCurrent(actor, epoch)) busy = false;
     }
   }
+
   async function revoke() {
-    if (busy || !pendingRevoke) return;
+    const actor = adminId();
+    if (!actor || busy || loading || !pendingRevoke) return;
+    const epoch = generation;
     busy = true;
     notice = '';
     error = '';
     try {
       await revokeRegistrationInvite(pendingRevoke.id);
+      if (!isCurrent(actor, epoch)) return;
       pendingRevoke = undefined;
       notice = 'Invitation revoked.';
       await load();
     } catch (cause) {
-      error = cause instanceof Error ? cause.message : 'Could not revoke invitation.';
+      if (isCurrent(actor, epoch)) reportError(cause, 'Could not revoke invitation.');
     } finally {
-      busy = false;
+      if (isCurrent(actor, epoch)) busy = false;
     }
   }
 </script>
@@ -108,8 +142,8 @@
           <p>Public registration is on. To require invitations, disable Public registration in <a href={resolve('/admin/settings')}>Server settings</a>.</p>
         {/if}
         <form class="card" onsubmit={create}>
-          <label>Invitee’s email <input type="email" maxlength="254" required bind:value={email} disabled={busy || !!created} /></label>
-          <button type="submit" disabled={busy || !!created}>Create invitation</button>
+          <label>Invitee’s email <input type="email" maxlength="254" required bind:value={email} disabled={busy || loading || !!created} /></label>
+          <button type="submit" disabled={busy || loading || !!created}>Create invitation</button>
         </form>
       {:else}
         <p>Invitation redemption is disabled. Enable Registration invitations in <a href={resolve('/admin/settings')}>Server settings</a> before issuing invitations.</p>
@@ -126,7 +160,7 @@
                 <p>Revoke this code? It won’t affect any existing account.</p>
                 <div class="actions">
                   <button type="button" disabled={busy} onclick={() => { pendingRevoke = undefined; }}>Cancel</button>
-                  <button type="button" disabled={busy} onclick={() => void revoke()}>Confirm revocation</button>
+                  <button type="button" disabled={busy || loading} onclick={() => void revoke()}>Confirm revocation</button>
                 </div>
               {:else if invitation.status === 'active'}
                 <button type="button" disabled={busy} onclick={() => { pendingRevoke = invitation; }}>Revoke invitation</button>
@@ -143,13 +177,13 @@
 <style>
   .invitations { display: grid; gap: var(--space-4); width: min(100%, 62rem); margin-inline: auto; padding: var(--space-4); overflow-wrap: anywhere; }
   header, .card, label, ul { display: grid; gap: var(--space-2); min-width: 0; }
-  .card { padding: var(--space-4); border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); background: var(--color-surface-2); }
+  .card { padding: var(--space-4); border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-panel); background: var(--color-surface-2); }
   .summary, .actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
-  .badge { border: 1px solid var(--color-line-2); border-radius: var(--radius-pill); padding: var(--space-1) var(--space-2); text-transform: capitalize; }
+  .badge { border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-pill); padding: var(--space-1) var(--space-2); text-transform: capitalize; }
   h1, h2, p, ul { margin: 0; }
   ul { padding: 0; list-style: none; }
   a { color: var(--color-signal-1); }
-  input, button { min-width: 0; min-height: 44px; border: 1px solid var(--color-line-2); border-radius: var(--radius-control); background: var(--color-surface-1); color: var(--color-ink-1); padding: var(--space-2) var(--space-3); }
+  input, button { min-width: 0; min-height: 44px; border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); background: var(--color-surface-1); color: var(--color-ink-1); padding: var(--space-2) var(--space-3); }
   button { justify-self: start; }
   .error { color: var(--color-status-error); }
 </style>

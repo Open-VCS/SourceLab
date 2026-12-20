@@ -259,7 +259,7 @@
 <style>
   .admin-announcements { display: grid; gap: var(--space-5); padding: var(--space-6); min-width: 0; max-width: 90rem; margin: 0 auto; }
   .workspace { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-4); }
-  .panel { display: grid; align-content: start; gap: var(--space-4); min-width: 0; padding: var(--space-4); background: var(--color-surface-1); border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); }
+  .panel { display: grid; align-content: start; gap: var(--space-4); min-width: 0; padding: var(--space-4); background: var(--color-surface-1); border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-panel); }
   header { display: grid; gap: var(--space-2); }
   h1, h2, h3, p { margin: 0; }
   header p, .muted, small { color: var(--color-ink-2); }
@@ -267,14 +267,14 @@
   fieldset { display: grid; gap: var(--space-2); border: 0; padding: 0; margin: 0; min-width: 0; }
   .fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); }
   .fields > div, .preview { display: grid; min-width: 0; gap: var(--space-2); }
-  input, textarea, select, button { font: inherit; color: var(--color-ink-1); background: var(--color-surface-2); border: 1px solid var(--color-line-1); border-radius: var(--radius-control); padding: var(--space-2); min-height: 44px; min-width: 0; max-width: 100%; }
+  input, textarea, select, button { font: inherit; color: var(--color-ink-1); background: var(--color-surface-2); border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-control); padding: var(--space-2); min-height: 44px; min-width: 0; max-width: 100%; }
   .toggle { display: flex; align-items: center; gap: var(--space-2); }
   .toggle input { min-height: auto; }
   label, .primary { font-weight: 600; }
   .primary { border-color: var(--color-signal-1); color: var(--color-signal-1); }
   .buttons { display: flex; flex-wrap: wrap; gap: var(--space-2); }
   ul { display: grid; list-style: none; margin: 0; padding: 0; }
-  li { display: grid; gap: var(--space-2); padding-block: var(--space-3); border-block-start: 1px solid var(--color-line-1); overflow-wrap: anywhere; }
+  li { display: grid; gap: var(--space-2); padding-block: var(--space-3); border-block-start: var(--border-width) solid var(--color-line-1); overflow-wrap: anywhere; }
   .item-title { display: flex; justify-content: space-between; flex-wrap: wrap; gap: var(--space-2); }
   .item-title span { color: var(--color-ink-2); }
   @media (max-width: 1080px) { .workspace { grid-template-columns: minmax(0, 1fr); } }

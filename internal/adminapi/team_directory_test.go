@@ -81,6 +81,14 @@ func TestAdminTeamDirectory(t *testing.T) {
 	if p := request(route+"?q=_", admin, http.StatusOK); len(p.Items) != 1 || p.Items[0].ID != studio {
 		t.Fatalf("wildcard not matched literally: %+v", p)
 	}
+	unicodeName := strings.Repeat("界", 128)
+	unicodeTeam := uuid.NewString()
+	exec("INSERT INTO teams(id,slug,name,created_at) VALUES (?,?,?,?)", unicodeTeam, "unicode-team", unicodeName, stamp)
+	if p := request(route+"?q="+url.QueryEscape(unicodeName), admin, http.StatusOK); len(p.Items) != 1 || p.Items[0].ID != unicodeTeam {
+		t.Fatalf("valid Unicode query did not find the Team: %+v", p)
+	}
+	request(route+"?q="+url.QueryEscape(unicodeName+"界"), admin, http.StatusBadRequest)
+	request(route+"?q=%FF", admin, http.StatusBadRequest)
 	request(route+"?q="+strings.Repeat("x", 129), admin, http.StatusBadRequest)
 	request(route+"?after="+strings.Repeat("x", 256), admin, http.StatusBadRequest)
 

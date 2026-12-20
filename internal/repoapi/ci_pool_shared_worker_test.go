@@ -28,7 +28,7 @@ func TestSharedPoolSelectsEligibleTaggedWorkAndFencesOldConsent(t *testing.T) {
 	}
 	exec("ALTER TABLE users ADD COLUMN is_admin BOOLEAN NOT NULL DEFAULT FALSE")
 	exec("UPDATE users SET is_admin=TRUE WHERE id=?", seed.OwnerID)
-	if err := db.AutoMigrate(&cijob.PoolRun{}, &cijob.PoolShareGrant{}, &cijob.SharedPoolRunner{}); err != nil {
+	if err := db.AutoMigrate(&cijob.PoolRun{}, &cijob.PoolShareGrant{}, &cijob.SharedPoolRunner{}, &cijob.RepositoryConcurrency{}); err != nil {
 		t.Fatal(err)
 	}
 	s := &Server{orm: db, lore: &fakeCLI{}, remote: "lores://local.test",
@@ -41,7 +41,7 @@ func TestSharedPoolSelectsEligibleTaggedWorkAndFencesOldConsent(t *testing.T) {
 		exec("UPDATE repositories SET lore_repository_id=? WHERE id=?", native, repo)
 		r := cijob.PoolRun{ID: uuid.NewString(), RepositoryID: repo, NativeID: native,
 			Branch: strings.Repeat("a", 32), Revision: strings.Repeat("b", 64), ActorID: seed.OwnerID,
-			RequiredTags: tags, State: "queued", Created: created}
+			RequiredTags: tags, State: "queued", SerialApprovalPolicy: ciSerialApprovalPolicy, Created: created}
 		if e := db.Create(&r).Error; e != nil {
 			t.Fatal(e)
 		}

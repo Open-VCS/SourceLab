@@ -1,11 +1,28 @@
-import { cleanup, fireEvent, render, waitFor } from '@testing-library/svelte';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, waitFor, within } from '@testing-library/svelte';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { IssueEmailPreference } from '../src/lib/api/notification-preferences';
 
 const goto = vi.fn(() => Promise.resolve());
 const initialiseAuth = vi.fn();
 const listLoreTokens = vi.fn();
 const createLoreToken = vi.fn();
 const revokeLoreToken = vi.fn();
+const readIssueEmailPreference = vi.fn<(signal: AbortSignal) => Promise<IssueEmailPreference>>();
+const saveIssueEmailPreference = vi.fn<(enabled: boolean, signal: AbortSignal) => Promise<IssueEmailPreference>>();
+const emailDisabledByOperator = 'Email notifications are disabled by the deployment operator.';
+const emailDefault: IssueEmailPreference = {
+  issue_opened: false,
+  verified: false,
+  can_enable: false,
+  can_disable: true,
+  reason: emailDisabledByOperator,
+};
+const emailEligible: IssueEmailPreference = {
+  issue_opened: false,
+  verified: true,
+  can_enable: true,
+  can_disable: true,
+};
 const authState = {
   status: 'authenticated',
   isAuthenticated: true,
@@ -36,6 +53,8 @@ const loadPage = async () => {
   vi.doMock('$lib/auth.svelte', () => ({ authState, initialiseAuth }));
   vi.doMock('$lib/api/notification-preferences', () => ({
     readNotificationPreferences: async () => ({ issues: true, pull_requests: true, reviews: true }),
+    readIssueEmailPreference,
+    saveIssueEmailPreference,
   }));
 
   const { default: PreferencesPage } = await import(
@@ -43,6 +62,17 @@ const loadPage = async () => {
   );
   return render(PreferencesPage);
 };
+
+async function findIssueEmailControl(view: Awaited<ReturnType<typeof loadPage>>) {
+  const email = within(view.getByRole('region', { name: /^Email notifications$/ }));
+  const option = await email.findByRole('checkbox', { name: 'New issues on watched repositories' });
+  return { email, option };
+}
+
+beforeEach(() => {
+  readIssueEmailPreference.mockReset().mockResolvedValue(emailDefault);
+  saveIssueEmailPreference.mockReset();
+});
 
 afterEach(() => {
   cleanup();
@@ -65,6 +95,10 @@ describe('preferences page', () => {
     expect(view.getByRole('heading', { name: 'Preferences' })).toBeTruthy();
     const issues = await view.findByRole('checkbox', { name: 'Issues' });
     expect(issues).toHaveProperty('checked', true);
+    const { email, option } = await findIssueEmailControl(view);
+    expect(option).toHaveProperty('checked', false);
+    expect(option).toHaveProperty('disabled', true);
+    expect(email.getByText(emailDisabledByOperator)).toBeTruthy();
     expect(
       view.getByRole('heading', { name: 'Authentication token' }),
     ).toBeTruthy();
@@ -74,6 +108,69 @@ describe('preferences page', () => {
     ).toBeTruthy();
     expect(view.getByRole('button', { name: 'Change password' })).toBeTruthy();
     expect(view.getByRole('button', { name: 'Regenerate token' })).toBeTruthy();
+  });
+
+  it('asks an unverified account to verify before enabling watched issue email', async () => {
+    listLoreTokens.mockResolvedValue([]);
+    readIssueEmailPreference.mockResolvedValue({
+      ...emailDefault,
+      reason: 'Verify your current email in Preferences before enabling email.',
+    });
+    const view = await loadPage();
+    const { email, option } = await findIssueEmailControl(view);
+
+    expect(option).toHaveProperty('checked', false);
+    expect(option).toHaveProperty('disabled', true);
+    expect(email.getByText(/Verify your current email in Preferences/)).toBeTruthy();
+    expect(email.getByRole('link', { name: 'Verify your email' }).getAttribute('href'))
+      .toBe('/@me/preferences#email-verification');
+    expect(saveIssueEmailPreference).not.toHaveBeenCalled();
+  });
+
+  it('lets a verified account opt in and out without changing in-app issues', async () => {
+    listLoreTokens.mockResolvedValue([]);
+    readIssueEmailPreference.mockResolvedValue(emailEligible);
+    saveIssueEmailPreference
+      .mockResolvedValueOnce({ ...emailEligible, issue_opened: true })
+      .mockResolvedValueOnce(emailEligible);
+    const view = await loadPage();
+    const { email, option } = await findIssueEmailControl(view);
+    const inApp = await view.findByRole('checkbox', { name: /^Issues$/ });
+
+    expect(option).toHaveProperty('disabled', false);
+    expect(option).toHaveProperty('checked', false);
+    await fireEvent.click(option);
+    expect((await email.findByRole('status')).textContent).toBe('New issue emails are on.');
+    expect(option).toHaveProperty('checked', true);
+    expect(saveIssueEmailPreference).toHaveBeenNthCalledWith(1, true, expect.any(AbortSignal));
+    expect(inApp).toHaveProperty('checked', true);
+
+    await fireEvent.click(option);
+    expect((await email.findByRole('status')).textContent).toBe('New issue emails are off.');
+    expect(option).toHaveProperty('checked', false);
+    expect(saveIssueEmailPreference).toHaveBeenNthCalledWith(2, false, expect.any(AbortSignal));
+    expect(inApp).toHaveProperty('checked', true);
+  });
+
+  it('restores the saved email preference and allows retry after a failed save', async () => {
+    listLoreTokens.mockResolvedValue([]);
+    readIssueEmailPreference.mockResolvedValue(emailEligible);
+    saveIssueEmailPreference
+      .mockRejectedValueOnce(new Error('Email preference temporarily unavailable.'))
+      .mockResolvedValueOnce({ ...emailEligible, issue_opened: true });
+    const view = await loadPage();
+    const { email, option } = await findIssueEmailControl(view);
+
+    await fireEvent.click(option);
+    expect((await email.findByRole('alert')).textContent).toBe('Email preference temporarily unavailable.');
+    expect(option).toHaveProperty('checked', false);
+    expect(option).toHaveProperty('disabled', false);
+    expect(email.queryByRole('status')).toBeNull();
+
+    await fireEvent.click(option);
+    expect((await email.findByRole('status')).textContent).toBe('New issue emails are on.');
+    expect(option).toHaveProperty('checked', true);
+    expect(email.queryByRole('alert')).toBeNull();
   });
 
   it('loads tokens only once when the authenticated page rerenders', async () => {

@@ -103,12 +103,14 @@ type Payload struct {
 }
 
 type Service struct {
-	branchFence BranchFence
-	branchRead  BranchReader
-	db          *gorm.DB
-	aead        cipher.AEAD
-	post        postDelivery
-	now         func() time.Time
+	deliveryPaused func() bool
+	branchFence    BranchFence
+	branchRead     BranchReader
+	branchWake     chan struct{}
+	db             *gorm.DB
+	aead           cipher.AEAD
+	post           postDelivery
+	now            func() time.Time
 }
 
 func New(db *gorm.DB, master []byte) *Service {
@@ -119,7 +121,19 @@ func New(db *gorm.DB, master []byte) *Service {
 	h.Write([]byte("SourceLab repository webhooks v1"))
 	block, _ := aes.NewCipher(h.Sum(nil))
 	aead, _ := cipher.NewGCM(block)
-	return &Service{db: db, aead: aead, post: publicPost(), now: time.Now}
+	return &Service{db: db, aead: aead, post: publicPost(), now: time.Now, branchWake: make(chan struct{}, 1)}
+}
+
+// PauseDeliveryWhen installs the live admission policy before the worker starts.
+// It does not stop event capture or remove queued payloads.
+func (s *Service) PauseDeliveryWhen(paused func() bool) {
+	if s != nil {
+		s.deliveryPaused = paused
+	}
+}
+
+func (s *Service) isDeliveryPaused() bool {
+	return s.deliveryPaused != nil && s.deliveryPaused()
 }
 
 func ValidateURL(raw string) (string, error) {

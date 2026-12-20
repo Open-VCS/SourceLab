@@ -143,13 +143,30 @@ func (s *Service) handleRebac(ctx context.Context, r *http.Request, method strin
 		return nil, err
 	}
 	resourceID := protoString(fields, 1)
-	if _, err := resourcePrefixID(resourceID); err != nil {
+	nativeID, err := resourcePrefixID(resourceID)
+	if err != nil {
 		return nil, rpcErrorf(grpcInvalidArgument, "invalid resource id")
 	}
 	switch method {
 	case "CreateResource", "DeleteResource":
+		if s.readOnly {
+			return nil, rpcErrorf(grpcPermissionDenied, "this instance is read-only")
+		}
 		if identity.ResourceID != "" || identity.Scopes != ScopeReadWrite {
 			return nil, rpcErrorf(grpcPermissionDenied, "repository mutation requires lore:write")
+		}
+		if method == "DeleteResource" {
+			if wikis, ok := s.repos.(interface {
+				WikiDeletionBlocked(context.Context, string) (bool, error)
+			}); ok {
+				blocked, err := wikis.WikiDeletionBlocked(ctx, nativeID)
+				if err != nil {
+					return nil, rpcErrorf(grpcInternal, "wiki deletion policy unavailable")
+				}
+				if blocked {
+					return nil, rpcErrorf(grpcPermissionDenied, "cannot delete a bound wiki or its parent directly in Lore")
+				}
+			}
 		}
 		if method == "CreateResource" && s.canCreateRepository != nil {
 			allowed, err := s.canCreateRepository(ctx, identity.UserID)
@@ -250,7 +267,7 @@ func (s *Service) handleCheckUserPermission(ctx context.Context, r *http.Request
 		if err != nil {
 			return nil, rpcErrorf(grpcInternal, "repository authorization failed")
 		}
-		permissions = effectivePermissions(identity, permissions)
+		permissions = s.effectivePermissions(identity, permissions)
 		if len(permissions) == 0 {
 			continue
 		}
@@ -280,7 +297,7 @@ func (s *Service) handleLookupUserPermissions(ctx context.Context, r *http.Reque
 	}
 	var response []byte
 	for _, grant := range grants {
-		if permissions := effectivePermissions(identity, grant.Permissions); len(permissions) != 0 {
+		if permissions := s.effectivePermissions(identity, grant.Permissions); len(permissions) != 0 {
 			response = appendProtoBytes(response, 1, encodeResourcePermission(grant.ResourceID, permissions))
 		}
 	}
@@ -391,13 +408,14 @@ func (s *Service) handleGetProviderUserID(ctx context.Context, r *http.Request, 
 	return response, nil
 }
 
-// effectivePermissions returns the Lore actions the caller may actually use:
-// the intersection of the repository grant with the token's persisted scope
-// set. A read-only scope can only ever preserve "read"; the full write scope
-// preserves the grant verbatim. For the write scope the returned slice aliases
-// permissions (it is borrowed, not copied), so callers must not mutate it. An
-// empty result means every grant was filtered out.
-func effectivePermissions(identity Identity, permissions []string) []string {
+// effectivePermissions intersects the verified repository grant with the
+// token's persisted scope and the instance policy. A read-only scope can only
+// preserve "read". Unrestricted write scope borrows the grant verbatim;
+// callers must not modify it. An empty result denies the resource.
+func (s *Service) effectivePermissions(identity Identity, permissions []string) []string {
+	if s.readOnly && identity.Scopes == ScopeReadWrite {
+		identity.Scopes = ScopeRead
+	}
 	switch identity.Scopes {
 	case ScopeReadWrite:
 		return permissions
@@ -416,7 +434,7 @@ func (s *Service) requireRead(ctx context.Context, identity Identity, resourceID
 	if err != nil {
 		return rpcErrorf(grpcInternal, "repository authorization failed")
 	}
-	for _, permission := range effectivePermissions(identity, permissions) {
+	for _, permission := range s.effectivePermissions(identity, permissions) {
 		if permission == "read" {
 			return nil
 		}
@@ -500,9 +518,9 @@ func readGRPCMessage(r *http.Request) ([]byte, error) {
 func writeGRPCResponse(w http.ResponseWriter, message []byte) {
 	header := w.Header()
 	header.Set("Content-Type", "application/grpc")
-	header.Set("Trailer", "Grpc-Status, Grpc-Message")
-	header.Set("Grpc-Status", "0")
-	header.Set("Grpc-Message", "")
+	// A status in the initial headers denotes a trailers-only response.
+	// For a response with a message, send the status only after its frame.
+	header.Set("Trailer", "Grpc-Status")
 	w.WriteHeader(http.StatusOK)
 
 	frame := make([]byte, 5+len(message))
@@ -513,7 +531,6 @@ func writeGRPCResponse(w http.ResponseWriter, message []byte) {
 		return
 	}
 	header.Set("Grpc-Status", strconv.Itoa(grpcOK))
-	header.Set("Grpc-Message", "")
 }
 
 func writeGRPCStatus(w http.ResponseWriter, code int, message string) {

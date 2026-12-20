@@ -1,6 +1,8 @@
 <script lang="ts">
   import { resolve } from '$app/paths';
   import { fetchInstanceStats, type InstanceStats } from '$lib/api/instance-stats';
+  import RuntimeStatus from '$lib/components/RuntimeStatus.svelte';
+  import { isRequestAccessDenied } from '$lib/api/request';
   import { authState } from '$lib/auth.svelte';
 
   const number = new Intl.NumberFormat();
@@ -8,22 +10,27 @@
   let stats = $state<InstanceStats>();
   let error = $state('');
   let generation = $state(0);
+  let denied = $state(false);
+  const actor = $derived(authState.isAdmin && authState.status === 'authenticated' ? authState.user?.id : undefined);
   const cards = $derived(stats ? [
     { heading: 'Repositories', count: stats.repositories, route: '/admin/repositories' as const, action: 'Manage repositories', description: `${number.format(stats.public_repositories)} public · ${number.format(stats.private_repositories)} private · ${number.format(stats.archived_repositories)} archived` },
     { heading: 'Users', count: stats.users, route: '/admin/users' as const, action: 'Manage users', description: `Active admins: ${number.format(stats.active_admins)} · Suspended: ${number.format(stats.suspended_users)}` },
-    { heading: 'Teams', count: stats.teams, route: null, action: null, description: 'Excludes personal namespaces' },
+    { heading: 'Teams', count: stats.teams, route: '/admin/teams' as const, action: 'View Teams', description: 'Excludes personal namespaces' },
   ] : []);
 
   $effect(() => {
     const request = generation;
-    if (!authState.isAdmin) return;
+    if (!actor) { stats = undefined; denied = false; return; }
     const lifecycle = new AbortController();
     stats = undefined;
     error = '';
     void fetchInstanceStats(lifecycle.signal).then((snapshot) => {
-      if (!lifecycle.signal.aborted && request === generation) stats = snapshot;
+      if (!lifecycle.signal.aborted && request === generation) { stats = snapshot; denied = false; }
     }).catch((cause: unknown) => {
-      if (!lifecycle.signal.aborted && request === generation) error = cause instanceof Error ? cause.message : 'Unable to load the instance overview.';
+      if (!lifecycle.signal.aborted && request === generation) {
+        denied = isRequestAccessDenied(cause);
+        error = denied ? 'Access to the instance overview was denied. Check your session or administrator access.' : 'Unable to load the instance overview.';
+      }
     });
     return () => lifecycle.abort();
   });
@@ -53,7 +60,7 @@
           <h2>{heading}</h2>
           <p class="total">{number.format(count)}</p>
           <p>{description}</p>
-          {#if route}<a href={resolve(route)}>{action}</a>{/if}
+          <a href={resolve(route)}>{action}</a>
         </section>
       {/each}
     </div>
@@ -80,6 +87,9 @@
   {:else}
     <p role="status">Loading instance overview…</p>
   {/if}
+  {#if actor && !denied}
+    {#key actor}<RuntimeStatus />{/key}
+  {/if}
 </section>
 
 <style>
@@ -93,12 +103,12 @@
   .details { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .panel {
     align-content: start; display: grid; gap: var(--space-3); padding: var(--space-4); min-width: 0;
-    background: var(--color-surface-1); border: 1px solid var(--color-line-1); border-radius: var(--radius-control);
+    background: var(--color-surface-1); border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-control);
   }
   .panel h2 { font-size: 1.08rem; }
   .total { color: var(--color-ink-1); font-weight: 700; font-size: 1.75rem; }
   .panel a { color: var(--color-signal-1); justify-self: start; }
-  dl > div { display: flex; justify-content: space-between; flex-wrap: wrap; gap: var(--space-2); padding: var(--space-2) 0; border-bottom: 1px solid var(--color-line-1); }
+  dl > div { display: flex; justify-content: space-between; flex-wrap: wrap; gap: var(--space-2); padding: var(--space-2) 0; border-bottom: var(--border-width) solid var(--color-line-1); }
   .checked { font-size: .875rem; }
   @media (max-width: 1040px) { .cards { grid-template-columns: repeat(auto-fit, minmax(min(12rem, 100%), 1fr)); } }
   @media (max-width: 600px) { .overview { padding: var(--space-4); } .details { grid-template-columns: minmax(0, 1fr); } }

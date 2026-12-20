@@ -3,6 +3,13 @@ name: Shared Runner real Kubernetes
 on:
   pull_request:
     paths:
+      - 'go.mod'
+      - 'go.sum'
+      - 'config/lore.version'
+      - 'scripts/lore-version.sh'
+      - 'scripts/lore-release-archives.sh'
+      - 'scripts/lore-compatibility-client.sh'
+      - 'cmd/sourcelab/lore_version_integration_test.go'
       - '.github/workflows/shared-runner-kubernetes.yml'
       - 'cmd/sourcelab/runner_shared_*_integration_test.go'
       - 'internal/repoapi/ci_pool*'
@@ -22,10 +29,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
-      - uses: actions/setup-go@v6
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
           go-version-file: go.mod
           cache: true
@@ -47,6 +54,8 @@ jobs:
           )
           scripts/lore-release-archives.sh download amd64 "$RUNNER_TEMP/shared-lore/archives"
           scripts/lore-release-archives.sh install amd64 "$RUNNER_TEMP/shared-lore/archives" "$RUNNER_TEMP/shared-lore/bin"
+          # The exact Runner revisions still enforce their own 0.15.0 pin.
+          scripts/lore-compatibility-client.sh 0.15.0 "$RUNNER_TEMP/runner-lore"
           go test -c -o "$RUNNER_TEMP/test-sourcelab" ./cmd/sourcelab
       - name: Run an actual pinned SourceLab pipeline in a disposable gVisor cluster
         env:
@@ -63,6 +72,8 @@ jobs:
           export SOURCELAB_TEST_KUBERNETES_SHARED_RUNNER="$RUNNER_TEMP/shared-kubernetes-runner"
           export SOURCELAB_TEST_LORE="$RUNNER_TEMP/shared-lore/bin/lore"
           export SOURCELAB_TEST_LORESERVER="$RUNNER_TEMP/shared-lore/bin/loreserver"
+          export SOURCELAB_TEST_RUNNER_LORE="$RUNNER_TEMP/runner-lore/lore"
+          test -x "$SOURCELAB_TEST_RUNNER_LORE"
           export SOURCELAB_PROOF_GATE_BINARY="$RUNNER_TEMP/sourcelab-job-gate"
           export SOURCELAB_PROOF_GATE_SHA256="$(sha256sum "$SOURCELAB_PROOF_GATE_BINARY" | cut -d' ' -f1)"
           cd "$dir"

@@ -17,6 +17,7 @@ import (
 
 	"github.com/Open-VCS/SourceLab/internal/backup"
 	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
+	"github.com/Open-VCS/SourceLab/internal/mirrorbridge"
 )
 
 func TestOperationalLogLiveFormatAndRedaction(t *testing.T) {
@@ -53,20 +54,46 @@ func TestOperationalLogLiveFormatAndRedaction(t *testing.T) {
 	}
 	events.databaseBackup(true, true, fmt.Errorf("%s: %w", private, os.ErrPermission))
 	events.loreStartFailed(fmt.Errorf("%s: %w", private, context.DeadlineExceeded))
-	events.mirrorFailed(private)
-	events.mirrorFailed("git_tls_failed")
+	events.mirrorFailed(private, mirrorbridge.LoreStageDiagnostic{})
+	events.mirrorFailed("git_tls_failed", mirrorbridge.LoreStageDiagnostic{})
+	events.mirrorFailed("local_publish_candidate_failed", mirrorbridge.LoreStageDiagnostic{})
+	events.mirrorFailed("local_publish_candidate_pin_failed", mirrorbridge.LoreStageDiagnostic{})
+	events.mirrorFailed("local_publish_candidate_stage_failed", mirrorbridge.LoreStageDiagnostic{})
+	events.mirrorFailed("local_publish_candidate_fs_failed", mirrorbridge.LoreStageDiagnostic{})
+	events.mirrorFailed("local_publish_candidate_fs_denied", mirrorbridge.LoreStageDiagnostic{})
+	events.mirrorFailed("local_publish_candidate_fs_full", mirrorbridge.LoreStageDiagnostic{})
+	events.mirrorFailed("local_publish_candidate_lore_stage_failed", mirrorbridge.LoreStageDiagnostic{Code: -1, CaseRename: true})
+	events.mirrorFailed("local_publish_candidate_commit_failed", mirrorbridge.LoreStageDiagnostic{})
+	events.mirrorFailed("local_publish_candidate_verify_failed", mirrorbridge.LoreStageDiagnostic{})
+	events.mirrorFailed("local_publish_push_unconfirmed", mirrorbridge.LoreStageDiagnostic{})
+	events.mirrorFailed("local_publish_unverified", mirrorbridge.LoreStageDiagnostic{})
 	events.workerUnavailable(false)
 	events.stopped(errors.New(private))
 	if strings.Contains(log.String(), private) || strings.Contains(log.String(), "private-password") {
 		t.Fatal("operational logger emitted untrusted content")
 	}
 	records := parseOperationalEvents(t, log.String())
+	if !strings.Contains(log.String(), `"lore_error_code":-1`) {
+		t.Fatal("native stage error code missing")
+	}
 	for _, expected := range []struct{ event, key, value string }{
 		{"backup.finished", "reason", "permission_denied"},
 		{"backup.finished", "outcome", "error"},
 		{"lore.start_failed", "reason", "timeout"},
 		{"mirror.run_failed", "reason", "sync_failed"},
 		{"mirror.run_failed", "reason", "git_tls_failed"},
+		{"mirror.run_failed", "reason", "local_publish_candidate_failed"},
+		{"mirror.run_failed", "reason", "local_publish_candidate_pin_failed"},
+		{"mirror.run_failed", "reason", "local_publish_candidate_stage_failed"},
+		{"mirror.run_failed", "reason", "local_publish_candidate_fs_failed"},
+		{"mirror.run_failed", "reason", "local_publish_candidate_fs_denied"},
+		{"mirror.run_failed", "reason", "local_publish_candidate_fs_full"},
+		{"mirror.run_failed", "reason", "local_publish_candidate_commit_failed"},
+		{"mirror.run_failed", "reason", "local_publish_candidate_lore_stage_failed"},
+		{"mirror.run_failed", "lore_stage_reason", "case_rename"},
+		{"mirror.run_failed", "reason", "local_publish_candidate_verify_failed"},
+		{"mirror.run_failed", "reason", "local_publish_push_unconfirmed"},
+		{"mirror.run_failed", "reason", "local_publish_unverified"},
 		{"worker.state_unavailable", "component", "webhook"},
 		{"service.stopped", "outcome", "failed"},
 	} {

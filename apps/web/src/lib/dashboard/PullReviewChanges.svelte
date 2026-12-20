@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { MediaQuery } from 'svelte/reactivity';
   import { tick, untrack } from 'svelte';
   import type { PullConflictReport } from '$lib/api/pull-conflicts';
   import type { CompareResponse } from '$lib/api/lore';
@@ -8,13 +9,14 @@
     fetchReviewThreads, publishReviewDrafts, type ReviewAnchor, type ReviewDraft, type ReviewSubmission, type ReviewThread,
   } from '$lib/api/review-threads';
   import DiffView from '$lib/components/DiffView.svelte';
+  import MarkdownComposer from '$lib/components/MarkdownComposer.svelte';
   import Icon from '$lib/components/Icon.svelte';
   import { reviewFileHref, reviewFileId, reviewPatchLines, type PatchLine, type ReviewSide } from '$lib/repositories/review-patch';
   import PullReviewThread from './PullReviewThread.svelte';
   import PendingReviewComments from './PendingReviewComments.svelte';
   import PullChangedFiles from './PullChangedFiles.svelte';
 
-  let { pullId, comparison, conflicts, onReviewSubmitted }: { pullId: string; comparison: CompareResponse; conflicts?: PullConflictReport; onReviewSubmitted?: () => void } = $props();
+  let { pullId, publicRepoId, comparison, conflicts, onReviewSubmitted }: { pullId: string; publicRepoId?: string; comparison: CompareResponse; conflicts?: PullConflictReport; onReviewSubmitted?: () => void } = $props();
   let reviewed = $state.raw(new Set<string>());
   let pendingFiles = $state.raw(new Set<string>());
   let progressReady = $state(false);
@@ -23,7 +25,10 @@
   let fileError = $state('');
   let canMark = $state(false);
   let progressEpoch = 0;
-  let layout = $state<'unified' | 'split'>('unified');
+  const wide = new MediaQuery('(min-width: 64rem)');
+  let preferredLayout = $state<'unified' | 'split'>();
+  const layout = $derived(preferredLayout ?? (wide.current ? 'split' : 'unified'));
+  let showWhitespace = $state(false);
   let replyDrafts = $state<Record<string, string>>({});
   let threads = $state<ReviewThread[]>([]);
   let canComment = $state(false);
@@ -44,7 +49,7 @@
   let end = $state<number | undefined>();
   let limit = $state(0);
   let body = $state('');
-  let textarea = $state<HTMLTextAreaElement>();
+  let composer = $state<ReturnType<typeof MarkdownComposer>>();
   let version = 0;
 
   const key = (path: string, side: ReviewSide, number: number) => JSON.stringify([path, side, number]);
@@ -103,7 +108,7 @@
     canMark = false;
     progressError = '';
     fileError = '';
-    if (files.length) untrack(() => { void loadProgress(id, base, head, epoch); });
+    if (!publicRepoId && files.length) untrack(() => { void loadProgress(id, base, head, epoch); });
     return () => { progressEpoch++; };
   });
 
@@ -131,7 +136,7 @@
     loading = true;
     error = '';
     try {
-      const result = await fetchReviewThreads(id, offset);
+      const result = await fetchReviewThreads(id, offset, publicRepoId);
       if (epoch !== version) return;
       canComment = result.can_comment;
       threads = offset === 0 ? result.items : [...threads, ...result.items.filter((item) => !threads.some(({ id: existing }) => existing === item.id))];
@@ -231,9 +236,10 @@
     next = null;
     anchor = undefined;
     body = '';
+    const isPublic = Boolean(publicRepoId);
     untrack(() => {
       void load(id, epoch);
-      void loadPending(id, epoch, window.location.hash);
+      if (!isPublic) void loadPending(id, epoch, window.location.hash);
 
     });
     return () => { version++; };
@@ -246,7 +252,23 @@
     limit = last;
     composerError = '';
     notice = '';
-    void tick().then(() => textarea?.focus());
+    void tick().then(() => composer?.focus());
+  }
+
+  async function cancelComment() {
+    const origin = anchor;
+    const { base, head } = comparison;
+    anchor = undefined;
+    body = '';
+    await tick();
+    if (!origin || anchor || base !== comparison.base || head !== comparison.head) return;
+    const file = document.getElementById(reviewFileId(origin.path));
+    if (!file || !diff?.contains(file)) return;
+    // Split and unified layouts can replace the original button while editing.
+    const line = file.querySelector<HTMLButtonElement>(
+      `button[data-review-side="${origin.side}"][data-review-line="${origin.start_line}"]`,
+    );
+    (line ?? file).focus();
   }
 
   async function submit(event: SubmitEvent) {
@@ -290,8 +312,8 @@
   let selectedPreviewFile = $state<string>();
 
   function chooseReviewLine() {
-    if (textarea) {
-      textarea.focus();
+    if (composer) {
+      void composer.focus();
       return;
     }
     diff?.querySelector<HTMLButtonElement>('button.diff-number')?.focus();
@@ -301,8 +323,9 @@
 {#if comparison.files.length}
   <fieldset class="layout-switch" aria-label="Diff layout">
     <legend>Diff layout</legend>
-    <button type="button" aria-pressed={layout === 'unified'} onclick={() => { layout = 'unified'; }}>Unified</button>
-    <button type="button" aria-pressed={layout === 'split'} onclick={() => { layout = 'split'; }}>Side by side</button>
+    <button type="button" aria-pressed={layout === 'unified'} onclick={() => { preferredLayout = 'unified'; }}>Unified</button>
+    <button type="button" aria-pressed={layout === 'split'} onclick={() => { preferredLayout = 'split'; }}>Side by side</button>
+    <button class="whitespace-toggle" type="button" aria-pressed={showWhitespace} onclick={() => { showWhitespace = !showWhitespace; }}>Show whitespace</button>
   </fieldset>
 {/if}
 {#if canComment}<p class="review-help">Select an old or new line number to start an inline thread. You can extend the selection within the same diff hunk. {#if canSavePending || canDiscuss || canVerdict}<button class="pending-shortcut" type="button" onclick={() => document.getElementById('pending-inline-review')?.focus()}>Pending comments</button>{/if}</p>{/if}
@@ -315,7 +338,7 @@
   {#if items.length || matches(path, line)}
     <div class="inline-content">
       {#each items as item (item.id)}
-        <PullReviewThread {pullId} thread={item} canReply={canComment} changed={updated} draft={replyDrafts[item.id] ?? ''}
+        <PullReviewThread {pullId} {publicRepoId} thread={item} canReply={canComment} changed={updated} draft={replyDrafts[item.id] ?? ''}
           draftChanged={(value) => { replyDrafts[item.id] = value; }} />
       {/each}
       {#if anchor && matches(path, line)}
@@ -324,10 +347,10 @@
           {#if limit > anchor.start_line}
             <label>Through line <input type="number" bind:value={end} min={anchor.start_line} max={limit} required disabled={saving} /></label>
           {/if}
-          <label>Inline comment <textarea bind:this={textarea} bind:value={body} required maxlength="16384" rows="3" disabled={saving}></textarea></label>
+          <MarkdownComposer bind:this={composer} bind:value={body} label="Inline comment" required maxlength={16384} rows={3} disabled={saving} />
           {#if composerError}<p role="alert">{composerError}</p>{/if}
           <div class="actions">
-            <button type="button" disabled={saving} onclick={() => { anchor = undefined; body = ''; }}>Cancel comment</button>
+            <button type="button" disabled={saving} onclick={cancelComment}>Cancel comment</button>
             {#if canSavePending}
               <button type="submit" value="pending" disabled={saving || pendingBusy || !body.trim()}>Save pending comment</button>
             {/if}
@@ -351,7 +374,7 @@
 {/snippet}
 
 <div class="review-surface">
-<div class="review-workspace" class:has-files={comparison.files.length > 0} class:has-review={canSavePending || canDiscuss || canVerdict || pending.length > 0 || !!pendingError}>
+<div class="review-workspace" class:visual={layout === 'split'} class:has-files={comparison.files.length > 0} class:has-review={canSavePending || canDiscuss || canVerdict || pending.length > 0 || !!pendingError}>
   {#if canSavePending || canDiscuss || canVerdict || pending.length || pendingError}
     <aside class="review-rail" aria-label="Inline review">
       <PendingReviewComments items={pending} base={comparison.base} head={comparison.head} canSave={canSavePending}
@@ -382,7 +405,7 @@
   {/if}
   <div class="review-diff" bind:this={diff}>
     {#snippet headerMark(path: string)}{@render reviewControl(path, false)}{/snippet}
-    <DiffView autoUnreal selectedUnreal={selectedPreviewFile} conflictReport={conflicts} files={comparison.files} assetComparison={comparison} chooseLine={canComment ? choose : undefined} {afterLine} {layout} fileId={reviewFileId} fileAction={headerMark} />
+    <DiffView autoUnreal={!publicRepoId} selectedUnreal={selectedPreviewFile} conflictReport={conflicts} files={comparison.files} assetComparison={comparison} chooseLine={canComment ? choose : undefined} {showWhitespace} {afterLine} {layout} fileId={reviewFileId} fileAction={headerMark} />
   </div>
 </div>
 </div>
@@ -391,7 +414,7 @@
     <h3>Threads outside the displayed diff</h3>
     {#each detached as item (item.id)}
       <p>{item.anchor.path} · {current(item, comparison) ? 'Line not in the displayed diff' : `Previous revision ${item.head_revision.slice(0, 12)}`}</p>
-      <PullReviewThread {pullId} thread={item} canReply={canComment} changed={updated} draft={replyDrafts[item.id] ?? ''}
+      <PullReviewThread {pullId} {publicRepoId} thread={item} canReply={canComment} changed={updated} draft={replyDrafts[item.id] ?? ''}
           draftChanged={(value) => { replyDrafts[item.id] = value; }} />
     {/each}
   </section>
@@ -399,7 +422,7 @@
 {#if next !== null}<button type="button" disabled={loading} onclick={() => load(pullId, version, next ?? 0)}>Load more inline threads</button>{/if}
 
 <style>
-  button { padding: var(--space-1) var(--space-2); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-2); }
+  button { padding: var(--space-1) var(--space-2); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-2); }
   .layout-switch { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); border: 0; margin: 0 0 var(--space-3); padding: 0; }
   .layout-switch legend { margin-bottom: var(--space-1); font-weight: 600; }
   .layout-switch button[aria-pressed='true'] { color: var(--color-signal-1); background: var(--color-surface-selected); }
@@ -408,9 +431,9 @@
   .review-rail { min-width: 0; }
   .review-diff { min-width: 0; }
   .review-diff :global(.diff-files) { margin-top: 0; }
-  .review-file-nav { min-width: 0; max-height: 34vh; overflow: auto; border: 1px solid var(--color-line-1); border-radius: var(--radius-control); background: var(--color-surface-2); }
+  .review-file-nav { min-width: 0; max-height: 34vh; overflow: auto; border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-control); background: var(--color-surface-2); }
   @container (min-width: 48rem) {
-    .review-workspace.has-files { grid-template-columns: minmax(9rem, 14rem) minmax(0, 1fr); }
+    .review-workspace.has-files { --tree-width: clamp(18rem, 29cqi, 22rem); grid-template-columns: var(--tree-width) minmax(0, 1fr); }
     .review-workspace.has-review { grid-template-columns: minmax(0, 1fr) minmax(14rem, 17rem); }
     .review-file-nav { grid-area: 1 / 1; }
     .review-diff { grid-area: 1 / -2; }
@@ -419,19 +442,29 @@
     .review-rail { grid-area: 1 / 2 / span 2; position: sticky; top: 5rem; max-height: calc(100dvh - 6rem); overflow-y: auto; }
   }
   @container (min-width: 65rem) {
-    .review-workspace.has-files.has-review { grid-template-columns: minmax(9rem, 13rem) minmax(0, 1fr) minmax(14rem, 17rem); }
+    .review-workspace.has-files.has-review { grid-template-columns: var(--tree-width) minmax(0, 1fr) minmax(14rem, 17rem); }
     .has-files.has-review .review-diff { grid-area: 1 / 2; }
     .has-files .review-rail { grid-area: 1 / 3; }
     .review-file-nav { position: sticky; top: 5rem; max-height: 65vh; }
   }
-  .review-progress { display: grid; margin: 0; padding: var(--space-3); gap: var(--space-2); color: var(--color-ink-2); font: var(--type-caption) var(--font-ui); }
+  @container (min-width: 48rem) {
+    /* Two readable code panes take priority over a third sidebar. The file
+       navigator remains above the comparison; pending review stays alongside it. */
+    .visual.has-files { grid-template-columns: minmax(0, 1fr); }
+    .visual.has-files.has-review { grid-template-columns: minmax(0, 1fr) minmax(14rem, 17rem); }
+    .visual.has-files .review-file-nav { grid-area: 1 / 1; position: static; max-height: 14rem; }
+    .visual.has-files .review-diff { grid-area: 2 / 1; }
+    .visual.has-files .review-rail { grid-area: 1 / 2 / span 2; }
+  }
+  .review-progress { display: grid; margin: 0; padding: var(--space-3); gap: var(--space-2); border-bottom: var(--border-width) solid var(--color-line-1); color: var(--color-ink-2); font: var(--type-caption) var(--font-ui); }
   .review-progress p { margin: 0; }
   progress { width: 100%; height: 0.5rem; accent-color: var(--color-signal-1); }
   .review-mark { display: inline-flex; flex: none; gap: var(--space-1); align-items: center; justify-content: center; font: var(--type-caption) var(--font-ui); min-height: 2rem; }
   .review-mark[aria-pressed='true'] { color: var(--color-signal-1); background: var(--color-surface-selected); }
   .review-mark :global(.icon), .mark-empty { width: 0.9rem; height: 0.9rem; box-sizing: border-box; }
-  .mark-empty { border: 1px solid var(--color-line-2); border-radius: 3px; }
-  .compact-mark { min-width: 2rem; }
+  .mark-empty { border: var(--border-width) solid var(--color-line-2); border-radius: 3px; }
+  .compact-mark { min-width: 2rem; padding: var(--space-1); border-color: transparent; background: transparent; }
+  .compact-mark:enabled:hover { border-color: var(--color-line-2); }
   @media (max-width: 640px) { .compact-mark { min-width: 2.75rem; min-height: 2.75rem; } }
   .pending-shortcut { font: inherit; color: var(--color-signal-1); }
   .review-help { color: var(--color-ink-2); }
@@ -439,8 +472,7 @@
   .detached { margin-block: var(--space-3); }
   .detached h3, .detached p { margin: 0; }
   .review-composer, label { display: grid; gap: var(--space-2); min-width: 0; }
-  .review-composer { padding: var(--space-3); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); background: var(--color-surface-1); font: var(--type-body) var(--font-ui); }
+  .review-composer { padding: var(--space-3); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); background: var(--color-surface-1); font: var(--type-body) var(--font-ui); }
   .actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
-  textarea, input { box-sizing: border-box; max-width: 100%; color: var(--color-ink-1); background: var(--color-surface-2); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); font: inherit; }
-  input { width: 9em; }
+  input { width: 9em; box-sizing: border-box; max-width: 100%; color: var(--color-ink-1); background: var(--color-surface-2); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); font: inherit; }
 </style>

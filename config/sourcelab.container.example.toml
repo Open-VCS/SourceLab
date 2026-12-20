@@ -3,11 +3,42 @@
 config_version = 2
 
 [instance]
+# Block repository and collaboration writes and pause their workers. Authorized reads and sign-in remain available. Restart to close existing native sessions and apply the change.
+# Default: false. Restart required: yes.
+# Environment: SOURCELAB_READ_ONLY.
+read_only = false
+
 # Display name for the SourceLab instance.
 # Default: 'SourceLab'. Restart required: no (live).
 # Supported: 1–120 UTF-8 bytes
 # Environment: SOURCELAB_INSTANCE_NAME.
 name = 'SourceLab'
+
+# Use the visitor’s system preference or select a fixed light or dark variant.
+# Default: 'system'. Restart required: no (live).
+color_scheme = 'system'
+
+# Motion level for the web interface. Disabled turns off motion for everyone. System reduced motion always takes precedence over full motion.
+# Default: 'full'. Restart required: no (live).
+motion = 'full'
+
+# Allow signed-in users to choose a motion level unless animations are disabled instance-wide.
+# Default: true. Restart required: no (live).
+motion_override = true
+
+# Theme choices and visual tokens. Manage these in Appearance → Themes.
+# Default: '{"default":"sourcelab","enforced":false,"enabled":["sourcelab","graphite","midnight","nord","dracula","forest"],"custom":[]}'. Restart required: no (live).
+# Supported: Up to 32 custom themes and 48 KiB of validated JSON.
+themes = '{"default":"sourcelab","enforced":false,"enabled":["sourcelab","graphite","midnight","nord","dracula","forest"],"custom":[]}'
+
+# Choose what visitors see at the root URL. Signed-in users go to their dashboard. Required authentication or policy acceptance takes precedence.
+# Default: 'sign_in'. Restart required: no (live).
+landing_mode = 'sign_in'
+
+# Public content for Custom Markdown mode. Leave blank to show sign-in. Do not include secrets.
+# Default: ''. Restart required: no (live).
+# Supported: Up to 16 KiB of valid UTF-8 Markdown.
+landing_markdown = ''
 
 # Custom icon for the site, browser tab, and installed web app. Empty restores the SourceLab icon.
 # Default: ''. Restart required: no (live).
@@ -46,6 +77,12 @@ url = 'sqlite:///data/sourcelab.db?mode=rwc'
 # Default: ''. Restart required: yes.
 # Sensitive: prefer an environment variable or a mounted secret file.
 url_file = ''
+
+# Maximum time for schema changes and the administrator bootstrap check after connecting to the database.
+# Default: 120. Restart required: yes.
+# Supported: 1–1800 seconds.
+# Environment: SOURCELAB_DATABASE_MIGRATION_TIMEOUT_SECONDS.
+migration_timeout_seconds = 120
 
 [lore]
 # Path or PATH-resolved name of the official Lore client. Empty resolves lore on PATH.
@@ -103,6 +140,21 @@ expected_version = ''
 # Supported: 0–2147483647 seconds.
 # Environment: SOURCELAB_LORE_SHUTDOWN_GRACE_SECONDS.
 shutdown_grace_seconds = 0
+
+# Route TLS by hostname on the native TCP port. Native QUIC stays on UDP. Requires distinct native and authentication hostnames and certificates.
+# Default: false. Restart required: yes.
+# Environment: SOURCELAB_LORE_SHARED_PORT_ENABLED.
+shared_port_enabled = false
+
+# Loopback TCP port for the official Lore server when port sharing is enabled. Never publish this port.
+# Default: 41338. Restart required: yes.
+# Environment: SOURCELAB_LORE_SHARED_PORT_GRPC_PORT.
+shared_port_grpc_port = 41338
+
+# Local HTTPS backend for the shared-port router. Zero lets the OS allocate a loopback port. Never publish this port.
+# Default: 0. Restart required: yes.
+# Environment: SOURCELAB_LORE_SHARED_PORT_AUTH_PORT.
+shared_port_auth_port = 0
 
 [security]
 # Origins permitted for state-changing browser requests. Empty uses the public web URL. Keep this list restricted to trusted SourceLab frontends.
@@ -218,6 +270,17 @@ internal_tls_ca_file = ''
 # Default: '/etc/ssl/certs/ca-certificates.crt'. Restart required: yes.
 # Environment: SSL_CERT_FILE.
 system_ca_file = '/etc/ssl/certs/ca-certificates.crt'
+
+# Mounted PEM containing the HTTPS authentication hostname's certificate and intermediates.
+# Default: ''. Restart required: yes.
+# Environment: SOURCELAB_LORE_SHARED_AUTH_CERT_FILE.
+lore_shared_auth_cert_file = ''
+
+# Mounted private key matching the authentication certificate.
+# Default: ''. Restart required: yes.
+# Sensitive: prefer an environment variable or a mounted secret file.
+# Environment: SOURCELAB_LORE_SHARED_AUTH_KEY_FILE.
+lore_shared_auth_key_file = ''
 
 [authentication]
 # Allow self-service accounts to register. Keep enabled until the first administrator account is created.
@@ -390,10 +453,21 @@ root = '/data/repos'
 # Environment: SOURCELAB_ALLOW_USER_REPOSITORY_CREATION.
 allow_user_creation = true
 
+# Allow authorized repository administrators to delete repositories through SourceLab’s website and API. When disabled, those deletion requests are blocked. Archiving and native Lore administrative commands are unchanged.
+# Default: true. Restart required: no (live).
+# Environment: SOURCELAB_ALLOW_MANAGED_REPOSITORY_DELETION.
+allow_managed_deletion = true
+
 # When disabled, only instance administrators can create a public repository or change a private repository to public. Existing public repositories are unchanged.
 # Default: true. Restart required: no (live).
 # Environment: SOURCELAB_ALLOW_USER_PUBLIC_VISIBILITY.
 allow_user_public_visibility = true
+
+# Default number of issues or pull requests on each page of a repository list. Comments, boards and the work dashboard keep their own page sizes.
+# Default: 20. Restart required: no (live).
+# Supported: 1–100 items per page.
+# Environment: SOURCELAB_REPOSITORY_WORK_ITEMS_PER_PAGE.
+work_items_per_page = 20
 
 # Initial visibility for newly created repositories; existing repositories are unchanged.
 # Default: 'private'. Restart required: no (live).
@@ -405,6 +479,17 @@ default_visibility = 'private'
 # Default: true. Restart required: no (live).
 # Environment: SOURCELAB_DEFAULT_REPOSITORY_ISSUES_ENABLED.
 default_issues_enabled = true
+
+# Allow eligible users to submit new issues. Disabling this pauses intake across the instance without changing access to existing issues, comments or issue boards.
+# Default: true. Restart required: no (live).
+# Environment: SOURCELAB_ALLOW_NEW_ISSUES.
+allow_new_issues = true
+
+# Limit new managed repositories across each shared Team. Team owners can set a stricter limit. Archived repositories and active reservations count; personal repositories, Team profiles and Wiki companions do not. Existing repositories are not removed.
+# Default: 0. Restart required: no (live).
+# Supported: 0–100000 repositories per Team; 0 sets no instance limit.
+# Environment: SOURCELAB_TEAM_REPOSITORY_LIMIT.
+team_limit = 0
 
 # Limit how many SourceLab-managed repositories each account can own. Repositories in ordinary Team projects count; team-governed repositories and reserved Team profile repositories do not. Archived repositories and in-progress reservations count. This does not limit storage or repositories created directly on Lore.
 # Default: 0. Restart required: no (live).
@@ -430,10 +515,36 @@ pull_max_diff_versions = 0
 # Environment: SOURCELAB_MINIMUM_WEB_MERGE_APPROVALS.
 minimum_web_merge_approvals = 0
 
+# Every named check must report success for the pinned source revision. Team and repository policies can add requirements but cannot remove these. Direct native Lore pushes are governed separately.
+# Default: []. Restart required: no (live).
+# Supported: Up to 20 unique lowercase revision status contexts.
+# Environment: SOURCELAB_REQUIRED_WEB_MERGE_CHECKS.
+required_web_merge_checks = []
+
 # Require direct pull request merge requests to send the exact reviewed Lore source revision. Stale revisions are always rejected when supplied. The browser and background merge queue already send revision pins. Native Lore operations are unchanged.
 # Default: false. Restart required: no (live).
 # Environment: SOURCELAB_REQUIRE_MERGE_HEAD_REVISION.
 require_merge_head_revision = false
+
+# After a pull request source revision is refreshed, require approvals to match the reviewed revision. Teams and repositories cannot waive this requirement. Does not require approvals when the configured minimum is zero, or affect direct native Lore pushes.
+# Default: false. Restart required: no (live).
+# Environment: SOURCELAB_REQUIRE_REFRESHED_SOURCE_APPROVAL.
+require_refreshed_source_approval = false
+
+# Block SourceLab merges until every published inline review discussion is resolved. Teams and repositories cannot opt out. Native Lore operations are unchanged.
+# Default: false. Restart required: no (live).
+# Environment: SOURCELAB_REQUIRE_RESOLVED_MERGE_THREADS.
+require_resolved_merge_threads = false
+
+# Disallow the optional source branch deletion attached to a SourceLab merge. Teams and repositories cannot waive this rule. Manually archiving a branch remains a separate action.
+# Default: false. Restart required: no (live).
+# Environment: SOURCELAB_RETAIN_MERGE_SOURCE_BRANCH.
+retain_merge_source_branch = false
+
+# Require a current Code Owner approval for every applicable rule before SourceLab publishes a pull request merge. Teams and repositories cannot opt out. Native Lore operations are unchanged.
+# Default: false. Restart required: no (live).
+# Environment: SOURCELAB_REQUIRE_CODE_OWNER_APPROVAL.
+require_code_owner_approval = false
 
 # Omit the text patch when a file exceeds this UTF-8 byte limit; its name and change counts remain visible. Applies to comparisons, pull request Changes and commit diffs, not native Lore operations.
 # Default: 0. Restart required: no (live).
@@ -510,6 +621,18 @@ figma_enabled = false
 # Environment: SOURCELAB_LABS_MIRROR_COMMIT_REPLAY.
 mirror_commit_replay = false
 
+[ci]
+# Pause new assignments for SourceLab-managed pipelines and revision checks. Queued work is retained and existing leases can finish or be cancelled. External integrations and native Lore are unaffected.
+# Default: true. Restart required: no (live).
+# Environment: SOURCELAB_CI_RUNNER_CLAIMS_ENABLED.
+runner_claims_enabled = true
+
+[webhooks]
+# Pause sending repository, Team and system webhooks without deleting destinations or saved attempts. Events can still be queued within existing limits. Requests already started may finish.
+# Default: true. Restart required: no (live).
+# Environment: SOURCELAB_WEBHOOK_DELIVERY_ENABLED.
+delivery_enabled = true
+
 [mirroring]
 # Allow SourceLab to schedule and run managed Git and Lore mirrors in either direction. Turning this off pauses schedules without deleting mappings, credentials or pending work. Native pushes and external mirror services are unaffected.
 # Default: true. Restart required: no (live).
@@ -539,6 +662,12 @@ trusted_private_git_origins = []
 background_pull_merges = false
 
 [metrics]
+# Record aggregate web overview responses for selected repositories only. Empty disables recording.
+# Default: []. Restart required: yes.
+# Supported: Up to 128 lowercase SourceLab repository UUIDs. A restart is required.
+# Environment: SOURCELAB_OVERVIEW_TRAFFIC_REPOSITORIES.
+overview_traffic_repositories = []
+
 # Private HTTP listener for GET /metrics. Empty disables metrics. A separate bearer token is required when enabled.
 # Default: ''. Restart required: yes.
 # Supported: Literal loopback IP and TCP port, e.g. 127.0.0.1:9091 or [::1]:9091, or empty.
@@ -577,6 +706,12 @@ format = 'text'
 # Environment: SOURCELAB_CONFIGURATION_AUDIT_RETENTION_DAYS.
 configuration_audit_retention_days = 0
 
+# Permanently deletes repository audit events older than this many days. Zero keeps all events. Configuration history, operational logs, and backup copies are not affected.
+# Default: 0. Restart required: no (live).
+# Supported: 0–3650 days; 0 retains history indefinitely.
+# Environment: SOURCELAB_REPOSITORY_AUDIT_RETENTION_DAYS.
+repository_audit_retention_days = 0
+
 # Number of records allowed in the Lore telemetry export queue.
 # Default: 2048. Restart required: yes.
 # Supported: 1–2147483647 records.
@@ -588,6 +723,62 @@ lore_otlp_queue_size = 2048
 # Supported: 1–2147483647 milliseconds.
 # Environment: SOURCELAB_LORE_OTLP_TIMEOUT_MILLIS.
 lore_otlp_timeout_millis = 10000
+
+[lore_storage]
+# Store native Lore repositories on disk or use the official S3 and DynamoDB plugin.
+# Default: 'local'. Restart required: yes.
+# Environment: SOURCELAB_LORE_STORAGE_BACKEND.
+backend = 'local'
+
+# Dedicated bucket for Lore's immutable repository data.
+# Default: ''. Restart required: yes.
+# Environment: SOURCELAB_LORE_STORAGE_S3_BUCKET.
+s3_bucket = ''
+
+# Region used to sign Lore's S3 requests.
+# Default: ''. Restart required: yes.
+# Environment: SOURCELAB_LORE_STORAGE_S3_REGION.
+s3_region = ''
+
+# HTTPS origin for an S3-compatible provider. Empty uses AWS.
+# Default: ''. Restart required: yes.
+# Environment: SOURCELAB_LORE_STORAGE_S3_ENDPOINT.
+s3_endpoint = ''
+
+# Enable when your S3-compatible endpoint does not use bucket subdomains.
+# Default: false. Restart required: yes.
+# Environment: SOURCELAB_LORE_STORAGE_S3_FORCE_PATH_STYLE.
+s3_force_path_style = false
+
+# Region used to sign Lore's DynamoDB requests.
+# Default: ''. Restart required: yes.
+# Environment: SOURCELAB_LORE_STORAGE_DYNAMODB_REGION.
+dynamodb_region = ''
+
+# HTTPS origin for an alternative DynamoDB endpoint. Empty uses AWS.
+# Default: ''. Restart required: yes.
+# Environment: SOURCELAB_LORE_STORAGE_DYNAMODB_ENDPOINT.
+dynamodb_endpoint = ''
+
+# DynamoDB table for repository and fragment associations.
+# Default: ''. Restart required: yes.
+# Environment: SOURCELAB_LORE_STORAGE_FRAGMENTS_TABLE.
+fragments_table = ''
+
+# DynamoDB table for immutable fragment state.
+# Default: ''. Restart required: yes.
+# Environment: SOURCELAB_LORE_STORAGE_FRAGMENT_STATE_TABLE.
+fragment_state_table = ''
+
+# DynamoDB table for branch pointers and mutable repository metadata.
+# Default: ''. Restart required: yes.
+# Environment: SOURCELAB_LORE_STORAGE_MUTABLE_TABLE.
+mutable_table = ''
+
+# DynamoDB table for native file locks.
+# Default: ''. Restart required: yes.
+# Environment: SOURCELAB_LORE_STORAGE_LOCKS_TABLE.
+locks_table = ''
 
 [backups]
 # Run this schedule separately from the automatic database backups.
@@ -630,6 +821,19 @@ full_keep = 0
 # Supported: An absolute mounted file path, or empty if incremental backup is not used.
 # Sensitive: prefer an environment variable or a mounted secret file.
 restic_password_file = ''
+
+# Use an initialized encrypted restic repository in a private B2 bucket for this incremental schedule. Leave empty for local storage.
+# Default: ''. Restart required: yes.
+# Supported: s3:https://s3.<region>.backblazeb2.com/<private-bucket>[/prefix], or empty.
+# Environment: SOURCELAB_BACKUPS_RESTIC_B2_REPOSITORY.
+restic_b2_repository = ''
+
+# Operator-mounted owner-only JSON file containing the B2 key ID and application key. Never type the credentials into the UI.
+# Default: ''. Restart required: yes.
+# Supported: A canonical absolute file path, or empty for local storage.
+# Sensitive: prefer an environment variable or a mounted secret file.
+# Environment: SOURCELAB_BACKUPS_RESTIC_B2_KEY_FILE.
+restic_b2_key_file = ''
 
 # Choose how often to run the backup. A missed scheduled UTC date is not replayed.
 # Default: 'daily'. Restart required: no (live).
@@ -816,6 +1020,89 @@ s3_session_token = ''
 # Sensitive: prefer an environment variable or a mounted secret file.
 s3_session_token_file = ''
 
+[ci_artifacts]
+# Private, pre-provisioned S3-compatible bucket for new named CI job artifacts. Empty disables the S3 backend.
+# Default: ''. Restart required: yes.
+# Supported: 3–63 lowercase letters, digits and hyphens, or empty; no dots.
+# Environment: SOURCELAB_CI_ARTIFACT_S3_BUCKET.
+s3_bucket = ''
+
+# Private object prefix reserved exclusively for short-lived SourceLab CI artifacts in this database.
+# Default: ''. Restart required: yes.
+# Supported: Safe nonempty slash-separated path segments; no trailing slash.
+# Environment: SOURCELAB_CI_ARTIFACT_S3_PREFIX.
+s3_prefix = ''
+
+# Signing region for the configured bucket.
+# Default: 'us-east-1'. Restart required: yes.
+# Environment: SOURCELAB_CI_ARTIFACT_S3_REGION.
+s3_region = 'us-east-1'
+
+# Optional custom S3-compatible HTTPS origin. Empty uses the AWS endpoint for the selected region.
+# Default: ''. Restart required: yes.
+# Supported: HTTPS origin without userinfo, path, query, or fragment.
+# Environment: SOURCELAB_CI_ARTIFACT_S3_ENDPOINT.
+s3_endpoint = ''
+
+# Use origin/bucket/object rather than bucket.origin/object. Enable if the provider requires it.
+# Default: false. Restart required: yes.
+# Environment: SOURCELAB_CI_ARTIFACT_S3_PATH_STYLE.
+s3_path_style = false
+
+# Prefix-scoped credential identifier. Prefer a mounted secret file.
+# Default: ''. Restart required: yes.
+# Sensitive: prefer an environment variable or a mounted secret file.
+# Mounted secret file setting: ci_artifacts.s3_access_key_file.
+# Environment: SOURCELAB_CI_ARTIFACT_S3_ACCESS_KEY.
+s3_access_key = ''
+
+# Mounted file containing the S3 access key ID.
+# Default: ''. Restart required: yes.
+# Sensitive: prefer an environment variable or a mounted secret file.
+s3_access_key_file = ''
+
+# Prefix-scoped signing secret. Prefer a mounted secret file.
+# Default: ''. Restart required: yes.
+# Sensitive: prefer an environment variable or a mounted secret file.
+# Mounted secret file setting: ci_artifacts.s3_secret_key_file.
+# Environment: SOURCELAB_CI_ARTIFACT_S3_SECRET_KEY.
+s3_secret_key = ''
+
+# Mounted file containing the S3 signing secret.
+# Default: ''. Restart required: yes.
+# Sensitive: prefer an environment variable or a mounted secret file.
+s3_secret_key_file = ''
+
+# Optional session token for temporary credentials. Configure credential rotation before expiry.
+# Default: ''. Restart required: yes.
+# Sensitive: prefer an environment variable or a mounted secret file.
+# Mounted secret file setting: ci_artifacts.s3_session_token_file.
+# Environment: SOURCELAB_CI_ARTIFACT_S3_SESSION_TOKEN.
+s3_session_token = ''
+
+# Mounted file containing an optional S3 session token.
+# Default: ''. Restart required: yes.
+# Sensitive: prefer an environment variable or a mounted secret file.
+s3_session_token_file = ''
+
+[registry]
+# Public HTTPS origin of the independently hosted Distribution service. Empty disables registry authentication.
+# Default: ''. Restart required: yes.
+# Environment: SOURCELAB_REGISTRY_ORIGIN.
+origin = ''
+
+# Absolute path to the dedicated PEM certificate trusted by Distribution.
+# Default: ''. Restart required: yes.
+# Sensitive: prefer an environment variable or a mounted secret file.
+# Environment: SOURCELAB_REGISTRY_SIGNING_CERTIFICATE_FILE.
+signing_certificate_file = ''
+
+# Absolute path to the dedicated private P-256 key, readable by SourceLab only.
+# Default: ''. Restart required: yes.
+# Sensitive: prefer an environment variable or a mounted secret file.
+# Environment: SOURCELAB_REGISTRY_SIGNING_KEY_FILE.
+signing_key_file = ''
+
 [preview_plugins]
 # Preview supported raster images, PNG and JPEG revision comparisons, and pinned repository Markdown images (including passive SVG).
 # Default: false. Restart required: no (live).
@@ -838,7 +1125,7 @@ media = false
 glb = false
 
 [smtp]
-# Trusted SMTP submission relay. An empty address disables outbound test delivery. Configuring a relay does not enable automatic mail.
+# Trusted SMTP submission relay. An empty address disables SMTP delivery. Configuring a relay does not send mail automatically.
 # Default: ''. Restart required: no (live).
 # Supported: Host:port, or empty. Bracket IPv6 addresses.
 # Environment: SOURCELAB_SMTP_ADDRESS.
@@ -873,6 +1160,16 @@ password = ''
 # Sensitive: prefer an environment variable or a mounted secret file.
 # Environment: SOURCELAB_SMTP_SECRET_PATH.
 password_file = ''
+
+# Signed-in users can request a code to verify their current login email over the configured SMTP relay. This does not change sign-in or enable notification emails.
+# Default: false. Restart required: no (live).
+# Environment: SOURCELAB_SMTP_EMAIL_VERIFICATION_ENABLED.
+email_verification_enabled = false
+
+# Allow verified accounts to opt in to email about new issues on watched repositories. Enable separately from mailbox verification. No accounts subscribe automatically.
+# Default: false. Restart required: no (live).
+# Environment: SOURCELAB_SMTP_EMAIL_NOTIFICATIONS_ENABLED.
+email_notifications_enabled = false
 
 # Optional PEM trust bundle for the relay only, replacing system trust for SMTP. Empty uses the system's certificate authorities. SourceLab still checks the relay's hostname.
 # Default: ''. Restart required: no (live).

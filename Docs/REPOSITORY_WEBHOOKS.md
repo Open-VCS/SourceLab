@@ -100,7 +100,23 @@ branch events are suppressed. On observed loss of access the baseline is
 cleared; an eligible administrator can resave the event subscription to
 rebind it. An HTTP request already admitted cannot be canceled retroactively.
 
-Under light load each subscribed endpoint is due once a minute. The worker
+On a writable Linux SourceLab instance supervising its pinned stock Lore server,
+a successful native `BranchPush` wakes the existing observer. SourceLab sends
+only the native repository and branch IDs through a private, per-start local
+FIFO. The requested revision is **not** a trusted tip: the observer still
+checks the current remote revision using the subscribing administrator’s
+scoped credential. This is a post hook, not a condition for accepting a push.
+No public listener, script, token, or extra container configuration is needed.
+
+The same hint lets an authorized, signed-in Code view recheck the selected
+live branch (not a pinned revision). An eligible outbound mirror that is
+**already due** can wake its existing worker. This does not shorten a mirror’s
+configured interval, change direction, bypass a pause/retry/lease, or start CI.
+Read-only mode and unsupported platforms do not install the helper.
+
+Repeated hints can coalesce and unavailable/busy helpers can drop them.
+Regular polling continues without a hook: under light load each subscribed
+endpoint is due once a minute. The worker
 is globally bounded within each process, and busy instances can take
 longer. A listing is accepted only when complete, with at most 32 branch entries, each independently verified to discard stale
 listing metadata. Larger listings and transient native errors leave the previous
@@ -128,3 +144,25 @@ Test pings, delivery history and one manual retry use the same signatures,
 public-network checks, receipt limits and retry rules as repository hooks.
 There is no historical backfill, native branch observation or pull request
 subscription at Team scope. Remove the endpoint to discard its queue.
+
+## Pausing outbound delivery
+
+Instance administrators can turn off **Allow outbound webhook delivery** in
+**Administration → Server settings → Webhooks**. The authoritative setting is
+`webhooks.delivery_enabled`, with deployment override
+`SOURCELAB_WEBHOOK_DELIVERY_ENABLED`. The change is live. The Webhooks queue in
+Background jobs displays when instance policy pauses deliveries. The Webhooks
+settings page also shows the running policy to each authorised repository
+administrator, Team owner or system-hook administrator. Reload the page or
+refresh delivery history to see an updated policy. Paused delivery is not a
+receiver failure. In instance read-only mode, history remains readable but
+changes, test pings and retries are unavailable. The endpoint and delivery list
+responses include `delivery_pause_reason`: `instance_read_only`, `instance_policy`
+or the empty string for no instance pause. An endpoint can still be paused
+independently when its configuring owner loses access.
+
+The pause applies to SourceLab's repository, Team and system webhooks. It does
+not remove destinations or consume attempts. Events and manual retries can
+still queue within the usual limits; watch the queue if delivery remains off.
+A request that already started may finish. Resuming sends eligible work with
+its saved retry history. Third-party systems and native Lore are unchanged.

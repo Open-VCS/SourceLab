@@ -1,4 +1,4 @@
-import { expect, type Page, test } from '@playwright/test';
+import { expect, type Page, test } from './fixture';
 
 const repoId = '00000000-0000-4000-8000-000000000061';
 const timestamp = '2026-12-06T13:35:00Z';
@@ -235,6 +235,38 @@ test('production surface applies dashboard filters, paginates activity, and retr
     pulls.getByText('You have not created any pull requests yet.'),
   ).toBeVisible();
 });
+
+for (const width of [320, 390, 1440]) {
+  test(`Your work filters retain keyboard focus, counts and history at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 720 });
+    await workspace(page);
+    await page.goto('/dashboard?view=pulls');
+    const filters = page.getByRole('navigation', { name: 'Pull request filters' });
+    const review = filters.getByRole('link', { name: 'Review requested 1' });
+    const created = filters.getByRole('link', { name: 'Created by you 0' });
+    const title = page.getByRole('link', { name: pull.title, exact: true });
+    await review.press('Enter');
+    await expect(page).toHaveURL(/view=pulls&pulls=review_requested$/);
+    await expect(review).toHaveAttribute('aria-current', 'true');
+    await expect(review).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(created).toBeFocused();
+    await expect(title).toHaveAttribute('href', pull.href);
+    for (const colorScheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme });
+      expect(await title.evaluate((link) => link.getBoundingClientRect().height)).toBeGreaterThanOrEqual(width < 640 ? 44 : 32);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    }
+    await page.keyboard.press('Enter');
+    await expect(page.getByText('You have not created any pull requests yet.')).toBeVisible();
+    await expect(created).toBeFocused();
+    await page.goBack();
+    await expect(review).toHaveAttribute('aria-current', 'true');
+    await expect(title).toBeVisible();
+    await page.reload();
+    await expect(review).toHaveAttribute('aria-current', 'true');
+  });
+}
 
 test('production surface retains starred work, to-dos, and a collapsed sidebar across dashboard views', async ({
   page,

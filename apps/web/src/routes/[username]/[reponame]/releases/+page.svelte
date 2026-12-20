@@ -1,6 +1,7 @@
 <script lang="ts">
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
+  import { tick } from 'svelte';
   import { branchZipHref } from '$lib/api/branch-actions';
   import { fetchBranchCatalog, type RepositoryBranch } from '$lib/api/lore';
   import {
@@ -17,7 +18,10 @@
 
   initialiseAuth();
   const workspace = useRepositoryWorkspace();
-  const branchField = $props.id();
+  const componentId = $props.id();
+  const branchField = `${componentId}-branch`;
+  const pagingAlert = `${componentId}-pagination-error`;
+  const releaseLinkId = (id: string) => `${componentId}-release-${id}`;
   const repoRoot = $derived(`/${encodeURIComponent(page.params.username ?? '')}/${encodeURIComponent(page.params.reponame ?? '')}`);
   const releasesUrl = $derived(`${repoRoot}/releases`);
   const selectedId = $derived(page.url.searchParams.get('id') ?? '');
@@ -28,6 +32,7 @@
   let loading = $state(true);
   let busy = $state(false);
   let paging = $state(false);
+  let pagingError = $state('');
   let error = $state('');
   let formError = $state('');
   let opened = $state(false);
@@ -55,6 +60,7 @@
     loading = true;
     busy = false;
     paging = false;
+    pagingError = '';
     opened = false;
     editing = '';
     error = '';
@@ -126,7 +132,7 @@
   async function closeForm() {
     opened = false;
     formError = '';
-    if (showNew) await goto(releasesUrl, { replaceState: true, noScroll: true });
+    if (showNew) await goto(releasesUrl, { replaceState: true, reset: false });
   }
 
   async function save(event: SubmitEvent) {
@@ -156,18 +162,32 @@
     }
   }
 
-  async function more() {
-    if (!listing || paging) return;
+  async function more(event: MouseEvent) {
+    const trigger = event.currentTarget;
+    if (!(trigger instanceof HTMLButtonElement) || !listing || paging) return;
     const scope = context;
     paging = true;
-    error = '';
+    pagingError = '';
     try {
       const next = await fetchRepositoryReleases(repoId, { offset: listing.releases.length });
       if (scope !== context || !listing) return;
       const previous = new Set(listing.releases.map((entry) => entry.id));
-      listing = { ...next, releases: [...listing.releases, ...next.releases.filter((entry) => !previous.has(entry.id))] };
+      const appended = next.releases.filter((entry) => !previous.has(entry.id));
+      const releases = [...listing.releases, ...appended];
+      const focusTarget = appended[0] ?? (releases.length >= next.total ? releases.at(-1) : undefined);
+      const moveFocus = focusTarget && document.activeElement === trigger;
+      listing = { ...next, releases };
+      // New releases appear before the trigger, which may disappear on the
+      // last page. Do not move the reader if they left it while waiting.
+      if (moveFocus) {
+        await tick();
+        const active = document.activeElement;
+        if (scope === context && (active === trigger || (active === document.body && !trigger.isConnected))) {
+          document.getElementById(releaseLinkId(focusTarget.id))?.focus();
+        }
+      }
     } catch (cause) {
-      if (scope === context) error = message(cause, 'Could not load more releases.');
+      if (scope === context) pagingError = message(cause, 'Could not load more releases.');
     } finally {
       if (scope === context) paging = false;
     }
@@ -241,7 +261,7 @@
         <header class="heading">
           <div>
             <div class="release-meta"><span class="version">{release.version}</span><time datetime={release.created_at}>{date(release.created_at)}</time></div>
-            <h2><a href={detailUrl(release.id)}>{release.title}</a></h2>
+            <h2><a id={releaseLinkId(release.id)} href={detailUrl(release.id)}>{release.title}</a></h2>
           </div>
           {#if listing.can_edit && !opened}
             <button type="button" class="button" onclick={() => startEdit(release)}>Edit release</button>
@@ -258,7 +278,14 @@
       </article>
     {/each}
     {#if !selectedId && listing.releases.length > 0 && listing.releases.length < listing.total}
-      <button class="button" type="button" onclick={more} disabled={paging}>{paging ? 'Loading…' : 'Load more releases'}</button>
+      <div class="pager">
+        <p id={pagingAlert} class="error" role="alert">{pagingError}</p>
+        <p class="sr-only" role="status">{paging ? 'Loading more releases…' : ''}</p>
+        <button class="button" type="button" onclick={more} aria-disabled={paging || undefined}
+          aria-describedby={pagingError ? pagingAlert : undefined}>
+          {paging ? 'Loading…' : pagingError ? 'Retry loading releases' : 'Load more releases'}
+        </button>
+      </div>
     {/if}
   {/if}
 </div>
@@ -271,21 +298,22 @@
   h2 { font-size: 1.125rem; }
   p { margin: 0; color: var(--color-ink-2); font: var(--type-body) var(--font-ui); }
   a { color: var(--color-signal-1); text-underline-offset: .15em; }
-  .panel { display: grid; min-width: 0; gap: var(--space-3); padding: var(--space-5); border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); background: var(--color-surface-1); }
-  .release { overflow-wrap: anywhere; }
+  .panel { display: grid; min-width: 0; gap: var(--space-3); padding: var(--space-5); border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-panel); background: var(--color-surface-1); }
+  .release { grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; }
   .empty { text-align: center; padding-block: var(--space-8); }
   .fields, .branch-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-3); }
   .branch-row { grid-template-columns: minmax(0, 1fr) auto; align-items: end; }
   label, .field { display: grid; gap: var(--space-2); font: var(--type-body) var(--font-ui); color: var(--color-ink-1); }
-  input, select { min-width: 0; min-height: 40px; padding: var(--space-2) var(--space-3); color: var(--color-ink-1); background: var(--color-surface-2); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); font: inherit; }
-  .button { display: inline-flex; align-items: center; justify-content: center; justify-self: start; min-height: 40px; padding: var(--space-2) var(--space-3); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-2); font: 500 var(--type-body) var(--font-ui); cursor: pointer; }
-  .button:hover:not(:disabled) { background: var(--color-surface-3); }
-  .button:disabled { opacity: .55; cursor: default; }
+  input, select { min-width: 0; min-height: 40px; padding: var(--space-2) var(--space-3); color: var(--color-ink-1); background: var(--color-surface-2); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); font: inherit; }
+  .button { display: inline-flex; align-items: center; justify-content: center; justify-self: start; min-height: 40px; padding: var(--space-2) var(--space-3); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-1); background: var(--color-surface-2); font: 500 var(--type-body) var(--font-ui); cursor: pointer; }
+  .button:hover:not(:disabled, [aria-disabled="true"]) { background: var(--color-surface-3); }
+  .button:is(:disabled, [aria-disabled="true"]) { opacity: .55; cursor: default; }
   .primary { border-color: var(--color-signal-1); color: var(--color-signal-1); background: var(--color-surface-selected); }
   .actions, .release-meta { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
   .release-meta { margin-bottom: var(--space-2); color: var(--color-ink-2); font: var(--type-caption) var(--font-ui); }
-  .version { padding: var(--space-1) var(--space-2); border: 1px solid var(--color-line-1); border-radius: var(--radius-pill); color: var(--color-signal-1); font-family: var(--font-mono); }
+  .version { padding: var(--space-1) var(--space-2); border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-pill); color: var(--color-signal-1); font-family: var(--font-mono); }
   .pin { overflow-wrap: anywhere; }
   .error { color: var(--color-status-error); }
+  .pager .error:not(:empty) { margin-block-end: var(--space-2); overflow-wrap: anywhere; }
   @media (max-width: 560px) { .fields, .branch-row { grid-template-columns: minmax(0, 1fr); } }
 </style>

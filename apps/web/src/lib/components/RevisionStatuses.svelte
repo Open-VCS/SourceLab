@@ -2,7 +2,7 @@
   import { untrack } from 'svelte';
   import { fetchRevisionStatuses, type RevisionStatus } from '$lib/api/revision-status';
 
-  let { repoId, revision, title = 'Revision statuses' }: { repoId: string; revision: string; title?: string } = $props();
+  let { repoId, revision, title = 'Revision statuses', onRefreshed }: { repoId: string; revision: string; title?: string; onRefreshed?: () => void } = $props();
   let items = $state<RevisionStatus[]>([]);
   let error = $state('');
   let loading = $state(true);
@@ -14,7 +14,7 @@
   };
   const current = $derived(applied === `${repoId}:${revision}`);
 
-  async function load(id: string, pin: string) {
+  async function load(id: string, pin: string, explicitRefresh = false) {
     if (!/^[0-9a-f]{64}$/i.test(pin)) return;
     const epoch = ++sequence;
     controller?.abort();
@@ -26,11 +26,16 @@
       if (epoch !== sequence) return;
       applied = `${id}:${pin}`;
       items = result.items;
+      if (explicitRefresh) onRefreshed?.();
     } catch (cause) {
       if (epoch === sequence) error = cause instanceof Error ? cause.message : 'Could not load revision statuses.';
     } finally {
       if (epoch === sequence) loading = false;
     }
+  }
+
+  function refresh(): void {
+    if (!loading) void load(repoId, revision, true);
   }
 
   $effect(() => {
@@ -46,7 +51,7 @@
   <div class="heading">
     <h2>{title}</h2>
     <code title={revision}>{revision.slice(0, 12)}</code>
-    <button type="button" aria-label="Refresh revision statuses" disabled={loading} onclick={() => void load(repoId, revision)}>Refresh</button>
+    <button type="button" aria-label="Refresh revision statuses" aria-disabled={loading || undefined} onclick={refresh}>Refresh</button>
   </div>
   {#if error}
     <p role="status">{error}</p>
@@ -71,22 +76,22 @@
 </section>
 
 <style>
-  .checks { min-width: 0; padding: var(--space-3); margin-block: var(--space-3); border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); background: var(--color-surface-1); }
+  .checks { min-width: 0; padding: var(--space-3); margin-block: var(--space-3); border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-panel); background: var(--color-surface-1); }
   .heading, li div { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); }
   h2 { margin: 0; font: 650 var(--type-subheading) var(--font-ui); }
   code { color: var(--color-ink-2); font: var(--type-meta) var(--font-mono); }
   button {
     margin-inline-start: auto; min-height: 36px; padding: var(--space-1) var(--space-3);
-    border: 1px solid var(--color-line-2); border-radius: var(--radius-control);
+    border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control);
     color: var(--color-ink-1); background: var(--color-surface-2);
     font: 650 var(--type-meta) var(--font-ui); cursor: pointer;
   }
-  button:not(:disabled):hover { background: var(--color-surface-3); }
+  button:not([aria-disabled='true']):hover { background: var(--color-surface-3); }
   @media (max-width: 640px) { button { min-height: 44px; } }
-  button:disabled { opacity: .6; cursor: wait; }
+  button[aria-disabled='true'] { opacity: .6; cursor: wait; }
   ul { list-style: none; padding: 0; margin: var(--space-2) 0 0; }
-  li { border-top: 1px solid var(--color-line-1); padding-block: var(--space-2); overflow-wrap: anywhere; }
-  li span:not(.sr-only) { font: 650 var(--type-caption) var(--font-ui); padding: 0 var(--space-2); border: 1px solid var(--color-line-2); border-radius: var(--radius-pill); }
+  li { border-top: var(--border-width) solid var(--color-line-1); padding-block: var(--space-2); overflow-wrap: anywhere; }
+  li span:not(.sr-only) { font: 650 var(--type-caption) var(--font-ui); padding: 0 var(--space-2); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-pill); }
   p { margin: var(--space-1) 0 0; color: var(--color-ink-2); overflow-wrap: anywhere; }
   a, .success { color: var(--color-signal-1); }
   .failure { color: var(--color-status-error); }

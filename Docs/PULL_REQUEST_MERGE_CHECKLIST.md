@@ -1,9 +1,13 @@
 # Pull request merge readiness
 
-On a pull request, choose **Check merge** to see the conditions SourceLab can
-verify at that moment. The checklist keeps independent results visible when
-more than one check blocks the merge, or when Lore is unavailable but
-SourceLab can still read the review rules.
+SourceLab checks merge readiness automatically when an open pull request is
+loaded by someone who can merge it, and checks again if its pinned revisions
+change. Drafts show a ready-for-review action instead of the merge panel. Once ready, the Overview shows the merge result and any blocker. Expand **Merge check
+details** to see independent results, or choose **Check merge status** for a
+fresh check. These checks do not merge or queue the pull request. **Ready to merge**
+requires both passing review requirements and a clean Lore file conflict
+check for the same pinned revisions. A missing or stale file check is not
+reported as ready. Confirming a merge still rechecks everything.
 
 - **Pull request state:** closed and draft requests are not ready.
 - **Source and target revisions:** the current native branch revisions must
@@ -21,6 +25,15 @@ An unhealthy provider or failed check can be retried with **Check merge
 status**. Results are point-in-time observations, not permission to bypass any
 checks. SourceLab independently revalidates the branches, policies and
 permissions during the merge.
+
+Repository administrators can tick **Delete the source branch after merging**
+in the merge confirmation. The branch is archived through Lore only after the
+merge succeeds, while keeping its revision history. The branch is retained if
+it is the default branch, is protected, or has moved past the reviewed source
+revision. A failed deletion is reported without undoing the merge, and the
+merged pull request only offers **Delete source branch** when SourceLab
+can verify that the original Lore branch still exists, is eligible for
+archival, and still points to the reviewed revision.
 
 API clients can send `X-SourceLab-Merge-Checklist: 1` to the existing
 merge-status GET route. Its `checks` list distinguishes `passed`, `failed`,

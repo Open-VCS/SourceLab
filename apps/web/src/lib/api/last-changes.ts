@@ -1,3 +1,4 @@
+import { addCodeBranch } from '../repositories/public-code';
 import { z } from 'zod';
 import { requestJson } from './request';
 
@@ -24,9 +25,11 @@ export async function fetchLastChanges(inputs: {
   signal: AbortSignal;
   cursor?: string;
   offset?: number;
+  codeBranch?: string;
 }) {
-  const { repoId, revision, path, signal, cursor, offset = 0 } = inputs;
+  const { repoId, revision, path, signal, cursor, offset = 0, codeBranch } = inputs;
   const query = new URLSearchParams({ revision });
+  addCodeBranch(query, codeBranch);
   if (path) query.set('path', path);
   if (cursor) {
     query.set('cursor', cursor);

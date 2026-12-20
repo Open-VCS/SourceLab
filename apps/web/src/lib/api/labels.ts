@@ -141,8 +141,10 @@ const issueMilestonePath = (repositoryId: string, issueId: string): string =>
 
 export const listRepositoryLabels = async (
   repositoryId: string,
+  signal?: AbortSignal,
 ): Promise<Label[]> => {
   const payload = await requestJson(repositoryLabelsPath(repositoryId), {
+    signal,
     errorLabel: 'Label API',
   });
   return labelsResponseSchema.parse(payload);

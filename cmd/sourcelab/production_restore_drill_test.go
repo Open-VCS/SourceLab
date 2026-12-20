@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"os/exec"
@@ -23,7 +24,40 @@ type restoreDrillSite struct {
 	root, db, workspaces, lore, key, config, webURL, loreURL string
 }
 
+type restoreDrillLore struct {
+	cli, server, version string
+}
+
+func (tools restoreDrillLore) verify(t *testing.T, role string) {
+	t.Helper()
+	home := t.TempDir()
+	for _, bin := range []struct{ name, path string }{{"lore", tools.cli}, {"loreserver", tools.server}} {
+		if !filepath.IsAbs(bin.path) || tools.version == "" {
+			t.Fatalf("%s drill requires absolute CLI/server paths and an exact Lore release", role)
+		}
+		cmd := exec.CommandContext(t.Context(), bin.path, "--version")
+		cmd.Dir, cmd.Env = home, restoreDrillEnv(home, home)
+		raw, err := cmd.Output()
+		fields := strings.Fields(string(raw))
+		if err != nil || len(fields) != 2 || fields[0] != bin.name {
+			t.Fatalf("%s drill requires the official %s %s executable: %v", role, bin.name, tools.version, err)
+		}
+		version, _, _ := strings.Cut(fields[1], "+")
+		if version != tools.version {
+			t.Fatalf("%s drill requires official %s %s, got %s", role, bin.name, tools.version, version)
+		}
+	}
+}
+
+// newRestoreDrillSite keeps the shared single-release fixture contract.
 func newRestoreDrillSite(t *testing.T, cli, server string, web, lore, health int) restoreDrillSite {
+	t.Helper()
+	return newRestoreDrillSiteWithLore(t, restoreDrillLore{cli: cli, server: server, version: appconfig.LoreVersion()}, web, lore, health)
+}
+
+// newRestoreDrillSiteWithLore also supports constructing the historical side
+// of the restore drill with its own earlier pinned CLI and server.
+func newRestoreDrillSiteWithLore(t *testing.T, tools restoreDrillLore, web, lore, health int) restoreDrillSite {
 	t.Helper()
 	root := t.TempDir()
 	site := restoreDrillSite{
@@ -52,8 +86,8 @@ signing_key_directory = %q
 signing_key_file = %q
 [database_backups]
 enabled = false
-`, web, site.webURL, "sqlite://"+site.db, site.workspaces, cli, server, site.lore,
-		appconfig.LoreVersion(), site.loreURL, lore, health, root, site.key)
+`, web, site.webURL, "sqlite://"+site.db, site.workspaces, tools.cli, tools.server, site.lore,
+		tools.version, site.loreURL, lore, health, root, site.key)
 	mirrorWrite(t, site.config, []byte(config))
 	return site
 }
@@ -182,21 +216,24 @@ func TestOfflineSourceLabUpgradeRestoreDrill(t *testing.T) {
 	if old == "" && updated == "" {
 		t.Skip("run scripts/test-source-restore-drill.sh to supply real old and new SourceLab binaries")
 	}
-	cli, loreServer := os.Getenv("SOURCELAB_TEST_LORE"), os.Getenv("SOURCELAB_TEST_LORESERVER")
-	for _, executable := range []string{old, updated, cli, loreServer} {
+	for _, executable := range []string{old, updated} {
 		if !filepath.IsAbs(executable) {
-			t.Fatal("drill expects absolute paths to both SourceLab binaries and the stock Lore tools")
+			t.Fatal("drill expects absolute paths to both SourceLab binaries")
 		}
 	}
 	if old == updated {
 		t.Fatal("drill requires distinct baseline and updated binaries")
 	}
-	for _, binary := range []string{cli, loreServer} {
-		raw, err := exec.CommandContext(t.Context(), binary, "--version").CombinedOutput()
-		if err != nil || !strings.Contains(string(raw), " "+appconfig.LoreVersion()) {
-			t.Fatal("drill needs the official Lore release pinned in config/lore.version")
-		}
+	currentLore := restoreDrillLore{os.Getenv("SOURCELAB_TEST_LORE"), os.Getenv("SOURCELAB_TEST_LORESERVER"), appconfig.LoreVersion()}
+	baselineLore := restoreDrillLore{os.Getenv("SOURCELAB_DRILL_BASELINE_LORE"), os.Getenv("SOURCELAB_DRILL_BASELINE_LORESERVER"), os.Getenv("SOURCELAB_DRILL_BASELINE_LORE_VERSION")}
+	if baselineLore.version == "" {
+		baselineLore.version = currentLore.version
 	}
+	if baselineLore.version == currentLore.version && baselineLore.cli == "" && baselineLore.server == "" {
+		baselineLore = currentLore
+	}
+	baselineLore.verify(t, "baseline")
+	currentLore.verify(t, "current")
 	web, lore, health := freePort(t), freePort(t), freePort(t)
 	for lore == web {
 		lore = freePort(t)
@@ -204,8 +241,8 @@ func TestOfflineSourceLabUpgradeRestoreDrill(t *testing.T) {
 	for health == web || health == lore {
 		health = freePort(t)
 	}
-	source := newRestoreDrillSite(t, cli, loreServer, web, lore, health)
-	recovered := newRestoreDrillSite(t, cli, loreServer, web, lore, health)
+	source := newRestoreDrillSiteWithLore(t, baselineLore, web, lore, health)
+	recovered := newRestoreDrillSiteWithLore(t, currentLore, web, lore, health)
 	stopSource := source.start(t, old)
 	owner := newSessionClient(t, source.webURL)
 	owner.http.Timeout = 30 * time.Second
@@ -262,6 +299,7 @@ func TestOfflineSourceLabUpgradeRestoreDrill(t *testing.T) {
 	drillSessionStored(t, source.db, ownerID, session, csrf)
 	archive := filepath.Join(t.TempDir(), "source-backup.tar.gz")
 	source.run(t, old, "backup", archive, "--compression-level", "fast")
+	rollbackDigest := drillArchiveDigest(t, archive)
 	recovered.run(t, updated, "verify", archive)
 	recovered.run(t, updated, "restore", archive, "--dry-run")
 	for _, path := range []string{recovered.db, recovered.workspaces, recovered.lore, recovered.key} {
@@ -307,13 +345,13 @@ func TestOfflineSourceLabUpgradeRestoreDrill(t *testing.T) {
 
 	local, home := t.TempDir(), t.TempDir()
 	remote := recovered.loreURL + "/" + repo.Native
-	if out, err := recovered.native(t, cli, local, home, token, "auth", "login", remote, "--token-type", "lore", "--auth-url", recovered.webURL, "--no-browser"); err != nil {
+	if out, err := recovered.native(t, currentLore.cli, local, home, token, "auth", "login", remote, "--token-type", "lore", "--auth-url", recovered.webURL, "--no-browser"); err != nil {
 		t.Fatalf("existing native credential no longer works: %v\n%s", err, out)
 	}
 	clone := filepath.Join(local, "historical")
 	native := func(dir string, args ...string) string {
 		t.Helper()
-		out, err := recovered.native(t, cli, dir, home, "", args...)
+		out, err := recovered.native(t, currentLore.cli, dir, home, "", args...)
 		if err != nil {
 			t.Fatalf("disposable native %s failed: %v\n%s", args[0], err, out)
 		}
@@ -332,18 +370,68 @@ func TestOfflineSourceLabUpgradeRestoreDrill(t *testing.T) {
 	}
 	otherHome := t.TempDir()
 	_, otherToken := outsider.createManagedTokenWithScopes(t, "disposable nonmember reader", "lore:read")
-	if out, err := recovered.native(t, cli, local, otherHome, otherToken, "auth", "login", remote, "--token-type", "lore", "--auth-url", recovered.webURL, "--no-browser"); err != nil {
+	if out, err := recovered.native(t, currentLore.cli, local, otherHome, otherToken, "auth", "login", remote, "--token-type", "lore", "--auth-url", recovered.webURL, "--no-browser"); err != nil {
 		if !drillNativeDenied(out) {
 			t.Fatalf("nonmember failed to authenticate for an unexpected reason: %v\n%s", err, out)
 		}
-	} else if out, err := recovered.native(t, cli, local, otherHome, "", "clone", remote, filepath.Join(local, "denied"), "--revision", pin); err == nil ||
+	} else if out, err := recovered.native(t, currentLore.cli, local, otherHome, "", "clone", remote, filepath.Join(local, "denied"), "--revision", pin); err == nil ||
 		!drillNativeDenied(out) {
 		t.Fatalf("restored native private access was not denied: %v\n%s", err, out)
 	}
+	// The current official CLI must be able to append to the restored Lore
+	// store using the pre-upgrade write token, not merely read cached data.
+	live := filepath.Join(local, "upgraded-writer")
+	native(local, "clone", remote, live)
+	if got := mirrorField(t, native(live, "--offline", "history", "--oneline", "1"), "revisionHistoryEntry", "revision"); got != head {
+		t.Fatalf("default clone began at %s, not the preserved head %s", got, head)
+	}
+	if content, err := os.ReadFile(filepath.Join(live, "payload.dat")); err != nil || !bytes.Equal(content, headPayload) {
+		t.Fatal("the latest pre-upgrade Lore content was not recovered")
+	}
+	nextPayload := []byte("appended after the Lore upgrade\x00\xfe")
+	mirrorWrite(t, filepath.Join(live, "payload.dat"), nextPayload)
+	native(live, "stage", "payload.dat")
+	native(live, "commit", "Write after upgrading official Lore")
+	native(live, "push")
+	next := mirrorField(t, native(live, "--offline", "history", "--oneline", "1"), "revisionHistoryEntry", "revision")
+	if len(next) != 64 || next == head || next == pin {
+		t.Fatalf("upgraded Lore did not create a distinct revision: %s", next)
+	}
+	readBack := func(revision, checkout string, expected []byte) {
+		t.Helper()
+		destination := filepath.Join(local, checkout)
+		native(local, "clone", remote, destination, "--revision", revision)
+		got := mirrorField(t, native(destination, "--offline", "history", "--oneline", "1"), "revisionHistoryEntry", "revision")
+		if data, err := os.ReadFile(filepath.Join(destination, "payload.dat")); got != revision || err != nil || !bytes.Equal(data, expected) {
+			t.Fatalf("restored server did not retain exact revision and bytes for %s after its first write", revision)
+		}
+	}
+	readBack(next, "checked-new-revision", nextPayload)
+	readBack(head, "checked-old-head", headPayload)
+	readBack(pin, "checked-old-pin", pinPayload)
 	stopRecovered()
 	if t.Failed() {
 		t.Fatal("recovered service did not shut down cleanly")
 	}
 	drillSessionStored(t, source.db, ownerID, session, csrf)
-	t.Logf("verified account, project, private web and native authorization, pre-upgrade cookies and native credential; historical pin %s and separately preserved head %s; recovered SHA-256 %x", pin, head, sha256.Sum256(materialized))
+	if drillArchiveDigest(t, archive) != rollbackDigest {
+		t.Fatal("recovery changed the original offline archive needed for rollback")
+	}
+	t.Logf("verified account, project, private web and native authorization, pre-upgrade cookies and native credential; historical pin %s and separately preserved head %s; recovered SHA-256 %x; upgraded revision %s; unchanged rollback archive SHA-256 %x", pin, head, sha256.Sum256(materialized), next, rollbackDigest)
+}
+
+func drillArchiveDigest(t *testing.T, path string) [sha256.Size]byte {
+	t.Helper()
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		t.Fatal(err)
+	}
+	var sum [sha256.Size]byte
+	copy(sum[:], h.Sum(nil))
+	return sum
 }

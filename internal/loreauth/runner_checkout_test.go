@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,6 +16,7 @@ import (
 	"time"
 
 	"github.com/Open-VCS/SourceLab/internal/loreserver"
+	"github.com/Open-VCS/SourceLab/internal/testfixture"
 )
 
 type runnerLeaseFixture struct {
@@ -206,11 +209,6 @@ func TestOfficialRunnerCheckoutAgainstNativeServer(t *testing.T) {
 		}
 		return l
 	}
-	port := func() uint16 {
-		l := addr()
-		defer l.Close()
-		return uint16(l.Addr().(*net.TCPAddr).Port)
-	}
 	authListener := addr()
 	authURL := "http://" + authListener.Addr().String()
 	service, err := New(Options{Issuer: authURL, PublicURL: authURL, Users: SQLUserDirectory{DB: db},
@@ -220,25 +218,15 @@ func TestOfficialRunnerCheckoutAgainstNativeServer(t *testing.T) {
 		t.Fatal(err)
 	}
 	authServer := NewHTTPServer(authListener.Addr().String(), service)
-	defer authServer.Close()
+	t.Cleanup(func() { _ = authServer.Close() })
 	go func() { _ = authServer.Serve(authListener) }()
-	s, err := loreserver.New(loreserver.Config{Binary: daemon, DataRoot: t.TempDir(), BindHost: "127.0.0.1",
-		PublicPort: port(), HealthPort: port(), ExpectedVersion: loreserver.DefaultExpectedVersion, LogWriter: io.Discard,
+	s, err := startRunnerCheckoutServer(t, ctx, loreserver.Config{Binary: daemon, BindHost: "127.0.0.1",
+		ExpectedVersion: loreserver.DefaultExpectedVersion, LogWriter: io.Discard,
 		Auth: loreserver.AuthConfig{Issuers: []string{authURL}, Audience: []string{DefaultAudience},
-			JWKSEndpoint: authURL + "/.well-known/jwks.json", AuthURL: authURL}})
+			JWKSEndpoint: authURL + "/.well-known/jwks.json", AuthURL: authURL}}, testfixture.LoreLoopbackPorts)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = s.Start(ctx); err != nil {
-		t.Fatalf("start official server: %v\n%s", err, strings.Join(s.Logs(30), "\n"))
-	}
-	defer func() {
-		stopping, stop := context.WithTimeout(context.Background(), s.ShutdownTimeout())
-		defer stop()
-		if err := s.Stop(stopping); err != nil {
-			t.Error(err)
-		}
-	}()
 	root := t.TempDir()
 	workDir := func(name string) string {
 		path := filepath.Join(root, name)
@@ -299,4 +287,79 @@ func TestOfficialRunnerCheckoutAgainstNativeServer(t *testing.T) {
 	run(runnerHome, clone, "", false, "--repository", clone, "push")
 	fixture.grant.Store(nil)
 	login(workDir("retired"), selected, token, false)
+}
+
+// A probe cannot keep its sockets open across the stock subprocess's bind.
+// Retry only fixture startup, and only when this child reports the observed
+// HTTP address collision; never retry checkout, permissions or readiness errors.
+func startRunnerCheckoutServer(t *testing.T, ctx context.Context, cfg loreserver.Config, ports func(testing.TB) (uint16, uint16)) (*loreserver.Supervisor, error) {
+	t.Helper()
+	for attempt := 1; ; attempt++ {
+		cfg.PublicPort, cfg.HealthPort = ports(t)
+		cfg.DataRoot = t.TempDir()
+		s, err := loreserver.New(cfg)
+		if err != nil {
+			return nil, err
+		}
+		if err = s.Start(ctx); err == nil {
+			t.Cleanup(func() {
+				stopping, stop := context.WithTimeout(context.Background(), s.ShutdownTimeout())
+				defer stop()
+				if err := s.Stop(stopping); err != nil {
+					t.Error(err)
+				}
+			})
+			return s, nil
+		}
+		logs := strings.Join(s.Logs(30), "\n")
+		// The stock diagnostic has no port. Its only HTTP listener in this
+		// configuration is our health listener (not gRPC, QUIC or auth).
+		const httpBind = "Endpoint returned error: Failed to start HTTP server: "
+		collision := strings.Contains(logs, httpBind+"Address already in use (os error ") ||
+			strings.Contains(logs, httpBind+"Only one usage of each socket address")
+		if attempt >= 3 || ctx.Err() != nil || !collision {
+			return nil, fmt.Errorf("start official server (attempt %d): %w\n%s", attempt, err, logs)
+		}
+		t.Logf("Lore health port %d was claimed before startup; selecting fresh fixture ports (attempt %d)", cfg.HealthPort, attempt)
+	}
+}
+
+func TestOfficialRunnerCheckoutHealthPortCollision(t *testing.T) {
+	daemon := os.Getenv("SOURCELAB_TEST_LORESERVER")
+	if daemon == "" {
+		t.Skip("set SOURCELAB_TEST_LORESERVER")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	// Reply to the readiness probe without impersonating a healthy Lore child.
+	occupied := httptest.NewServer(http.NotFoundHandler())
+	defer occupied.Close()
+	attempts := 0
+	cfg := loreserver.Config{Binary: daemon, BindHost: "127.0.0.1", LogWriter: io.Discard}
+	s, err := startRunnerCheckoutServer(t, ctx, cfg, func(t testing.TB) (uint16, uint16) {
+		attempts++
+		public, health := testfixture.LoreLoopbackPorts(t)
+		if attempts == 1 {
+			health = uint16(occupied.Listener.Addr().(*net.TCPAddr).Port)
+		}
+		return public, health
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if attempts < 2 || !s.Status().Ready {
+		t.Fatalf("attempts=%d, ready=%v; want collision recovery and a ready child", attempts, s.Status().Ready)
+	}
+}
+
+func TestRunnerCheckoutStartupDoesNotRetryMissingBinary(t *testing.T) {
+	attempts := 0
+	cfg := loreserver.Config{Binary: filepath.Join(t.TempDir(), "missing-loreserver"), BindHost: "127.0.0.1", LogWriter: io.Discard}
+	_, err := startRunnerCheckoutServer(t, t.Context(), cfg, func(t testing.TB) (uint16, uint16) {
+		attempts++
+		return testfixture.LoreLoopbackPorts(t)
+	})
+	if err == nil || attempts != 1 {
+		t.Fatalf("missing binary: attempts=%d, err=%v; want one failed start", attempts, err)
+	}
 }

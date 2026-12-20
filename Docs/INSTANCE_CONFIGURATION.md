@@ -26,6 +26,15 @@ SourceLab icon. SourceLab accepts images up to 64 KiB decoded and 512 pixels
 on each side; URLs, SVGs, and other formats are not accepted. A nonempty
 `SOURCELAB_INSTANCE_ICON` overrides the TOML value.
 
+## Color scheme for visitors
+
+Signed-out visitors can use **Theme** in the site header to choose **Light**,
+**Dark**, or **System** (follow the device). **Instance default** clears their
+choice. The selection stays in that browser and does not change account
+preferences when the visitor signs in. If an administrator enables **Enforce
+theme and color scheme**, the instance scheme applies and the guest picker
+is hidden.
+
 ## Configuration change history
 
 In **Server settings**, expand **Configuration change history** to see which
@@ -70,8 +79,10 @@ with retention enabled, they are eligible for cleanup again.
 
 Pending or unconfirmed intents stay available for investigation. This policy
 does not cover other audit events, operational logs, or backup copies.
-Use the outcome filter and inclusive UTC date range in the history panel to
-find specific entries; those filters only control what is displayed.
+Use the outcome, inclusive UTC date range or exact setting key (for example,
+`instance.name`) in the history panel to find specific entries. A setting
+key also matches a save that changed several settings at once. Filters only
+control what is displayed.
 
 ## Precedence and defaults
 
@@ -154,6 +165,11 @@ panel's point of view: validation failure leaves the file and active policy as
 they were. Version checks prevent an outdated panel from overwriting another
 save or an operator edit. Authentication policy applies to the next request;
 the repository default only affects newly created repositories.
+
+Edits stay in the form while you switch settings categories or search. If
+you leave the editor with unsaved changes, you can stay and save them or
+leave without saving. Use **Discard and reload** to load the server’s current
+settings instead. Draft values are not stored in the browser between visits.
 
 A **Requires restart** badge is not a lock. Save those changes normally;
 **Instance restart required** appears at the top of Server settings until

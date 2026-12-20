@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -66,7 +67,7 @@ func TestExampleAndFirstStartCoverTheProductionSchema(t *testing.T) {
 			o := Options{Getenv: func(k string) (string, bool) { return "1", container && k == "SOURCELAB_CONTAINER_DEFAULTS" }}
 			m := open(t, path, o)
 			data := read(t, path)
-			expected, err := ExampleWithOptions(o)
+			expected, err := exampleWithPath(path, o)
 			if err != nil || !bytes.Equal(expected, data) {
 				t.Fatalf("generated and sample differ: %v", err)
 			}
@@ -90,6 +91,9 @@ func TestExampleAndFirstStartCoverTheProductionSchema(t *testing.T) {
 				want := s.Default
 				if container && s.ContainerDefault != nil {
 					want = s.ContainerDefault
+				}
+				if runtime.GOOS == "windows" && s.Key == "backups.storage_root" {
+					want = filepath.Join(filepath.Dir(path), "backups")
 				}
 				got, err := normalize(s, v)
 				if err != nil || !reflect.DeepEqual(got, want) {
@@ -508,5 +512,52 @@ func TestVersionedRenameDoesNotOverrideExplicitReplacement(t *testing.T) {
 	}
 	if !bytes.Contains(read(t, path), []byte("# operator history")) {
 		t.Fatal("inline comment was removed")
+	}
+}
+
+func TestRestartComparisonIncludesFalsyValuesButNeverSecrets(t *testing.T) {
+	vars := map[string]string{"SOURCE_KEY": "synthetic-old", "SOURCE_TEST_ZERO": "0"}
+	o := opts(vars)
+	o.Settings = append(o.Settings,
+		Setting{Key: "test.enabled", Label: "Enabled", Description: "Enabled after restart.", Default: false, Editable: true, Restart: true},
+		Setting{Key: "test.count", Label: "Count", Description: "Count after restart.", Default: int64(0), Env: []string{"SOURCE_TEST_ZERO"}, Restart: true})
+	path := filepath.Join(t.TempDir(), "test.toml")
+	m := open(t, path, o)
+	vars["SOURCE_KEY"], vars["SOURCE_TEST_ZERO"] = "synthetic-new", "7"
+	updated, err := m.Update(m.Snapshot().Revision, map[string]json.RawMessage{"test.enabled": jsonValue("true")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, field := range updated.Settings {
+		switch field.Key {
+		case "test.enabled":
+			if !field.RestartPending || field.RunningValue != false || field.Value != true {
+				t.Fatalf("missing false running value: %+v", field)
+			}
+		case "test.count":
+			if !field.RestartPending || field.RunningValue != int64(0) || field.Value != int64(7) || field.Source != "environment" || field.Editable {
+				t.Fatalf("incorrect environment-overridden pending comparison: %+v", field)
+			}
+		case "security.signing_key":
+			if !field.RestartPending || field.Value != nil || field.RunningValue != nil {
+				t.Fatal("pending secret must be redacted")
+			}
+		default:
+			if field.RunningValue != nil {
+				t.Fatalf("unnecessary comparison for %s", field.Key)
+			}
+		}
+	}
+	data, err := json.Marshal(updated)
+	if err != nil || bytes.Contains(data, []byte("synthetic-")) {
+		t.Fatal("pending snapshot could not be safely serialized")
+	}
+	for _, field := range open(t, path, o).Snapshot().Settings {
+		if field.RestartPending || field.RunningValue != nil {
+			t.Fatalf("stale comparison for %s after restart", field.Key)
+		}
+		if field.Key == "test.count" && (field.Source != "environment" || field.Editable || field.Value != int64(7)) {
+			t.Fatal("restart lost the active environment override")
+		}
 	}
 }

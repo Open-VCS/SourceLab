@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixture';
 
 const repo = '00000000-0000-4000-8000-000000000060';
 const pull = '00000000-0000-4000-8000-000000000064';
@@ -65,7 +65,6 @@ for (const [width, colorScheme] of [[390, 'dark'], [1440, 'light']] as const) {
     await expect(checks.getByText('An older build failed', { exact: true })).toBeVisible();
     await expect(checks.getByText('Failed', { exact: true })).toBeVisible();
     await expect(checks.getByRole('link', { name: 'Build details for ci/windows' })).toHaveAttribute('rel', 'noopener noreferrer');
-    await page.getByRole('button', { name: 'Check merge', exact: true }).click();
     await page.getByRole('button', { name: 'Refresh source revision', exact: true }).click();
     await expect(checks.getByText('An older build failed', { exact: true })).toHaveCount(0);
     await expect(checks.getByText('SourceLab returned statuses for a different revision.')).toBeVisible();

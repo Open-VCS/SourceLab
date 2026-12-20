@@ -6,6 +6,8 @@ import (
 	"net/http"
 
 	"github.com/Open-VCS/SourceLab/internal/accountnamespace"
+	"github.com/Open-VCS/SourceLab/internal/instance"
+	"github.com/Open-VCS/SourceLab/internal/instanceconfig"
 	"github.com/Open-VCS/SourceLab/internal/repositoryacl"
 	"github.com/Open-VCS/SourceLab/internal/teamcreation"
 )
@@ -206,6 +208,11 @@ func (s *server) getOrCreateDefaultProject(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
+	if s.configuration.ReadOnlyMode() {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "This SourceLab instance is read-only."})
+		return
+	}
+
 	p, _, err := s.createDefaultProject(r.Context(), callerID)
 	if err != nil {
 		writeInternal(w, err)
@@ -260,6 +267,8 @@ type repositoryDestination struct {
 	TeamName               string `json:"team_name"`
 	TeamSlug               string `json:"team_slug"`
 	PersonalDefault        bool   `json:"personal_default"`
+	DefaultVisibility      string `json:"default_visibility"`
+	RequirePrivate         bool   `json:"require_private,omitempty"`
 	GoverningAccessGroupID string `json:"governing_access_group_id,omitempty"`
 	GoverningTeamName      string `json:"governing_access_group_name,omitempty"`
 }
@@ -270,6 +279,23 @@ func (s *server) listRepositoryDestinations(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	ctx := r.Context()
+	// First-time destination discovery can provision a personal project.
+	// Apply live instance policy before listing or creating destinations.
+	if s.configuration.ReadOnlyMode() {
+		writeError(w, errPermissionDenied("This SourceLab instance is read-only."))
+		return
+	}
+	if storage, ok := s.store.(*sqlStore); ok {
+		allowed, err := instance.CanCreate(ctx, storage.orm, s.configuration, instanceconfig.AllowUserRepositoryCreationKey, callerID)
+		if err != nil {
+			writeInternal(w, err)
+			return
+		}
+		if !allowed {
+			writeError(w, errPermissionDenied("Only instance administrators can create repositories on this instance."))
+			return
+		}
+	}
 	memberships, err := s.store.ListMembershipsForUser(ctx, callerID)
 	if err != nil {
 		writeInternal(w, err)
@@ -278,9 +304,22 @@ func (s *server) listRepositoryDestinations(w http.ResponseWriter, r *http.Reque
 	out := make([]repositoryDestination, 0)
 	hasProjects := false
 	defaultOrgSlug := accountnamespace.DefaultNamespaceSlug(callerID)
-	add := func(p project, org teamNamespace, d teamcreation.Destination) {
+	instanceDefault := instance.DefaultSettings().DefaultRepositoryVisibility
+	if storage, ok := s.store.(*sqlStore); ok {
+		if s.configuration == nil {
+			instanceDefault = instance.DefaultRepositoryVisibility(ctx, storage.orm)
+		} else {
+			settings, err := instance.Policy(ctx, storage.orm, s.configuration)
+			if err != nil {
+				writeInternal(w, err)
+				return
+			}
+			instanceDefault = settings.DefaultRepositoryVisibility
+		}
+	}
+	add := func(p project, org teamNamespace, d teamcreation.Destination, policy teamcreation.RepositoryVisibility) {
 		out = append(out, repositoryDestination{projectResponse: p.response(), TeamName: org.Name, TeamSlug: org.Slug, PersonalDefault: org.Slug == defaultOrgSlug && p.Slug == "default",
-			GoverningAccessGroupID: d.AccessGroupID, GoverningTeamName: d.AccessGroupName})
+			GoverningAccessGroupID: d.AccessGroupID, GoverningTeamName: d.AccessGroupName, DefaultVisibility: policy.EffectiveDefault(instanceDefault), RequirePrivate: policy.RequirePrivateRepositories})
 	}
 	for _, m := range memberships {
 		canCreate := repositoryacl.MembershipAllows(string(m.Role), repositoryacl.ManageProject)
@@ -305,6 +344,7 @@ func (s *server) listRepositoryDestinations(w http.ResponseWriter, r *http.Reque
 		}
 		hasProjects = true
 		var org *teamNamespace
+		var visibilityPolicy teamcreation.RepositoryVisibility
 		for _, p := range projects {
 			d, governed := scoped[p.ID]
 			if (governed && !d.Allowed) || (!governed && !canCreate) {
@@ -316,8 +356,15 @@ func (s *server) listRepositoryDestinations(w http.ResponseWriter, r *http.Reque
 					writeInternal(w, err)
 					return
 				}
+				if storage, ok := s.store.(*sqlStore); ok {
+					visibilityPolicy, err = teamcreation.ReadRepositoryVisibility(storage.orm.WithContext(ctx), org.ID)
+					if err != nil {
+						writeInternal(w, err)
+						return
+					}
+				}
 			}
-			add(p, *org, d)
+			add(p, *org, d, visibilityPolicy)
 		}
 	}
 	// Preserve the existing first-time setup when no project exists.
@@ -327,7 +374,7 @@ func (s *server) listRepositoryDestinations(w http.ResponseWriter, r *http.Reque
 			writeInternal(w, err)
 			return
 		}
-		add(p, org, teamcreation.Destination{})
+		add(p, org, teamcreation.Destination{}, teamcreation.RepositoryVisibility{})
 	}
 	writeJSON(w, http.StatusOK, out)
 }

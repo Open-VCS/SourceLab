@@ -5,6 +5,7 @@ import { page } from '$app/state';
 import type { Repository } from '$lib/api/repos';
 import type { RepositoryPermissions } from '$lib/api/settings';
 import { authState, initialiseAuth } from '$lib/auth.svelte';
+import { instanceInfo } from '$lib/instance-info.svelte';
 import Icon from '$lib/components/Icon.svelte';
 import IssueComposer from '$lib/components/IssueComposer.svelte';
 
@@ -66,7 +67,7 @@ const load = async (): Promise<void> => {
   <title>New issue · {username}/{reponame} — SourceLab</title>
 </svelte:head>
 
-{#if authState.status === 'loading' || loading}
+{#if authState.status === 'loading' || loading || !instanceInfo.ready}
   <IssuePageStatus loadingText="Loading…" />
 {:else if error}
   <IssuePageStatus {error} heading="Repository unavailable" backHref={issuesHref} backLabel="Back to issues" />
@@ -85,6 +86,11 @@ const load = async (): Promise<void> => {
           settings.
         </p>
       </section>
+    {:else if instanceInfo.readOnly && !canCreateIssue}
+      <section class="issue-notice" role="status">
+        <h2>This instance is read-only</h2>
+        <p>New issues cannot be created.</p>
+      </section>
     {:else if !authState.isAuthenticated}
       <section class="issue-notice" role="status">
         <h2>Sign in to create an issue</h2>
@@ -93,6 +99,12 @@ const load = async (): Promise<void> => {
           creating one requires an account with write access.
         </p>
         <a class="button button--primary" href={signInHref}>Sign in</a>
+      </section>
+    {:else if permissions?.issue_creation_restriction}
+      <section class="issue-notice" role="status">
+        <h2>New issues are paused</h2>
+        <p>{permissions.issue_creation_restriction}</p>
+        <a class="button" href={issuesHref}>Back to issues</a>
       </section>
     {:else if !canCreateIssue}
       <section class="issue-notice" role="status">
@@ -112,12 +124,12 @@ const load = async (): Promise<void> => {
 {/if}
 
 <style>
-  .issue-header { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); margin-top: var(--space-4); padding-bottom: var(--space-4); border-bottom: 1px solid var(--color-line-1); }
+  .issue-header { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); margin-top: var(--space-4); padding-bottom: var(--space-4); border-bottom: var(--border-width) solid var(--color-line-1); }
   .issue-header h1 { display: flex; align-items: center; gap: var(--space-2); margin: 0; color: var(--color-ink-1); font: 650 var(--type-title) var(--font-ui); }
-  .issue-notice { margin-top: var(--space-6); padding: var(--space-6); border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); background: var(--color-surface-2); }
+  .issue-notice { margin-top: var(--space-6); padding: var(--space-6); border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-panel); background: var(--color-surface-2); }
   .issue-notice h2 { margin: 0 0 var(--space-2); color: var(--color-ink-1); font: 600 var(--type-subheading) var(--font-ui); }
   .issue-notice p { margin: 0 0 var(--space-4); color: var(--color-ink-2); font: var(--type-body) var(--font-ui); }
-  .issue-form { display: grid; gap: var(--space-4); margin-top: var(--space-6); padding: var(--space-5); border: 1px solid var(--color-line-1); border-radius: var(--radius-panel); background: var(--color-surface-2); }
-  .button { display: inline-flex; align-items: center; justify-content: center; min-height: 38px; padding: var(--space-2) var(--space-4); border: 1px solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-2); background: var(--color-surface-1); font: 500 var(--type-body) var(--font-ui); text-decoration: none; cursor: pointer; }
+  .issue-form { display: grid; gap: var(--space-4); margin-top: var(--space-6); padding: var(--space-5); border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-panel); background: var(--color-surface-2); }
+  .button { display: inline-flex; align-items: center; justify-content: center; min-height: 38px; padding: var(--space-2) var(--space-4); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); color: var(--color-ink-2); background: var(--color-surface-1); font: 500 var(--type-body) var(--font-ui); text-decoration: none; cursor: pointer; }
   .button--primary { border-color: var(--color-signal-1); color: var(--color-surface-1); background: var(--color-signal-1); }
 </style>

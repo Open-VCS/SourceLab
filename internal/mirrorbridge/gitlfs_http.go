@@ -20,15 +20,41 @@ import (
 
 const lfsMedia = "application/vnd.git-lfs+json"
 
-var ErrLFSRemote = errors.New("Git LFS transfer failed")
+var (
+	ErrLFSRemote = errors.New("Git LFS transfer failed")
+	ErrLFSDNS    = errors.New("could not resolve a Git LFS host")
+)
 var ErrLFSOrigin = errors.New("Git LFS action used an unapproved HTTPS origin")
 var ErrLFSIntegrity = errors.New("Git LFS object length or SHA-256 does not match its pointer")
+
+// LFSOriginPhase identifies which request an HTTPS origin policy rejected.
+// It never contains a hostname, URL, signed query, or request header.
+type LFSOriginPhase string
+
+const (
+	LFSEndpointOrigin LFSOriginPhase = "endpoint"
+	LFSDownloadOrigin LFSOriginPhase = "download"
+	LFSUploadOrigin   LFSOriginPhase = "upload"
+	LFSVerifyOrigin   LFSOriginPhase = "verify"
+)
+
+func (p LFSOriginPhase) Error() string { return ErrLFSOrigin.Error() }
+
+func (p LFSOriginPhase) Unwrap() error { return ErrLFSOrigin }
+
+func lfsOriginPhase(err error, phase LFSOriginPhase) error {
+	if errors.Is(err, ErrLFSOrigin) {
+		return phase
+	}
+	return err
+}
 
 type lfsHTTP struct {
 	client                                *http.Client
 	base                                  *url.URL
 	gitOrigin, username, password, branch string
 	origins                               map[string]bool
+	githubVerifyRepo                      string
 }
 
 type idleConn struct{ net.Conn }
@@ -49,14 +75,35 @@ func (c idleConn) Write(p []byte) (int, error) {
 func newLFSHTTP(r GitHTTPSRemote, ep gitEndpoint) (*lfsHTTP, error) {
 	gitURL, err := httpsURL(ep.url)
 	if err != nil {
-		return nil, ErrLFSOrigin
+		return nil, LFSEndpointOrigin
 	}
 	gitOrigin := origin(gitURL)
 	approved := map[string]bool{gitOrigin: true}
+	var githubVerifyRepo string
+	if r.LFSURL == "" {
+		// Provider defaults apply only to the exact hosted Git origin and its
+		// standard Batch endpoint. These are object action origins, not
+		// additional origins for the Git credential or arbitrary redirects.
+		switch gitOrigin {
+		case "github.com:443":
+			approved["github-cloud.githubusercontent.com:443"] = true
+			approved["github-cloud.s3.amazonaws.com:443"] = true
+			// GitHub also sends signed verification to a separate service.
+			// Keep that host out of the general object storage allowlist.
+			repo := strings.TrimSuffix(strings.TrimSuffix(gitURL.Path, "/"), ".git")
+			parts := strings.Split(strings.TrimPrefix(repo, "/"), "/")
+			if len(parts) == 2 && parts[0] != "" && parts[0] != "." && parts[0] != ".." && parts[1] != "" && parts[1] != "." && parts[1] != ".." {
+				githubVerifyRepo = repo
+			}
+
+		case "bitbucket.org:443":
+			approved["media-api.atlassian.io:443"] = true
+		}
+	}
 	for _, raw := range r.LFSAllowedOrigins {
 		u, err := httpsURL(raw)
 		if err != nil || u.Path != "" && u.Path != "/" {
-			return nil, ErrLFSOrigin
+			return nil, LFSEndpointOrigin
 		}
 		approved[origin(u)] = true
 	}
@@ -66,7 +113,7 @@ func newLFSHTTP(r GitHTTPSRemote, ep gitEndpoint) (*lfsHTTP, error) {
 	}
 	base, err := httpsURL(baseURL)
 	if err != nil || !approved[origin(base)] || base.Path == "" || base.Path == "/" {
-		return nil, ErrLFSOrigin
+		return nil, LFSEndpointOrigin
 	}
 	dialer := &net.Dialer{Timeout: 15 * time.Second, KeepAlive: 30 * time.Second}
 	transport := &http.Transport{
@@ -106,7 +153,7 @@ func newLFSHTTP(r GitHTTPSRemote, ep gitEndpoint) (*lfsHTTP, error) {
 	}
 	return &lfsHTTP{
 		client: &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
-		base:   base, gitOrigin: gitOrigin, username: r.Username, password: r.Password, branch: ep.ref, origins: approved,
+		base:   base, gitOrigin: gitOrigin, username: r.Username, password: r.Password, branch: ep.ref, origins: approved, githubVerifyRepo: githubVerifyRepo,
 	}, nil
 }
 
@@ -132,6 +179,10 @@ func (h *lfsHTTP) do(req *http.Request) (*http.Response, error) {
 		}
 		if errors.Is(err, ErrPublicMirror) {
 			return nil, ErrPublicMirror
+		}
+		var dns *net.DNSError
+		if errors.Is(err, ErrGitDNS) || errors.As(err, &dns) {
+			return nil, ErrLFSDNS
 		}
 		return nil, ErrLFSRemote
 	}
@@ -188,14 +239,18 @@ func (h *lfsHTTP) batch(ctx context.Context, mode string, p LFSPointer) (lfsObje
 	return obj, nil
 }
 
-func (h *lfsHTTP) action(ctx context.Context, method string, action lfsAction, authenticated bool, body io.Reader, n int64) (*http.Response, error) {
+func (h *lfsHTTP) action(ctx context.Context, method string, action lfsAction, authenticated bool, body io.Reader, n int64, verifyObject string) (*http.Response, error) {
 	u, err := url.Parse(action.Href)
 	if err != nil || u.Scheme != "https" || u.User != nil || u.Opaque != "" || u.Fragment != "" || len(action.Href) > 16384 ||
 		strings.ContainsAny(u.Path, "\\\r\n\x00") {
 		return nil, ErrLFSOrigin
 	}
 	host, err := httpsURL("https://" + u.Host)
-	if err != nil || !h.origins[origin(host)] {
+	if err != nil {
+		return nil, ErrLFSOrigin
+	}
+	githubVerifyOnly := !h.origins[origin(host)]
+	if githubVerifyOnly && !h.githubVerifyAction(u, host, method, verifyObject) {
 		return nil, ErrLFSOrigin
 	}
 	req, err := http.NewRequestWithContext(ctx, method, u.String(), body)
@@ -211,6 +266,9 @@ func (h *lfsHTTP) action(ctx context.Context, method string, action lfsAction, a
 			return nil, ErrLFSRemote
 		}
 		req.Header.Set(name, value)
+	}
+	if githubVerifyOnly && strings.TrimSpace(req.Header.Get("Authorization")) == "" {
+		return nil, ErrLFSOrigin
 	}
 	if body != nil {
 		req.ContentLength = n
@@ -234,6 +292,15 @@ func (h *lfsHTTP) action(ctx context.Context, method string, action lfsAction, a
 	return h.do(req)
 }
 
+func (h *lfsHTTP) githubVerifyAction(u, host *url.URL, method, oid string) bool {
+	if h.githubVerifyRepo == "" || method != http.MethodPost || origin(host) != "lfs.github.com:443" || !validRevision(oid, 64) {
+		return false
+	}
+	// Approve only verification of the uploaded object in this GitHub
+	// repository. This is never a Batch, upload, or download origin.
+	return strings.EqualFold(u.EscapedPath(), h.githubVerifyRepo+"/objects/"+oid+"/verify")
+}
+
 func (h *lfsHTTP) download(ctx context.Context, p LFSPointer, out io.Writer) error {
 	obj, err := h.batch(ctx, "download", p)
 	if err != nil {
@@ -243,9 +310,9 @@ func (h *lfsHTTP) download(ctx context.Context, p LFSPointer, out io.Writer) err
 	if !ok {
 		return ErrLFSRemote
 	}
-	resp, err := h.action(ctx, http.MethodGet, action, obj.Authenticated, nil, 0)
+	resp, err := h.action(ctx, http.MethodGet, action, obj.Authenticated, nil, 0, "")
 	if err != nil {
-		return err
+		return lfsOriginPhase(err, LFSDownloadOrigin)
 	}
 	defer resp.Body.Close()
 	if (resp.ContentLength >= 0 && resp.ContentLength != p.Size) || (resp.Header.Get("Content-Encoding") != "" && resp.Header.Get("Content-Encoding") != "identity") {
@@ -277,9 +344,9 @@ func (h *lfsHTTP) upload(ctx context.Context, p LFSPointer, file File) error {
 		}
 		defer in.Close()
 		hash := sha256.New()
-		resp, err := h.action(ctx, http.MethodPut, upload, obj.Authenticated, io.TeeReader(in, hash), p.Size)
+		resp, err := h.action(ctx, http.MethodPut, upload, obj.Authenticated, io.TeeReader(in, hash), p.Size, "")
 		if err != nil {
-			return err
+			return lfsOriginPhase(err, LFSUploadOrigin)
 		}
 		_ = resp.Body.Close()
 		if hex.EncodeToString(hash.Sum(nil)) != p.OID {
@@ -290,9 +357,9 @@ func (h *lfsHTTP) upload(ctx context.Context, p LFSPointer, file File) error {
 	}
 	if verify, ok := obj.Actions["verify"]; ok {
 		payload, _ := json.Marshal(map[string]any{"oid": p.OID, "size": p.Size})
-		resp, err := h.action(ctx, http.MethodPost, verify, obj.Authenticated, bytes.NewReader(payload), int64(len(payload)))
+		resp, err := h.action(ctx, http.MethodPost, verify, obj.Authenticated, bytes.NewReader(payload), int64(len(payload)), p.OID)
 		if err != nil {
-			return err
+			return lfsOriginPhase(err, LFSVerifyOrigin)
 		}
 		_ = resp.Body.Close()
 	}

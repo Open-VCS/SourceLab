@@ -1,4 +1,5 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixture';
+import { themeToken } from './theme-token';
 import type { AdminAccount } from '../../src/lib/api/admin-users';
 
 const id = (value: number) => `00000000-0000-4000-8000-${String(value).padStart(12, '0')}`;
@@ -65,10 +66,10 @@ for (const [width, colorScheme] of [[1440, 'light'], [390, 'dark']] as const) {
     await expect(page.getByRole('button', { name: 'Change username', exact: true })).toBeVisible({ timeout: 25_000 });
     await expect(page.getByRole('group', { name: 'Actions for @fixture-admin' })).toHaveCount(0);
     const create = page.getByRole('button', { name: 'Create user' });
-    await expect(create).toHaveCSS('background-color', colorScheme === 'dark' ? 'rgb(100, 216, 203)' : 'rgb(7, 94, 88)');
-    await expect(create).toHaveCSS('color', colorScheme === 'dark' ? 'rgb(11, 13, 16)' : 'rgb(245, 247, 250)');
+    await expect(create).toHaveCSS('background-color', await themeToken(page, 'background-color', '--color-signal-1'));
+    await expect(create).toHaveCSS('color', await themeToken(page, 'color', '--color-canvas'));
     await expect(page.getByRole('list', { name: 'Accounts' }).getByRole('listitem').first())
-      .toHaveCSS('background-color', colorScheme === 'dark' ? 'rgb(17, 21, 26)' : 'rgb(255, 255, 255)');
+      .toHaveCSS('background-color', await themeToken(page, 'background-color', '--color-surface-1'));
 
     await expect(page.getByText('Transfer or delete owned repositories', { exact: false })).toBeVisible();
     await page.getByRole('button', { name: 'Next' }).click();
@@ -81,8 +82,8 @@ for (const [width, colorScheme] of [[1440, 'light'], [390, 'dark']] as const) {
     await page.getByRole('button', { name: 'Create user' }).click();
     const dialog = page.getByRole('dialog');
     await expect(dialog).toHaveClass(/overlay-glass/);
-    await expect(dialog).toHaveCSS('color', colorScheme === 'dark' ? 'rgb(240, 243, 245)' : 'rgb(21, 35, 45)');
-    await expect(dialog.getByLabel('Username', { exact: true })).toHaveCSS('background-color', colorScheme === 'dark' ? 'rgb(15, 18, 22)' : 'rgb(240, 244, 247)');
+    await expect(dialog).toHaveCSS('color', await themeToken(page, 'color', '--color-ink-1'));
+    await expect(dialog.getByLabel('Username', { exact: true })).toHaveCSS('background-color', await themeToken(page, 'background-color', '--color-surface-2'));
     await dialog.getByRole('heading', { name: 'Create user' }).click();
     await expect(dialog).toBeVisible();
     await page.mouse.click(2, 2);

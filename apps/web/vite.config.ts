@@ -1,11 +1,13 @@
 import { sveltekit } from '@sveltejs/kit/vite';
+import kitOptions, { sourceAliases } from './sveltekit-options.ts';
 import { defineConfig } from 'vite';
-import { glbFrame } from './vite-glb-frame';
+import { glbFrame } from './vite-glb-frame.ts';
 
 const backendPort = process.env.SOURCELAB_API_PORT || '8080';
 
 export default defineConfig({
-  plugins: [sveltekit(), glbFrame()],
+  resolve: { alias: sourceAliases },
+  plugins: [sveltekit(kitOptions), glbFrame()],
   server: {
     proxy: {
       '/api': {

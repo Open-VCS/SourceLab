@@ -244,6 +244,6 @@
   .lfs { margin-top: var(--space-3); }
   .message { margin-bottom: var(--space-3); }
   .destinations { display: grid; gap: var(--space-3); list-style: none; padding: 0; margin: var(--space-4) 0 0; }
-  .destinations li { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--space-3); min-width: 0; border: 1px solid var(--color-line-1); border-radius: var(--radius-control); padding: var(--space-3); background: var(--color-surface-2); }
+  .destinations li { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--space-3); min-width: 0; border: var(--border-width) solid var(--color-line-1); border-radius: var(--radius-control); padding: var(--space-3); background: var(--color-surface-2); }
   @media (max-width: 640px) { .peer-fields { grid-template-columns: minmax(0, 1fr); } }
 </style>

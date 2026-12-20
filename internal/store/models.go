@@ -5,9 +5,13 @@ import (
 	"github.com/Open-VCS/SourceLab/internal/mergejob"
 	"github.com/Open-VCS/SourceLab/internal/mirrorconfig"
 	"github.com/Open-VCS/SourceLab/internal/mirrorjob"
+	"github.com/Open-VCS/SourceLab/internal/ociregistry"
+	"github.com/Open-VCS/SourceLab/internal/overviewtraffic"
+	"github.com/Open-VCS/SourceLab/internal/personalapi"
 	"github.com/Open-VCS/SourceLab/internal/plugincatalog"
 	"github.com/Open-VCS/SourceLab/internal/pullversion"
 	"github.com/Open-VCS/SourceLab/internal/repositoryhook"
+	"github.com/Open-VCS/SourceLab/internal/repositorywiki"
 	"github.com/Open-VCS/SourceLab/internal/teamcreation"
 	"github.com/Open-VCS/SourceLab/internal/workaccess"
 	"github.com/Open-VCS/SourceLab/internal/workfeed"
@@ -39,6 +43,7 @@ type appSchemaVersionModel struct {
 func (appSchemaVersionModel) TableName() string { return "app_schema_version" }
 
 type userModel struct {
+	Appearance   string `gorm:"column:appearance;type:varchar(256);not null;default:''"`
 	ID           string `gorm:"column:id;type:varchar(36);not null;primaryKey"`
 	Username     string `gorm:"column:username;type:varchar(255);not null;uniqueIndex:idx_users_username"`
 	Email        string `gorm:"column:email;type:varchar(255);not null;uniqueIndex:idx_users_email"`
@@ -70,12 +75,25 @@ type sessionModel struct {
 func (sessionModel) TableName() string { return "sessions" }
 
 type teamNamespaceModel struct {
-	MinimumWebMergeApprovals int    `gorm:"not null;default:0"`
-	ProfilePublic            bool   `gorm:"column:profile_public;not null;default:false"`
-	ID                       string `gorm:"column:id;type:varchar(36);not null;primaryKey"`
-	Slug                     string `gorm:"column:slug;type:varchar(255);not null;uniqueIndex:idx_teams_slug"`
-	Name                     string `gorm:"column:name;type:varchar(255);not null"`
-	CreatedAt                string `gorm:"column:created_at;type:varchar(64);not null"`
+	RequireRefreshedSourceApproval bool   `gorm:"not null;default:false"`
+	PullMaxCommits                 int64  `gorm:"not null;default:0"`
+	PauseManagedDeletion           bool   `gorm:"not null;default:false"`
+	PauseManagedMirrors            bool   `gorm:"not null;default:false"`
+	PauseNewIssues                 bool   `gorm:"not null;default:false"`
+	RequireMergeHeadRevision       bool   `gorm:"not null;default:false"`
+	RetainMergeSourceBranch        bool   `gorm:"not null;default:false"`
+	RequireResolvedMergeThreads    bool   `gorm:"not null;default:false"`
+	RequireCodeOwnerApproval       bool   `gorm:"not null;default:false"`
+	MinimumWebMergeApprovals       int    `gorm:"not null;default:0"`
+	ProfilePublic                  bool   `gorm:"column:profile_public;not null;default:false"`
+	ID                             string `gorm:"column:id;type:varchar(36);not null;primaryKey"`
+	Slug                           string `gorm:"column:slug;type:varchar(255);not null;uniqueIndex:idx_teams_slug"`
+	Name                           string `gorm:"column:name;type:varchar(255);not null"`
+	CreatedAt                      string `gorm:"column:created_at;type:varchar(64);not null"`
+	RepositoryLimit                int64  `gorm:"not null;default:0"`
+	DefaultRepositoryIssuesEnabled *bool
+	DefaultRepositoryVisibility    *string `gorm:"type:varchar(16)"`
+	RequirePrivateRepositories     bool    `gorm:"not null;default:false"`
 }
 
 func (teamNamespaceModel) TableName() string { return "teams" }
@@ -101,24 +119,27 @@ type projectModel struct {
 func (projectModel) TableName() string { return "projects" }
 
 type repositoryModel struct {
-	ID          string `gorm:"column:id;type:varchar(36);not null;primaryKey"`
-	ProjectID   string `gorm:"column:project_id;type:varchar(36);not null;uniqueIndex:idx_repositories_project_slug,priority:1"`
-	StorageID   string `gorm:"column:storage_id;type:varchar(36);not null;uniqueIndex:idx_repositories_storage_id"`
-	OwnerID     string `gorm:"column:owner_id;type:varchar(36);not null;index:idx_repositories_owner_id"`
-	Slug        string `gorm:"column:slug;type:varchar(255);not null;uniqueIndex:idx_repositories_project_slug,priority:2"`
-	Description string `gorm:"column:description;type:varchar(350);not null;default:''"`
-	Website     string `gorm:"column:website;type:varchar(2048);not null;default:''"`
-	TopicsData  string `gorm:"column:topics_data;type:varchar(700);not null;default:''"`
-	Visibility  string `gorm:"column:visibility;type:varchar(32);not null"`
+	TemplateSharingGeneration string `gorm:"column:template_sharing_generation;type:varchar(36);not null;default:''"`
+	ID                        string `gorm:"column:id;type:varchar(36);not null;primaryKey"`
+	ProjectID                 string `gorm:"column:project_id;type:varchar(36);not null;uniqueIndex:idx_repositories_project_slug,priority:1"`
+	StorageID                 string `gorm:"column:storage_id;type:varchar(36);not null;uniqueIndex:idx_repositories_storage_id"`
+	OwnerID                   string `gorm:"column:owner_id;type:varchar(36);not null;index:idx_repositories_owner_id"`
+	Slug                      string `gorm:"column:slug;type:varchar(255);not null;uniqueIndex:idx_repositories_project_slug,priority:2"`
+	Description               string `gorm:"column:description;type:varchar(350);not null;default:''"`
+	Website                   string `gorm:"column:website;type:varchar(2048);not null;default:''"`
+	TopicsData                string `gorm:"column:topics_data;type:varchar(700);not null;default:''"`
+	Visibility                string `gorm:"column:visibility;type:varchar(32);not null"`
 
-	Archived          bool    `gorm:"column:archived;type:boolean;not null;default:false"`
-	IssuesEnabled     bool    `gorm:"column:issues_enabled;type:boolean;not null;default:true"`
-	PullsEnabled      bool    `gorm:"column:pulls_enabled;type:boolean;not null;default:true"`
-	LoreRepositoryID  *string `gorm:"column:lore_repository_id;type:text"`
-	LoreRemoteName    string  `gorm:"column:lore_remote_name;type:varchar(255);not null;uniqueIndex:idx_repositories_lore_remote_name"`
-	ProvisioningState string  `gorm:"column:provisioning_state;type:text;not null"`
-	IconVersion       string  `gorm:"column:icon_version;type:varchar(64);not null;default:''"`
-	CreatedAt         string  `gorm:"column:created_at;type:varchar(64);not null"`
+	Archived            bool    `gorm:"column:archived;type:boolean;not null;default:false"`
+	PauseManagedMirrors bool    `gorm:"column:pause_managed_mirrors;type:boolean;not null;default:false"`
+	PauseNewIssues      bool    `gorm:"column:pause_new_issues;type:boolean;not null;default:false"`
+	IssuesEnabled       bool    `gorm:"column:issues_enabled;type:boolean;not null;default:true"`
+	PullsEnabled        bool    `gorm:"column:pulls_enabled;type:boolean;not null;default:true"`
+	LoreRepositoryID    *string `gorm:"column:lore_repository_id;type:text"`
+	LoreRemoteName      string  `gorm:"column:lore_remote_name;type:varchar(255);not null;uniqueIndex:idx_repositories_lore_remote_name"`
+	ProvisioningState   string  `gorm:"column:provisioning_state;type:text;not null"`
+	IconVersion         string  `gorm:"column:icon_version;type:varchar(64);not null;default:''"`
+	CreatedAt           string  `gorm:"column:created_at;type:varchar(64);not null"`
 
 	// Logical tracked bytes of one exactly pinned native default-branch revision.
 	// Null means no verified, complete scan; zero is a measured empty tree.
@@ -131,15 +152,24 @@ type repositoryModel struct {
 	// Bumped by repository archival and ownership transfer.
 	AccessGroupGrantGeneration int64 `gorm:"column:access_group_grant_generation;not null;default:0"`
 
+	// Independent high-water marks; deletion never makes a number reusable.
+	LastIssueNumber       int64 `gorm:"column:last_issue_number;not null;default:0"`
+	LastPullRequestNumber int64 `gorm:"column:last_pull_request_number;not null;default:0"`
+
+	PullMaxCommits int64 `gorm:"not null;default:0"`
 	// Web merge policy is optional and applies to this repository only.
-	MinimumPullApprovals int     `gorm:"column:minimum_pull_approvals;not null;default:0"`
-	MergeMessageTemplate *string `gorm:"column:merge_message_template;type:text"`
+	RequireMergeHeadRevision    bool    `gorm:"not null;default:false"`
+	RetainMergeSourceBranch     bool    `gorm:"not null;default:false"`
+	RequireResolvedMergeThreads bool    `gorm:"not null;default:false"`
+	MinimumPullApprovals        int     `gorm:"column:minimum_pull_approvals;not null;default:0"`
+	MergeMessageTemplate        *string `gorm:"column:merge_message_template;type:text"`
 
 	InvalidateApprovalsOnSourceRefresh bool `gorm:"column:invalidate_approvals_on_source_refresh;type:boolean;not null;default:true"`
 
 	// Repository-defined, reader-visible metadata and its optimistic version.
 	CustomProperties         *string `gorm:"column:custom_properties;type:text"`
 	CustomPropertiesRevision *string `gorm:"column:custom_properties_revision;type:varchar(64)"`
+	RequireCodeOwnerApproval bool    `gorm:"not null;default:false"`
 }
 
 func (repositoryModel) TableName() string { return "repositories" }
@@ -170,14 +200,18 @@ type repositoryCreationModel struct {
 	LeaseID                string  `gorm:"column:lease_id;type:varchar(36);not null"`
 	LeaseUntil             int64   `gorm:"column:lease_until;not null;index:idx_repo_creation_owner_lease,priority:2"`
 	InitialFiles           *string `gorm:"column:initial_files;type:varchar(64)"`
+	TemplateBinding        *string `gorm:"type:varchar(512)"`
 	InitialRevision        *string `gorm:"column:initial_revision;type:varchar(64)"`
+	Visibility             *string `gorm:"type:varchar(16)"`
+	IssuesEnabled          *bool
 }
 
 func (repositoryCreationModel) TableName() string { return "repository_creations" }
 
 type issueModel struct {
 	ID           string  `gorm:"column:id;type:varchar(36);not null;primaryKey"`
-	RepositoryID string  `gorm:"column:repository_id;type:varchar(36);not null;index:idx_issues_repository_state,priority:1"`
+	RepositoryID string  `gorm:"column:repository_id;type:varchar(36);not null;index:idx_issues_repository_state,priority:1;uniqueIndex:uq_issue_work_number,priority:1"`
+	WorkNumber   *int64  `gorm:"column:work_number;uniqueIndex:uq_issue_work_number,priority:2"`
 	AuthorID     string  `gorm:"column:author_id;type:varchar(36);not null"`
 	Title        string  `gorm:"column:title;type:varchar(1024);not null"`
 	Body         string  `gorm:"column:body;type:text;not null"`
@@ -251,7 +285,8 @@ func (issueAssigneeModel) TableName() string { return "issue_assignees" }
 
 type pullRequestModel struct {
 	ID             string  `gorm:"column:id;type:varchar(36);not null;primaryKey"`
-	RepositoryID   string  `gorm:"column:repository_id;type:varchar(36);not null;index:idx_pull_requests_repository_state,priority:1"`
+	RepositoryID   string  `gorm:"column:repository_id;type:varchar(36);not null;index:idx_pull_requests_repository_state,priority:1;uniqueIndex:uq_pull_request_work_number,priority:1"`
+	WorkNumber     *int64  `gorm:"column:work_number;uniqueIndex:uq_pull_request_work_number,priority:2"`
 	AuthorID       string  `gorm:"column:author_id;type:varchar(36);not null"`
 	Title          string  `gorm:"column:title;type:varchar(255);not null"`
 	Description    string  `gorm:"column:description;type:text;not null"`
@@ -273,6 +308,12 @@ type pullRequestModel struct {
 
 	// Legacy approvals may be unpinned until the first explicit source refresh.
 	SourceRefreshed bool `gorm:"column:source_refreshed;type:boolean;not null;default:false"`
+
+	// Tombstones preserve discussion, merge receipts and the exact actor and
+	// previous state while excluding the pull from ordinary application reads.
+	DeletedFromState *string `gorm:"column:deleted_from_state;type:varchar(20)"`
+	DeletedAt        *string `gorm:"column:deleted_at;type:varchar(64)"`
+	DeletedBy        *string `gorm:"column:deleted_by;type:varchar(36)"`
 }
 
 func (pullRequestModel) TableName() string { return "pull_requests" }
@@ -392,24 +433,33 @@ type deviceCodeModel struct {
 
 func (deviceCodeModel) TableName() string { return "lore_device_codes" }
 
-// schemaModels is ordered parents-first so AutoMigrate can create the schema
-// on every backend without external DDL.
-type repositoryAuditEventModel struct {
-	ID           string `gorm:"column:id;type:varchar(36);primaryKey;index:idx_repo_audit_page,priority:3"`
-	RepositoryID string `gorm:"column:repository_id;type:varchar(36);not null;index:idx_repo_audit_page,priority:1"`
-	ActorID      string `gorm:"column:actor_id;type:varchar(36);not null"`
-	Action       string `gorm:"column:action;type:varchar(40);not null"`
-	OccurredAt   string `gorm:"column:occurred_at;type:varchar(35);not null;index:idx_repo_audit_page,priority:2"`
+// RepositoryAuditEvent records a completed repository administration action.
+type RepositoryAuditEvent struct {
+	ID           string  `gorm:"column:id;type:varchar(36);primaryKey;index:idx_repo_audit_page,priority:3;index:idx_repo_audit_retention,priority:2"`
+	RepositoryID string  `gorm:"column:repository_id;type:varchar(36);not null;index:idx_repo_audit_page,priority:1"`
+	ActorID      string  `gorm:"column:actor_id;type:varchar(36);not null"`
+	ActorKind    string  `gorm:"type:varchar(8);not null;default:user"`
+	ActorLabel   string  `gorm:"type:varchar(48);not null;default:''"`
+	IssueID      *string `gorm:"type:varchar(36)"`
+	LabelID      *string `gorm:"type:varchar(36)"`
+	Action       string  `gorm:"column:action;type:varchar(40);not null"`
+	OccurredAt   string  `gorm:"column:occurred_at;type:varchar(35);not null;index:idx_repo_audit_page,priority:2;index:idx_repo_audit_retention,priority:1"`
 }
 
-func (repositoryAuditEventModel) TableName() string { return "repository_audit_events" }
+func (RepositoryAuditEvent) TableName() string { return "repository_audit_events" }
 
+// schemaModels is ordered parents-first so AutoMigrate can create the schema
+// on every backend without external DDL.
 func schemaModels() []any {
 	base := []any{
 		&appMetadataModel{},
 		&InstanceAnnouncement{},
 		&appSchemaVersionModel{},
 		&userModel{},
+		&AccountEmailVerification{},
+		&WorkEmailPreference{},
+		&WorkEmailDelivery{},
+		&WorkEmailPacing{},
 		&UsernameAlias{},
 		&PersonalProfile{},
 		&sessionModel{},
@@ -431,20 +481,33 @@ func schemaModels() []any {
 		&repositoryModel{},
 		&RepositoryReport{},
 		&RegistrationInvite{},
-		&repositoryAuditEventModel{},
+		&RepositoryAuditEvent{},
+		&overviewtraffic.Daily{},
+		&overviewtraffic.WriteFence{},
 		revisionStatusCredentialModel(),
 		repositoryMetadataCredentialModel(),
+		&IssueLabelBot{},
+		&personalapi.Credential{},
+		&TeamReadToken{},
+		&TeamReadGrant{},
 		revisionStatusReportModel(),
 		ciRunnerModel(),
 		ciJobModel(),
 		ciOutputModel(),
+		ciRepositoryConcurrencyModel(),
 		ciPoolRunnerModel(),
 		ciSharedPoolRunnerModel(),
 		ciPoolShareGrantModel(),
 		ciPoolRunModel(),
+		ciDAGRunModel(),
+		ciDeploymentTargetModel(),
+		ciPipelineCacheModel(),
+		ciPipelineScheduleModel(),
 		&civariable.Record{},
 		requiredRevisionCheckModel(),
+		teamRequiredRevisionCheckModel(),
 		ciServiceIdentityModel(),
+		ciArtifactObjectModel(),
 		&mirrorjob.Job{},
 		&mirrorconfig.ManagedPeer{},
 		&mirrorjob.ResolutionRecord{},
@@ -455,8 +518,18 @@ func schemaModels() []any {
 		&teamcreation.Lineage{},
 		&teamcreation.Audit{},
 		&issueModel{},
+		&IssueFieldDefinition{},
+		&IssueFieldChoice{},
+		&IssueFieldValue{},
+		&IssueParent{},
+		&IssueDependency{},
+		&IssueDuplicate{},
 		&IssueBoard{},
 		&IssueBoardCard{},
+		&TeamProjectBoard{},
+		&TeamProjectBoardCard{},
+		&TeamMilestone{},
+		&TeamMilestoneIssue{},
 		&issueCommentModel{},
 		&labelModel{},
 		&DefaultLabel{},
@@ -479,8 +552,10 @@ func schemaModels() []any {
 		&RemotePackageWrite{},
 		&loreTokenModel{},
 		&repositoryLoreTokenModel{},
+		&repositorywiki.Binding{},
 		&deviceCodeModel{},
 	}
+	base = append(base, ociregistry.SchemaModels()...)
 	base = append(base, plugincatalog.SchemaModels()...)
 	base = append(base, workaccess.SchemaModels()...)
 	base = append(base, workfeed.SchemaModels()...)

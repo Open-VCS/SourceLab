@@ -6,6 +6,9 @@ const auditItem = z.object({
   id: z.uuid(),
   action: z.string().min(1),
   actor_id: z.uuid(),
+  actor_kind: z.enum(['user', 'bot']).default('user'),
+  issue_id: z.uuid().optional(),
+  label_id: z.uuid().optional(),
   actor: z.string(),
   occurred_at: z.iso.datetime(),
 });

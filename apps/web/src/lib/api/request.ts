@@ -19,6 +19,21 @@ export type RequestErrorFactory = (
   status: number,
 ) => Error;
 
+/** Opt-in error for callers that need to act on an HTTP status, not its wording. */
+export class RequestStatusError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message);
+  }
+}
+
+/** A denied authenticated request must not leave protected data on screen. */
+export function isRequestAccessDenied(cause: unknown): boolean {
+  return cause instanceof RequestStatusError && (cause.status === 401 || cause.status === 403);
+}
+
+export const requestErrorWithStatus: RequestErrorFactory = (message, _code, status) =>
+  new RequestStatusError(message, status);
+
 export interface RawRequestOptions extends RequestInit {
   /**
    * Default the request to `Content-Type: application/json` unless the caller

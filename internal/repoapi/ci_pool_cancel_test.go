@@ -33,7 +33,7 @@ func TestCancelManualPipeline(t *testing.T) {
 			create := func(state string) cijob.PoolRun {
 				t.Helper()
 				run := cijob.PoolRun{ID: uuid.NewString(), RepositoryID: f.repoID, NativeID: f.nativeID, ActorID: f.seed.OwnerID,
-					Branch: f.nativeID, Revision: f.nativeID + f.nativeID, State: state, Created: time.Now().Unix()}
+					Branch: f.nativeID, Revision: f.nativeID + f.nativeID, State: state, SerialApprovalPolicy: ciSerialApprovalPolicy, Created: time.Now().Unix()}
 				if state == "success" {
 					run.Finished = run.Created
 				}

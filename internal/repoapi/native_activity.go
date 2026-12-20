@@ -19,7 +19,7 @@ func NativeActivityReader(db *gorm.DB, cli LoreCLI, opts Options) workfeed.Remot
 	if db == nil || cli == nil || opts.Tokens == nil || strings.TrimSpace(opts.RemoteBaseURL) == "" {
 		return nil
 	}
-	s := &Server{orm: db, lore: cli, root: opts.Root, remote: opts.RemoteBaseURL, tokens: opts.Tokens}
+	s := &Server{orm: db, lore: cli, root: opts.Root, remote: opts.RemoteBaseURL, tokens: opts.Tokens, managedWorkspaceRemote: opts.ManagedWorkspaceRemote}
 	return func(ctx context.Context, callerID, repoID string) ([]workfeed.RemoteHead, error) {
 		if callerID == "" || !isUUID(repoID) {
 			return nil, errNativeHeads
@@ -58,6 +58,10 @@ func confirmedRemoteHeads(events []loreEvent) ([]workfeed.RemoteHead, error) {
 // The observer uses the inventory only to discover branch IDs. A listing's
 // stale latest/archived metadata must not decide which IDs have fresh tips.
 func confirmedRemoteBranches(events []loreEvent, includeInactive bool) ([]workfeed.RemoteHead, error) {
+	return confirmedRemoteBranchesLimited(events, includeInactive, workfeed.MaxRemoteHeads)
+}
+
+func confirmedRemoteBranchesLimited(events []loreEvent, includeInactive bool, limit int) ([]workfeed.RemoteHead, error) {
 	var start, finish, complete bool
 	var count int
 	seen := make(map[string]bool)
@@ -80,7 +84,7 @@ func confirmedRemoteBranches(events []loreEvent, includeInactive bool) ([]workfe
 				}
 				start = true
 			case "branchListEntry":
-				if !start || finish || count >= workfeed.MaxRemoteHeads || len(data.ID) != 32 || !isRevisionHash(data.ID) || seen[data.ID] ||
+				if !start || finish || count >= limit || len(data.ID) != 32 || !isRevisionHash(data.ID) || seen[data.ID] ||
 					len(data.Latest) != 64 || !isRevisionHash(data.Latest) {
 					return nil, errNativeHeads
 				}

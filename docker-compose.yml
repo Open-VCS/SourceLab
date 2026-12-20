@@ -3,6 +3,10 @@ services:
     image: "${SOURCELAB_IMAGE:-ghcr.io/open-vcs/sourcelab:latest}"
     container_name: sourcelab
     restart: unless-stopped
+    security_opt:
+      - "no-new-privileges:true"
+    cap_drop:
+      - ALL
     # For public HTTPS, set SOURCELAB_PUBLIC_HOST to the hostname in
     # SOURCELAB_PUBLIC_URL (and map any separate auth override hostnames).
     extra_hosts:

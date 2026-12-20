@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ForgeStack from "./ForgeStack.svelte";
   import type { Snippet } from 'svelte';
 
   let { title, titleId, error, children }: {
@@ -10,6 +11,7 @@
 </script>
 
 <section class="auth-page" aria-labelledby={titleId}>
+  <div class="auth-art"><ForgeStack /></div>
   <div class="auth-card">
     <h1 id={titleId}>{title}</h1>
     {#if error}
@@ -22,29 +24,33 @@
 <style>
   .auth-page {
     display: flex;
-    justify-content: center;
-    padding: var(--space-20) var(--space-6);
+    align-items: center;
+    min-height: calc(100dvh - 160px);
+    gap: 6%;
+    max-width: 1150px;
+    margin: auto;
+    padding: 56px var(--gutter);
   }
 
   .auth-card {
     width: 100%;
-    max-width: 400px;
-    padding: var(--space-8);
-    border: 1px solid var(--color-line-1);
+    max-width: 440px;
+    padding: clamp(22px, 3vw, 44px);
+    border: var(--border-width) solid var(--color-line-1);
     border-radius: var(--radius-panel);
     background: var(--color-surface-1);
   }
 
   h1 {
     margin: 0 0 var(--space-6);
-    font: 650 var(--type-heading) var(--font-ui);
+    font: 750 var(--type-title) var(--font-ui);
     letter-spacing: -0.035em;
   }
 
   .auth-error {
     margin-bottom: var(--space-4);
     padding: var(--space-3);
-    border: 1px solid var(--color-status-error);
+    border: var(--border-width) solid var(--color-status-error);
     border-radius: var(--radius-control);
     color: var(--color-status-error);
     font: var(--type-meta) var(--font-ui);
@@ -63,9 +69,9 @@
 
   .auth-card :global(.auth-field input) {
     width: 100%;
-    min-height: 40px;
+    min-height: 46px;
     padding: var(--space-2) var(--space-3);
-    border: 1px solid var(--color-line-1);
+    border: var(--border-width) solid var(--color-line-1);
     border-radius: var(--radius-control);
     color: var(--color-ink-1);
     background: var(--color-surface-2);
@@ -84,10 +90,10 @@
 
   .auth-card :global(.auth-submit) {
     width: 100%;
-    min-height: 40px;
+    min-height: 46px;
     margin-top: var(--space-2);
     padding: var(--space-2) var(--space-3);
-    border: 1px solid var(--color-signal-1);
+    border: var(--border-width) solid var(--color-signal-1);
     border-radius: var(--radius-control);
     color: var(--color-canvas);
     background: var(--color-signal-1);
@@ -120,5 +126,13 @@
 
   .auth-card :global(.auth-alt a:hover) {
     color: var(--color-signal-2);
+  }
+  h1 { overflow-wrap: anywhere; }
+  .auth-art { width: 49%; }
+  .auth-card { box-shadow: 0 12px 44px color-mix(in srgb, var(--glass-shadow) 35%, transparent); }
+  @media (max-width: 820px) {
+    .auth-art { display: none; }
+    h1 { font-size: clamp(21px,6vw,28px); }
+    .auth-page { justify-content: center; padding-block: 32px; }
   }
 </style>
