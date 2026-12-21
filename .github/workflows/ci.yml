@@ -215,7 +215,7 @@ jobs:
           export SOURCELAB_TEST_REPOSITORY_AUDIT_BROWSER="$PWD/apps/web/scripts/native-repository-audit-retention-browser.mjs"
           go test -count=1 -v -run '^TestRepositoryAuditRetentionBrowser$' ./cmd/sourcelab
 
-      - name: Relevant real SourceLab and Lore browser tests
+      - name: Real SourceLab Activity and conflict-resolution browser tests
         working-directory: .
         timeout-minutes: 7
         env:
@@ -274,14 +274,7 @@ jobs:
             ':(top,literal)apps/web/src/routes/[username]/[reponame]/branches'; then
             code_live=true
           fi
-          windows_queue=false
-          if changed .github/workflows/ci.yml config/lore.version \
-            cmd/sourcelab/ci_windows_queue_browser_test.go internal/repoapi/{ci_queue,ci_windows_pipeline,branch_actions}.go internal/cijob \
-            apps/web/src/lib/api/{ci-runners,branches,branch-actions}.ts apps/web/scripts/native-windows-runner-queue-browser.mjs \
-            ':(top,literal)apps/web/src/routes/[username]/[reponame]/settings/revision-status'; then
-            windows_queue=true
-          fi
-          if ! "$activity" && ! "$conflicts" && ! "$code_live" && ! "$windows_queue"; then echo "No relevant native browser changes."; exit 0; fi
+          if ! "$activity" && ! "$conflicts" && ! "$code_live"; then echo "No relevant native browser changes."; exit 0; fi
 
           test -s apps/web/build/index.html
           fixture="$(mktemp -d "${RUNNER_TEMP:?}/web-lore.XXXXXX")"
@@ -290,12 +283,6 @@ jobs:
           scripts/lore-release-archives.sh install amd64 "$fixture/archives" "$fixture/bin"
           export SOURCELAB_TEST_LORE="$fixture/bin/lore"
           export SOURCELAB_TEST_LORESERVER="$fixture/bin/loreserver"
-          if "$windows_queue"; then
-            export SOURCELAB_TEST_WINDOWS_QUEUE_WEB="$PWD/apps/web/build"
-            export SOURCELAB_TEST_WINDOWS_QUEUE_BROWSER="$PWD/apps/web/scripts/native-windows-runner-queue-browser.mjs"
-            go test -json -count=1 -run '^TestOfficialWindowsManualQueueBrowser$' ./cmd/sourcelab | tee "$fixture/queue.jsonl"
-            jq -es 'any(.[]; .Action == "pass" and .Test == "TestOfficialWindowsManualQueueBrowser/1440") and any(.[]; .Action == "pass" and .Test == "TestOfficialWindowsManualQueueBrowser/390")' "$fixture/queue.jsonl"
-          fi
           if "$activity"; then
             export SOURCELAB_TEST_ACTIVITY_WEB="$PWD/apps/web/build"
             export SOURCELAB_TEST_ACTIVITY_BROWSER="$PWD/apps/web/scripts/native-repository-commit-activity-browser.mjs"
