@@ -3,13 +3,14 @@
 # vendor instances. No deployment URL, credential, volume or target is accepted.
 set -euo pipefail
 umask 077
-with_packages=false
-if (( $# == 2 )) && [[ $2 == --with-packages ]]; then with_packages=true; fi
-case "$#:${1:-}:$with_packages" in
-  1:mysql:false|2:mysql:true) image=mysql:8.4; vendor=MYSQL; client=mysql; dump=mysqldump ;;
-  1:mariadb:false|2:mariadb:true) image=mariadb:11.8; vendor=MARIADB; client=mariadb; dump=mariadb-dump ;;
-  *) echo 'Usage: test-source-mysql-recovery.sh mysql|mariadb [--with-packages]' >&2; exit 2 ;;
+mode=normal
+case "${2:-}" in --with-packages) mode=packages;; --historical) mode=historical;; esac
+case "$#:${1:-}:$mode" in
+  1:mysql:normal|2:mysql:packages|2:mysql:historical) image=mysql:8.4; vendor=MYSQL; client=mysql; dump=mysqldump ;;
+  1:mariadb:normal|2:mariadb:packages|2:mariadb:historical) image=mariadb:11.8; vendor=MARIADB; client=mariadb; dump=mariadb-dump ;;
+  *) echo 'Usage: test-source-mysql-recovery.sh mysql|mariadb [--with-packages|--historical]' >&2; exit 2 ;;
 esac
+with_packages=false; if [[ $mode == packages ]]; then with_packages=true; fi
 for bin in go docker openssl; do command -v "$bin" >/dev/null || { echo "Missing prerequisite: $bin" >&2; exit 2; }; done
 for path in "${SOURCELAB_TEST_LORE:-}" "${SOURCELAB_TEST_LORESERVER:-}"; do
   [[ "$path" = /* && -x "$path" ]] || { echo 'Set SOURCELAB_TEST_LORE and SOURCELAB_TEST_LORESERVER to the matching official executables.' >&2; exit 2; }
@@ -56,7 +57,13 @@ for role in FROM TO; do
     printf '%s_DATABASE=%s\n%s_USER=%s\n%s_PASSWORD=%s\n' "$vendor" "$schema" "$vendor" "$account" "$vendor" "$SOURCELAB_DRILL_SQL_PASSWORD"
   } > "$scratch/setup"
   options=()
-  if [[ $1 == mysql ]]; then options+=(--gtid-mode=ON --enforce-gtid-consistency=ON --server-id="$(( 1 + ${#ids[@]} ))"); fi
+  if [[ $1 == mysql ]]; then
+    # The old binary predates safe GTID handling. Reproduce its supported
+    # single-server default on FROM; TO and the normal drill keep GTIDs ON.
+    gtid=ON
+    if [[ $mode == historical && $role == FROM ]]; then gtid=OFF; fi
+    options+=(--gtid-mode="$gtid" --enforce-gtid-consistency=ON --server-id="$(( 1 + ${#ids[@]} ))")
+  fi
   id=$("${local_docker[@]}" run --detach --publish 127.0.0.1::3306/tcp --env-file "$scratch/setup" "$immutable" "${options[@]}")
   [[ "$id" =~ ^[0-9a-f]{64}$ ]] || { echo 'Missing unique fixture container ID.' >&2; exit 1; }
   ids+=("$id")
@@ -101,6 +108,18 @@ for alias in mysql mysqldump; do
   chmod 700 "$scratch/bin/$alias"
 done
 export PATH="$scratch/bin:$PATH"
+export SOURCELAB_DRILL_SQL_UPGRADE=0
+if [[ $mode == historical ]]; then
+  baseline=b38ebd532b9ed9b51061656c4fa67f5f7bc4805a
+  git merge-base --is-ancestor "$baseline" HEAD
+  mkdir "$scratch/historical"
+  git archive "$baseline" | tar -xf - -C "$scratch/historical"
+  export SOURCELAB_DRILL_SQL_UPGRADE=1 SOURCELAB_DRILL_OLD="$scratch/sourcelab-old"
+  SOURCELAB_DRILL_BASELINE_LORE_VERSION=$("$scratch/historical/scripts/lore-version.sh")
+  export SOURCELAB_DRILL_BASELINE_LORE_VERSION
+  (cd "$scratch/historical"; go build -buildvcs=false -o "$SOURCELAB_DRILL_OLD" ./cmd/sourcelab)
+  printf 'Historical SourceLab %s with Lore %s → %s with Lore %s (same engine series)\n' "$baseline" "$SOURCELAB_DRILL_BASELINE_LORE_VERSION" "$(git rev-parse HEAD)" "$(scripts/lore-version.sh)"
+fi
 export SOURCELAB_DRILL_NEW="$scratch/sourcelab"
 go build -o "$SOURCELAB_DRILL_NEW" ./cmd/sourcelab
 go test -timeout=10m -count=1 -v ./cmd/sourcelab -run '^TestOfflineMySQLFamilyNativeRestore$' | tee "$scratch/results"

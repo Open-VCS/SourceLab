@@ -60,7 +60,7 @@ func mysqlDrillSite(t *testing.T, tools restoreDrillLore, dsn string, web, lore,
 	return site
 }
 
-func mysqlDrillCheckDB(t *testing.T, dsn, engine string, empty bool) {
+func mysqlDrillCheckDB(t *testing.T, dsn, engine, requiredGTID string, empty bool) {
 	t.Helper()
 	db, err := store.Open(t.Context(), dsn)
 	if err != nil {
@@ -71,8 +71,8 @@ func mysqlDrillCheckDB(t *testing.T, dsn, engine string, empty bool) {
 	databaseMatrixAssertEngine(t, db, engine, store.DialectMySQL, series)
 	if engine == "mysql" {
 		var mode string
-		if err := db.QueryRowContext(t.Context(), "SELECT @@GLOBAL.gtid_mode").Scan(&mode); err != nil || mode != "ON" {
-			t.Fatalf("expected MySQL GTID enabled; got %q: %v", mode, err)
+		if err := db.QueryRowContext(t.Context(), "SELECT @@GLOBAL.gtid_mode").Scan(&mode); err != nil || mode != requiredGTID {
+			t.Fatalf("expected MySQL GTID %s; got %q: %v", requiredGTID, mode, err)
 		}
 	}
 	if empty {
@@ -97,9 +97,9 @@ func mysqlDrillGTIDs(t *testing.T, dsn string) (uuid, purged, executed string) {
 	return uuid, purged, executed
 }
 
-// Test the public operators' entry points, not a dump reader. Both sites use
-// the same published protocol version, but different SQL server processes,
-// repository roots, key directories and credential homes.
+// Test public operator entry points on independent SQL and Lore storage. The
+// launcher chooses the same-version or historical source; the target always
+// runs the current application and the matching official CLI/server.
 func TestOfflineMySQLFamilyNativeRestore(t *testing.T) {
 	engine := os.Getenv("SOURCELAB_DRILL_SQL_ENGINE")
 	if engine == "" {
@@ -115,12 +115,24 @@ func TestOfflineMySQLFamilyNativeRestore(t *testing.T) {
 	cli := os.Getenv("SOURCELAB_TEST_LORE")
 	stock := restoreDrillLore{cli, os.Getenv("SOURCELAB_TEST_LORESERVER"), appconfig.LoreVersion()}
 	stock.verify(t, "SQL recovery")
+	sourceBinary, sourceLore, sourceGTID, teamAPI := binary, stock, "ON", "/api/v1/teams"
+	if os.Getenv("SOURCELAB_DRILL_SQL_UPGRADE") == "1" {
+		sourceBinary = os.Getenv("SOURCELAB_DRILL_OLD")
+		sourceLore = restoreDrillLore{os.Getenv("SOURCELAB_DRILL_BASELINE_LORE"), os.Getenv("SOURCELAB_DRILL_BASELINE_LORESERVER"), os.Getenv("SOURCELAB_DRILL_BASELINE_LORE_VERSION")}
+		if !filepath.IsAbs(sourceBinary) || sourceBinary == binary || sourceLore.version == stock.version || sourceLore.cli == stock.cli || sourceLore.server == stock.server {
+			t.Fatal("historical drill requires distinct, pinned application and native binaries")
+		}
+		sourceLore.verify(t, "historical SQL source")
+		// The old operator did not suppress server-wide GTIDs. Use the
+		// historical CI topology, not extra global rights for the fixture.
+		sourceGTID, teamAPI = "OFF", "/api/v1/organisations"
+	}
 	from, to := mysqlDrillURL(t, engine, "FROM"), mysqlDrillURL(t, engine, "TO")
 	if from == to {
 		t.Fatal("source and destination are not separate SQL servers")
 	}
-	mysqlDrillCheckDB(t, from, engine, true)
-	mysqlDrillCheckDB(t, to, engine, true)
+	mysqlDrillCheckDB(t, from, engine, sourceGTID, true)
+	mysqlDrillCheckDB(t, to, engine, "ON", true)
 	var sourceUUID, originalPurged string
 	if engine == "mysql" {
 		sourceUUID, _, _ = mysqlDrillGTIDs(t, from)
@@ -131,15 +143,15 @@ func TestOfflineMySQLFamilyNativeRestore(t *testing.T) {
 		}
 	}
 	web, lore, health := freePort(t), freePort(t), freePort(t)
-	src, dst := mysqlDrillSite(t, stock, from, web, lore, health), mysqlDrillSite(t, stock, to, web, lore, health)
-	stop := src.start(t, binary)
+	src, dst := mysqlDrillSite(t, sourceLore, from, web, lore, health), mysqlDrillSite(t, stock, to, web, lore, health)
+	stop := src.start(t, sourceBinary)
 	owner, outsider := newSessionClient(t, src.webURL), newSessionClient(t, src.webURL)
 	owner.http.Timeout, outsider.http.Timeout = 30*time.Second, 30*time.Second
 	ownerID := owner.register(t, "drillowner", "drillowner@example.test", "disposable-strong-password")
 	outsider.register(t, "drillguest", "drillguest@example.test", "disposable-second-password")
 	var team, project struct{ ID string }
-	drillJSON(t, owner, http.MethodPost, "/api/v1/teams", map[string]string{"name": "SQL drill", "slug": "sql-drill"}, &team, http.StatusCreated)
-	drillJSON(t, owner, http.MethodPost, "/api/v1/teams/"+team.ID+"/projects", map[string]string{"name": "SQL restore", "slug": "sql-restore"}, &project, http.StatusCreated)
+	drillJSON(t, owner, http.MethodPost, teamAPI, map[string]string{"name": "SQL drill", "slug": "sql-drill"}, &team, http.StatusCreated)
+	drillJSON(t, owner, http.MethodPost, teamAPI+"/"+team.ID+"/projects", map[string]string{"name": "SQL restore", "slug": "sql-restore"}, &project, http.StatusCreated)
 	var repo mirrorRepo
 	drillJSON(t, owner, http.MethodPost, "/api/v1/projects/"+project.ID+"/repos", map[string]string{"slug": "proof", "visibility": "private"}, &repo, http.StatusCreated)
 	if repo.ID == "" || repo.Native == "" {
@@ -149,7 +161,11 @@ func TestOfflineMySQLFamilyNativeRestore(t *testing.T) {
 	token := owner.createManagedToken(t, "disposable SQL restore token")
 	native := func(site restoreDrillSite, dir, home, token string, args ...string) string {
 		t.Helper()
-		out, err := site.native(t, cli, dir, home, token, args...)
+		nativeCLI := stock.cli
+		if site.root == src.root {
+			nativeCLI = sourceLore.cli
+		}
+		out, err := site.native(t, nativeCLI, dir, home, token, args...)
 		if err != nil {
 			t.Fatalf("%s: %v\n%s", args[0], err, out)
 		}
@@ -187,11 +203,11 @@ func TestOfflineMySQLFamilyNativeRestore(t *testing.T) {
 		t.Fatal("source did not quiesce")
 	}
 	archive := filepath.Join(t.TempDir(), "source.tar.gz")
-	src.run(t, binary, "backup", archive, "--compression-level", "fast")
+	src.run(t, sourceBinary, "backup", archive, "--compression-level", "fast")
 	original := drillArchiveDigest(t, archive)
 	dst.run(t, binary, "verify", archive)
 	dst.run(t, binary, "restore", archive, "--dry-run")
-	mysqlDrillCheckDB(t, to, engine, true)
+	mysqlDrillCheckDB(t, to, engine, "ON", true)
 	for _, path := range []string{dst.workspaces, dst.lore, dst.key} {
 		if _, err := os.Lstat(path); !os.IsNotExist(err) {
 			t.Fatal("dry run populated the new destination")
@@ -225,6 +241,11 @@ func TestOfflineMySQLFamilyNativeRestore(t *testing.T) {
 	drillJSON(t, fresh, http.MethodGet, path, nil, &meta, http.StatusOK)
 	if meta.ID != repo.ID || meta.Visibility != "private" {
 		t.Fatal("lost private repository metadata")
+	}
+	var recoveredProject struct{ ID, Name string }
+	drillJSON(t, fresh, http.MethodGet, "/api/v1/teams/"+team.ID+"/projects/"+project.ID, nil, &recoveredProject, http.StatusOK)
+	if recoveredProject.ID != project.ID || recoveredProject.Name != "SQL restore" {
+		t.Fatal("lost original team membership or project during recovery")
 	}
 	drillJSON(t, outsider, http.MethodGet, path, nil, nil, http.StatusNotFound)
 	viewerHome := t.TempDir()
@@ -267,5 +288,5 @@ func TestOfflineMySQLFamilyNativeRestore(t *testing.T) {
 	if t.Failed() || drillArchiveDigest(t, archive) != original {
 		t.Fatal("failed shutdown or original archive changed")
 	}
-	t.Logf("%s restored private web and native ACL, acknowledged pin %s and head %s; post-restore revision %s, unchanged archive %x; outage through verification %s (fixture only)", engine, old, head, newHead, original, time.Since(outage))
+	t.Logf("%s Lore %s → %s: restored private web and native ACL, acknowledged pin %s and head %s; post-restore revision %s, unchanged archive %x; outage through verification %s (fixture only)", engine, sourceLore.version, stock.version, old, head, newHead, original, time.Since(outage))
 }
