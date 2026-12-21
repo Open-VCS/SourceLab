@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { listRunners, registerRunner, revokeRunner, windowsPipelineProtocol, type Runner } from '$lib/api/ci-runners';
+  import { listRunners, registerRunner, revokeRunner, windowsAttachments, windowsPipelineProtocol, type Runner } from '$lib/api/ci-runners';
   import RunnerJobs from './RunnerJobs.svelte';
   import { fetchBranchCatalog, type RepositoryBranch } from '$lib/api/lore';
 
@@ -10,6 +10,7 @@
   let context = $state('');
   let pullRequests = $state(false);
   let windowsPipeline = $state(false);
+  let windowsOutput = $state(false);
   let days = $state<number | undefined>(90);
   let token = $state('');
   let registered = $state<Runner>();
@@ -28,7 +29,7 @@
     const enabled = canIssue;
     const controller = new AbortController();
     const version = ++epoch;
-    rows = []; branches = []; branch = ''; token = ''; registered = undefined; confirmID = ''; jobsID = ''; pullRequests = false; windowsPipeline = false; error = ''; loading = true; mutating = false;
+    rows = []; branches = []; branch = ''; token = ''; registered = undefined; confirmID = ''; jobsID = ''; pullRequests = false; windowsPipeline = false; windowsOutput = false; error = ''; loading = true; mutating = false;
     void Promise.all([listRunners(repo, controller.signal), enabled ? fetchBranchCatalog(repo) : Promise.resolve(undefined)])
       .then(([current, catalog]) => {
         if (epoch !== version) return;
@@ -45,16 +46,23 @@
     event.preventDefault();
     if (loading || mutating || !canIssue || !valid || !days) return;
     const version = epoch;
+    const requestedHosted = windowsPipeline && windowsOutput;
     mutating = true; token = ''; error = ''; registered = undefined;
     try {
-      const {token: secret, ...info} = await registerRunner({ repositoryId: repoId, branch, context, days, pullRequests, windowsPipeline });
+      const {token: secret, ...info} = await registerRunner({ repositoryId: repoId, branch, context, days, pullRequests, windowsPipeline, windowsOutput });
       if (version !== epoch) return;
-      rows = [...rows, info]; registered = info; token = secret; context = ''; pullRequests = false; windowsPipeline = false;
+      rows = [...rows, info]; registered = info; token = secret; context = ''; pullRequests = false; windowsPipeline = false; windowsOutput = false;
+      if (requestedHosted && info.pipeline_output !== windowsAttachments) {
+        error = 'The server registered this runner without hosted outputs. Revoke it and check the SourceLab version before registering it again.';
+      }
     } catch (e) {
       if (version === epoch) error = e instanceof Error ? e.message : 'Could not register runner.';
     } finally {
       if (version === epoch) mutating = false;
     }
+  }
+  function resetMode() {
+    windowsOutput = false;
   }
   async function revoke(id: string) {
     if (mutating || confirmID !== id) return;
@@ -85,7 +93,7 @@
     {:else if !branches.length}<p>No active branch with a revision is available.</p>
     {:else}
       <form onsubmit={issue}>
-        <label>Runner mode <select bind:value={windowsPipeline} disabled={mutating}>
+        <label>Runner mode <select bind:value={windowsPipeline} onchange={resetMode} disabled={mutating}>
           <option value={false}>Automatic branch jobs</option>
           <option value={true}>Manual Windows pipeline</option>
         </select></label>
@@ -93,6 +101,8 @@
         <label>Runner check context <input required maxlength="80" placeholder="ci/build" bind:value={context} disabled={mutating} /></label>
         <label>Expires in days <input type="number" required min="1" max="365" bind:value={days} disabled={mutating} /></label>
         {#if windowsPipeline}
+          <label class="check"><input type="checkbox" bind:checked={windowsOutput} aria-describedby="hosted-windows-help" disabled={mutating} /> Host build logs and artifacts</label>
+          <p id="hosted-windows-help" class="mode-help">{#if windowsOutput}Enable log and artifact publishing on the runner too. A successful job must provide a final log (64 KiB) and a TAR (4 MiB total). Repository administrators can access them for seven days.{:else}Off by default. Logs and artifacts stay on the runner.{/if}</p>
           <p class="mode-help">No jobs run on push. Open View jobs to queue a protected revision on your trusted Windows host. The plan can only name actions installed by its operator.</p>
         {:else}
         <label class="check"><input type="checkbox" bind:checked={pullRequests} disabled={mutating} /> Include pull requests targeting this branch</label>
@@ -113,7 +123,7 @@
     {:else}
       <ul>
         {#each rows as row (row.id)}
-          <li><span><strong>{row.context}</strong> · {branches.find(b => b.id === row.branch_id)?.name ?? row.branch_id} · Expires {date.format(new Date(row.expires_at * 1000))}{#if row.pipeline_protocol === windowsPipelineProtocol} · Manual Windows pipeline{/if}{#if row.pull_requests} · Includes pull requests{/if}</span>
+          <li><span><strong>{row.context}</strong> · {branches.find(b => b.id === row.branch_id)?.name ?? row.branch_id} · Expires {date.format(new Date(row.expires_at * 1000))}{#if row.pipeline_protocol === windowsPipelineProtocol} · Manual Windows pipeline{#if row.pipeline_output === windowsAttachments} · Hosted outputs{/if}{/if}{#if row.pull_requests} · Includes pull requests{/if}</span>
             <button class="button" type="button" aria-expanded={jobsID === row.id} onclick={() => { jobsID = jobsID === row.id ? '' : row.id; }}>{jobsID === row.id ? 'Hide jobs' : 'View jobs'}</button>
             {#if confirmID === row.id}
               <button class="button" type="button" disabled={mutating} onclick={() => { confirmID = ''; }}>Cancel</button>
@@ -122,7 +132,7 @@
               <button class="button" type="button" disabled={mutating} onclick={() => { confirmID = row.id; }}>Revoke {row.context}</button>
             {/if}
             {#if jobsID === row.id}
-              {#key row.id}<RunnerJobs {repoId} runnerId={row.id} windowsBranchId={canIssue && row.pipeline_protocol === windowsPipelineProtocol ? row.branch_id : undefined} />{/key}
+              {#key row.id}<RunnerJobs {repoId} runnerId={row.id} hostedWindows={row.pipeline_output === windowsAttachments} windowsBranchId={canIssue && row.pipeline_protocol === windowsPipelineProtocol ? row.branch_id : undefined} />{/key}
             {/if}
           </li>
         {/each}

@@ -50,7 +50,9 @@ No PR, push, schedule or shared-pool trigger is enabled by this registration. Re
 
 ## Optional hosted logs and artifacts
 
-On a **new dedicated manual Windows registration**, include `"pipeline_output":"windows-attachments-v1"` alongside `"pipeline_protocol":"windows-dedicated-v1"`. In the operator's matching Runner configuration, use a fresh private state directory, enable both `publish_logs` and `publish_artifacts`, set `artifact_mib = 1` (up to 4) and `artifact_retained_mib = 16`. A nonmatching or older worker cannot take these jobs. A registration without this option runs normally without publishing anything.
+To turn this on in **Repository → Settings → Revision status → SourceLab runners**, choose **Manual Windows pipeline** and select **Host build logs and artifacts** before registering. In **View jobs**, a successful run offers **View build log**, **Download artifacts**, and **Show checksum** so an administrator can compare the downloaded bytes.
+
+For API clients, on a **new dedicated manual Windows registration**, include `"pipeline_output":"windows-attachments-v1"` alongside `"pipeline_protocol":"windows-dedicated-v1"`. In the operator's matching Runner configuration, use a fresh private state directory, enable both `publish_logs` and `publish_artifacts`, set `artifact_mib = 1` (up to 4) and `artifact_retained_mib = 16`. A nonmatching or older worker cannot take these jobs. A registration without this option runs normally without publishing anything.
 
 The operator-installed final action writes its uncompressed TAR to the **existing** reserved workspace file `.sourcelab-output.tar`; do not replace the file. Publish at least one regular file. The Runner canonicalizes member names and metadata, and the server verifies its canonical USTAR format without extracting it. This channel holds a **64 KiB final text log** and at most **4 MiB for the complete archive**, including the TAR headers. It is for small reports or manifests, **not** packaged games. The existing repository outputs quota is 32 MiB, and receipts expire after seven days.
 

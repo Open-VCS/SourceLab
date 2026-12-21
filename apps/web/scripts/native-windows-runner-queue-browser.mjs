@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
+import { verifyHostedOutputs } from './windows-hosted-output-browser.mjs';
 import { join } from 'node:path';
 import { chromium, expect } from '@playwright/test';
 
-const [origin, repo, slug, initial, width] = process.argv.slice(2);
+const [origin, repo, slug, initial, width, artifactFile] = process.argv.slice(2);
 const executablePath = process.env.SOURCELAB_TEST_CHROMIUM;
 const browser = await chromium.launch(executablePath ? { executablePath } : {});
 try {
@@ -19,6 +20,15 @@ try {
   await panel.getByLabel('Include pull requests targeting this branch').check();
   await panel.getByLabel('Runner mode').selectOption({label: 'Manual Windows pipeline'});
   await expect(panel.getByLabel('Include pull requests targeting this branch')).toHaveCount(0);
+  const optIn = panel.getByRole('checkbox', {name:'Host build logs and artifacts'});
+  await expect(optIn).not.toBeChecked();
+  await optIn.check();
+  await expect(panel.getByText(/4 MiB total/)).toBeVisible();
+  await panel.getByLabel('Runner mode').selectOption({label:'Automatic branch jobs'});
+  await expect(optIn).toHaveCount(0);
+  await panel.getByLabel('Runner mode').selectOption({label:'Manual Windows pipeline'});
+  await expect(optIn).not.toBeChecked();
+  await optIn.check();
   const branch = await panel.getByRole('combobox', {name: /^Branch/}).inputValue();
   await panel.getByLabel('Runner check context').fill('windows/build');
   const api = `${origin}/api/v1/repos/${repo}`;
@@ -27,9 +37,10 @@ try {
     panel.getByRole('button', {name: 'Register runner'}).click(),
   ]);
   assert.equal(registration.status(), 201);
-  const {id: runner, pull_requests, pipeline_protocol} = await registration.json();
+  const {id: runner, pull_requests, pipeline_protocol, pipeline_output,token} = await registration.json();
   assert.equal(pull_requests, false);
   assert.equal(pipeline_protocol, 'windows-dedicated-v1');
+  assert.equal(pipeline_output, 'windows-attachments-v1');
   await panel.getByRole('button', {name: 'Hide runner token'}).click();
   await panel.getByRole('button', {name: 'View jobs'}).click();
   const queue = panel.getByRole('region', {name: 'Manual Windows pipeline'});
@@ -80,7 +91,7 @@ try {
   const [created] = await enqueue();
   assert.equal(created.status(), 201, await created.text());
   assert.deepEqual(created.request().postDataJSON(), {branch_id: branch, revision});
-  await expect(queue.getByRole('status')).toHaveText('Job status for this revision: queued.');
+  await expect(queue.getByRole('status')).toHaveText('Revision submitted. See its current status in the job list below.');
   const jobs = panel.getByRole('list', {name: 'Recent runner jobs'});
   await expect(jobs.getByText(revision.slice(0,12), {exact:true})).toBeVisible();
   await refresh.click();
@@ -89,7 +100,17 @@ try {
   assert.equal((await duplicate.json()).id, (await created.json()).id);
   await expect(jobs.getByRole('listitem')).toHaveCount(1);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), Number(width));
-  console.log(width + 'px: registered a manual runner, denied stale protection, queued the reviewed pin and reused its sole job.');
+  await verifyHostedOutputs({browser,page,panel,origin,jobsURL,revision,token,artifactFile});
+  await panel.getByLabel('Runner mode').selectOption({label:'Manual Windows pipeline'});
+  await expect(optIn).not.toBeChecked();
+  await panel.getByLabel('Runner check context').fill('windows/local');
+  const [local] = await Promise.all([
+    page.waitForResponse(res => res.url() === api + '/ci-runners' && res.request().method() === 'POST'),
+    panel.getByRole('button', {name: 'Register runner'}).click(),
+  ]);
+  assert.equal(local.status(),201);
+  assert.ok(!(await local.json()).pipeline_output);
+  console.log(width + 'px: protected revision queue, local-only default, signed-in log and checksum-verified artifact download, failure log only, revoked retry and guest/read-only denial.');
 } finally {
   await browser.close();
 }

@@ -3,16 +3,17 @@ import { mutationHeaders } from './csrf';
 import { requestJson } from './request';
 import { repositoryEndpoint } from './repository-endpoint';
 
+export const windowsAttachments = 'windows-attachments-v1' as const;
 export const windowsPipelineProtocol = 'windows-dedicated-v1' as const;
 
 const runner = z.object({
   id: z.uuid(), repository_id: z.uuid(), native_repository_id: z.string().regex(/^[a-f0-9]{32}$/),
-  branch_id: z.string().regex(/^[a-f0-9]{32}$/), context: z.string(), expires_at: z.number().int().positive(), pull_requests: z.boolean(), pipeline_protocol: z.string().optional(),
+  branch_id: z.string().regex(/^[a-f0-9]{32}$/), context: z.string(), expires_at: z.number().int().positive(), pull_requests: z.boolean(), pipeline_protocol: z.string().optional(), pipeline_output: z.string().optional(),
 });
 const registration = runner.extend({ token: z.string().startsWith('sl_runner_') });
 export type Runner = z.infer<typeof runner>;
 
-type RegisterRunnerOptions = { repositoryId: string; branch: string; context: string; days: number; pullRequests: boolean; windowsPipeline?: boolean };
+type RegisterRunnerOptions = { repositoryId: string; branch: string; context: string; days: number; pullRequests: boolean; windowsPipeline?: boolean; windowsOutput?: boolean };
 type RevokeRunnerOptions = { repositoryId: string; runnerId: string };
 type ListRunnerJobsOptions = { repositoryId: string; runnerId: string; signal?: AbortSignal };
 type ChangeRunnerJobOptions = { repositoryId: string; runnerId: string; jobId: string; action: 'retry' | 'cancel' };
@@ -24,9 +25,9 @@ const jobsPath = (repositoryId: string, runnerId: string) => `${path(repositoryI
 export async function listRunners(repositoryId: string, signal?: AbortSignal) {
   return z.array(runner).parse(await requestJson(path(repositoryId), { cache: 'no-store', signal }));
 }
-export async function registerRunner({ repositoryId, branch, context, days, pullRequests, windowsPipeline = false }: RegisterRunnerOptions) {
+export async function registerRunner({ repositoryId, branch, context, days, pullRequests, windowsPipeline = false, windowsOutput = false }: RegisterRunnerOptions) {
   return registration.parse(await requestJson(path(repositoryId), { method: 'POST', cache: 'no-store', headers: mutationHeaders(),
-    body: JSON.stringify({ branch_id: branch, context, expires_in_days: days, pull_requests: !windowsPipeline && pullRequests, ...(windowsPipeline && {pipeline_protocol: windowsPipelineProtocol}) }) }));
+    body: JSON.stringify({ branch_id: branch, context, expires_in_days: days, pull_requests: !windowsPipeline && pullRequests, ...(windowsPipeline && {pipeline_protocol: windowsPipelineProtocol}), ...(windowsPipeline && windowsOutput && {pipeline_output: windowsAttachments}) }) }));
 }
 export async function revokeRunner({ repositoryId, runnerId }: RevokeRunnerOptions) {
   await requestJson(`${path(repositoryId)}/${encodeURIComponent(runnerId)}`, { method: 'DELETE', headers: mutationHeaders(), cache: 'no-store' });

@@ -45,9 +45,9 @@
     const { signal } = reset();
     busy = true; error = ''; notice = '';
     try {
-      const job = await queueWindowsPipeline({ repositoryId: repoId, runnerId, branchId: reviewed.id, revision: reviewed.revision, signal });
+      await queueWindowsPipeline({ repositoryId: repoId, runnerId, branchId: reviewed.id, revision: reviewed.revision, signal });
       if (!signal.aborted) {
-        notice = 'Job status for this revision: ' + job.state + '.';
+        notice = 'Revision submitted. See its current status in the job list below.';
         await onqueued();
       }
     } catch (e) {
