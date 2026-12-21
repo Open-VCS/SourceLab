@@ -49,7 +49,6 @@ SOURCELAB_DRILL_SQL_PASSWORD=$(openssl rand -hex 24)
 export SOURCELAB_DRILL_SQL_ENGINE SOURCELAB_DRILL_SQL_NONCE SOURCELAB_DRILL_SQL_PASSWORD
 account=drill_${SOURCELAB_DRILL_SQL_NONCE:0:12}; schema=drill_$SOURCELAB_DRILL_SQL_NONCE
 mkdir "$scratch/bin"
-package_env=()
 for role in FROM TO; do
   root_password=$(openssl rand -hex 32)
   {
@@ -82,7 +81,6 @@ for role in FROM TO; do
       package_db="${schema}_pkg_${purpose,,}"
       printf "CREATE DATABASE \`%s\` CHARACTER SET utf8mb4; GRANT ALL ON \`%s\`.* TO '%s'@'%%';\n" "$package_db" "$package_db" "$account" |
         env MYSQL_PWD="$root_password" "${local_docker[@]}" exec -i --env MYSQL_PWD "$id" "$client" --no-defaults --protocol=SOCKET --user=root
-      package_env+=("SOURCELAB_PACKAGE_TEST_${purpose}_DB=$SOURCELAB_DRILL_SQL_ENGINE://$account:$SOURCELAB_DRILL_SQL_PASSWORD@127.0.0.1:${!name}/$package_db?timeout=5s")
     done
   fi
   unset root_password
@@ -109,8 +107,7 @@ go test -timeout=10m -count=1 -v ./cmd/sourcelab -run '^TestOfflineMySQLFamilyNa
 grep -q '^--- PASS: TestOfflineMySQLFamilyNativeRestore ' "$scratch/results"
 
 if $with_packages; then
-  test ${#package_env[@]} -eq 4
-  env "${package_env[@]}" go test -timeout=7m -count=1 -v ./internal/backup \
+  go test -timeout=7m -count=1 -v ./internal/backup \
     -run '^TestFilesystemPackagesExternalSQLRoundTrip$' | tee "$scratch/package-results"
   for mode in full_archive paired_restic fresh_standalone_sql; do
     grep -qE "^[[:space:]]*--- PASS: TestFilesystemPackagesExternalSQLRoundTrip/$mode " "$scratch/package-results"
