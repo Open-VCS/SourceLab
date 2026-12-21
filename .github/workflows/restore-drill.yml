@@ -76,7 +76,7 @@ jobs:
           go-version-file: go.mod
       - name: Install the matching checksum-verified official Lore pair
         run: |
-          scripts/test-source-restore-drill.sh --stage-lore amd64 "$RUNNER_TEMP/mysql-drill-lore"
+          bash scripts/test-source-restore-drill.sh --stage-lore amd64 "$RUNNER_TEMP/mysql-drill-lore"
       - name: Install the distribution-verified restic package for local incremental recovery
         run: |
           sudo apt-get update -qq

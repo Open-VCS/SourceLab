@@ -148,9 +148,19 @@ func TestOfflineMySQLFamilyNativeRestore(t *testing.T) {
 	owner, outsider := newSessionClient(t, src.webURL), newSessionClient(t, src.webURL)
 	owner.http.Timeout, outsider.http.Timeout = 30*time.Second, 30*time.Second
 	ownerID := owner.register(t, "drillowner", "drillowner@example.test", "disposable-strong-password")
-	outsider.register(t, "drillguest", "drillguest@example.test", "disposable-second-password")
+	outsiderID := outsider.register(t, "drillguest", "drillguest@example.test", "disposable-second-password")
 	var team, project struct{ ID string }
 	drillJSON(t, owner, http.MethodPost, teamAPI, map[string]string{"name": "SQL drill", "slug": "sql-drill"}, &team, http.StatusCreated)
+	type member struct {
+		ID     string `json:"id"`
+		UserID string `json:"user_id"`
+		Role   string `json:"role"`
+	}
+	var originalMembers []member
+	drillJSON(t, owner, http.MethodGet, teamAPI+"/"+team.ID+"/members", nil, &originalMembers, http.StatusOK)
+	if len(originalMembers) != 1 || originalMembers[0].ID == "" || originalMembers[0].UserID != ownerID || originalMembers[0].Role != "owner" {
+		t.Fatal("missing original owner membership")
+	}
 	drillJSON(t, owner, http.MethodPost, teamAPI+"/"+team.ID+"/projects", map[string]string{"name": "SQL restore", "slug": "sql-restore"}, &project, http.StatusCreated)
 	var repo mirrorRepo
 	drillJSON(t, owner, http.MethodPost, "/api/v1/projects/"+project.ID+"/repos", map[string]string{"slug": "proof", "visibility": "private"}, &repo, http.StatusCreated)
@@ -246,6 +256,20 @@ func TestOfflineMySQLFamilyNativeRestore(t *testing.T) {
 	drillJSON(t, fresh, http.MethodGet, "/api/v1/teams/"+team.ID+"/projects/"+project.ID, nil, &recoveredProject, http.StatusOK)
 	if recoveredProject.ID != project.ID || recoveredProject.Name != "SQL restore" {
 		t.Fatal("lost original team membership or project during recovery")
+	}
+	var restoredMembers []member
+	drillJSON(t, fresh, http.MethodGet, "/api/v1/teams/"+team.ID+"/members", nil, &restoredMembers, http.StatusOK)
+	if len(restoredMembers) != 1 || restoredMembers[0] != originalMembers[0] {
+		t.Fatal("owner membership ID, role or identity changed")
+	}
+	// A guest can also get a 404. Prove this is the *signed-in* original
+	// nonmember before counting the denial as a restored ACL assertion.
+	outsider = newSessionClient(t, dst.webURL)
+	outsider.http.Timeout = 30 * time.Second
+	drillJSON(t, outsider, http.MethodPost, "/api/v1/auth/login", map[string]string{"email": "drillguest", "password": "disposable-second-password"}, nil, http.StatusOK)
+	drillJSON(t, outsider, http.MethodGet, "/api/v1/auth/me", nil, &me, http.StatusOK)
+	if me.User.ID != outsiderID {
+		t.Fatal("restored nonmember is not signed in as the original user")
 	}
 	drillJSON(t, outsider, http.MethodGet, path, nil, nil, http.StatusNotFound)
 	viewerHome := t.TempDir()
