@@ -11,6 +11,10 @@ on:
       - 'cmd/sourcelab/authenticated_lore_mirror_integration_test.go'
       - 'cmd/sourcelab/lore_e2e_test.go'
       - 'internal/instanceconfig/**'
+      - 'internal/cijob/models.go'
+      - 'internal/repoapi/ci_queue.go'
+      - 'internal/repoapi/ci_windows_pipeline*.go'
+      - 'internal/repoapi/ci_job_output.go'
       - 'go.mod'
       - 'go.sum'
 
@@ -38,7 +42,7 @@ jobs:
       - name: Build and install the exact Windows Runner package
         shell: pwsh
         env:
-          RUNNER_REVISION: 2ee9d5244d0da51bc4b63f1c715b4b17d98f38ff
+          RUNNER_REVISION: 62bc62ee6686fa79451d9648ea192e691d5e0e54
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           $root = Join-Path $env:RUNNER_TEMP 'sourcelab-windows-native-proof'
