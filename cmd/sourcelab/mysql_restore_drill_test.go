@@ -267,6 +267,12 @@ func TestOfflineMySQLFamilyNativeRestore(t *testing.T) {
 	outsider = newSessionClient(t, dst.webURL)
 	outsider.http.Timeout = 30 * time.Second
 	drillJSON(t, outsider, http.MethodPost, "/api/v1/auth/login", map[string]string{"email": "drillguest", "password": "disposable-second-password"}, nil, http.StatusOK)
+	// Same cookie-to-header flow as the web client; keep server-side CSRF
+	// protection enabled when this fresh session later creates its Lore token.
+	outsider.csrf = outsider.cookie("sourcelab_csrf")
+	if outsider.csrf == "" {
+		t.Fatal("freshly signed-in outsider did not receive a CSRF cookie")
+	}
 	drillJSON(t, outsider, http.MethodGet, "/api/v1/auth/me", nil, &me, http.StatusOK)
 	if me.User.ID != outsiderID {
 		t.Fatal("restored nonmember is not signed in as the original user")
