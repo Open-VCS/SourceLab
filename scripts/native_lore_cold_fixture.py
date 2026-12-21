@@ -216,6 +216,14 @@ def fixture():
         target.mkdir()
         with tarfile.open(archive) as tar:
             tar.extractall(target, filter="data")
+        # Python's data extraction filter deliberately drops archive owners and
+        # group-write bits. The target files now belong to the host fixture UID,
+        # so grant only the daemon's fixture group access to the restored DB.
+        # Source volumes and their archive are never chmod'ed for recovery.
+        for item in (target / "tables").rglob("*"):
+            if item.is_symlink() or not (item.is_file() or item.is_dir()):
+                raise RuntimeError("unexpected restored emulator table file")
+            item.chmod(0o2770 if item.is_dir() else 0o660)
         sealed = root / "sealed-source-not-mounted"
         source.rename(sealed)
         def sealed_files():
