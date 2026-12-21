@@ -9,11 +9,52 @@ on:
       - 'cmd/sourcelab/production_restore_drill_test.go'
       - 'config/lore.version'
       - 'scripts/lore-release-archives.sh'
+      - 'scripts/native_lore_cold_fixture.py'
+      - 'cmd/sourcelab/native_aws_cold_recovery_test.go'
+      - 'internal/loreserver/aws_store.go'
 
 permissions:
   contents: read
 
 jobs:
+  native-cold:
+    name: Restore native Lore into fresh isolated S3 and DynamoDB stores
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Stage checksum-pinned native recovery fixtures
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash scripts/lore-release-archives.sh download amd64 "$RUNNER_TEMP/native-archives"
+          bash scripts/lore-release-archives.sh install amd64 "$RUNNER_TEMP/native-archives" "$RUNNER_TEMP/native-bin"
+          archive="$RUNNER_TEMP/rustfs.zip"
+          curl --fail --silent --show-error --location --retry 2 --connect-timeout 10 --max-time 90 \
+            -o "$archive" https://github.com/rustfs/rustfs/releases/download/1.0.7/rustfs-linux-x86_64-gnu-v1.0.7.zip
+          printf '%s  %s\n' 4cd2ee55b75f7cb7c935eeb20f8c22f17e1453009cf1af1ff8b42f7986cba201 "$archive" | sha256sum --check --strict
+          unzip -q "$archive" rustfs -d "$RUNNER_TEMP/native-bin"
+          docker --host unix:///var/run/docker.sock info >/dev/null
+          aws --version
+      - name: Recover original private history and lock; verify a new push
+        env:
+          SOURCELAB_TEST_NATIVE_AWS_COLD: '1'
+          SOURCELAB_TEST_COLD_BINARY: ${{ runner.temp }}/native-bin/sourcelab
+          SOURCELAB_TEST_LORE: ${{ runner.temp }}/native-bin/lore
+          SOURCELAB_TEST_LORESERVER: ${{ runner.temp }}/native-bin/loreserver
+          SOURCELAB_TEST_RUSTFS: ${{ runner.temp }}/native-bin/rustfs
+        run: |
+          set -euo pipefail
+          go build -o "$SOURCELAB_TEST_COLD_BINARY" ./cmd/sourcelab
+          go test -v -count=1 -timeout=8m ./cmd/sourcelab -run '^TestNativeAWSColdRecovery$' | tee "$RUNNER_TEMP/native-cold.log"
+          grep -q '^--- PASS: TestNativeAWSColdRecovery ' "$RUNNER_TEMP/native-cold.log"
+
   stock-lore-sqlite:
     name: Recover a disposable stock Lore and SQLite instance
     runs-on: ubuntu-24.04
