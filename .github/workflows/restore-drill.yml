@@ -7,6 +7,9 @@ on:
       - '.github/workflows/restore-drill.yml'
       - 'scripts/test-source-restore-drill.sh'
       - 'cmd/sourcelab/production_restore_drill_test.go'
+      - 'cmd/sourcelab/sqlite_restore_canaries_test.go'
+      - 'cmd/sourcelab/ci_artifact_storage_integration_test.go'
+      - 'internal/testfixture/gitlfspeer/**'
       - 'config/lore.version'
       - 'scripts/lore-release-archives.sh'
 

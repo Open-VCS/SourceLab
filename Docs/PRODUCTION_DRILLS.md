@@ -7,36 +7,30 @@ or that the archive was taken at a consistent point across stores.
 
 ## Repeatable SQLite upgrade and restore drill
 
-Once this workflow is on the default branch, open **Actions → Offline restore
-drill → Run workflow** on GitHub and select the SourceLab ref to verify. The job also runs on pull requests that change
-the restore-drill workflow or its runner script. Routine pushes, unrelated
-pull requests, and timers do not trigger it. A passing run records the baseline and tested
-commit, official Lore version, elapsed time, and recovered historical
-revision, branch tip, and file digest in the run summary. A skipped or
-missing test cannot pass the job.
+Open **Actions → Offline restore drill → Run workflow** and select a SourceLab ref.
+Changes to the drill, its workflow and its Lore pins also trigger it. Routine
+pushes and unrelated pull requests do not. The job checks that the drill
+actually passed (not skipped) and records the commits, native versions, file
+digests and the fixture's shutdown-to-verified-reopening interval.
 
-The workflow creates its own disposable data and does not read an existing
-backup. It does not verify a production recovery point or the native
-[S3 and DynamoDB backend](LORE_OBJECT_STORAGE.md#upgrades-and-recovery).
-
-To run the same drill locally, use a full SourceLab Git checkout with both
-commits present and the Go version listed in `go.mod`:
+Install Git (including `git-http-backend`) and use a full Git checkout and the Go version in `go.mod`. On Linux AMD64:
 
 ```sh
-SOURCELAB_TEST_LORE=/absolute/path/to/lore \
-SOURCELAB_TEST_LORESERVER=/absolute/path/to/loreserver \
+stage="$(mktemp -d)/official-lore"
+bash scripts/test-source-restore-drill.sh --stage-lore amd64 "$stage"
+SOURCELAB_TEST_LORE="$stage/current/bin/lore" \
+SOURCELAB_TEST_LORESERVER="$stage/current/bin/loreserver" \
+SOURCELAB_DRILL_BASELINE_LORE="$stage/baseline/bin/lore" \
+SOURCELAB_DRILL_BASELINE_LORESERVER="$stage/baseline/bin/loreserver" \
 bash scripts/test-source-restore-drill.sh
 ```
 
-Use the official, unmodified binaries at the version pinned by
-`config/lore.version`. This drill builds the earlier SourceLab from
-[commit b38ebd5](https://github.com/Open-VCS/SourceLab/commit/b38ebd532b9ed9b51061656c4fa67f5f7bc4805a)
-(the database CI matrix, before browser credentials were hashed at rest) and
-builds the new binary from the current checkout. Use a clean checkout for a
-reproducible comparison. An alternate `SOURCELAB_DRILL_BASELINE` must be an
-older commit in that checkout's history using the same Lore version and the
-pre-digest browser session schema. This is not an upgrade test across Lore
-binary releases.
+Use `arm64` for Linux ARM64. The staging command checks both official binary
+pairs against the archive digests for their respective SourceLab commits.
+The default [historical commit b38ebd5](https://github.com/Open-VCS/SourceLab/commit/b38ebd532b9ed9b51061656c4fa67f5f7bc4805a)
+uses Lore 0.15.0; the current checkout pins its own version (0.16.0 at this
+writing). An alternate ancestor must support these fixture APIs and the
+pre-digest browser session schema.
 
 The test itself uses only loopback listeners, generated accounts, a private
 fixture repository, and temporary SQLite files, native stores and credentials.
@@ -45,7 +39,9 @@ Go may need to download build dependencies on the first run. In order it:
 
 1. Starts the old binary and creates a user, Team, project and private
    repository through SourceLab. Records two real native Lore revisions,
-   legacy web session credentials and a native credential.
+   legacy web session credentials and a native credential. Creates an issue,
+   a pull request pinned to two real branches, reciprocal Markdown references,
+   an issue comment, and an immutable binary package using the historical APIs.
 2. Gracefully stops SourceLab and its supervised native server, then backs up
    the SQLite database and both storage roots using the old binary.
 3. Uses the current binary to verify and dry-run the archive without writing
@@ -54,11 +50,33 @@ Go may need to download build dependencies on the first run. In order it:
 4. Migrates and starts the recovered instance. Checks that the earlier browser
    cookie still identifies the same account with hashed credentials at rest,
    that a fresh password sign-in succeeds, and that the restored Team,
-   project and private repository metadata and web access checks work.
+   project and private repository metadata and web access checks work. Reads
+   the original issue/comment/PR IDs, branch names and exact PR revision pair;
+   downloads package bytes, and checks each private read as a nonmember.
 5. Uses the existing native credential and stock Lore against the recovered
    server. Checks actual bytes and the immutable revision of a historical
    clone, separately verifies the newer restored branch tip, and checks that a
-   nonmember cannot read the private repository over native Lore.
+   nonmember cannot read the private repository over native Lore. Pushes again
+   and reclones all three revisions to verify bytes after the first write.
+6. The historical release had no hosted CI attachments. On the upgraded
+   installation the fixture queues a revision-pinned job, claims its lease and
+   publishes a binary CI artifact through the worker protocol. It backs up
+   again, restores to a third empty installation, and verifies the exact bytes
+   and that anonymous download is denied. This tests artifact recovery, not
+   execution of a workload by a real Runner. A Git push mirror is also created
+   against a disposable loopback HTTPS `git-http-backend` with a small fixture
+   implementing the LFS Batch endpoint. After recovery, the original mapping
+   publishes a new Lore change to the same bare Git repo; the drill verifies
+   the exact pointer, object digest, and received binary data. The target and
+   its scratch workspace are never selected from a real deployment.
+7. Stops the recovered instance and reopens the original untouched archive
+   on the historical binaries in a fourth empty installation. Rechecks the
+   original private application records and original native head and bytes.
+   It does not attempt in-place downgrade of any migrated stores.
+
+The number of acknowledged canaries recovered and the duration between
+shutdown and verified reopening are measurements of this tiny, isolated
+fixture. They are not production RPO/RTO guarantees.
 
 The test fails on an unexpected result; the final line includes the verified
 pin, head, and SHA-256 of the recovered file. These are disposable fixture

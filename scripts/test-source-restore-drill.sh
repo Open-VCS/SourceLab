@@ -113,3 +113,21 @@ if ! proof="$(grep -E 'historical pin [0-9a-f]{64} and separately preserved head
   exit 1
 fi
 printf 'Restore drill evidence: historical pin %s\n' "${proof#*historical pin }"
+
+if ! application="$(grep -E 'SQLite restore canaries: .*package SHA-256 [0-9a-f]{64}; 4/4 acknowledged application records recovered; .*shutdown to verified read/write reopening .+$' "$log")"; then
+  echo "The SQLite restore drill did not report its application data and timing evidence." >&2
+  exit 1
+fi
+printf 'Restore drill evidence: %s\n' "${application#*SQLite restore canaries: }"
+
+if ! artifact="$(grep -E 'SQLite current-format recovery: verified private pinned CI artifact SHA-256 [0-9a-f]{64}; unchanged archive SHA-256 [0-9a-f]{64}$' "$log")"; then
+  echo "The current-format SQLite restore did not verify its pinned CI artifact." >&2
+  exit 1
+fi
+printf 'Restore drill evidence: %s\n' "${artifact#*SQLite current-format recovery: }"
+
+if ! mirror="$(grep -E 'SQLite restored Git mirror: original mapping published a new Git LFS object, verified pointer and exact bytes SHA-256 [0-9a-f]{64}$' "$log")" || ! grep -q 'verified clean rollback using the historical binary' "$log"; then
+  echo "The restore drill did not verify its restored Git/LFS mapping and untouched-archive rollback." >&2
+  exit 1
+fi
+printf 'Restore drill evidence: restored Git/LFS %s; original archive reopened on historical binary\n' "${mirror#*SQLite restored Git mirror: }"
