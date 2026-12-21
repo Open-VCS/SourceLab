@@ -83,6 +83,20 @@ func mysqlDrillCheckDB(t *testing.T, dsn, engine string, empty bool) {
 	}
 }
 
+// GTIDs describe a MySQL server's replication history, not SourceLab content.
+func mysqlDrillGTIDs(t *testing.T, dsn string) (uuid, purged, executed string) {
+	t.Helper()
+	db, err := store.Open(t.Context(), dsn)
+	if err != nil {
+		t.Fatal(store.RedactDatabaseError(dsn, err))
+	}
+	defer db.Close()
+	if err := db.QueryRowContext(t.Context(), "SELECT @@GLOBAL.server_uuid, @@GLOBAL.gtid_purged, @@GLOBAL.gtid_executed").Scan(&uuid, &purged, &executed); err != nil {
+		t.Fatal(err)
+	}
+	return uuid, purged, executed
+}
+
 // Test the public operators' entry points, not a dump reader. Both sites use
 // the same published protocol version, but different SQL server processes,
 // repository roots, key directories and credential homes.
@@ -107,6 +121,15 @@ func TestOfflineMySQLFamilyNativeRestore(t *testing.T) {
 	}
 	mysqlDrillCheckDB(t, from, engine, true)
 	mysqlDrillCheckDB(t, to, engine, true)
+	var sourceUUID, originalPurged string
+	if engine == "mysql" {
+		sourceUUID, _, _ = mysqlDrillGTIDs(t, from)
+		var targetUUID string
+		targetUUID, originalPurged, _ = mysqlDrillGTIDs(t, to)
+		if sourceUUID == "" || sourceUUID == targetUUID {
+			t.Fatal("expected distinct MySQL server UUIDs")
+		}
+	}
 	web, lore, health := freePort(t), freePort(t), freePort(t)
 	src, dst := mysqlDrillSite(t, stock, from, web, lore, health), mysqlDrillSite(t, stock, to, web, lore, health)
 	stop := src.start(t, binary)
@@ -175,6 +198,12 @@ func TestOfflineMySQLFamilyNativeRestore(t *testing.T) {
 		}
 	}
 	dst.run(t, binary, "restore", archive, "--confirm")
+	if engine == "mysql" {
+		_, purged, executed := mysqlDrillGTIDs(t, to)
+		if purged != originalPurged || strings.Contains(strings.ToLower(executed), strings.ToLower(sourceUUID)+":") {
+			t.Fatal("restoring one schema altered the target server's replication history")
+		}
+	}
 	if _, err := os.Lstat(dst.key); !os.IsNotExist(err) {
 		t.Fatal("separately held key unexpectedly installed")
 	}

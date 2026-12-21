@@ -304,7 +304,7 @@ func Create(ctx context.Context, opts CreateOptions) (*Manifest, error) {
 	}
 	defer func() { _ = os.RemoveAll(tempDir) }()
 
-	dbArtifact, err := dumpDatabaseWithPackages(ctx, dialect, opts.DatabaseURL, tempDir, runner, len(objects) != 0)
+	dbArtifact, err := dumpDatabase(ctx, dialect, opts.DatabaseURL, tempDir, runner)
 	if err != nil {
 		return nil, err
 	}
@@ -1003,14 +1003,14 @@ func lookPathAny(runner CommandRunner, names ...string) (string, error) {
 	return "", lastErr
 }
 
-func dumpDatabaseWithPackages(ctx context.Context, dialect store.Dialect, databaseURL, dir string, runner CommandRunner, packageRefs bool) (DatabaseManifest, error) {
+func dumpDatabase(ctx context.Context, dialect store.Dialect, databaseURL, dir string, runner CommandRunner) (DatabaseManifest, error) {
 	switch dialect {
 	case store.DialectSQLite:
 		return dumpSQLite(ctx, databaseURL, dir)
 	case store.DialectPostgres:
 		return dumpPostgres(ctx, databaseURL, dir, runner)
 	case store.DialectMySQL:
-		return dumpMySQL(ctx, databaseURL, dir, runner, packageRefs)
+		return dumpMySQL(ctx, databaseURL, dir, runner)
 	default:
 		return DatabaseManifest{}, fmt.Errorf("backup: unsupported database backend %q", dialect)
 	}
@@ -1107,7 +1107,7 @@ func dumpPostgres(ctx context.Context, databaseURL, dir string, runner CommandRu
 	return DatabaseManifest{Backend: BackendPostgres, Method: "pg_dump", Path: artifact}, nil
 }
 
-func dumpMySQL(ctx context.Context, databaseURL, dir string, runner CommandRunner, packageRefs bool) (DatabaseManifest, error) {
+func dumpMySQL(ctx context.Context, databaseURL, dir string, runner CommandRunner) (DatabaseManifest, error) {
 	tool, err := lookPathAny(runner, "mysqldump", "mariadb-dump")
 	if err != nil {
 		return DatabaseManifest{}, fmt.Errorf("backup: MySQL/MariaDB backups require mysqldump or mariadb-dump on PATH: %w", err)
@@ -1116,18 +1116,17 @@ func dumpMySQL(ctx context.Context, databaseURL, dir string, runner CommandRunne
 	if err != nil {
 		return DatabaseManifest{}, err
 	}
+	// SourceLab dumps one schema, never a whole replication source. Oracle's
+	// default AUTO can export transactions unrelated to this schema and require
+	// global privileges. MariaDB doesn't understand Oracle's disabling flag,
+	// even when its binary is exposed under the mysqldump alias.
+	var version bytes.Buffer
+	if err := runner.Run(ctx, tool, []string{"--version"}, nil, nil, &version, io.Discard); err != nil {
+		return DatabaseManifest{}, fmt.Errorf("backup: identify MySQL dump client: %w", err)
+	}
 	var gtidArgs []string
-	if packageRefs {
-		// Oracle's default (AUTO) can emit statements which change global
-		// GTID state on import. Package recovery must target only its own
-		// database. MariaDB clients do not implement this Oracle flag.
-		var version bytes.Buffer
-		if err := runner.Run(ctx, tool, []string{"--version"}, nil, nil, &version, io.Discard); err != nil {
-			return DatabaseManifest{}, fmt.Errorf("backup: determine MySQL dump client: %w", err)
-		}
-		if !strings.Contains(strings.ToLower(version.String()), "mariadb") {
-			gtidArgs = []string{"--set-gtid-purged=OFF"}
-		}
+	if !strings.Contains(strings.ToLower(version.String()), "mariadb") {
+		gtidArgs = []string{"--set-gtid-purged=OFF"}
 	}
 	artifact := filepath.Join(dir, "mysql.sql")
 	file, err := os.OpenFile(artifact, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)

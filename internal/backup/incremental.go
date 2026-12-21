@@ -140,7 +140,7 @@ func (s Schedule) incremental(ctx context.Context, scope Scope, dest string) (st
 	if dumpRunner == nil {
 		dumpRunner = execRunner{}
 	}
-	db, err := dumpDatabaseWithPackages(ctx, dialect, s.CreateOptions.DatabaseURL, stage, dumpRunner, len(objects) != 0)
+	db, err := dumpDatabase(ctx, dialect, s.CreateOptions.DatabaseURL, stage, dumpRunner)
 	if err != nil {
 		return "", err
 	}
