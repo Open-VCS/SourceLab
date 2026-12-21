@@ -69,14 +69,14 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
+          fetch-depth: 0 # Restore from the reviewed historical application commit.
           persist-credentials: false
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
           go-version-file: go.mod
       - name: Install the matching checksum-verified official Lore pair
         run: |
-          scripts/lore-release-archives.sh download amd64 "$RUNNER_TEMP/mysql-drill-archives"
-          scripts/lore-release-archives.sh install amd64 "$RUNNER_TEMP/mysql-drill-archives" "$RUNNER_TEMP/mysql-drill-lore"
+          bash scripts/test-source-restore-drill.sh --stage-lore amd64 "$RUNNER_TEMP/mysql-drill-lore"
       - name: Install the distribution-verified restic package for local incremental recovery
         run: |
           sudo apt-get update -qq
@@ -84,6 +84,14 @@ jobs:
       - name: Verify recovery on clean SQL and native roots
         env:
           ENGINE: ${{ matrix.engine }}
-          SOURCELAB_TEST_LORE: ${{ runner.temp }}/mysql-drill-lore/lore
-          SOURCELAB_TEST_LORESERVER: ${{ runner.temp }}/mysql-drill-lore/loreserver
+          SOURCELAB_TEST_LORE: ${{ runner.temp }}/mysql-drill-lore/current/bin/lore
+          SOURCELAB_TEST_LORESERVER: ${{ runner.temp }}/mysql-drill-lore/current/bin/loreserver
         run: scripts/test-source-mysql-recovery.sh "$ENGINE" --with-packages
+      - name: Restore the historical application and stock Lore onto a fresh current site
+        env:
+          ENGINE: ${{ matrix.engine }}
+          SOURCELAB_TEST_LORE: ${{ runner.temp }}/mysql-drill-lore/current/bin/lore
+          SOURCELAB_TEST_LORESERVER: ${{ runner.temp }}/mysql-drill-lore/current/bin/loreserver
+          SOURCELAB_DRILL_BASELINE_LORE: ${{ runner.temp }}/mysql-drill-lore/baseline/bin/lore
+          SOURCELAB_DRILL_BASELINE_LORESERVER: ${{ runner.temp }}/mysql-drill-lore/baseline/bin/loreserver
+        run: scripts/test-source-mysql-recovery.sh "$ENGINE" --historical

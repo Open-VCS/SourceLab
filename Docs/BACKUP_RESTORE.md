@@ -625,3 +625,16 @@ from the existing volume.
 This package drill uses a seeded same-schema dataset, not a booted historical
 SourceLab release or a remote object store. It complements, rather than
 replaces, the fresh application and native Lore restart above.
+
+The separate `--historical` mode starts SourceLab
+`b38ebd532b9ed9b51061656c4fa67f5f7bc4805a` with its official Lore 0.15
+pair, then verifies the unchanged offline backup on a new current SourceLab
+and Lore site. It stays inside the baseline’s documented MySQL 8.4 or MariaDB
+11.8 series, **not** a database-major upgrade. Set
+`SOURCELAB_DRILL_BASELINE_LORE` and `SOURCELAB_DRILL_BASELINE_LORESERVER` in
+addition to the current binaries above; see `scripts/test-source-restore-drill.sh
+--stage-lore` for the checksum-verified pairs. The historical MySQL fixture
+uses GTIDs OFF on its source, ON on its independent destination. It does not
+qualify recovering a baseline GTID-enabled installation that could not create
+a schema-scoped dump. The current-version GTID-ON → ON regression remains
+mandatory, with no global privilege grants. Neither run touches production.
