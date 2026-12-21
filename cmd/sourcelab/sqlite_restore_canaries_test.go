@@ -7,8 +7,14 @@ import (
 	"fmt"
 	"mime/multipart"
 	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/Open-VCS/SourceLab/internal/mirrorconfig"
+	"github.com/Open-VCS/SourceLab/internal/testfixture/gitlfspeer"
 )
 
 // Create an actual remote target at the historical pin, before the source
@@ -171,4 +177,70 @@ func (c sqliteRestoreCanaries) verify(t *testing.T, owner, outsider *sessionClie
 	for _, path := range []string{pullPath, c.download} {
 		drillJSON(t, outsider, http.MethodGet, path, nil, nil, http.StatusNotFound)
 	}
+}
+
+func configureSQLiteDrillPeer(t *testing.T, site restoreDrillSite, repoID string, p gitlfspeer.Peer) {
+	t.Helper()
+	scratch := t.TempDir()
+	if err := os.Chmod(scratch, 0700); err != nil {
+		t.Fatal(err)
+	}
+	manifest := filepath.Join(t.TempDir(), "peers.toml")
+	mirrorWrite(t, manifest, []byte(fmt.Sprintf(`workspace_root = %q
+[[peers]]
+id = "restore-peer"
+label = "Disposable recovery peer"
+kind = "git"
+repository_id = %q
+url = %q
+allowed_origin = %q
+branch = "main"
+username = %q
+secret_file = %q
+ca_file = %q
+`, scratch, repoID, p.Remote.URL, p.Remote.AllowedOrigin, p.Remote.Username, p.SecretFile, p.Remote.CAFile)))
+	if _, err := mirrorconfig.Load(manifest); err != nil {
+		t.Fatal(err)
+	}
+	// This is the fresh minimal config, before the binary reconciles it.
+	f, err := os.OpenFile(site.config, os.O_WRONLY|os.O_APPEND, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = fmt.Fprintf(f, "\n[mirroring]\npeer_manifest = %q\n", manifest)
+	closeErr := f.Close()
+	if err != nil || closeErr != nil {
+		t.Fatal("cannot configure isolated recovery peer")
+	}
+}
+
+func verifySQLiteMirror(t *testing.T, client *sessionClient, path, id string, p gitlfspeer.Peer, data []byte) {
+	t.Helper()
+	oid := fmt.Sprintf("%x", sha256.Sum256(data))
+	pointer := fmt.Sprintf("version https://git-lfs.github.com/spec/v1\noid sha256:%s\nsize %d\n", oid, len(data))
+	deadline := time.Now().Add(25 * time.Second)
+	var latest string
+	for time.Now().Before(deadline) {
+		var list struct {
+			Mirrors []struct {
+				ID, Status string
+				Running    bool
+			}
+		}
+		drillJSON(t, client, http.MethodGet, path, nil, &list, http.StatusOK)
+		if len(list.Mirrors) != 1 || list.Mirrors[0].ID != id {
+			t.Fatal("restored repository does not contain the original mirror mapping")
+		}
+		m := list.Mirrors[0]
+		latest = m.Status
+		if !m.Running && m.Status == "synced" {
+			got, err := exec.CommandContext(t.Context(), p.Git, "--git-dir", p.Bare, "show", "refs/heads/main:payload.dat").Output()
+			obj, ok := p.Objects.Load(oid)
+			if err == nil && string(got) == pointer && ok && bytes.Equal(obj.([]byte), data) {
+				return
+			}
+		}
+		time.Sleep(125 * time.Millisecond)
+	}
+	t.Fatalf("restored mirror did not publish the expected LFS pointer and payload; last state %q", latest)
 }

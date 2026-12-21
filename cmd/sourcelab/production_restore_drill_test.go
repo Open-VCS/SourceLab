@@ -17,6 +17,7 @@ import (
 
 	appconfig "github.com/Open-VCS/SourceLab/config"
 	"github.com/Open-VCS/SourceLab/internal/store"
+	"github.com/Open-VCS/SourceLab/internal/testfixture/gitlfspeer"
 	"github.com/Open-VCS/SourceLab/internal/websession"
 )
 
@@ -306,6 +307,10 @@ func TestOfflineSourceLabUpgradeRestoreDrill(t *testing.T) {
 	archive := filepath.Join(t.TempDir(), "source-backup.tar.gz")
 	source.run(t, old, "backup", archive, "--compression-level", "fast")
 	rollbackDigest := drillArchiveDigest(t, archive)
+	// Never load a peer from an external manifest or a previous backup. This
+	// peer, its CA and its secret are generated here for this test only.
+	peer := gitlfspeer.Start(t)
+	configureSQLiteDrillPeer(t, recovered, repo.ID, peer)
 	recovered.run(t, updated, "verify", archive)
 	recovered.run(t, updated, "restore", archive, "--dry-run")
 	for _, path := range []string{recovered.db, recovered.workspaces, recovered.lore, recovered.key} {
@@ -400,7 +405,8 @@ func TestOfflineSourceLabUpgradeRestoreDrill(t *testing.T) {
 	nextPayload := []byte("appended after the Lore upgrade\x00\xfe")
 	mirrorWrite(t, filepath.Join(live, "payload.dat"), nextPayload)
 	mirrorWrite(t, filepath.Join(live, ".sourcelab-ci.yml"), []byte("version: 2\nstages: [build]\njobs:\n  - {name: Build, stage: build, steps: [[echo, verified-pinned-build]]}\n"))
-	native(live, "stage", "payload.dat", ".sourcelab-ci.yml")
+	mirrorWrite(t, filepath.Join(live, ".gitattributes"), []byte("payload.dat filter=lfs diff=lfs merge=lfs -text\n"))
+	native(live, "stage", "payload.dat", ".sourcelab-ci.yml", ".gitattributes")
 	native(live, "commit", "Write after upgrading official Lore")
 	native(live, "push")
 	next := mirrorField(t, native(live, "--offline", "history", "--oneline", "1"), "revisionHistoryEntry", "revision")
@@ -434,6 +440,16 @@ func TestOfflineSourceLabUpgradeRestoreDrill(t *testing.T) {
 		drillJSON(t, newSessionClient(t, recovered.webURL), http.MethodGet, artifactPath, nil, nil, http.StatusUnauthorized)
 	}
 	checkArtifact()
+	mirrorPath := repoPath + "/mirrors"
+	var mapping struct{ ID string }
+	mirrorStatus, createData := fresh.request(t, http.MethodPost, mirrorPath, map[string]any{"peer_ref": "restore-peer", "local_branch": sourceBranch, "direction": "push", "interval_minutes": 60, "enabled": true})
+	if mirrorStatus != http.StatusCreated || json.Unmarshal(createData, &mapping) != nil {
+		t.Fatalf("configure disposable mirror: HTTP %d %s", mirrorStatus, createData)
+	}
+	if mapping.ID == "" {
+		t.Fatal("no mirror mapping ID")
+	}
+	verifySQLiteMirror(t, fresh, mirrorPath, mapping.ID, peer, nextPayload)
 	stopRecovered()
 	if t.Failed() {
 		t.Fatal("recovered service did not shut down cleanly")
@@ -442,6 +458,7 @@ func TestOfflineSourceLabUpgradeRestoreDrill(t *testing.T) {
 	recovered.run(t, updated, "backup", currentArchive, "--compression-level", "fast")
 	currentDigest := drillArchiveDigest(t, currentArchive)
 	third := newRestoreDrillSiteWithLore(t, currentLore, web, lore, health)
+	configureSQLiteDrillPeer(t, third, repo.ID, peer)
 	third.run(t, updated, "verify", currentArchive)
 	third.run(t, updated, "restore", currentArchive, "--confirm")
 	mirrorWrite(t, third.key, key)
@@ -449,11 +466,47 @@ func TestOfflineSourceLabUpgradeRestoreDrill(t *testing.T) {
 	stopThird := third.start(t, updated)
 	checkArtifact()
 	canaries.verify(t, fresh, outsider, repo, ownerID)
+	// An already-populated Git peer is not enough evidence. The restored
+	// mapping must send a never-before-seen object, using fresh scratch.
+	mirrored := []byte("new LFS object from the restored mapping\x00\xfe")
+	mirrorWrite(t, filepath.Join(live, "payload.dat"), mirrored)
+	native(live, "stage", "payload.dat")
+	native(live, "commit", "Exercise the restored Git/LFS mapping")
+	native(live, "push")
+	drillJSON(t, fresh, http.MethodPost, mirrorPath+"/"+mapping.ID+"/run", nil, nil, http.StatusAccepted)
+	verifySQLiteMirror(t, fresh, mirrorPath, mapping.ID, peer, mirrored)
+	t.Logf("SQLite restored Git mirror: original mapping published a new Git LFS object, verified pointer and exact bytes SHA-256 %x", sha256.Sum256(mirrored))
 	stopThird()
 	if drillArchiveDigest(t, currentArchive) != currentDigest {
 		t.Fatal("second recovery changed its source archive")
 	}
 	t.Logf("SQLite current-format recovery: verified private pinned CI artifact SHA-256 %x; unchanged archive SHA-256 %x", sha256.Sum256([]byte(artifact)), currentDigest)
+	// Roll back by restoring the untouched old archive, not by running
+	// an old executable across a migrated database or native data store.
+	rollback := newRestoreDrillSiteWithLore(t, baselineLore, web, lore, health)
+	rollback.run(t, old, "verify", archive)
+	rollback.run(t, old, "restore", archive, "--confirm")
+	mirrorWrite(t, rollback.key, key)
+	stopRollback := rollback.start(t, old)
+	canaries.verify(t, owner, outsider, repo, ownerID)
+	rollbackHome := t.TempDir()
+	if out, err := rollback.native(t, baselineLore.cli, local, rollbackHome, token, "auth", "login", remote, "--token-type", "lore", "--auth-url", rollback.webURL, "--no-browser"); err != nil {
+		t.Fatalf("rollback native login: %v: %s", err, out)
+	}
+	rollbackClone := filepath.Join(local, "rollback-head")
+	if out, err := rollback.native(t, baselineLore.cli, local, rollbackHome, "", "clone", remote, rollbackClone); err != nil {
+		t.Fatalf("rollback native clone: %v: %s", err, out)
+	}
+	history, err := rollback.native(t, baselineLore.cli, rollbackClone, rollbackHome, "", "--offline", "history", "--oneline", "1")
+	if err != nil || mirrorField(t, history, "revisionHistoryEntry", "revision") != head {
+		t.Fatal("rollback clone did not return the pre-upgrade head")
+	}
+	if got, err := os.ReadFile(filepath.Join(rollbackClone, "payload.dat")); err != nil || !bytes.Equal(got, headPayload) {
+		t.Fatal("rollback clone did not return the original bytes")
+	}
+	stopRollback()
+	drillSessionStored(t, rollback.db, ownerID, session, csrf)
+	t.Log("verified clean rollback using the historical binary, original archive, original issue/review/package and native head")
 	drillSessionStored(t, source.db, ownerID, session, csrf)
 	if drillArchiveDigest(t, archive) != rollbackDigest {
 		t.Fatal("recovery changed the original offline archive needed for rollback")

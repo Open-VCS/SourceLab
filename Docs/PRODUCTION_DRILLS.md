@@ -13,7 +13,7 @@ pushes and unrelated pull requests do not. The job checks that the drill
 actually passed (not skipped) and records the commits, native versions, file
 digests and the fixture's shutdown-to-verified-reopening interval.
 
-Use a full Git checkout and the Go version in `go.mod`. On Linux AMD64:
+Install Git (including `git-http-backend`) and use a full Git checkout and the Go version in `go.mod`. On Linux AMD64:
 
 ```sh
 stage="$(mktemp -d)/official-lore"
@@ -63,7 +63,16 @@ Go may need to download build dependencies on the first run. In order it:
    publishes a binary CI artifact through the worker protocol. It backs up
    again, restores to a third empty installation, and verifies the exact bytes
    and that anonymous download is denied. This tests artifact recovery, not
-   execution of a workload by a real Runner.
+   execution of a workload by a real Runner. A Git push mirror is also created
+   against a disposable loopback HTTPS `git-http-backend` with a small fixture
+   implementing the LFS Batch endpoint. After recovery, the original mapping
+   publishes a new Lore change to the same bare Git repo; the drill verifies
+   the exact pointer, object digest, and received binary data. The target and
+   its scratch workspace are never selected from a real deployment.
+7. Stops the recovered instance and reopens the original untouched archive
+   on the historical binaries in a fourth empty installation. Rechecks the
+   original private application records and original native head and bytes.
+   It does not attempt in-place downgrade of any migrated stores.
 
 The number of acknowledged canaries recovered and the duration between
 shutdown and verified reopening are measurements of this tiny, isolated
