@@ -611,3 +611,17 @@ new native push, and still denied the unrelated user. The elapsed interval is
 for this local fixture, not a production recovery-time objective. The test does
 not qualify cross-engine migration, a previous software release or remote
 object storage.
+
+Add `--with-packages` to either command to also qualify filesystem-backed
+packages for that database. Install `restic` on `PATH`. The same two disposable
+servers host four additional empty, randomly named schemas. The test recovers
+a 12 MiB package and a legacy inline SQL BLOB via a full archive, a paired
+local restic snapshot, and a database-only restore paired with the original
+package volume. Checks include refusing a missing package and preserving an
+unrelated table on a nonempty target. An unreferenced object must not appear
+in a recovered full snapshot. The standalone restore does not delete objects
+from the existing volume.
+
+This package drill uses a seeded same-schema dataset, not a booted historical
+SourceLab release or a remote object store. It complements, rather than
+replaces, the fresh application and native Lore restart above.

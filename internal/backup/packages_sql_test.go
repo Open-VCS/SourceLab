@@ -107,6 +107,19 @@ func TestFilesystemPackagesExternalSQLRoundTrip(t *testing.T) {
 	if err := orm.Table("repository_package_blobs").Create(map[string]any{"package_id": "legacy-blob", "payload": oldPayload}).Error; err != nil {
 		t.Fatal(err)
 	}
+	verifyPayload := func(t *testing.T, vol *packageblob.Store) {
+		t.Helper()
+		f, err := vol.OpenVerified(ctx, ref.ID, ref.Size, ref.SHA256)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, err := io.ReadAll(f)
+		_ = f.Close()
+		if err != nil || !bytes.Equal(b, payload) {
+			t.Fatalf("package bytes changed: %v", err)
+		}
+		t.Logf("verified filesystem package: %d bytes SHA-256 %s; legacy SQL BLOB: %d bytes", ref.Size, ref.SHA256, len(oldPayload))
+	}
 	verify := func(t *testing.T, opts RestoreOptions) {
 		t.Helper()
 		got, err := snapshotPackageObjects(ctx, opts.DatabaseURL)
@@ -127,15 +140,7 @@ func TestFilesystemPackagesExternalSQLRoundTrip(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer vol.Close()
-		f, err := vol.OpenVerified(ctx, ref.ID, ref.Size, ref.SHA256)
-		if err != nil {
-			t.Fatal(err)
-		}
-		b, err = io.ReadAll(f)
-		_ = f.Close()
-		if err != nil || !bytes.Equal(b, payload) {
-			t.Fatalf("package bytes changed: %v", err)
-		}
+		verifyPayload(t, vol)
 		if _, err := os.Lstat(filepath.Join(vol.ObjectsPath(), packageOrphanID)); !os.IsNotExist(err) {
 			t.Fatalf("orphan carried into restoration: %v", err)
 		}
@@ -256,6 +261,7 @@ func TestFilesystemPackagesExternalSQLRoundTrip(t *testing.T) {
 		if err := target.QueryRowContext(ctx, "SELECT payload FROM repository_package_blobs WHERE package_id = 'legacy-blob'").Scan(&b); err != nil || !bytes.Equal(b, oldPayload) {
 			t.Fatalf("legacy data changed after standalone recovery: %x %v", b, err)
 		}
+		verifyPayload(t, vol)
 	})
 
 }
