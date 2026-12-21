@@ -446,15 +446,30 @@ checkout_mib = 16
 									t.Fatal("disposable supervisor secret entered hosted log")
 								}
 							}
-							public := *d.owner.http
-							public.Jar = nil
-							guest, e := public.Do(req)
+							// An authenticated Client.Do adds jar cookies to its Request.
+							// A guest needs a different Request as well as a client without a jar.
+							guestReq, e := http.NewRequestWithContext(t.Context(), http.MethodGet, addr, nil)
 							if e != nil {
 								t.Fatal(e)
 							}
+							if guestReq.Header.Get("Cookie") != "" || guestReq.Header.Get("Authorization") != "" {
+								t.Fatal("guest request unexpectedly has credentials")
+							}
+							public := &http.Client{Transport: d.owner.http.Transport, Timeout: 10 * time.Second}
+							guest, e := public.Do(guestReq)
+							if e != nil {
+								t.Fatal(e)
+							}
+							denied, e := io.ReadAll(io.LimitReader(guest.Body, 8192))
 							guest.Body.Close()
+							if e != nil {
+								t.Fatal(e)
+							}
 							if guest.StatusCode != 401 && guest.StatusCode != 403 && guest.StatusCode != 404 {
 								t.Fatalf("unauthenticated output returned %d", guest.StatusCode)
+							}
+							if bytes.Equal(denied, raw) {
+								t.Fatalf("guest received private %s bytes in denial", kind)
 							}
 							continue
 						}
