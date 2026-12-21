@@ -109,12 +109,33 @@ On each SQL backend the fixture:
    SQL remains uninstalled. It retries with the verified object store and
    checks the imported database references.
 
-This test is not an end-to-end SourceLab version upgrade on PostgreSQL, does
-not restore real Lore revisions from the PostgreSQL fixture's empty native
-roots, and does not qualify a public S3 provider. The SQLite/Lore upgrade
-drill above covers real native recovery; rehearse the combined deployment
-using the intended SQL version, provider and production-shaped disposable
-data before signing off on that topology.
+To rehearse the combined forge topology rather than just the package
+backend, use the same command with the current checksum-verified official
+Lore CLI and server binaries:
+
+```sh
+export SOURCELAB_TEST_LORE=/absolute/path/to/lore
+export SOURCELAB_TEST_LORESERVER=/absolute/path/to/loreserver
+SOURCELAB_TEST_RUSTFS=/absolute/path/to/rustfs bash scripts/test-source-s3-recovery.sh --with-lore
+```
+
+This also creates two fresh, isolated PostgreSQL databases, a new prefix in
+each bucket, and distinct local Lore stores. SourceLab creates two revisions
+in a private repository and accepts a package through its authenticated
+upload API. After clean shutdown, its CLI backs up the source, verifies and
+dry-runs the archive, and restores into the empty target. The signing key
+is preserved separately. A fresh owner sign-in must retrieve the identical
+package bytes, while a signed-out visitor cannot read the repository or the
+package. A stock Lore client with the pre-backup token must recover the
+exact historical and head revisions, push a new revision, and reclone it.
+The original archive digest must remain unchanged. The script also runs the
+package-only missing-object refusal above before starting the forge drill.
+
+The combined drill is a **same-version** restore with PostgreSQL and TLS S3
+**package storage only**; the native Lore store is local. It does not qualify
+a PostgreSQL major-version migration, a public S3 provider, Lore on
+S3/DynamoDB, independent point-in-time snapshots or production RPO/RTO. The
+elapsed time and digests in the test log describe only this disposable data.
 
 ## Why this drill takes an offline archive
 

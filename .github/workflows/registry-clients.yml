@@ -10,6 +10,11 @@ on:
       - 'internal/repoapi/ci_pool_dag*'
       - 'internal/instanceconfig/ci_artifacts*'
       - 'scripts/test-ci-artifact-s3.sh'
+      - 'scripts/test-source-s3-recovery.sh'
+      - 'cmd/sourcelab/postgres_s3_recovery_drill_test.go'
+      - 'cmd/sourcelab/production_restore_drill_test.go'
+      - 'internal/backup/**'
+      - 'internal/testfixture/**'
       - 'cmd/sourcelab/ci_artifact_storage*'
       - 'scripts/test-oci-distribution*.sh'
       - 'go.mod'
@@ -22,6 +27,11 @@ on:
       - 'internal/repoapi/ci_pool_dag*'
       - 'internal/instanceconfig/ci_artifacts*'
       - 'scripts/test-ci-artifact-s3.sh'
+      - 'scripts/test-source-s3-recovery.sh'
+      - 'cmd/sourcelab/postgres_s3_recovery_drill_test.go'
+      - 'cmd/sourcelab/production_restore_drill_test.go'
+      - 'internal/backup/**'
+      - 'internal/testfixture/**'
       - 'cmd/sourcelab/ci_artifact_storage*'
       - 'scripts/test-oci-distribution*.sh'
       - 'go.mod'
@@ -93,3 +103,13 @@ jobs:
           export SOURCELAB_TEST_LORE="$RUNNER_TEMP/artifact-lore/bin/lore"
           export SOURCELAB_TEST_LORESERVER="$RUNNER_TEMP/artifact-lore/bin/loreserver"
           bash scripts/test-ci-artifact-s3.sh
+
+      - name: Restore a private forge on PostgreSQL, local Lore and TLS S3
+        env:
+          SOURCELAB_TEST_RUSTFS: ${{ runner.temp }}/rustfs
+          SOURCELAB_TEST_LORE: ${{ runner.temp }}/artifact-lore/bin/lore
+          SOURCELAB_TEST_LORESERVER: ${{ runner.temp }}/artifact-lore/bin/loreserver
+        run: |
+          set -euo pipefail
+          export PATH="$(pg_config --bindir):$PATH"
+          bash scripts/test-source-s3-recovery.sh --with-lore
