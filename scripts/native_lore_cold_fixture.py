@@ -76,6 +76,8 @@ def reply(**values):
 
 def fixture():
     os.umask(0o077)
+    if os.getuid() == 0 or os.getgid() == 0:
+        raise RuntimeError("run only as an unprivileged fixture user")
     rustfs = Path(os.environ["SOURCELAB_TEST_RUSTFS"])
     if not rustfs.is_absolute() or not rustfs.is_file():
         raise RuntimeError("explicit RustFS binary is required")
@@ -107,16 +109,20 @@ def fixture():
         def running(volume):
             volume.mkdir(exist_ok=True)
             (volume / "objects").mkdir(exist_ok=True)
-            (volume / "tables").mkdir(exist_ok=True)
+            db_dir = volume / "tables"
+            db_dir.mkdir(exist_ok=True)
+            # Preserve Amazon's default non-root image user and readable JAR
+            # home. Only grant its supplementary fixture group access to the
+            # private bind mount; the enclosing host temp directory is 0700.
+            db_dir.chmod(0o2770)
             run = subprocess.Popen([str(rustfs), "server", "--address", f"127.0.0.1:{sp}", str(volume / "objects")],
                 cwd=tmp, env=dict(env, RUSTFS_ACCESS_KEY=access, RUSTFS_SECRET_KEY=secret,
                                   RUSTFS_CONSOLE_ENABLE="false", RUSTFS_REGION="us-east-1"),
                 stdout=subprocess.DEVNULL, stderr=sys.stderr)
             container = False
             try:
-                # Disposable mounted directory is owned by the same unprivileged UID on both sides.
                 invoke(docker + ["run", "--detach", "--name", name, "--cap-drop=ALL",
-                       "--security-opt=no-new-privileges", "--user", f"{os.getuid()}:{os.getgid()}",
+                       "--security-opt=no-new-privileges", "--group-add", str(os.getgid()),
                        "--publish", f"127.0.0.1:{dp}:8000", "--mount", f"type=bind,src={volume}/tables,dst=/fixture",
                        IMAGE, "-jar", "DynamoDBLocal.jar", "-sharedDb", "-dbPath", "/fixture", "-disableTelemetry"],
                        stdout=subprocess.DEVNULL)
@@ -128,8 +134,16 @@ def fixture():
                         if run.poll() is not None:
                             raise RuntimeError("fixture RustFS process is not running")
                         break
-                    except subprocess.CalledProcessError:
-                        if run.poll() is not None or attempt == 59:
+                    except subprocess.CalledProcessError as exc:
+                        state = invoke(docker + ["inspect", "-f", "{{.State.Status}}", name],
+                                       capture_output=True).stdout.strip()
+                        if state != b"running" or run.poll() is not None or attempt == 59:
+                            # Only the private emulator can emit these logs. Redact even its
+                            # generated credentials, and do not dump host/SDK environment.
+                            diag = invoke(docker + ["logs", "--tail", "20", name], capture_output=True)
+                            note = (diag.stdout + diag.stderr + (exc.stderr or b"")).decode(errors="replace")
+                            print(note.replace(secret, "[redacted]").replace(access, "[redacted]"), file=sys.stderr)
+
                             raise RuntimeError("disposable S3/DynamoDB did not become ready")
                         time.sleep(0.25)
                 yield
@@ -140,7 +154,7 @@ def fixture():
                         exitcode = invoke(docker + ["inspect", "-f", "{{.State.ExitCode}}", name],
                                           capture_output=True).stdout.strip()
                         invoke(docker + ["rm", name], stdout=subprocess.DEVNULL)
-                        if exitcode not in (b"0", b"143"):
+                        if sys.exc_info()[0] is None and exitcode not in (b"0", b"143"):
                             raise RuntimeError("DynamoDB Local did not shut down gracefully")
                 finally:
                     if run.poll() is None:
