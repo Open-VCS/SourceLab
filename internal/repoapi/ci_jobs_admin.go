@@ -81,6 +81,15 @@ func (s *Server) mutateCIJob(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, 404, "job action not found")
 		return
 	}
+	var checked cijob.Job
+	if action == "retry" {
+		var verifyErr error
+		checked, verifyErr = s.checkWindowsRetry(r.Context(), repo, actor, runnerID, jobID)
+		if verifyErr != nil {
+			statusMutationError(w, r, verifyErr, "could not verify retry")
+			return
+		}
+	}
 	now := time.Now().Unix()
 	err := s.auditMutation(r.Context(), actor, repo.ID, action+"_ci_job", func(t *Server) error {
 		// Worker assignment and observation take the repository lock first.
@@ -123,8 +132,18 @@ func (s *Server) mutateCIJob(w http.ResponseWriter, r *http.Request) {
 			state = "pending"
 			// Replace the run ID as well as its lease. An old runner receipt
 			// cannot identify the new attempt or acknowledge another finish.
-			result = q.Where("finished>0 AND state IN ?", []string{"failure", "cancelled", "success"}).
-				Updates(map[string]any{"id": uuid.NewString(), "state": "queued", "created": now, "finished": 0, "lease": "", "lease_until": 0, "attempts": 0})
+			updates := map[string]any{"id": uuid.NewString(), "state": "queued", "created": now, "finished": 0, "lease": "", "lease_until": 0, "attempts": 0}
+			if runner.PipelineProtocol != "" {
+				allowed, err := s.windowsQueueActorAuthorized(r.Context(), tx, runner, checked)
+				if err != nil {
+					return err
+				}
+				if !allowed || checked.ID != job.ID || checked.Revision != job.Revision || checked.PipelineDigest != job.PipelineDigest || checked.Branch != job.Branch {
+					return &apiError{409, "Windows queue admission changed; refresh the list"}
+				}
+				updates["queued_by"] = actor
+			}
+			result = q.Where("finished>0 AND state IN ?", []string{"failure", "cancelled", "success"}).Updates(updates)
 		}
 		if result.Error != nil {
 			return result.Error

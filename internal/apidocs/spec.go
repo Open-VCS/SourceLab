@@ -210,6 +210,35 @@ const openAPISpecJSON = `{
       }
     },
     "schemas": {
+      "WindowsRunnerQueueReceipt": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "revision",
+          "state"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "revision": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "running",
+              "success",
+              "failure",
+              "cancelled"
+            ]
+          }
+        }
+      },
       "EmailVerificationStatus": {"type": "object", "required": ["available", "verified", "pending"], "properties": {"available": {"type": "boolean"}, "verified": {"type": "boolean", "description": "SourceLab has verified the current login address; a previous address does not qualify."}, "pending": {"type": "boolean", "description": "An unexpired code can be submitted for the current address."}, "reason": {"type": "string", "description": "Safe explanation when verification is not available."}}},
       "AccessGroup": {"type": "object", "required": ["id", "name", "revision", "membership_ids", "repository_ids"], "properties": {"id": {"type": "string", "format": "uuid"}, "name": {"type": "string", "minLength": 1, "maxLength": 80, "description": "A trimmed name of up to 80 UTF-8 bytes."}, "revision": {"type": "string", "format": "uuid"}, "membership_ids": {"type": "array", "uniqueItems": true, "maxItems": 500, "items": {"type": "string", "format": "uuid"}}, "repository_ids": {"type": "array", "uniqueItems": true, "maxItems": 500, "items": {"type": "string", "format": "uuid"}}}},
       "AccessGroupRepository": {"type": "object", "required": ["id", "project", "slug", "generation"], "properties": {"id": {"type": "string", "format": "uuid"}, "project": {"type": "string"}, "slug": {"type": "string"}, "generation": {"type": "integer", "format": "int64", "minimum": 0}}},

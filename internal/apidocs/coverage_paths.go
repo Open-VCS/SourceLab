@@ -139,13 +139,118 @@ const coverageSpecPaths = `
     },
     "/api/v1/repos/{repo_id}/ci-runners": {
       "get": {"tags": ["repositories"], "summary": "List active CI runner registrations for a repository", "operationId": "listCIRunners", "parameters": [{"$ref": "#/components/parameters/RepoID"}], "responses": {"200": {"description": "Active runner registrations."}, "401": {"description": "Authentication required."}, "403": {"description": "Repository administration required."}, "503": {"description": "Runner registry unavailable."}}},
-      "post": {"tags": ["repositories"], "summary": "Register a CI runner for an exact branch and check context", "operationId": "registerCIRunner", "parameters": [{"$ref": "#/components/parameters/RepoID"}, {"$ref": "#/components/parameters/CSRFToken"}], "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "required": ["branch_id", "context", "expires_in_days", "pull_requests"], "properties": {"branch_id": {"type": "string", "pattern": "^[a-f0-9]{32}$"}, "context": {"type": "string"}, "expires_in_days": {"type": "integer", "minimum": 1, "maximum": 365}, "pull_requests": {"type": "boolean"}}}}}}, "responses": {"201": {"description": "Runner registration with its one-time token."}, "401": {"description": "Authentication required."}, "403": {"description": "Repository administration required."}, "409": {"description": "Active repository, context or capacity conflict."}, "422": {"description": "Invalid branch, context or expiry."}, "429": {"description": "Lore verification busy."}}}
+      "post": {"tags": ["repositories"], "summary": "Register a CI runner for an exact branch and check context", "operationId": "registerCIRunner", "parameters": [{"$ref": "#/components/parameters/RepoID"}, {"$ref": "#/components/parameters/CSRFToken"}], "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "required": ["branch_id", "context", "expires_in_days"], "properties": {"branch_id": {"type": "string", "pattern": "^[a-f0-9]{32}$"}, "context": {"type": "string"}, "expires_in_days": {"type": "integer", "minimum": 1, "maximum": 365}, "pull_requests": {"type": "boolean"}, "pipeline_protocol": {"type": "string", "enum": ["windows-dedicated-v1"], "description": "Optional dedicated manual Windows mode. pull_requests must be false. Registration creates no job automatically."}}}}}}, "responses": {"201": {"description": "Runner registration with its one-time token."}, "401": {"description": "Authentication required."}, "403": {"description": "Repository administration required."}, "409": {"description": "Active repository, context or capacity conflict."}, "422": {"description": "Invalid branch, context or expiry."}, "429": {"description": "Lore verification busy."}}}
     },
     "/api/v1/repos/{repo_id}/ci-runners/{runner_id}": {
       "delete": {"tags": ["repositories"], "summary": "Revoke a CI runner registration", "operationId": "revokeCIRunner", "parameters": [{"$ref": "#/components/parameters/RepoID"}, {"$ref": "#/components/parameters/CSRFToken"}, {"name": "runner_id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}], "responses": {"204": {"description": "Runner revoked."}, "401": {"description": "Authentication required."}, "403": {"description": "Repository administration required."}, "404": {"description": "Active runner not found."}}}
     },
     "/api/v1/repos/{repo_id}/ci-runners/{runner_id}/jobs": {
-      "get": {"tags": ["repositories"], "summary": "List recent CI jobs for a runner", "operationId": "listCIJobs", "parameters": [{"$ref": "#/components/parameters/RepoID"}, {"name": "runner_id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}], "responses": {"200": {"description": "Recent jobs with output availability."}, "401": {"description": "Authentication required."}, "403": {"description": "Repository administration required."}, "404": {"description": "Active runner not found."}, "503": {"description": "CI job store unavailable."}}}
+      "get": {"tags": ["repositories"], "summary": "List recent CI jobs for a runner", "operationId": "listCIJobs", "parameters": [{"$ref": "#/components/parameters/RepoID"}, {"name": "runner_id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}], "responses": {"200": {"description": "Recent jobs with output availability."}, "401": {"description": "Authentication required."}, "403": {"description": "Repository administration required."}, "404": {"description": "Active runner not found."}, "503": {"description": "CI job store unavailable."}}},
+      "post": {
+        "tags": [
+          "repositories"
+        ],
+        "summary": "Manually queue the reviewed protected branch revision on a dedicated Windows runner",
+        "operationId": "queueWindowsRunnerPipeline",
+        "description": "No push or pull request auto-queue. Requires a compatible dedicated registration and an exact protected native branch tip in an active repository without managed CI variables. A replay returns the existing job without queuing another.",
+        "security": [
+          {
+            "sessionCookie": [],
+            "csrfToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/RepoID"
+          },
+          {
+            "in": "path",
+            "name": "runner_id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/CSRFToken"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "branch_id",
+                  "revision"
+                ],
+                "properties": {
+                  "branch_id": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{32}$"
+                  },
+                  "revision": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{64}$"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Idempotent replay: existing job for this registration and revision.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WindowsRunnerQueueReceipt"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "New protected Windows job queued.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WindowsRunnerQueueReceipt"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request."
+          },
+          "401": {
+            "description": "Authentication required."
+          },
+          "403": {
+            "description": "Repository administrator and writable instance required."
+          },
+          "404": {
+            "description": "Repository or matching dedicated registration not found/active, or .sourcelab-ci.yml is missing at the pinned revision."
+          },
+          "413": {
+            "description": "The pinned .sourcelab-ci.yml exceeds the 32 KiB limit."
+          },
+          "409": {
+            "description": "The branch changed, is not protected, the repository is ineligible, or capacity was reached. Review rather than submitting a different revision automatically."
+          },
+          "422": {
+            "description": "An invalid pin or plan; expected version 1 with 1 to 16 single-name operator actions."
+          },
+          "429": {
+            "description": "Native verification is busy."
+          },
+          "503": {
+            "description": "Cannot verify native state or access the job store."
+          }
+        }
+      }
     },
     "/api/v1/repos/{repo_id}/ci-runners/{runner_id}/jobs/{job_id}/output/{kind}": {
       "get": {"tags": ["repositories"], "summary": "Read a stored CI job log or artifact", "operationId": "readCIJobOutput", "parameters": [{"$ref": "#/components/parameters/RepoID"}, {"name": "runner_id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"name": "job_id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"name": "kind", "in": "path", "required": true, "schema": {"type": "string", "enum": ["log", "artifact"]}}], "responses": {"200": {"description": "Job output bytes."}, "401": {"description": "Authentication required."}, "403": {"description": "Repository administration required."}, "404": {"description": "Job or output not found."}, "410": {"description": "Output expired."}}}
@@ -154,7 +259,7 @@ const coverageSpecPaths = `
       "post": {"tags": ["repositories"], "summary": "Retry or cancel a CI job", "operationId": "mutateCIJob", "parameters": [{"$ref": "#/components/parameters/RepoID"}, {"$ref": "#/components/parameters/CSRFToken"}, {"name": "runner_id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"name": "job_id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"name": "action", "in": "path", "required": true, "schema": {"type": "string", "enum": ["retry", "cancel"]}}], "responses": {"204": {"description": "Job action accepted."}, "401": {"description": "Authentication required."}, "403": {"description": "Repository administration required."}, "404": {"description": "Runner, job or action not found."}, "409": {"description": "Job state no longer allows the action."}}}
     },
     "/api/v1/ci/runner-job": {
-      "post": {"tags": ["repositories"], "summary": "Claim, heartbeat or finish a CI job with a runner credential", "operationId": "ciWorker", "security": [{"revisionStatusBearer": []}], "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "required": ["action"], "properties": {"action": {"type": "string", "enum": ["claim", "heartbeat", "finish"]}, "id": {"type": "string", "format": "uuid"}, "lease": {"type": "string", "format": "uuid"}, "result": {"type": "string", "enum": ["success", "failure", "cancelled"]}}}}}}, "responses": {"200": {"description": "Claimed job details."}, "204": {"description": "No job is available or the action completed."}, "401": {"description": "Valid runner credential required."}, "409": {"description": "Job lease no longer valid."}, "422": {"description": "Invalid job action."}, "503": {"description": "CI queue temporarily unavailable."}}}
+      "post": {"tags": ["repositories"], "summary": "Claim, heartbeat or finish a CI job with a runner credential", "operationId": "ciWorker", "parameters":[{"name":"X-SourceLab-Windows-Pipeline","in":"header","schema":{"type":"string","enum":["1"]},"description":"Required on claim, heartbeat and finish for a windows-dedicated-v1 registration; omit it for legacy registrations. No downgrade is allowed."}], "security": [{"revisionStatusBearer": []}], "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "required": ["action"], "properties": {"action": {"type": "string", "enum": ["claim", "heartbeat", "finish"]}, "id": {"type": "string", "format": "uuid"}, "lease": {"type": "string", "format": "uuid"}, "result": {"type": "string", "enum": ["success", "failure", "cancelled"]}}}}}}, "responses": {"200": {"description": "Claimed job details. A dedicated Windows assignment additionally carries pipeline_protocol=windows-dedicated-v1 and the lowercase SHA-256 pipeline_digest for the exact revision; output_capability is empty."}, "204": {"description": "No job is available or the action completed."}, "401": {"description": "Valid runner credential required."}, "409": {"description": "Job lease no longer valid."}, "422": {"description": "Invalid job action."}, "503": {"description": "CI queue temporarily unavailable."}}}
     },
     "/api/v1/ci/runner-job/{job_id}/output/{kind}": {
       "put": {"tags": ["repositories"], "summary": "Upload a bounded CI job log or artifact", "operationId": "uploadCIJobOutput", "security": [{"revisionStatusBearer": []}], "parameters": [{"name": "job_id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"name": "kind", "in": "path", "required": true, "schema": {"type": "string", "enum": ["log", "artifact"]}}, {"name": "X-SourceLab-Lease", "in": "header", "required": true, "schema": {"type": "string", "format": "uuid"}}], "requestBody": {"required": true, "content": {"application/octet-stream": {"schema": {"type": "string", "format": "binary"}}}}, "responses": {"204": {"description": "Output stored."}, "400": {"description": "Incomplete output."}, "401": {"description": "Valid runner credential required."}, "403": {"description": "Runner no longer has access."}, "404": {"description": "Job output not found."}, "413": {"description": "Output exceeds the declared size limit."}, "429": {"description": "Output transfer busy."}}}

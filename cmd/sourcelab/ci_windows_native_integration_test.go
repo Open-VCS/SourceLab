@@ -5,6 +5,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"encoding/pem"
@@ -189,7 +190,18 @@ func TestOfficialLoreDedicatedWindowsRunner(t *testing.T) {
 				return errors.New("managed input material sent to dedicated worker")
 			}
 		}
-		witnessed.Store(id, true)
+		var observed struct {
+			Protocol string `json:"pipeline_protocol"`
+			Digest   string `json:"pipeline_digest"`
+			Revision string `json:"revision"`
+		}
+		if err := json.Unmarshal(raw, &observed); err != nil {
+			return err
+		}
+		if observed.Protocol != "" && (resp.Request.Header.Get("X-SourceLab-Windows-Pipeline") != "1" || observed.Protocol != "windows-dedicated-v1") {
+			return errors.New("unexpected Windows negotiation")
+		}
+		witnessed.Store(id, observed.Protocol+":"+observed.Digest+":"+observed.Revision)
 		resp.Body.Close()
 		resp.Body = io.NopCloser(bytes.NewReader(raw))
 		return nil
@@ -249,8 +261,22 @@ func TestOfficialLoreDedicatedWindowsRunner(t *testing.T) {
 	}
 	t.Log("verified direct API-key login with the same scoped Runner credential")
 	jobPath := api + "/ci-runners/" + registration.ID + "/jobs"
+	var pipelineDigest string
+	var failedPrerequisite bool
 	check := func(expected, revision, branch, pullID, forbidden string) {
 		t.Helper()
+		// The repository selects only names; the executable and exact arguments are operator controlled.
+		op := fmt.Sprintf("[%q, \"-test.run=^TestDedicatedWindowsRunnerWorkload$\", \"--\", \"windows-proof\", %q, %q, %q, %q, %q", tool, worker.String(), runnerToken, loreToken, password, expected)
+		opConf := "command = " + op + "]"
+		actionTable := ""
+		if pipelineDigest != "" {
+			opConf = "repository_pipeline = true"
+			build := "build"
+			if failedPrerequisite {
+				build = "fail-build"
+			}
+			actionTable = fmt.Sprintf("[windows_native.actions]\nbuild = %s, %q]\nverify = %s, \"verify\"]\n", op, build, op)
+		}
 		mirrorWrite(t, config, []byte(fmt.Sprintf(`
 executor = "windows-native"
 trigger = "server_jobs"
@@ -264,15 +290,16 @@ repository_id = %q
 lore_repository_id = %q
 runner_token_file = %q
 lore_token_file = %q
-command = [%q, "-test.run=^TestDedicatedWindowsRunnerWorkload$", "--", "windows-proof", %q, %q, %q, %q, %q]
+%s
 work_mib = 0
 [windows_native]
 worker_account = %q
 worker_password_file = %q
 work_directory = %q
 checkout_mib = 16
+%s
 `, state, proxy.URL, remote, d.authURL, runnerLore, ca, repo.ID, registration.Native, runnerToken, loreToken,
-			tool, worker.String(), runnerToken, loreToken, password, expected, account, password, work)))
+			opConf, account, password, work, actionTable)))
 
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
@@ -331,10 +358,33 @@ checkout_mib = 16
 				if job.Revision != revision {
 					continue
 				}
+				wantState := "success"
+				if failedPrerequisite {
+					wantState = "failure"
+				}
+				if job.State == "failure" || job.State == "cancelled" || job.State == "success" {
+					if job.State != wantState {
+						t.Fatalf("Windows job for %s: got %s, want %s\n%s", revision, job.State, wantState, diagnostic())
+					}
+				}
 				switch job.State {
-				case "failure", "cancelled":
+				case "cancelled":
 					t.Fatalf("Windows job for %s reached %s\n%s", revision, job.State, diagnostic())
-				case "success":
+				case "success", "failure":
+					if pipelineDigest != "" {
+						actual, _ := witnessed.Load(job.ID)
+						if actual != "windows-dedicated-v1:"+pipelineDigest+":"+revision {
+							t.Fatalf("wrong installed Runner protocol, digest or revision: %v", actual)
+						}
+						trace := diagnostic()
+						if failedPrerequisite {
+							if !strings.Contains(trace, "starting fail-build action") || strings.Contains(trace, "starting verify action") || strings.Contains(trace, "Windows action 2/2") {
+								t.Fatalf("dependent started or failure not caused by prerequisite\n%s", trace)
+							}
+						} else if !strings.Contains(trace, "starting build action") || !strings.Contains(trace, "verified previous action output") {
+							t.Fatalf("missing ordered actions\n%s", trace)
+						}
+					}
 					if job.PullID != pullID || job.Branch != branch {
 						t.Fatal("successful job was associated with the wrong branch or PR")
 					}
@@ -382,6 +432,53 @@ checkout_mib = 16
 	}
 	check("exact reviewed source", pin, source, pull.ID, newTip)
 	t.Log("verified the installed Runner completed the pinned PR job without running the later revision")
+	// Add a protected manual pipeline to the same instance. Existing assertions
+	// above still qualify the default fixed-command branch and PR contract.
+	for _, input := range windowsManagedInputs {
+		code, _ := d.owner.request(t, http.MethodDelete, api+"/ci-variables/"+input.Key, nil)
+		if code != http.StatusNoContent {
+			t.Fatalf("remove disposable variable: HTTP %d", code)
+		}
+	}
+	const plan = "version: 1\nsteps: [[build], [verify]]\n"
+	mirrorWrite(t, filepath.Join(dir, ".sourcelab-ci.yml"), []byte(plan))
+	mirrorCLI(t, lore, dir, home, trust, "stage", ".sourcelab-ci.yml")
+	verified := mirrorField(t, push("protected Windows staged workflow"), "branchInfo", "latestRemote")
+	pipelineDigest = fmt.Sprintf("%x", sha256.Sum256([]byte(plan)))
+	var policy struct{ Protected bool }
+	drillJSON(t, d.owner, http.MethodPut, api+"/branches/"+source+"/protection", map[string]any{"expected_protected": false, "protected": true, "revision": verified}, &policy, http.StatusOK)
+	if !policy.Protected {
+		t.Fatal("branch was not protected")
+	}
+	for _, scenario := range []string{"green", "failed"} {
+		failedPrerequisite = scenario == "failed"
+		// New registration/token/queue per scenario, no active worker while manually admitting it.
+		code, raw := d.owner.request(t, http.MethodPost, api+"/ci-runners", map[string]any{"context": "ci/windows-" + scenario, "branch_id": source, "expires_in_days": 1, "pull_requests": false, "pipeline_protocol": "windows-dedicated-v1"})
+		oldToken := registration.Token
+		if code != http.StatusCreated || json.Unmarshal(raw, &registration) != nil || registration.Token == "" || registration.Token == oldToken {
+			t.Fatalf("new pipeline registration unavailable (HTTP %d)", code)
+		}
+		jobPath = api + "/ci-runners/" + registration.ID + "/jobs"
+		var before []cijob.Job
+		drillJSON(t, d.owner, http.MethodGet, jobPath, nil, &before, http.StatusOK)
+		if len(before) != 0 {
+			t.Fatal("registration auto-queued a protected pipeline")
+		}
+		var queued struct{ ID, Revision, State string }
+		drillJSON(t, d.owner, http.MethodPost, jobPath, map[string]string{"branch_id": source, "revision": verified}, &queued, http.StatusCreated)
+		if queued.ID == "" || queued.State != "queued" || queued.Revision != verified {
+			t.Fatal("wrong manual assignment")
+		}
+		mirrorWrite(t, runnerToken, []byte(registration.Token))
+		state = filepath.Join(root, "state-"+scenario)
+		if err := os.Mkdir(state, 0700); err != nil {
+			t.Fatal(err)
+		}
+		setWindowsProofACL(t, state, dirPrivate)
+		check("protected Windows staged workflow", verified, source, "", "")
+	}
+	t.Log("installed Runner negotiated two manual jobs: build+verify succeeded on the protected revision; a failed build skipped verify")
+
 }
 
 func setWindowsProofACL(t *testing.T, path, descriptor string) {
@@ -404,7 +501,7 @@ func TestDedicatedWindowsRunnerWorkload(t *testing.T) {
 	if len(args) == 0 || args[0] != "windows-proof" {
 		t.Skip("subprocess invoked only by the dedicated Runner proof")
 	}
-	if len(args) != 6 {
+	if len(args) != 6 && len(args) != 7 {
 		t.Fatal("invalid workload fixture arguments")
 	}
 	current, err := windows.OpenCurrentProcessToken()
@@ -440,5 +537,24 @@ func TestDedicatedWindowsRunnerWorkload(t *testing.T) {
 	input, err := os.ReadFile("input.txt")
 	if err != nil || string(input) != args[5] {
 		t.Fatal("workload did not receive an expected immutable revision")
+	}
+	if len(args) == 7 {
+		fmt.Println("starting " + args[6] + " action")
+		switch args[6] {
+		case "build":
+			if err := os.WriteFile("built.txt", []byte("verified staged bytes"), 0600); err != nil {
+				t.Fatal(err)
+			}
+		case "verify":
+			raw, err := os.ReadFile("built.txt")
+			if err != nil || string(raw) != "verified staged bytes" {
+				t.Fatal("did not receive previous action output")
+			}
+			fmt.Println("verified previous action output")
+		case "fail-build":
+			t.Fatal("deliberate prerequisite failure")
+		default:
+			t.Fatal("unexpected fixture action")
+		}
 	}
 }

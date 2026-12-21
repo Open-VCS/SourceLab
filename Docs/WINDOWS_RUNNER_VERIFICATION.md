@@ -26,3 +26,24 @@ go test -count=1 -timeout=10m -v ./cmd/sourcelab -run '^TestOfficialLoreDedicate
 The test must complete a branch job and a pull-request job using the standalone Runner's native executor. It advances the pull request's source branch before starting the second job, and requires that the job build the earlier, exact reviewed contents. Both workloads must run as the designated non-admin worker, without native checkout metadata or readable Runner/Lore/worker credential files. The service's job list must report success on the appropriate revision, branch and pull request, and the isolated workload directory must be cleaned up. Missing prerequisites fail the opted-in test rather than silently skipping it.
 
 Cross-compilation and a build or package smoke test do not replace this runtime proof.
+
+## Opt in to a repository-defined Windows pipeline
+
+This is a separate **dedicated, trusted** worker mode. Existing dedicated jobs and Linux workers keep their current protocol. An older Windows worker cannot claim these jobs. The operator must provision a compatible Runner with an allowlist mapping each action name to an installed executable and fixed arguments. Never run untrusted repositories or share this host across tenants.
+
+1. In the repository root, commit a `.sourcelab-ci.yml` file on the branch to be built. Protect the branch in **Repository → Branches**. The first version accepts 1–16 sequential actions. Each step contains one lowercase name matching `[a-z][a-z0-9_-]{0,31}`, without user-supplied arguments:
+
+   ```yaml
+   version: 1
+   steps:
+     - [build]
+     - [cook]
+     - [test]
+     - [package]
+   ```
+
+2. As a repository administrator, create a registration with the existing authenticated SourceLab API. Send **POST** `/api/v1/repos/{repo_id}/ci-runners` with `{"branch_id":"<32-character native branch ID>","context":"windows/build","expires_in_days":30,"pull_requests":false,"pipeline_protocol":"windows-dedicated-v1"}`. Keep the returned worker token private. Registration alone does **not** enqueue work.
+3. In that administrator session send **POST** `/api/v1/repos/{repo_id}/ci-runners/{runner_id}/jobs` with `{"branch_id":"<same branch ID>","revision":"<64-character native revision>"}`. The first request returns 201 and a job ID. Repeating it returns the existing job for that revision. **GET** the same endpoint to check its state.
+4. A matching worker claims this exact revision and verifies its pipeline file digest before executing configured actions. If the branch moves or loses protection before dispatch, the pending job is cancelled; it is not silently repinned. A stale running job cannot report success. If the branch advanced, queue the **new** revision explicitly.
+
+No PR, push, schedule or shared-pool trigger is enabled by this registration. Repositories with managed CI variables are not eligible. Hosted outputs, cache, DAGs and shared Windows isolation are not part of this mode. A licensed Unreal installation and bounded workspace disk remain the operator's responsibility.
