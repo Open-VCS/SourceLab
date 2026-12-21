@@ -34,6 +34,7 @@ func (s *Server) registerCIQueue(mux *http.ServeMux) {
 	mux.HandleFunc("POST "+base, s.registerCIRunner)
 	mux.HandleFunc("DELETE "+base+"/{runner_id}", s.revokeCIRunner)
 	mux.HandleFunc("GET "+base+"/{runner_id}/jobs", s.listCIJobs)
+	mux.HandleFunc("POST "+base+"/{runner_id}/jobs", s.queueWindowsPipeline)
 	mux.HandleFunc("GET "+base+"/{runner_id}/jobs/{job_id}/output/{kind}", s.ciReadJobOutput)
 	mux.HandleFunc("POST "+base+"/{runner_id}/jobs/{job_id}/{action}", s.mutateCIJob)
 	s.registerCIRepositoryConcurrency(mux)
@@ -97,12 +98,17 @@ func (s *Server) registerCIRunner(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in struct {
-		Branch       string `json:"branch_id"`
-		Context      string `json:"context"`
-		Days         int    `json:"expires_in_days"`
-		PullRequests bool   `json:"pull_requests"`
+		Branch           string `json:"branch_id"`
+		Context          string `json:"context"`
+		Days             int    `json:"expires_in_days"`
+		PullRequests     bool   `json:"pull_requests"`
+		PipelineProtocol string `json:"pipeline_protocol,omitempty"`
 	}
 	if !decodeStatusRequest(w, r, &in) {
+		return
+	}
+	if in.PipelineProtocol != "" && (in.PipelineProtocol != ciWindowsPipeline || in.PullRequests) {
+		fail(w, r, 422, "the dedicated Windows pipeline requires manual jobs only")
 		return
 	}
 	if !fullMergeHash(in.Branch, 32) || in.Branch != strings.ToLower(in.Branch) || !revisionstatus.ValidContext(in.Context) || in.Days < 1 || in.Days > 365 {
@@ -130,7 +136,7 @@ func (s *Server) registerCIRunner(w http.ResponseWriter, r *http.Request) {
 	}
 	now := time.Now().Unix()
 	row := cijob.Runner{ID: id, Digest: digest, RepositoryID: repo.ID, ActorID: actor, NativeID: *repo.LoreRepositoryID,
-		Branch: in.Branch, Context: in.Context, PullRequests: in.PullRequests, ExpiresAt: now + int64(in.Days)*86400, NextScan: now + 60, LastRevision: rev}
+		PipelineProtocol: in.PipelineProtocol, Branch: in.Branch, Context: in.Context, PullRequests: in.PullRequests, ExpiresAt: now + int64(in.Days)*86400, NextScan: now + 60, LastRevision: rev}
 	err = s.auditMutation(ctx, actor, repo.ID, "register_ci_runner", func(t *Server) error {
 		if _, e := s.ciScope(ctx, t.orm, row, true); e != nil {
 			return e
@@ -151,6 +157,9 @@ func (s *Server) registerCIRunner(w http.ResponseWriter, r *http.Request) {
 		}
 		if e := t.orm.Create(&row).Error; e != nil {
 			return e
+		}
+		if row.PipelineProtocol != "" {
+			return nil
 		}
 		return enqueueCI(t.orm, row, rev, now)
 	})
@@ -213,9 +222,16 @@ func enqueueCI(db *gorm.DB, row cijob.Runner, rev string, now int64) error {
 }
 
 func enqueueCIPin(db *gorm.DB, row cijob.Runner, branch, pullID, rev string, now int64) error {
+	if row.PipelineProtocol != "" {
+		return errStatusScope
+	}
+	return enqueueDedicatedJob(db, row, cijob.Job{Branch: branch, PullID: pullID, Revision: rev}, now)
+}
+
+func enqueueDedicatedJob(db *gorm.DB, row cijob.Runner, j cijob.Job, now int64) error {
 	var found int64
 	jobs := db.Model(&cijob.Job{}).Where("runner_id=?", row.ID)
-	if e := jobs.Where("revision=?", rev).Count(&found).Error; e != nil || found != 0 {
+	if e := jobs.Where("revision=?", j.Revision).Count(&found).Error; e != nil || found != 0 {
 		return e
 	}
 	if e := deleteCIOutputForJobs(db, db.Model(&cijob.Job{}).Select("id").Where("runner_id=? AND finished>0 AND finished<?", row.ID, now-ciOutputTTL)); e != nil {
@@ -243,7 +259,7 @@ func enqueueCIPin(db *gorm.DB, row cijob.Runner, branch, pullID, rev string, now
 			return e
 		}
 	}
-	j := cijob.Job{ID: uuid.NewString(), RunnerID: row.ID, Branch: branch, PullID: pullID, Revision: rev, State: "queued", Created: now}
+	j.ID, j.RunnerID, j.State, j.Created = uuid.NewString(), row.ID, "queued", now
 	if e := db.Create(&j).Error; e != nil {
 		return e
 	}
@@ -306,6 +322,32 @@ func (s *Server) ciWorker(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, 422, "invalid job action")
 		return
 	}
+	if !matchesWindowsProtocol(r, row.PipelineProtocol) {
+		fail(w, r, 409, "dedicated runner pipeline capability does not match registration")
+		return
+	}
+	var checked cijob.Job
+	var protected bool
+	if row.PipelineProtocol == ciWindowsPipeline && (in.Action == "claim" || in.Action == "heartbeat" || in.Action == "finish" && in.Result == "success") {
+		if in.Action == "claim" && s.ciRunnerClaimsPaused() {
+			w.WriteHeader(204)
+			return
+		}
+		var verifyErr error
+		checked, protected, verifyErr = s.checkWindowsAttempt(ctx, db, row, in.Action, in.ID, in.Lease, now)
+		if verifyErr != nil {
+			statusMutationError(w, r, verifyErr, "could not verify protected Windows job")
+			return
+		}
+		if in.Action == "claim" && checked.ID == "" {
+			w.WriteHeader(204)
+			return
+		}
+		if in.Action != "claim" && !protected {
+			fail(w, r, 409, "the queued Windows revision is no longer the protected branch head")
+			return
+		}
+	}
 	if in.Action == "claim" {
 		// Avoid write transactions for quiet polling. Eligibility is still
 		// checked again under a lock before assigning a job.
@@ -324,6 +366,7 @@ func (s *Server) ciWorker(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	var j cijob.Job
+	now = time.Now().Unix()
 	err = db.Transaction(func(tx *gorm.DB) error {
 		if _, err := s.ciScope(ctx, tx, row, true); err != nil {
 			return err
@@ -352,7 +395,11 @@ func (s *Server) ciWorker(w http.ResponseWriter, r *http.Request) {
 			if running != 0 {
 				return nil
 			}
-			err := tx.Where("runner_id=? AND finished=0 AND lease_until<=?", id, now).Order("created,id").Take(&j).Error
+			pending := tx.Where("runner_id=? AND finished=0 AND lease_until<=?", id, now)
+			if row.PipelineProtocol == ciWindowsPipeline {
+				pending = pending.Where("id=? AND revision=? AND pipeline_digest=? AND queued_by=?", checked.ID, checked.Revision, checked.PipelineDigest, checked.QueuedBy)
+			}
+			err := pending.Order("created,id").Take(&j).Error
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return nil
 			}
@@ -369,6 +416,20 @@ func (s *Server) ciWorker(w http.ResponseWriter, r *http.Request) {
 			}
 			if err := tx.Where("job_id=?", j.ID).Delete(&cijob.Output{}).Error; err != nil {
 				return err
+			}
+			if row.PipelineProtocol == ciWindowsPipeline {
+				allowed, e := s.windowsQueueActorAuthorized(ctx, tx, row, j)
+				if e != nil {
+					return e
+				}
+				if !protected || !allowed {
+					if err := tx.Model(&j).Updates(map[string]any{"state": "cancelled", "finished": now, "lease": "", "lease_until": 0}).Error; err != nil {
+						return err
+					}
+					err := ciReport(tx, row, j, "cancelled", now)
+					j = cijob.Job{}
+					return err
+				}
 			}
 			if j.Attempts >= 3 {
 				if err := tx.Model(&j).Updates(map[string]any{"state": "cancelled", "finished": now}).Error; err != nil {
@@ -404,6 +465,15 @@ func (s *Server) ciWorker(w http.ResponseWriter, r *http.Request) {
 		if j.Finished != 0 || j.LeaseUntil <= now {
 			return &apiError{409, "job lease no longer valid"}
 		}
+		if row.PipelineProtocol == ciWindowsPipeline && (in.Action == "heartbeat" || in.Result == "success") {
+			allowed, e := s.windowsQueueActorAuthorized(ctx, tx, row, j)
+			if e != nil {
+				return e
+			}
+			if j.ID != checked.ID || j.PipelineDigest != checked.PipelineDigest || !allowed {
+				return errStatusScope
+			}
+		}
 		query := tx.Model(&cijob.Job{}).Where("id=? AND lease=? AND lease_until>? AND finished=0", j.ID, in.Lease, now)
 		if in.Action == "heartbeat" {
 			return query.Update("lease_until", now+ciLeaseSeconds).Error
@@ -433,15 +503,21 @@ func (s *Server) ciWorker(w http.ResponseWriter, r *http.Request) {
 	if branch == "" {
 		branch = row.Branch
 	} // migrated jobs predate exact source branch fields
+	output := ciOutputCapability
+	if row.PipelineProtocol == ciWindowsPipeline {
+		output = ""
+	}
 	writeJSON(w, 200, struct {
-		ID         string `json:"id"`
-		Lease      string `json:"lease"`
-		Repository string `json:"repository_id"`
-		Native     string `json:"native_repository_id"`
-		Branch     string `json:"branch_id"`
-		Revision   string `json:"revision"`
-		Output     string `json:"output_capability"`
-	}{j.ID, j.Lease, row.RepositoryID, row.NativeID, branch, j.Revision, ciOutputCapability})
+		PipelineProtocol string `json:"pipeline_protocol,omitempty"`
+		PipelineDigest   string `json:"pipeline_digest,omitempty"`
+		ID               string `json:"id"`
+		Lease            string `json:"lease"`
+		Repository       string `json:"repository_id"`
+		Native           string `json:"native_repository_id"`
+		Branch           string `json:"branch_id"`
+		Revision         string `json:"revision"`
+		Output           string `json:"output_capability"`
+	}{row.PipelineProtocol, j.PipelineDigest, j.ID, j.Lease, row.RepositoryID, row.NativeID, branch, j.Revision, output})
 }
 
 func (s *Server) runCIObserver(ctx context.Context) {
@@ -473,7 +549,7 @@ func (s *Server) scanCI(ctx context.Context) {
 	db := statusDB(s.orm, ctx)
 	now := time.Now().Unix()
 	var row cijob.Runner
-	if db.Where("next_scan<=? AND revoked_at=0 AND expires_at>?", now, now).Order("next_scan,id").Take(&row).Error != nil {
+	if db.Where("next_scan<=? AND revoked_at=0 AND expires_at>? AND pipeline_protocol=''", now, now).Order("next_scan,id").Take(&row).Error != nil {
 		return
 	}
 	key := uuid.NewString()

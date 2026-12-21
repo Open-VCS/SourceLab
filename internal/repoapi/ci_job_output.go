@@ -60,6 +60,10 @@ func (s *Server) ciUploadJobOutput(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, 503, "job outputs temporarily unavailable")
 		return
 	}
+	if runner.PipelineProtocol != "" {
+		fail(w, r, 409, "dedicated Windows pipeline outputs are not supported")
+		return
+	}
 	// Refuse stale relationships and invalid leases before reading a body.
 	if _, err = s.ciScope(ctx, db, runner, false); err != nil {
 		fail(w, r, 403, "runner no longer has access")
