@@ -3,6 +3,7 @@
 package main
 
 import (
+	"archive/tar"
 	"bytes"
 	"context"
 	"crypto/sha256"
@@ -192,6 +193,7 @@ func TestOfficialLoreDedicatedWindowsRunner(t *testing.T) {
 		}
 		var observed struct {
 			Protocol string `json:"pipeline_protocol"`
+			Output   string `json:"output_capability"`
 			Digest   string `json:"pipeline_digest"`
 			Revision string `json:"revision"`
 		}
@@ -201,7 +203,10 @@ func TestOfficialLoreDedicatedWindowsRunner(t *testing.T) {
 		if observed.Protocol != "" && (resp.Request.Header.Get("X-SourceLab-Windows-Pipeline") != "1" || observed.Protocol != "windows-dedicated-v1") {
 			return errors.New("unexpected Windows negotiation")
 		}
-		witnessed.Store(id, observed.Protocol+":"+observed.Digest+":"+observed.Revision)
+		if observed.Protocol != "" && resp.Request.Header.Get("X-SourceLab-Windows-Output") != observed.Output {
+			return errors.New("mismatched Windows attachment negotiation")
+		}
+		witnessed.Store(id, observed.Protocol+":"+observed.Digest+":"+observed.Revision+":"+observed.Output)
 		resp.Body.Close()
 		resp.Body = io.NopCloser(bytes.NewReader(raw))
 		return nil
@@ -262,7 +267,7 @@ func TestOfficialLoreDedicatedWindowsRunner(t *testing.T) {
 	t.Log("verified direct API-key login with the same scoped Runner credential")
 	jobPath := api + "/ci-runners/" + registration.ID + "/jobs"
 	var pipelineDigest string
-	var failedPrerequisite bool
+	var failedPrerequisite, hosted bool
 	check := func(expected, revision, branch, pullID, forbidden string) {
 		t.Helper()
 		// The repository selects only names; the executable and exact arguments are operator controlled.
@@ -271,11 +276,18 @@ func TestOfficialLoreDedicatedWindowsRunner(t *testing.T) {
 		actionTable := ""
 		if pipelineDigest != "" {
 			opConf = "repository_pipeline = true"
+			if hosted {
+				opConf += "\npublish_logs = true\npublish_artifacts = true\nartifact_mib = 1\nartifact_retained_mib = 16"
+			}
 			build := "build"
 			if failedPrerequisite {
 				build = "fail-build"
 			}
-			actionTable = fmt.Sprintf("[windows_native.actions]\nbuild = %s, %q]\nverify = %s, \"verify\"]\n", op, build, op)
+			verify := "verify"
+			if hosted {
+				verify = "verify-and-export"
+			}
+			actionTable = fmt.Sprintf("[windows_native.actions]\nbuild = %s, %q]\nverify = %s, %q]\n", op, build, op, verify)
 		}
 		mirrorWrite(t, config, []byte(fmt.Sprintf(`
 executor = "windows-native"
@@ -373,7 +385,11 @@ checkout_mib = 16
 				case "success", "failure":
 					if pipelineDigest != "" {
 						actual, _ := witnessed.Load(job.ID)
-						if actual != "windows-dedicated-v1:"+pipelineDigest+":"+revision {
+						cap := ""
+						if hosted {
+							cap = "windows-attachments-v1"
+						}
+						if actual != "windows-dedicated-v1:"+pipelineDigest+":"+revision+":"+cap {
 							t.Fatalf("wrong installed Runner protocol, digest or revision: %v", actual)
 						}
 						trace := diagnostic()
@@ -388,12 +404,60 @@ checkout_mib = 16
 					if job.PullID != pullID || job.Branch != branch {
 						t.Fatal("successful job was associated with the wrong branch or PR")
 					}
-					if _, seen := witnessed.Load(job.ID); !seen || job.Log == nil || *job.Log || job.Artifact == nil || *job.Artifact {
+					if _, seen := witnessed.Load(job.ID); !seen || job.Log == nil || *job.Log != hosted || job.Artifact == nil || *job.Artifact != (hosted && !failedPrerequisite) {
 						t.Fatal("missing dedicated assignment or unexpected published job output")
 					}
 					// The same authenticated owner just read this exact completed
 					// job. Require the output handler's JSON, not a routing 404.
 					for _, kind := range []string{"log", "artifact"} {
+						if hosted && (kind == "log" || !failedPrerequisite) {
+							addr := d.owner.base + jobPath + "/" + job.ID + "/output/" + kind
+							req, e := http.NewRequestWithContext(t.Context(), http.MethodGet, addr, nil)
+							if e != nil {
+								t.Fatal(e)
+							}
+							resp, e := d.owner.http.Do(req)
+							if e != nil {
+								t.Fatal(e)
+							}
+							raw, e := io.ReadAll(io.LimitReader(resp.Body, 4<<20+1))
+							resp.Body.Close()
+							if e != nil || resp.StatusCode != 200 || len(raw) == 0 || len(raw) > 4<<20 || resp.Header.Get("X-SourceLab-CI-Revision") != revision || resp.Header.Get("X-SourceLab-CI-Pipeline-Digest") != pipelineDigest || resp.Header.Get("X-SourceLab-CI-Content-SHA256") != fmt.Sprintf("%x", sha256.Sum256(raw)) {
+								t.Fatal("download missing pinned content or checksum", kind, resp.StatusCode)
+							}
+							if kind == "artifact" {
+								tr := tar.NewReader(bytes.NewReader(raw))
+								h, e := tr.Next()
+								if e != nil || h.Name != "build.txt" || h.Typeflag != tar.TypeReg {
+									t.Fatal("wrong artifact member")
+								}
+								data, e := io.ReadAll(tr)
+								if e != nil || string(data) != "verified staged bytes" {
+									t.Fatal("wrong packaged stage output")
+								}
+								if _, e = tr.Next(); e != io.EOF {
+									t.Fatal("unexpected file in canonical artifact")
+								}
+							} else {
+								if len(raw) > 64<<10 || !bytes.Contains(raw, []byte(revision)) || (failedPrerequisite && (!bytes.Contains(raw, []byte("starting fail-build action")) || bytes.Contains(raw, []byte("starting verify")))) || (!failedPrerequisite && !bytes.Contains(raw, []byte("verified previous action output"))) {
+									t.Fatal("wrong hosted bounded log")
+								}
+								if bytes.Contains(raw, []byte(registration.Token)) || bytes.Contains(raw, []byte(nativeToken)) {
+									t.Fatal("disposable supervisor secret entered hosted log")
+								}
+							}
+							public := *d.owner.http
+							public.Jar = nil
+							guest, e := public.Do(req)
+							if e != nil {
+								t.Fatal(e)
+							}
+							guest.Body.Close()
+							if guest.StatusCode != 401 && guest.StatusCode != 403 && guest.StatusCode != 404 {
+								t.Fatalf("unauthenticated output returned %d", guest.StatusCode)
+							}
+							continue
+						}
 						var reply struct {
 							Error string `json:"error"`
 						}
@@ -450,10 +514,15 @@ checkout_mib = 16
 	if !policy.Protected {
 		t.Fatal("branch was not protected")
 	}
-	for _, scenario := range []string{"green", "failed"} {
-		failedPrerequisite = scenario == "failed"
+	for _, scenario := range []string{"green", "failed", "exports", "export-failure"} {
+		failedPrerequisite = scenario == "failed" || scenario == "export-failure"
+		hosted = scenario == "exports" || scenario == "export-failure"
 		// New registration/token/queue per scenario, no active worker while manually admitting it.
-		code, raw := d.owner.request(t, http.MethodPost, api+"/ci-runners", map[string]any{"context": "ci/windows-" + scenario, "branch_id": source, "expires_in_days": 1, "pull_requests": false, "pipeline_protocol": "windows-dedicated-v1"})
+		fields := map[string]any{"context": "ci/windows-" + scenario, "branch_id": source, "expires_in_days": 1, "pull_requests": false, "pipeline_protocol": "windows-dedicated-v1"}
+		if hosted {
+			fields["pipeline_output"] = "windows-attachments-v1"
+		}
+		code, raw := d.owner.request(t, http.MethodPost, api+"/ci-runners", fields)
 		oldToken := registration.Token
 		if code != http.StatusCreated || json.Unmarshal(raw, &registration) != nil || registration.Token == "" || registration.Token == oldToken {
 			t.Fatalf("new pipeline registration unavailable (HTTP %d)", code)
@@ -477,7 +546,7 @@ checkout_mib = 16
 		setWindowsProofACL(t, state, dirPrivate)
 		check("protected Windows staged workflow", verified, source, "", "")
 	}
-	t.Log("installed Runner negotiated two manual jobs: build+verify succeeded on the protected revision; a failed build skipped verify")
+	t.Log("installed Runner verified local-only plus hosted protected jobs: success downloads checksummed pinned output, failure downloads only its log, anonymous requests denied")
 
 }
 
@@ -545,10 +614,26 @@ func TestDedicatedWindowsRunnerWorkload(t *testing.T) {
 			if err := os.WriteFile("built.txt", []byte("verified staged bytes"), 0600); err != nil {
 				t.Fatal(err)
 			}
-		case "verify":
+		case "verify", "verify-and-export":
 			raw, err := os.ReadFile("built.txt")
 			if err != nil || string(raw) != "verified staged bytes" {
 				t.Fatal("did not receive previous action output")
+			}
+			if args[6] == "verify-and-export" {
+				f, e := os.OpenFile(".sourcelab-output.tar", os.O_WRONLY|os.O_TRUNC, 0)
+				if e != nil {
+					t.Fatal(e)
+				}
+				tw := tar.NewWriter(f)
+				if e = tw.WriteHeader(&tar.Header{Name: "build.txt", Mode: 0644, Size: int64(len(raw))}); e != nil {
+					t.Fatal(e)
+				}
+				if _, e = tw.Write(raw); e != nil {
+					t.Fatal(e)
+				}
+				if e = errors.Join(tw.Close(), f.Close()); e != nil {
+					t.Fatal(e)
+				}
 			}
 			fmt.Println("verified previous action output")
 		case "fail-build":

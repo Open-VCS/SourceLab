@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strconv"
 	"time"
 	"unicode/utf8"
 
@@ -60,8 +61,9 @@ func (s *Server) ciUploadJobOutput(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, 503, "job outputs temporarily unavailable")
 		return
 	}
-	if runner.PipelineProtocol != "" {
-		fail(w, r, 409, "dedicated Windows pipeline outputs are not supported")
+	win := runner.PipelineProtocol == ciWindowsPipeline
+	if !matchesWindowsProtocol(r, runner.PipelineProtocol) || !matchesWindowsOutput(r, runner) || (win && runner.PipelineOutput != ciWindowsOutput) {
+		fail(w, r, 409, "dedicated output capability did not match registration")
 		return
 	}
 	// Refuse stale relationships and invalid leases before reading a body.
@@ -72,6 +74,10 @@ func (s *Server) ciUploadJobOutput(w http.ResponseWriter, r *http.Request) {
 	err = ciOutputJob(db, runner.ID, jobID, lease, time.Now().Unix(), &job)
 	if err != nil {
 		statusMutationError(w, r, err, "job outputs temporarily unavailable")
+		return
+	}
+	if win && (!exactCIHeader(r, ciRevisionHeader, job.Revision) || !exactCIHeader(r, ciPlanHeader, job.PipelineDigest) || job.State != "running") {
+		fail(w, r, 409, "output is not bound to the exact running Windows job")
 		return
 	}
 	select {
@@ -85,18 +91,48 @@ func (s *Server) ciUploadJobOutput(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if win {
+		if kind == "artifact" && !validWindowsArtifact(content) {
+			fail(w, r, 422, "Windows artifact must be a nonempty canonical USTAR archive")
+			return
+		}
+		checked, eligible, checkErr := s.checkWindowsAttempt(ctx, db, runner, "output", jobID, lease, time.Now().Unix())
+		if checkErr != nil {
+			statusMutationError(w, r, checkErr, "could not verify Windows output admission")
+			return
+		}
+		if !eligible || checked.Revision != job.Revision || checked.PipelineDigest != job.PipelineDigest || checked.State != "running" {
+			fail(w, r, 409, "protected branch or active lease changed")
+			return
+		}
+	}
 	now := time.Now().Unix()
 	err = db.Transaction(func(tx *gorm.DB) error {
 		if _, err := s.ciScope(ctx, tx, runner, true); err != nil {
 			return err
 		}
+		now = time.Now().Unix()
 		if err := ciOutputRunner(tx, runnerID, secret, now, &runner, true); err != nil {
 			return err
 		}
 		if err := ciOutputJob(tx, runner.ID, jobID, lease, now, &job); err != nil {
 			return err
 		}
-		return persistCIOutput(tx, cijob.Output{JobID: job.ID, Kind: kind, RepositoryID: runner.RepositoryID, Lease: lease, Content: content}, now)
+		out := cijob.Output{JobID: job.ID, Kind: kind, RepositoryID: runner.RepositoryID, Lease: lease, Content: content}
+		if win {
+			allowed, e := s.windowsQueueActorAuthorized(ctx, tx, runner, job)
+			if e != nil {
+				return e
+			}
+			if !allowed || !matchesWindowsOutput(r, runner) || job.State != "running" || !exactCIHeader(r, ciRevisionHeader, job.Revision) || !exactCIHeader(r, ciPlanHeader, job.PipelineDigest) {
+				return errStatusScope
+			}
+			if len(content) == 0 {
+				return &apiError{422, "Windows output must contain nonempty content"}
+			}
+			out.SourceRevision, out.PlanDigest = job.Revision, job.PipelineDigest
+		}
+		return persistCIOutput(tx, out, now)
 	})
 	if errors.Is(err, errStatusScope) {
 		fail(w, r, 403, "runner no longer has access")
@@ -164,9 +200,10 @@ func (s *Server) ciReadJobOutput(w http.ResponseWriter, r *http.Request) {
 	db := statusDB(s.orm, r.Context())
 	var out cijob.Output
 	now := time.Now().Unix()
-	err := db.Where("job_id=? AND kind=? AND repository_id=? AND expires_at>?", job, kind, repo.ID, now).
-		Where("EXISTS (SELECT 1 FROM ci_runner_jobs j JOIN ci_runners r ON r.id=j.runner_id WHERE j.id=ci_job_outputs.job_id AND j.lease=ci_job_outputs.lease AND j.finished>0 AND r.id=? AND r.repository_id=? AND r.revoked_at=0 AND r.expires_at>?)", runner, repo.ID, now).
-		Take(&out).Error
+	err := db.Table("ci_job_outputs AS o").Select("o.*").
+		Joins("JOIN ci_runner_jobs j ON j.id=o.job_id AND j.lease=o.lease JOIN ci_runners r ON r.id=j.runner_id AND r.repository_id=o.repository_id").
+		Where("o.job_id=? AND o.kind=? AND o.repository_id=? AND o.expires_at>? AND j.finished>0 AND r.id=? AND r.revoked_at=0 AND r.expires_at>?", job, kind, repo.ID, now, runner, now).
+		Where("((r.pipeline_protocol='' AND r.pipeline_output='' AND o.plan_digest='') OR (r.pipeline_protocol=? AND r.pipeline_output=? AND o.plan_digest=j.pipeline_digest AND o.source_revision=j.revision AND (j.state='success' OR (j.state='failure' AND o.kind='log'))))", ciWindowsPipeline, ciWindowsOutput).Take(&out).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		fail(w, r, 404, "job output not found")
 		return
@@ -174,6 +211,17 @@ func (s *Server) ciReadJobOutput(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		fail(w, r, 503, "job output temporarily unavailable")
 		return
+	}
+	if out.PlanDigest != "" {
+		sum := sha256.Sum256(out.Content)
+		if int64(len(out.Content)) != out.SizeBytes || hex.EncodeToString(sum[:]) != out.Digest {
+			fail(w, r, 503, "stored Windows output did not pass integrity verification")
+			return
+		}
+		w.Header().Set("Content-Length", strconv.FormatInt(out.SizeBytes, 10))
+		w.Header().Set(ciRevisionHeader, out.SourceRevision)
+		w.Header().Set(ciPlanHeader, out.PlanDigest)
+		w.Header().Set("X-SourceLab-CI-Content-SHA256", out.Digest)
 	}
 	writeCIOutput(w, out)
 }
@@ -204,9 +252,9 @@ func persistCIOutput(tx *gorm.DB, row cijob.Output, now int64) error {
 	row.SizeBytes = int64(len(row.Content))
 	row.ExpiresAt = now + ciOutputTTL
 	var existing cijob.Output
-	err := tx.Select("digest").Where("job_id=? AND kind=?", row.JobID, row.Kind).Take(&existing).Error
+	err := tx.Select("digest", "lease", "repository_id", "source_revision", "plan_digest").Where("job_id=? AND kind=?", row.JobID, row.Kind).Take(&existing).Error
 	if err == nil {
-		if existing.Digest == row.Digest {
+		if existing.Digest == row.Digest && existing.Lease == row.Lease && existing.RepositoryID == row.RepositoryID && existing.SourceRevision == row.SourceRevision && existing.PlanDigest == row.PlanDigest {
 			return nil
 		}
 		return &apiError{409, "this lease already published different output"}

@@ -2,6 +2,7 @@
 package cijob
 
 type Runner struct {
+	PipelineOutput   string `gorm:"type:varchar(32);not null;default:''" json:"pipeline_output,omitempty"`
 	PipelineProtocol string `gorm:"type:varchar(32);not null;default:''" json:"pipeline_protocol,omitempty"`
 	ID               string `gorm:"type:varchar(36);primaryKey" json:"id"`
 	RepositoryID     string `gorm:"type:varchar(36);not null;index" json:"repository_id"`
@@ -42,17 +43,19 @@ func (Job) TableName() string { return "ci_runner_jobs" }
 // Output is optional and short-lived. A job's lease joins its exact verified
 // revision; contents are never selected when listing or dispatching jobs.
 type Output struct {
-	JobID        string `gorm:"type:varchar(36);primaryKey"`
-	Kind         string `gorm:"type:varchar(12);primaryKey"`
-	RepositoryID string `gorm:"type:varchar(36);not null;index"`
-	Lease        string `gorm:"type:varchar(36);not null"`
-	Position     int64  `gorm:"not null;default:0"`
-	SizeBytes    int64  `gorm:"not null"`
-	Digest       string `gorm:"type:varchar(64);not null"`
-	ExpiresAt    int64  `gorm:"not null;index"`
-	ObjectID     string `gorm:"type:varchar(36);not null;default:'';index" json:"-"`
-	StorageScope string `gorm:"type:varchar(64);not null;default:''" json:"-"`
-	Content      []byte `gorm:"not null"`
+	SourceRevision string `gorm:"type:varchar(64);not null;default:''" json:"-"`
+	PlanDigest     string `gorm:"type:varchar(64);not null;default:''" json:"-"`
+	JobID          string `gorm:"type:varchar(36);primaryKey"`
+	Kind           string `gorm:"type:varchar(12);primaryKey"`
+	RepositoryID   string `gorm:"type:varchar(36);not null;index"`
+	Lease          string `gorm:"type:varchar(36);not null"`
+	Position       int64  `gorm:"not null;default:0"`
+	SizeBytes      int64  `gorm:"not null"`
+	Digest         string `gorm:"type:varchar(64);not null"`
+	ExpiresAt      int64  `gorm:"not null;index"`
+	ObjectID       string `gorm:"type:varchar(36);not null;default:'';index" json:"-"`
+	StorageScope   string `gorm:"type:varchar(64);not null;default:''" json:"-"`
+	Content        []byte `gorm:"not null"`
 }
 
 func (Output) TableName() string { return "ci_job_outputs" }

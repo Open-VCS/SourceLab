@@ -16,7 +16,7 @@ func RevisionCheckListing(db *gorm.DB, nowUnix int64) *gorm.DB {
 // history, even when an unfinished attempt's lease is no longer live. The
 // private lease matches completed outputs, and is never returned as JSON.
 func RunnerJobListing(db *gorm.DB, nowUnix int64) *gorm.DB {
-	return db.Model(&Job{}).Select("id, runner_id, branch, pull_id, revision, attempts, created, finished, lease, "+listedAttemptState, nowUnix)
+	return db.Model(&Job{}).Select("id, runner_id, branch, pull_id, revision, pipeline_digest, attempts, created, finished, lease, "+listedAttemptState, nowUnix)
 }
 
 // PoolRunListing is the read-only projection for repository and instance

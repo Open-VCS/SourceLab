@@ -13,7 +13,7 @@ on:
       - 'internal/instanceconfig/**'
       - 'internal/cijob/models.go'
       - 'internal/repoapi/ci_queue.go'
-      - 'internal/repoapi/ci_windows_pipeline*.go'
+      - 'internal/repoapi/ci_windows_*.go'
       - 'internal/repoapi/ci_job_output.go'
       - 'internal/repoapi/ci_jobs_admin.go'
       - 'go.mod'
@@ -43,7 +43,7 @@ jobs:
       - name: Build and install the exact Windows Runner package
         shell: pwsh
         env:
-          RUNNER_REVISION: 34577f873ade2ab13e61891acfe3cabc7659188b
+          RUNNER_REVISION: 81c0beda92e45082392b88e1acba2ec2c8bd15ca
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           $root = Join-Path $env:RUNNER_TEMP 'sourcelab-windows-native-proof'
