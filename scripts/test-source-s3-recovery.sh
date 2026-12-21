@@ -3,6 +3,17 @@
 # credentials, database names, buckets, certificates, or storage paths.
 set -euo pipefail
 umask 077
+forge=false
+case "$#:${1:-}" in
+  0:) ;;
+  1:--with-lore) forge=true ;;
+  *) echo "Usage: $0 [--with-lore]" >&2; exit 2 ;;
+esac
+if "$forge"; then
+  for bin in "${SOURCELAB_TEST_LORE:-}" "${SOURCELAB_TEST_LORESERVER:-}"; do
+    [[ "$bin" = /* && -x "$bin" ]] || { echo 'Set absolute paths to both pinned Lore executables.' >&2; exit 2; }
+  done
+fi
 : "${SOURCELAB_TEST_RUSTFS:?Set an absolute path to the RustFS 1.0.7 binary}"
 if [[ "$SOURCELAB_TEST_RUSTFS" != /* || ! -x "$SOURCELAB_TEST_RUSTFS" ]]; then
   echo 'RustFS must be an absolute executable path.' >&2
@@ -112,3 +123,17 @@ export NO_PROXY="${NO_PROXY:+$NO_PROXY,}127.0.0.1" no_proxy="${no_proxy:+$no_pro
 printf 'SourceLab checkout: %s\n' "$(git rev-parse HEAD)"
 go test -timeout=5m -count=1 -v ./internal/backup \
   -run '^TestS3Packages(Postgres)?ArchivingAndRecovery$'
+
+if "$forge"; then
+  "${pg_local[@]}" <<'SQL'
+CREATE DATABASE sourcelab_fixture_forge_source;
+CREATE DATABASE sourcelab_fixture_forge_restored;
+SQL
+  export SOURCELAB_TEST_PG_FORGE_SOURCE="$dsn/sourcelab_fixture_forge_source?sslmode=disable"
+  export SOURCELAB_TEST_PG_FORGE_RESTORED="$dsn/sourcelab_fixture_forge_restored?sslmode=disable"
+  export SOURCELAB_TEST_PG_FORGE_CA="$scratch/tls/rustfs_cert.pem"
+  export SOURCELAB_TEST_PG_FORGE_BINARY="$scratch/sourcelab"
+  go build -o "$SOURCELAB_TEST_PG_FORGE_BINARY" ./cmd/sourcelab
+  go test -count=1 -v -timeout=5m ./cmd/sourcelab -run '^TestPostgresS3LocalLoreRecovery$' | tee "$scratch/forge-test.log"
+  grep -q '^--- PASS: TestPostgresS3LocalLoreRecovery ' "$scratch/forge-test.log"
+fi

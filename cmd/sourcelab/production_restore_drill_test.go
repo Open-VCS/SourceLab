@@ -22,6 +22,7 @@ import (
 
 type restoreDrillSite struct {
 	root, db, workspaces, lore, key, config, webURL, loreURL string
+	packageCA                                                string // only the disposable HTTPS object store, never an ambient trust setting
 }
 
 type restoreDrillLore struct {
@@ -105,7 +106,11 @@ func restoreDrillEnv(root, home string) []string {
 }
 
 func (site restoreDrillSite) env() []string {
-	return append(restoreDrillEnv(site.root, filepath.Join(site.root, "home")), "SOURCELAB_CONFIG_FILE="+site.config)
+	env := append(restoreDrillEnv(site.root, filepath.Join(site.root, "home")), "SOURCELAB_CONFIG_FILE="+site.config)
+	if site.packageCA != "" {
+		env = append(env, "SSL_CERT_FILE="+site.packageCA)
+	}
+	return env
 }
 
 func (site restoreDrillSite) start(t *testing.T, binary string) func() {
