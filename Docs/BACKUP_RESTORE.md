@@ -530,7 +530,10 @@ test the dump on an external engine.
 For PostgreSQL/MySQL/MariaDB, create a dedicated empty database with matching
 engine and tools. Use an account that owns or can fully inspect this database
 and cannot change other databases or server-wide settings. SourceLab
-disables Oracle MySQL GTID export for backups referencing external packages. Do not connect any SourceLab service or other writers to it
+disables Oracle MySQL GTID export for every new single-database backup, with or
+without external package references, so importing it does not replay other databases’
+replication history. Existing archives are unchanged. These backups are not full-server
+replication backups. Do not connect any SourceLab service or other writers to it
 until restore reports success. SourceLab refuses `--overwrite` for database-only
 archives that contain external objects, checks that the destination has no
 existing user tables/objects before importing, and compares the restored
@@ -583,3 +586,28 @@ full archives for recovery past the package deletion grace period.
 S3 packages are not part of the local Restic incremental workflow; configure
 full tar backups instead. Existing database and filesystem-only incremental
 arrangements still work without S3.
+
+### Disposable MySQL and MariaDB recovery verification
+
+On a Linux host with a local Docker Engine, the Go version in `go.mod`, and the
+checksum-verified `lore` and `loreserver` executables for `config/lore.version`:
+
+```sh
+export SOURCELAB_TEST_LORE=/absolute/path/to/lore
+export SOURCELAB_TEST_LORESERVER=/absolute/path/to/loreserver
+scripts/test-source-mysql-recovery.sh mysql
+scripts/test-source-mysql-recovery.sh mariadb
+```
+
+The launcher pulls the official database image, records its immutable image ID
+and uses it for both servers and dump/restore client binaries. It creates
+two fresh databases on separate loopback ports and removes only its own
+containers and volumes on exit. It does not accept an existing deployment,
+archive, database, data directory, or remote Docker context.
+
+A passing engine run means the restored server accepted the original native
+credential, returned the expected historical and latest file bytes, accepted a
+new native push, and still denied the unrelated user. The elapsed interval is
+for this local fixture, not a production recovery-time objective. The test does
+not qualify cross-engine migration, a previous software release or remote
+object storage.

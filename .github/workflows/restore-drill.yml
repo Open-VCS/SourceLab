@@ -5,6 +5,11 @@ on:
   pull_request:
     paths:
       - '.github/workflows/restore-drill.yml'
+      - 'cmd/sourcelab/mysql_restore_drill_test.go'
+      - 'scripts/test-source-mysql-recovery.sh'
+      - 'internal/backup/archive.go'
+      - 'internal/backup/incremental.go'
+      - 'internal/backup/mysql_gtid_test.go'
       - 'scripts/test-source-restore-drill.sh'
       - 'cmd/sourcelab/production_restore_drill_test.go'
       - 'cmd/sourcelab/sqlite_restore_canaries_test.go'
@@ -54,3 +59,29 @@ jobs:
             grep -E '^Drilling baseline |^Restore drill evidence: ' "$log" | sed 's/^/- /'
             printf '\nScope: local stock Lore and SQLite only. This does not test a production backup or native S3/DynamoDB recovery.\n'
           } >> "$GITHUB_STEP_SUMMARY"
+
+  stock-lore-mysql-family:
+    name: Recover stock Lore and ${{ matrix.engine }} on fresh storage
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [mysql, mariadb]
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version-file: go.mod
+      - name: Install the matching checksum-verified official Lore pair
+        run: |
+          scripts/lore-release-archives.sh download amd64 "$RUNNER_TEMP/mysql-drill-archives"
+          scripts/lore-release-archives.sh install amd64 "$RUNNER_TEMP/mysql-drill-archives" "$RUNNER_TEMP/mysql-drill-lore"
+      - name: Verify recovery on clean SQL and native roots
+        env:
+          ENGINE: ${{ matrix.engine }}
+          SOURCELAB_TEST_LORE: ${{ runner.temp }}/mysql-drill-lore/lore
+          SOURCELAB_TEST_LORESERVER: ${{ runner.temp }}/mysql-drill-lore/loreserver
+        run: scripts/test-source-mysql-recovery.sh "$ENGINE"
