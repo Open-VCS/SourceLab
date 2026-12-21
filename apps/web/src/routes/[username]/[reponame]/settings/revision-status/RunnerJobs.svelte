@@ -1,7 +1,9 @@
 <script lang="ts">
   import { changeRunnerJob, listRunnerJobs, runnerJobOutputUrl, type RunnerJob } from '$lib/api/ci-runners';
 
-  let { repoId, runnerId }: { repoId: string; runnerId: string } = $props();
+  import WindowsRunnerQueue from './WindowsRunnerQueue.svelte';
+
+  let { repoId, runnerId, windowsBranchId }: { repoId: string; runnerId: string; windowsBranchId?: string } = $props();
   let jobs = $state<RunnerJob[]>([]);
   let loading = $state(true);
   let error = $state('');
@@ -58,6 +60,9 @@
 </script>
 
 <div class="jobs">
+  {#if windowsBranchId}
+    <WindowsRunnerQueue {repoId} {runnerId} branchId={windowsBranchId} onqueued={() => refresh(repoId, runnerId)} />
+  {/if}
   <button type="button" disabled={loading || busy} onclick={() => void refresh(repoId, runnerId)}>Refresh jobs</button>
   {#if error}<p role="alert">{error}</p>{/if}
   {#if loading}<p role="status">Loading jobs…</p>

@@ -3,14 +3,16 @@ import { mutationHeaders } from './csrf';
 import { requestJson } from './request';
 import { repositoryEndpoint } from './repository-endpoint';
 
+export const windowsPipelineProtocol = 'windows-dedicated-v1' as const;
+
 const runner = z.object({
   id: z.uuid(), repository_id: z.uuid(), native_repository_id: z.string().regex(/^[a-f0-9]{32}$/),
-  branch_id: z.string().regex(/^[a-f0-9]{32}$/), context: z.string(), expires_at: z.number().int().positive(), pull_requests: z.boolean(),
+  branch_id: z.string().regex(/^[a-f0-9]{32}$/), context: z.string(), expires_at: z.number().int().positive(), pull_requests: z.boolean(), pipeline_protocol: z.string().optional(),
 });
 const registration = runner.extend({ token: z.string().startsWith('sl_runner_') });
 export type Runner = z.infer<typeof runner>;
 
-type RegisterRunnerOptions = { repositoryId: string; branch: string; context: string; days: number; pullRequests: boolean };
+type RegisterRunnerOptions = { repositoryId: string; branch: string; context: string; days: number; pullRequests: boolean; windowsPipeline?: boolean };
 type RevokeRunnerOptions = { repositoryId: string; runnerId: string };
 type ListRunnerJobsOptions = { repositoryId: string; runnerId: string; signal?: AbortSignal };
 type ChangeRunnerJobOptions = { repositoryId: string; runnerId: string; jobId: string; action: 'retry' | 'cancel' };
@@ -22,9 +24,9 @@ const jobsPath = (repositoryId: string, runnerId: string) => `${path(repositoryI
 export async function listRunners(repositoryId: string, signal?: AbortSignal) {
   return z.array(runner).parse(await requestJson(path(repositoryId), { cache: 'no-store', signal }));
 }
-export async function registerRunner({ repositoryId, branch, context, days, pullRequests }: RegisterRunnerOptions) {
+export async function registerRunner({ repositoryId, branch, context, days, pullRequests, windowsPipeline = false }: RegisterRunnerOptions) {
   return registration.parse(await requestJson(path(repositoryId), { method: 'POST', cache: 'no-store', headers: mutationHeaders(),
-    body: JSON.stringify({ branch_id: branch, context, expires_in_days: days, pull_requests: pullRequests }) }));
+    body: JSON.stringify({ branch_id: branch, context, expires_in_days: days, pull_requests: !windowsPipeline && pullRequests, ...(windowsPipeline && {pipeline_protocol: windowsPipelineProtocol}) }) }));
 }
 export async function revokeRunner({ repositoryId, runnerId }: RevokeRunnerOptions) {
   await requestJson(`${path(repositoryId)}/${encodeURIComponent(runnerId)}`, { method: 'DELETE', headers: mutationHeaders(), cache: 'no-store' });
@@ -41,6 +43,15 @@ export type RunnerJob = z.infer<typeof job>;
 export async function listRunnerJobs({ repositoryId, runnerId, signal }: ListRunnerJobsOptions) {
   return z.array(job).parse(await requestJson(jobsPath(repositoryId, runnerId), { cache: 'no-store', signal }));
 }
+export async function queueWindowsPipeline({ repositoryId, runnerId, branchId, revision, signal }: ListRunnerJobsOptions & { branchId: string; revision: string }) {
+  const receipt = job.pick({ id: true, revision: true, state: true }).parse(await requestJson(jobsPath(repositoryId, runnerId), {
+    method: 'POST', cache: 'no-store', headers: mutationHeaders(), signal,
+    body: JSON.stringify({ branch_id: branchId, revision }),
+  }));
+  if (receipt.revision !== revision) throw new Error('The queue returned a different revision. Refresh jobs before continuing.');
+  return receipt;
+}
+
 export async function changeRunnerJob({ repositoryId, runnerId, jobId, action }: ChangeRunnerJobOptions) {
   await requestJson(`${jobsPath(repositoryId, runnerId)}/${encodeURIComponent(jobId)}/${action}`, { method: 'POST', headers: mutationHeaders(), cache: 'no-store' });
 }

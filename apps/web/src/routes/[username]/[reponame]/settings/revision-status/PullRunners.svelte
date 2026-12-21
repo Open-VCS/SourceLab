@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { listRunners, registerRunner, revokeRunner, type Runner } from '$lib/api/ci-runners';
+  import { listRunners, registerRunner, revokeRunner, windowsPipelineProtocol, type Runner } from '$lib/api/ci-runners';
   import RunnerJobs from './RunnerJobs.svelte';
   import { fetchBranchCatalog, type RepositoryBranch } from '$lib/api/lore';
 
@@ -9,6 +9,7 @@
   let branch = $state('');
   let context = $state('');
   let pullRequests = $state(false);
+  let windowsPipeline = $state(false);
   let days = $state<number | undefined>(90);
   let token = $state('');
   let registered = $state<Runner>();
@@ -27,7 +28,7 @@
     const enabled = canIssue;
     const controller = new AbortController();
     const version = ++epoch;
-    rows = []; branches = []; branch = ''; token = ''; registered = undefined; confirmID = ''; jobsID = ''; pullRequests = false; error = ''; loading = true; mutating = false;
+    rows = []; branches = []; branch = ''; token = ''; registered = undefined; confirmID = ''; jobsID = ''; pullRequests = false; windowsPipeline = false; error = ''; loading = true; mutating = false;
     void Promise.all([listRunners(repo, controller.signal), enabled ? fetchBranchCatalog(repo) : Promise.resolve(undefined)])
       .then(([current, catalog]) => {
         if (epoch !== version) return;
@@ -46,9 +47,9 @@
     const version = epoch;
     mutating = true; token = ''; error = ''; registered = undefined;
     try {
-      const {token: secret, ...info} = await registerRunner({ repositoryId: repoId, branch, context, days, pullRequests });
+      const {token: secret, ...info} = await registerRunner({ repositoryId: repoId, branch, context, days, pullRequests, windowsPipeline });
       if (version !== epoch) return;
-      rows = [...rows, info]; registered = info; token = secret; context = ''; pullRequests = false;
+      rows = [...rows, info]; registered = info; token = secret; context = ''; pullRequests = false; windowsPipeline = false;
     } catch (e) {
       if (version === epoch) error = e instanceof Error ? e.message : 'Could not register runner.';
     } finally {
@@ -76,7 +77,7 @@
 
 <section class="panel" aria-labelledby="pull-runners-title">
   <h2 id="pull-runners-title">SourceLab runners</h2>
-  <p>SourceLab queues the selected branch’s current revision and subsequent observed updates. The standalone runner picks up jobs over HTTPS. No webhook or inbound port is needed.</p>
+  <p>Register a dedicated runner for this repository. It picks up jobs over HTTPS; no inbound port is needed.</p>
   {#if error}<p role="alert">{error}</p>{/if}
   {#if loading}<p role="status">Loading runners…</p>
   {:else}
@@ -84,11 +85,19 @@
     {:else if !branches.length}<p>No active branch with a revision is available.</p>
     {:else}
       <form onsubmit={issue}>
+        <label>Runner mode <select bind:value={windowsPipeline} disabled={mutating}>
+          <option value={false}>Automatic branch jobs</option>
+          <option value={true}>Manual Windows pipeline</option>
+        </select></label>
         <label>Branch <select bind:value={branch} disabled={mutating}>{#each branches as item (item.id)}<option value={item.id}>{item.name}</option>{/each}</select></label>
         <label>Runner check context <input required maxlength="80" placeholder="ci/build" bind:value={context} disabled={mutating} /></label>
         <label>Expires in days <input type="number" required min="1" max="365" bind:value={days} disabled={mutating} /></label>
+        {#if windowsPipeline}
+          <p class="mode-help">No jobs run on push. Open View jobs to queue a protected revision on your trusted Windows host. The plan can only name actions installed by its operator.</p>
+        {:else}
         <label class="check"><input type="checkbox" bind:checked={pullRequests} disabled={mutating} /> Include pull requests targeting this branch</label>
         {#if pullRequests}<p class="warning">Use a dedicated runner prepared to build code from repository contributors. Builds use the saved source revision, not a simulated merge.</p>{/if}
+        {/if}
         <button type="submit" disabled={!valid || mutating}>Register runner</button>
       </form>
     {/if}
@@ -104,7 +113,7 @@
     {:else}
       <ul>
         {#each rows as row (row.id)}
-          <li><span><strong>{row.context}</strong> · {branches.find(b => b.id === row.branch_id)?.name ?? row.branch_id} · Expires {date.format(new Date(row.expires_at * 1000))}{#if row.pull_requests} · Includes pull requests{/if}</span>
+          <li><span><strong>{row.context}</strong> · {branches.find(b => b.id === row.branch_id)?.name ?? row.branch_id} · Expires {date.format(new Date(row.expires_at * 1000))}{#if row.pipeline_protocol === windowsPipelineProtocol} · Manual Windows pipeline{/if}{#if row.pull_requests} · Includes pull requests{/if}</span>
             <button type="button" aria-expanded={jobsID === row.id} onclick={() => { jobsID = jobsID === row.id ? '' : row.id; }}>{jobsID === row.id ? 'Hide jobs' : 'View jobs'}</button>
             {#if confirmID === row.id}
               <button type="button" disabled={mutating} onclick={() => { confirmID = ''; }}>Cancel</button>
@@ -113,7 +122,7 @@
               <button type="button" disabled={mutating} onclick={() => { confirmID = row.id; }}>Revoke {row.context}</button>
             {/if}
             {#if jobsID === row.id}
-              {#key row.id}<RunnerJobs {repoId} runnerId={row.id} />{/key}
+              {#key row.id}<RunnerJobs {repoId} runnerId={row.id} windowsBranchId={canIssue && row.pipeline_protocol === windowsPipelineProtocol ? row.branch_id : undefined} />{/key}
             {/if}
           </li>
         {/each}
@@ -131,6 +140,7 @@
   label { display: grid; gap: var(--space-1); min-width: 0; }
   input:not([type='checkbox']), select { min-width: 0; max-width: 100%; padding: var(--space-1) var(--space-2); border: var(--border-width) solid var(--color-line-2); border-radius: var(--radius-control); background: var(--color-surface-2); color: var(--color-ink-1); font: var(--type-body) var(--font-ui); }
   .check { display: flex; align-items: center; }
+  .mode-help { flex-basis: 100%; }
   .warning { font-size: var(--type-meta); }
   input[type='number'] { width: 6rem; }
   li, .registration { margin-block-start: var(--space-2); overflow-wrap: anywhere; }
