@@ -69,9 +69,9 @@
   {/if}
   {#if error}<p role="alert">{error} Refresh the branch to review its current revision.</p>{/if}
   {#if notice}<p role="status">{notice}</p>{/if}
-  <div class="actions">
-    <button type="button" disabled={loading || busy || !selected || protectedBranch !== true} onclick={queue}>{busy ? 'Queuing…' : 'Queue this revision'}</button>
-    <button type="button" disabled={busy || loading} onclick={() => void review(repoId, branchId)}>Refresh branch</button>
+  <div class="queue-actions">
+    <button class="button button--primary" type="button" disabled={loading || busy || !selected || protectedBranch !== true} onclick={queue}>{busy ? 'Queuing…' : 'Queue this revision'}</button>
+    <button class="button" type="button" disabled={busy || loading} onclick={() => void review(repoId, branchId)}>Refresh branch</button>
   </div>
 </section>
 
@@ -79,7 +79,7 @@
   .queue { display: grid; gap: var(--space-2); margin-block-end: var(--space-3); padding-block-end: var(--space-3); border-block-end: var(--border-width) solid var(--color-line-1); }
   h3, p { margin: 0; }
   h3 { font: 600 var(--type-body) var(--font-ui); }
-  .pin, .actions { display: flex; gap: var(--space-2); align-items: baseline; flex-wrap: wrap; }
+  .pin, .queue-actions { display: flex; gap: var(--space-2); align-items: baseline; flex-wrap: wrap; }
   .pin code { overflow-wrap: anywhere; min-width: 0; color: var(--color-ink-2); }
   [role='alert'] { color: var(--color-status-error); }
 </style>

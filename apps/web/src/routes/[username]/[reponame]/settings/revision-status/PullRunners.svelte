@@ -98,7 +98,7 @@
         <label class="check"><input type="checkbox" bind:checked={pullRequests} disabled={mutating} /> Include pull requests targeting this branch</label>
         {#if pullRequests}<p class="warning">Use a dedicated runner prepared to build code from repository contributors. Builds use the saved source revision, not a simulated merge.</p>{/if}
         {/if}
-        <button type="submit" disabled={!valid || mutating}>Register runner</button>
+        <button class="button button--primary" type="submit" disabled={!valid || mutating}>Register runner</button>
       </form>
     {/if}
     {#if token && registered}
@@ -106,7 +106,7 @@
         <p>Copy this token into the private file set by <code>runner_token_file</code>. It is shown only once.</p>
         <code>{token}</code>
         <p>Repository ID: <code>{registered.repository_id}</code><br />Native repository ID: <code>{registered.native_repository_id}</code></p>
-        <button type="button" onclick={() => { token = ''; registered = undefined; }}>Hide runner token</button>
+        <button class="button" type="button" onclick={() => { token = ''; registered = undefined; }}>Hide runner token</button>
       </div>
     {/if}
     {#if !rows.length}<p>No registered runners.</p>
@@ -114,12 +114,12 @@
       <ul>
         {#each rows as row (row.id)}
           <li><span><strong>{row.context}</strong> · {branches.find(b => b.id === row.branch_id)?.name ?? row.branch_id} · Expires {date.format(new Date(row.expires_at * 1000))}{#if row.pipeline_protocol === windowsPipelineProtocol} · Manual Windows pipeline{/if}{#if row.pull_requests} · Includes pull requests{/if}</span>
-            <button type="button" aria-expanded={jobsID === row.id} onclick={() => { jobsID = jobsID === row.id ? '' : row.id; }}>{jobsID === row.id ? 'Hide jobs' : 'View jobs'}</button>
+            <button class="button" type="button" aria-expanded={jobsID === row.id} onclick={() => { jobsID = jobsID === row.id ? '' : row.id; }}>{jobsID === row.id ? 'Hide jobs' : 'View jobs'}</button>
             {#if confirmID === row.id}
-              <button type="button" disabled={mutating} onclick={() => { confirmID = ''; }}>Cancel</button>
-              <button type="button" disabled={mutating} onclick={() => void revoke(row.id)}>Confirm runner revocation</button>
+              <button class="button" type="button" disabled={mutating} onclick={() => { confirmID = ''; }}>Cancel</button>
+              <button class="button button--danger" type="button" disabled={mutating} onclick={() => void revoke(row.id)}>Confirm runner revocation</button>
             {:else}
-              <button type="button" disabled={mutating} onclick={() => { confirmID = row.id; }}>Revoke {row.context}</button>
+              <button class="button" type="button" disabled={mutating} onclick={() => { confirmID = row.id; }}>Revoke {row.context}</button>
             {/if}
             {#if jobsID === row.id}
               {#key row.id}<RunnerJobs {repoId} runnerId={row.id} windowsBranchId={canIssue && row.pipeline_protocol === windowsPipelineProtocol ? row.branch_id : undefined} />{/key}
@@ -143,5 +143,8 @@
   .mode-help { flex-basis: 100%; }
   .warning { font-size: var(--type-meta); }
   input[type='number'] { width: 6rem; }
+  ul { margin: var(--space-3) 0 0; padding: 0; list-style: none; }
+  li { border-block-start: var(--border-width) solid var(--color-line-1); padding-block-start: var(--space-3); align-items: center; }
+  li > span { flex: 1 1 18rem; }
   li, .registration { margin-block-start: var(--space-2); overflow-wrap: anywhere; }
 </style>

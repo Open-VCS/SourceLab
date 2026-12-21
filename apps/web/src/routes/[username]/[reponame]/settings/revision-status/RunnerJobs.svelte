@@ -63,7 +63,7 @@
   {#if windowsBranchId}
     <WindowsRunnerQueue {repoId} {runnerId} branchId={windowsBranchId} onqueued={() => refresh(repoId, runnerId)} />
   {/if}
-  <button type="button" disabled={loading || busy} onclick={() => void refresh(repoId, runnerId)}>Refresh jobs</button>
+  <button class="button" type="button" disabled={loading || busy} onclick={() => void refresh(repoId, runnerId)}>Refresh jobs</button>
   {#if error}<p role="alert">{error}</p>{/if}
   {#if loading}<p role="status">Loading jobs…</p>
   {:else if jobs.length === 0}<p>No jobs for this registration.</p>{/if}
@@ -79,10 +79,10 @@
           {#if job.artifact_available}<a href={runnerJobOutputUrl({ repositoryId: repoId, runnerId, jobId: job.id, kind: 'artifact' })} download>Download artifacts</a>{/if}
           {#if confirming === job.id}
             <span>{job.finished_at ? 'Retry here resets the revision check to pending.' : 'Cancel will stop accepting results from the current assignment.'}</span>
-            <button type="button" disabled={busy || loading} onclick={() => void mutate(job)}>Confirm {job.finished_at ? 'retry' : 'cancel'}</button>
-            <button type="button" disabled={busy || loading} onclick={() => { confirming = ''; }}>Go back</button>
+            <button class="button" type="button" disabled={busy || loading} onclick={() => void mutate(job)}>Confirm {job.finished_at ? 'retry' : 'cancel'}</button>
+            <button class="button" type="button" disabled={busy || loading} onclick={() => { confirming = ''; }}>Go back</button>
           {:else}
-            <button type="button" disabled={busy || loading} onclick={() => { confirming = job.id; }}>{job.finished_at ? 'Retry' : 'Cancel'} job</button>
+            <button class="button" type="button" disabled={busy || loading} onclick={() => { confirming = job.id; }}>{job.finished_at ? 'Retry' : 'Cancel'} job</button>
           {/if}
         </li>
       {/each}
