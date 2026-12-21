@@ -103,6 +103,7 @@ func restoreDrillEnv(root, home string) []string {
 		"XDG_CACHE_HOME=" + filepath.Join(home, "cache"),
 		"TMPDIR=" + root,
 		"NO_PROXY=localhost,127.0.0.1,::1",
+		"AWS_EC2_METADATA_DISABLED=true",
 	}
 }
 
