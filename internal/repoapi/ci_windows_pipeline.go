@@ -109,6 +109,17 @@ func (s *Server) queueWindowsPipeline(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, 422, "Windows pipelines require 1 to 16 serial, single-name operator actions in a version 1 plan")
 		return
 	}
+	// Reading a repository file is native I/O; the branch may have moved
+	// while the immutable plan was fetched.
+	eligible, err = s.verifyProtectedCIBranchTip(ctx, repo, actor, in.Branch, in.Revision)
+	if err != nil {
+		fail(w, r, 503, "could not recheck protected Windows branch")
+		return
+	}
+	if !eligible {
+		fail(w, r, 409, "the protected branch changed while reading its pipeline")
+		return
+	}
 	j.PipelineDigest = plan.Digest
 	var saved cijob.Job
 	already := false
@@ -141,7 +152,13 @@ func (s *Server) queueWindowsPipeline(w http.ResponseWriter, r *http.Request) {
 				return e
 			}
 		}
-		return q().Take(&saved).Error
+		if e := q().Take(&saved).Error; e != nil {
+			return e
+		}
+		if already {
+			return errAuditNoChange
+		}
+		return nil
 	})
 	if err != nil {
 		statusMutationError(w, r, err, "could not queue Windows pipeline")
@@ -221,4 +238,54 @@ func (s *Server) checkWindowsAttempt(ctx context.Context, db *gorm.DB, row cijob
 		return j, false, &apiError{503, "could not verify protected Windows branch"}
 	}
 	return j, ok, nil
+}
+
+// Retrying is itself a manual admission, not an escape from the protected-head
+// check. Native I/O precedes acquiring the existing job mutation's SQL locks.
+func (s *Server) checkWindowsRetry(ctx context.Context, repo *repository, actor, runnerID, jobID string) (cijob.Job, error) {
+	var j cijob.Job
+	db := statusDB(s.orm, ctx)
+	var runner cijob.Runner
+	err := db.Where("id=? AND repository_id=? AND revoked_at=0 AND expires_at>?", runnerID, repo.ID, time.Now().Unix()).Take(&runner).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return j, &apiError{404, "active runner not found"}
+	}
+	if err != nil || runner.PipelineProtocol == "" {
+		return j, err
+	}
+	if runner.PipelineProtocol != ciWindowsPipeline {
+		return j, &apiError{409, "unknown runner pipeline capability"}
+	}
+	if err = db.Where("id=? AND runner_id=?", jobID, runner.ID).Take(&j).Error; errors.Is(err, gorm.ErrRecordNotFound) {
+		return j, &apiError{404, "job not found"}
+	} else if err != nil {
+		return j, err
+	}
+	if j.Finished == 0 {
+		return j, &apiError{409, "job state changed; refresh the list"}
+	}
+	j.QueuedBy = actor
+	allowed, err := s.windowsQueueActorAuthorized(ctx, db, runner, j)
+	if err != nil {
+		return j, err
+	}
+	if !allowed {
+		return j, &apiError{409, "Windows retry requires the current administrator and a repository without managed variables"}
+	}
+	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	defer cancel()
+	select {
+	case statusVerificationSlots <- struct{}{}:
+		defer func() { <-statusVerificationSlots }()
+	default:
+		return j, &apiError{429, "Lore verification is busy"}
+	}
+	allowed, err = s.verifyProtectedCIBranchTip(ctx, repo, actor, j.Branch, j.Revision)
+	if err != nil {
+		return j, &apiError{503, "could not verify protected Windows branch"}
+	}
+	if !allowed {
+		return j, &apiError{409, "only the current protected branch revision can be retried"}
+	}
+	return j, nil
 }

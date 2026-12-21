@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/Open-VCS/SourceLab/internal/cijob"
+	"github.com/Open-VCS/SourceLab/internal/civariable"
 	"github.com/Open-VCS/SourceLab/internal/lore"
 	"github.com/google/uuid"
 )
@@ -69,6 +70,8 @@ func TestOfficialWindowsPipelineManualProtectedRevision(t *testing.T) {
 	f.s.lore, f.s.root, f.s.remote, f.s.tokens = approvalNativeFixtureCLI{cli}, native.root, strings.TrimSuffix(native.remoteURL, "/owner/native-merge"), approvalNativeFixtureTokens{}
 	f.mux = http.NewServeMux()
 	f.s.registerCIQueue(f.mux)
+	f.s.ciVariableVault = civariable.NewVault([]byte("disposable-test-keys"))
+	f.s.registerCIVariables(f.mux)
 	storage := uuid.NewString()
 	work := filepath.Join(native.root, storage)
 	if e := os.Mkdir(work, 0700); e != nil {
@@ -98,6 +101,10 @@ func TestOfficialWindowsPipelineManualProtectedRevision(t *testing.T) {
 	f.request(t, "POST", jobs, f.seed.OutsiderID, input, 403)
 	f.request(t, "POST", jobs, owner, input, 409)
 	native.run(work, "--remote", "branch", "protect", tip.ID)
+	variables := "/api/v1/repos/" + f.repoID + "/ci-variables/BUILD"
+	f.request(t, "PUT", variables, owner, map[string]any{"kind": "variable", "value": "disposable", "visibility": "masked_and_hidden", "protected": true, "expand": false}, 200)
+	f.request(t, "POST", jobs, owner, input, 409)
+	f.request(t, "DELETE", variables, owner, nil, 204)
 	f.request(t, "POST", jobs, owner, input, 201)
 	f.request(t, "POST", jobs, owner, input, 200)
 	worker := func(header bool, action map[string]string, want int) map[string]string {
@@ -152,6 +159,14 @@ func TestOfficialWindowsPipelineManualProtectedRevision(t *testing.T) {
 	if lease["pipeline_protocol"] != ciWindowsPipeline || lease["pipeline_digest"] != fmt.Sprintf("%x", sha256.Sum256([]byte(plan))) || lease["revision"] != input["revision"] || lease["output_capability"] != "" || lease["lease"] == "" {
 		t.Fatalf("incorrect scoped lease: %v", lease)
 	}
+	upload := httptest.NewRequest("PUT", CIWorkerPath+"/"+lease["id"]+"/output/log", strings.NewReader("ordinary diagnostics"))
+	upload.Header.Set("Authorization", "Bearer "+row.Token)
+	upload.Header.Set(ciOutputLeaseHeader, lease["lease"])
+	rep := httptest.NewRecorder()
+	f.mux.ServeHTTP(rep, upload)
+	if rep.Code != http.StatusConflict {
+		t.Fatalf("unexpected output access: %d", rep.Code)
+	}
 	proof := map[string]string{"action": "heartbeat", "id": lease["id"], "lease": lease["lease"]}
 	worker(false, proof, 409)
 	worker(true, proof, 204)
@@ -162,4 +177,28 @@ func TestOfficialWindowsPipelineManualProtectedRevision(t *testing.T) {
 	worker(true, proof, 409)
 	proof["result"] = "failure"
 	worker(true, proof, 204)
+	retry := jobs + "/" + lease["id"] + "/retry"
+	f.request(t, "POST", retry, owner, nil, 409)
+	native.run(work, "--remote", "branch", "protect", tip.ID)
+	f.request(t, "POST", retry, owner, nil, 204)
+	repeat := worker(true, claim, 200)
+	if repeat["id"] == lease["id"] || repeat["lease"] == lease["lease"] {
+		t.Fatal("retry reused previous attempt")
+	}
+	proof = map[string]string{"action": "finish", "result": "success", "id": repeat["id"], "lease": repeat["lease"]}
+	worker(true, proof, 204)
+	worker(true, proof, 204)
+	// Trigger authority belongs to the person who manually queued the pin.
+	native.run(work, "--remote", "branch", "unprotect", tip.ID)
+	native.commit(work, "README.md", "fourth revision")
+	native.run(work, "--remote", "branch", "protect", tip.ID)
+	input["revision"] = currentHead()
+	f.exec(t, "INSERT INTO repository_collaborators (id,repository_id,user_id,role,created_at) VALUES (?,?,?,'admin',?)", uuid.NewString(), f.repoID, f.seed.OutsiderID, nowTimestamp())
+	f.request(t, "POST", jobs, f.seed.OutsiderID, input, 201)
+	f.exec(t, "DELETE FROM repository_collaborators WHERE repository_id=? AND user_id=?", f.repoID, f.seed.OutsiderID)
+	worker(true, claim, 204)
+	var denied cijob.Job
+	if e := f.orm.Where("runner_id=? AND revision=?", row.ID, input["revision"]).Take(&denied).Error; e != nil || denied.State != "cancelled" || denied.Lease != "" {
+		t.Fatal("revoked queue actor authorized execution")
+	}
 }
