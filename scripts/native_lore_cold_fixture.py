@@ -51,6 +51,18 @@ def tables():
         yield description
 
 
+def validate_table(name, table):
+    expected = next(t for t in tables() if t["TableName"] == name)
+    attr = lambda seq: sorted((x["AttributeName"], x["AttributeType"]) for x in seq)
+    def indexes(indexes):
+        return {x["IndexName"]: (x["KeySchema"], x["Projection"]) for x in indexes}
+    if (table["TableStatus"] != "ACTIVE" or table["KeySchema"] != expected["KeySchema"] or
+        attr(table["AttributeDefinitions"]) != attr(expected["AttributeDefinitions"]) or
+        indexes(table.get("GlobalSecondaryIndexes", [])) != indexes(expected.get("GlobalSecondaryIndexes", [])) or
+        any(i["IndexStatus"] != "ACTIVE" for i in table.get("GlobalSecondaryIndexes", []))):
+        raise RuntimeError(f"incorrect or inactive native schema for {name}")
+
+
 def ports():
     with socket.socket() as s, socket.socket() as d:
         s.bind(("127.0.0.1", 0))
@@ -156,17 +168,9 @@ def fixture():
             if set(api("dynamodb", "list-tables")["TableNames"]) != set(SCHEMAS):
                 raise RuntimeError("unexpected physical tables")
             rows = {}
-            for name, fields in SCHEMAS.items():
+            for name in SCHEMAS:
                 table = api("dynamodb", "describe-table", "--table-name", name)["Table"]
-                expected = next(t for t in tables() if t["TableName"] == name)
-                attr = lambda seq: sorted((x["AttributeName"], x["AttributeType"]) for x in seq)
-                def indexes(indexes):
-                    return {x["IndexName"]: (x["KeySchema"], x["Projection"]) for x in indexes}
-                if (table["TableStatus"] != "ACTIVE" or table["KeySchema"] != expected["KeySchema"] or
-                    attr(table["AttributeDefinitions"]) != attr(expected["AttributeDefinitions"]) or
-                    indexes(table.get("GlobalSecondaryIndexes", [])) != indexes(expected.get("GlobalSecondaryIndexes", [])) or
-                    any(i["IndexStatus"] != "ACTIVE" for i in table.get("GlobalSecondaryIndexes", []))):
-                    raise RuntimeError(f"incorrect or inactive native schema for {name}")
+                validate_table(name, table)
                 records = api("dynamodb", "scan", "--consistent-read", "--table-name", name)["Items"]
                 if not (0 < len(records) < 1024):
                     raise RuntimeError(f"expected seeded records in {name}")

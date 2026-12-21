@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"testing"
 
 	appconfig "github.com/Open-VCS/SourceLab/config"
@@ -26,11 +27,15 @@ type coldReply struct {
 
 func coldEndpoint(raw string) bool {
 	u, err := url.Parse(raw)
-	return err == nil && u.Scheme == "http" && u.Hostname() == "127.0.0.1" && u.Port() != "" && raw == "http://127.0.0.1:"+u.Port()
+	if err != nil || u.Scheme != "http" || u.Hostname() != "127.0.0.1" {
+		return false
+	}
+	port, err := strconv.ParseUint(u.Port(), 10, 16)
+	return err == nil && port >= 1024 && raw == fmt.Sprintf("http://127.0.0.1:%d", port)
 }
 
 func TestColdStoreEndpointFence(t *testing.T) {
-	for _, v := range []string{"https://s3.amazonaws.com", "http://127.0.0.1", "http://user@127.0.0.1:1234", "http://127.0.0.1:1234/path", "http://localhost:1234", "http://127.0.0.1:1234?x"} {
+	for _, v := range []string{"https://s3.amazonaws.com", "http://127.0.0.1", "http://user@127.0.0.1:1234", "http://127.0.0.1:1234/path", "http://localhost:1234", "http://127.0.0.1:1234?x", "http://127.0.0.1:0", "http://127.0.0.1:443", "http://127.0.0.1:65536", "http://127.0.0.1:bad"} {
 		if coldEndpoint(v) {
 			t.Fatal("accepted nonfixture endpoint", v)
 		}

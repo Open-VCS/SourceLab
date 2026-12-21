@@ -10,6 +10,7 @@ on:
       - 'config/lore.version'
       - 'scripts/lore-release-archives.sh'
       - 'scripts/native_lore_cold_fixture.py'
+      - 'scripts/native_lore_cold_fixture_test.py'
       - 'cmd/sourcelab/native_aws_cold_recovery_test.go'
       - 'internal/loreserver/aws_store.go'
 
@@ -33,6 +34,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          python3 scripts/native_lore_cold_fixture_test.py
           bash scripts/lore-release-archives.sh download amd64 "$RUNNER_TEMP/native-archives"
           bash scripts/lore-release-archives.sh install amd64 "$RUNNER_TEMP/native-archives" "$RUNNER_TEMP/native-bin"
           archive="$RUNNER_TEMP/rustfs.zip"
