@@ -49,57 +49,6 @@ func TestOfficialLoreS3CIArtifactSurvivesProcessRestart(t *testing.T) {
 	mirrorLogin(t, lore, t.TempDir(), owner, certs, d.authURL, remote, d.owner.createManagedToken(t, "artifact-owner"))
 	branch := mirrorField(t, mirrorCLI(t, lore, t.TempDir(), owner, certs, "repository", "info", remote), "repositoryData", "defaultBranch")
 	base := "/api/v1/repos/" + selected.ID
-	client := &http.Client{Timeout: 5 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	runArtifact := func(token, data, rev string) (string, string) {
-		t.Helper()
-		status, body := d.owner.request(t, http.MethodPost, base+"/ci-pipelines", map[string]any{"branch_id": branch, "revision": rev, "parallel": true})
-		var run struct{ ID string }
-		if status != 201 || json.Unmarshal(body, &run) != nil || run.ID == "" {
-			t.Fatalf("queue native pinned pipeline: HTTP %d", status)
-		}
-		fields := map[string]string{"action": "claim", "executor": "docker", "os": "linux", "arch": "amd64", "pipeline_protocol": "dag-v1", "pipeline_output": "dag-attachments-v1"}
-		got, err := machineRequest(d.webURL+repoapi.CIPoolWorkerPath, token, fields)
-		var item map[string]string
-		if err != nil || got.status != 200 || json.Unmarshal(got.body, &item) != nil || item["pipeline_job"] != "Build" || item["revision"] != rev || item["output_capability"] != "dag-attachments-v1" {
-			t.Fatalf("claim exact named artifact lease: HTTP %d %v", got.status, err)
-		}
-		req, err := http.NewRequestWithContext(t.Context(), http.MethodPut, d.webURL+repoapi.CIPoolWorkerPath+"/"+item["id"]+"/output/artifact", bytes.NewBufferString(data))
-		if err != nil {
-			t.Fatal(err)
-		}
-		req.Header.Set("Authorization", "Bearer "+token)
-		req.Header.Set("X-SourceLab-CI-Lease", item["lease"])
-		resp, err := client.Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		resp.Body.Close()
-		if resp.StatusCode != 204 {
-			t.Fatalf("upload pinned job artifact: HTTP %d", resp.StatusCode)
-		}
-		path := base + "/ci-pipelines/" + run.ID + "/jobs/Build/output/artifact"
-		if code, _ := d.owner.request(t, http.MethodGet, path, nil); code != 404 {
-			t.Fatalf("unfinished job exposed its artifact: HTTP %d", code)
-		}
-		done, err := machineRequest(d.webURL+repoapi.CIPoolWorkerPath, token, map[string]string{
-			"action": "finish", "id": item["id"], "lease": item["lease"], "result": "success",
-		})
-		if err != nil || done.status != 204 {
-			t.Fatalf("finish named pipeline job: HTTP %d %v", done.status, err)
-		}
-		return path, item["id"]
-	}
-	register := func(name string) string {
-		t.Helper()
-		status, body := d.owner.request(t, http.MethodPost, base+"/ci-shared-runners", map[string]any{
-			"name": name, "expires_in_days": 1, "executor": "docker", "os": "linux", "arch": "amd64", "run_untagged": true,
-		})
-		var response struct{ Token string }
-		if status != 201 || json.Unmarshal(body, &response) != nil || response.Token == "" {
-			t.Fatalf("register artifact fixture worker: HTTP %d", status)
-		}
-		return response.Token
-	}
 	checkBody := func(path, want string) {
 		t.Helper()
 		code, raw := d.owner.request(t, http.MethodGet, path, nil)
@@ -108,7 +57,7 @@ func TestOfficialLoreS3CIArtifactSurvivesProcessRestart(t *testing.T) {
 		}
 	}
 	inline := "prior inline artifact\x00\xff"
-	inlinePath, oldJob := runArtifact(register("inline worker"), inline, pin)
+	inlinePath, oldJob := drillArtifactPublish(t, d.owner, base, branch, drillArtifactRegister(t, d.owner, base, "inline worker"), inline, pin)
 	checkBody(inlinePath, inline)
 
 	d.stop()
@@ -143,7 +92,7 @@ func TestOfficialLoreS3CIArtifactSurvivesProcessRestart(t *testing.T) {
 
 	pin = d.seed(t, selected, "real-artifact-backend.txt", []byte("second exact Lore revision"))
 	contents := "opaque verified S3 artifact bytes\x00\xff"
-	path, job := runArtifact(register("remote worker"), contents, pin)
+	path, job := drillArtifactPublish(t, d.owner, base, branch, drillArtifactRegister(t, d.owner, base, "remote worker"), contents, pin)
 	checkBody(path, contents)
 	db, err := store.Open(t.Context(), "sqlite:"+d.dbPath)
 	if err != nil {
@@ -198,4 +147,59 @@ func TestOfficialLoreS3CIArtifactSurvivesProcessRestart(t *testing.T) {
 		t.Fatalf("expired object after restart: HTTP %d", code)
 	}
 	checkBody(inlinePath, inline)
+}
+
+// Publish opaque fixture bytes through the same pinned lease and attachment
+// protocol used by a dedicated test client. This is not runner execution.
+func drillArtifactPublish(t *testing.T, owner *sessionClient, base, branch, token, data, rev string) (string, string) {
+	t.Helper()
+	client := &http.Client{Timeout: 5 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	status, body := owner.request(t, http.MethodPost, base+"/ci-pipelines", map[string]any{"branch_id": branch, "revision": rev, "parallel": true})
+	var run struct{ ID string }
+	if status != 201 || json.Unmarshal(body, &run) != nil || run.ID == "" {
+		t.Fatalf("queue native pinned pipeline: HTTP %d", status)
+	}
+	fields := map[string]string{"action": "claim", "executor": "docker", "os": "linux", "arch": "amd64", "pipeline_protocol": "dag-v1", "pipeline_output": "dag-attachments-v1"}
+	got, err := machineRequest(owner.base+repoapi.CIPoolWorkerPath, token, fields)
+	var item map[string]string
+	if err != nil || got.status != 200 || json.Unmarshal(got.body, &item) != nil || item["pipeline_job"] != "Build" || item["revision"] != rev || item["output_capability"] != "dag-attachments-v1" {
+		t.Fatalf("claim exact named artifact lease: HTTP %d %v", got.status, err)
+	}
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPut, owner.base+repoapi.CIPoolWorkerPath+"/"+item["id"]+"/output/artifact", bytes.NewBufferString(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("X-SourceLab-CI-Lease", item["lease"])
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != 204 {
+		t.Fatalf("upload pinned job artifact: HTTP %d", resp.StatusCode)
+	}
+	path := base + "/ci-pipelines/" + run.ID + "/jobs/Build/output/artifact"
+	if code, _ := owner.request(t, http.MethodGet, path, nil); code != 404 {
+		t.Fatalf("unfinished job exposed its artifact: HTTP %d", code)
+	}
+	done, err := machineRequest(owner.base+repoapi.CIPoolWorkerPath, token, map[string]string{
+		"action": "finish", "id": item["id"], "lease": item["lease"], "result": "success",
+	})
+	if err != nil || done.status != 204 {
+		t.Fatalf("finish named pipeline job: HTTP %d %v", done.status, err)
+	}
+	return path, item["id"]
+}
+
+func drillArtifactRegister(t *testing.T, owner *sessionClient, base, name string) string {
+	t.Helper()
+	status, body := owner.request(t, http.MethodPost, base+"/ci-shared-runners", map[string]any{
+		"name": name, "expires_in_days": 1, "executor": "docker", "os": "linux", "arch": "amd64", "run_untagged": true,
+	})
+	var response struct{ Token string }
+	if status != 201 || json.Unmarshal(body, &response) != nil || response.Token == "" {
+		t.Fatalf("register artifact fixture worker: HTTP %d", status)
+	}
+	return response.Token
 }

@@ -119,3 +119,9 @@ if ! application="$(grep -E 'SQLite restore canaries: .*package SHA-256 [0-9a-f]
   exit 1
 fi
 printf 'Restore drill evidence: %s\n' "${application#*SQLite restore canaries: }"
+
+if ! artifact="$(grep -E 'SQLite current-format recovery: verified private pinned CI artifact SHA-256 [0-9a-f]{64}; unchanged archive SHA-256 [0-9a-f]{64}$' "$log")"; then
+  echo "The current-format SQLite restore did not verify its pinned CI artifact." >&2
+  exit 1
+fi
+printf 'Restore drill evidence: %s\n' "${artifact#*SQLite current-format recovery: }"

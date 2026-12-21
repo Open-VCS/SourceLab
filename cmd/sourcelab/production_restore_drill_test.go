@@ -337,6 +337,7 @@ func TestOfflineSourceLabUpgradeRestoreDrill(t *testing.T) {
 	if me.User.ID != ownerID {
 		t.Fatal("password login did not identify the restored user")
 	}
+	fresh.csrf = fresh.cookie("sourcelab_csrf")
 	var restored struct{ ID, Slug, Visibility string }
 	drillJSON(t, fresh, http.MethodGet, repoPath, nil, &restored, http.StatusOK)
 	if restored.ID != repo.ID || restored.Slug != "saved-repository" || restored.Visibility != "private" {
@@ -398,7 +399,8 @@ func TestOfflineSourceLabUpgradeRestoreDrill(t *testing.T) {
 	}
 	nextPayload := []byte("appended after the Lore upgrade\x00\xfe")
 	mirrorWrite(t, filepath.Join(live, "payload.dat"), nextPayload)
-	native(live, "stage", "payload.dat")
+	mirrorWrite(t, filepath.Join(live, ".sourcelab-ci.yml"), []byte("version: 2\nstages: [build]\njobs:\n  - {name: Build, stage: build, steps: [[echo, verified-pinned-build]]}\n"))
+	native(live, "stage", "payload.dat", ".sourcelab-ci.yml")
 	native(live, "commit", "Write after upgrading official Lore")
 	native(live, "push")
 	next := mirrorField(t, native(live, "--offline", "history", "--oneline", "1"), "revisionHistoryEntry", "revision")
@@ -418,10 +420,40 @@ func TestOfflineSourceLabUpgradeRestoreDrill(t *testing.T) {
 	readBack(head, "checked-old-head", headPayload)
 	readBack(pin, "checked-old-pin", pinPayload)
 	t.Logf("SQLite restore canaries: issue, PR, issue comment and package recovered; package SHA-256 %x; 4/4 acknowledged application records recovered; last fixture acknowledgement to quiesce %s; shutdown to verified read/write reopening %s", sha256.Sum256(canaries.payload), outage.Sub(lastAck), time.Since(outage))
+	// The original application predates hosted CI. Create a real attachment
+	// in the upgraded release, and prove it with a second, current-format
+	// offline backup restored into a *third* installation.
+	const artifact = "restored pipeline attachment\x00\xff"
+	artifactPath, job := drillArtifactPublish(t, fresh, repoPath, sourceBranch, drillArtifactRegister(t, fresh, repoPath, "disposable artifact publisher"), artifact, next)
+	checkArtifact := func() {
+		t.Helper()
+		status, body := fresh.request(t, http.MethodGet, artifactPath, nil)
+		if status != http.StatusOK || string(body) != artifact {
+			t.Fatalf("restored job %s returned HTTP %d or different artifact bytes", job, status)
+		}
+		drillJSON(t, newSessionClient(t, recovered.webURL), http.MethodGet, artifactPath, nil, nil, http.StatusUnauthorized)
+	}
+	checkArtifact()
 	stopRecovered()
 	if t.Failed() {
 		t.Fatal("recovered service did not shut down cleanly")
 	}
+	currentArchive := filepath.Join(t.TempDir(), "current-backup.tar.gz")
+	recovered.run(t, updated, "backup", currentArchive, "--compression-level", "fast")
+	currentDigest := drillArchiveDigest(t, currentArchive)
+	third := newRestoreDrillSiteWithLore(t, currentLore, web, lore, health)
+	third.run(t, updated, "verify", currentArchive)
+	third.run(t, updated, "restore", currentArchive, "--confirm")
+	mirrorWrite(t, third.key, key)
+	third.run(t, updated, "migrate")
+	stopThird := third.start(t, updated)
+	checkArtifact()
+	canaries.verify(t, fresh, outsider, repo, ownerID)
+	stopThird()
+	if drillArchiveDigest(t, currentArchive) != currentDigest {
+		t.Fatal("second recovery changed its source archive")
+	}
+	t.Logf("SQLite current-format recovery: verified private pinned CI artifact SHA-256 %x; unchanged archive SHA-256 %x", sha256.Sum256([]byte(artifact)), currentDigest)
 	drillSessionStored(t, source.db, ownerID, session, csrf)
 	if drillArchiveDigest(t, archive) != rollbackDigest {
 		t.Fatal("recovery changed the original offline archive needed for rollback")
