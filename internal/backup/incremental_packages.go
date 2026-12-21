@@ -41,6 +41,11 @@ func validIncrementalAbsolutePath(value string) bool {
 	return filepath.IsAbs(value) && filepath.Clean(value) == value && value != "/" && !strings.ContainsAny(value, "\\\x00\r\n")
 }
 
+// Restic's tar entries use slash-separated paths regardless of the verifier's host OS.
+func validIncrementalArchivePath(value string) bool {
+	return path.IsAbs(value) && path.Clean(value) == value && value != "/" && !strings.ContainsAny(value, "\\\x00\r\n")
+}
+
 func (m incrementalSnapshot) validatePackageSnapshot() error {
 	if m.FormatVersion != packageIncrementalVersion || m.Scope != ScopeFull || m.SourceLabVersion == "" || m.LoreVersion == "" ||
 		m.DatabaseBytes <= 0 || !sha256Pattern.MatchString(m.DatabaseSHA256) ||
@@ -171,12 +176,12 @@ func verifyIncrementalPackageTar(r io.Reader, m incrementalSnapshot, manifest []
 		sum  string
 	}
 	want := map[string]expected{
-		filepath.Join(m.StageRoot, "manifest.json"): {int64(len(manifest)), HashBytes(manifest)},
-		filepath.Join(m.StageRoot, stageMarker):     {0, HashBytes(nil)},
-		filepath.Join(m.StageRoot, m.DatabaseFile):  {m.DatabaseBytes, m.DatabaseSHA256},
+		path.Join(m.StageRoot, "manifest.json"): {int64(len(manifest)), HashBytes(manifest)},
+		path.Join(m.StageRoot, stageMarker):     {0, HashBytes(nil)},
+		path.Join(m.StageRoot, m.DatabaseFile):  {m.DatabaseBytes, m.DatabaseSHA256},
 	}
 	for _, obj := range m.PackageObjects {
-		want[filepath.Join(m.PackageObjectsRoot, obj.ID)] = expected{obj.Size, obj.SHA256}
+		want[path.Join(m.PackageObjectsRoot, obj.ID)] = expected{obj.Size, obj.SHA256}
 	}
 	tr := tar.NewReader(r)
 	for {
@@ -192,13 +197,14 @@ func verifyIncrementalPackageTar(r io.Reader, m incrementalSnapshot, manifest []
 			continue
 		}
 		value := "/" + strings.TrimPrefix(name, "/")
-		if !validIncrementalAbsolutePath(value) || path.Clean(value) != value {
+		if !validIncrementalArchivePath(value) {
 			return errors.New("backup: invalid restic tar entry")
 		}
 		target, ok := want[value]
 		if !ok {
-			if (pathWithin(value, m.StageRoot) || pathWithin(value, m.PackageObjectsRoot)) &&
-				!(header.Typeflag == tar.TypeDir && (value == m.StageRoot || value == m.PackageObjectsRoot)) {
+			root := value == m.StageRoot || value == m.PackageObjectsRoot
+			insideRoot := strings.HasPrefix(value, m.StageRoot+"/") || strings.HasPrefix(value, m.PackageObjectsRoot+"/")
+			if insideRoot || (root && header.Typeflag != tar.TypeDir) {
 				return errors.New("backup: unexpected or duplicate file in restic package snapshot")
 			}
 			continue
