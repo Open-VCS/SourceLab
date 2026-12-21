@@ -282,7 +282,9 @@ func TestOfflineSourceLabUpgradeRestoreDrill(t *testing.T) {
 		}
 		return response.Revision
 	}
-	pin, head := seed(pinPayload), seed(headPayload)
+	pin := seed(pinPayload)
+	sourceBranch, targetBranch := drillReviewBranches(t, owner, repoPath, pin)
+	head := seed(headPayload)
 	if pin == head {
 		t.Fatal("historical revision is not different from current head")
 	}
@@ -292,6 +294,10 @@ func TestOfflineSourceLabUpgradeRestoreDrill(t *testing.T) {
 	if status != http.StatusNotFound {
 		t.Fatalf("baseline private repository is visible to nonmember, status=%d", status)
 	}
+	canaries := seedRecoveryCanaries(t, owner, repo, sourceBranch, targetBranch, pin, head)
+	lastAck := time.Now() // final acknowledged fixture write is the immutable package
+	canaries.verify(t, owner, outsider, repo, ownerID)
+	outage := time.Now()
 	stopSource() // archive both Lore stores only after supervised native shutdown
 	if t.Failed() {
 		t.Fatal("will not archive an unquiesced instance")
@@ -342,6 +348,8 @@ func TestOfflineSourceLabUpgradeRestoreDrill(t *testing.T) {
 		t.Fatal("restored project metadata or membership changed")
 	}
 	drillJSON(t, outsider, http.MethodGet, repoPath, nil, nil, http.StatusNotFound)
+
+	canaries.verify(t, fresh, outsider, repo, ownerID)
 
 	local, home := t.TempDir(), t.TempDir()
 	remote := recovered.loreURL + "/" + repo.Native
@@ -409,6 +417,7 @@ func TestOfflineSourceLabUpgradeRestoreDrill(t *testing.T) {
 	readBack(next, "checked-new-revision", nextPayload)
 	readBack(head, "checked-old-head", headPayload)
 	readBack(pin, "checked-old-pin", pinPayload)
+	t.Logf("SQLite restore canaries: issue, PR, issue comment and package recovered; package SHA-256 %x; 4/4 acknowledged application records recovered; last fixture acknowledgement to quiesce %s; shutdown to verified read/write reopening %s", sha256.Sum256(canaries.payload), outage.Sub(lastAck), time.Since(outage))
 	stopRecovered()
 	if t.Failed() {
 		t.Fatal("recovered service did not shut down cleanly")

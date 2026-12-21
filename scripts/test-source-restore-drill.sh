@@ -113,3 +113,9 @@ if ! proof="$(grep -E 'historical pin [0-9a-f]{64} and separately preserved head
   exit 1
 fi
 printf 'Restore drill evidence: historical pin %s\n' "${proof#*historical pin }"
+
+if ! application="$(grep -E 'SQLite restore canaries: .*package SHA-256 [0-9a-f]{64}; 4/4 acknowledged application records recovered; .*shutdown to verified read/write reopening .+$' "$log")"; then
+  echo "The SQLite restore drill did not report its application data and timing evidence." >&2
+  exit 1
+fi
+printf 'Restore drill evidence: %s\n' "${application#*SQLite restore canaries: }"
