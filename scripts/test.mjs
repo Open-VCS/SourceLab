@@ -47,7 +47,7 @@ async function main() {
       ['Vitest', 'npm', ['run', 'test', '--', '--reporter=verbose', '--reporter=json', `--outputFile.json=${vitest}`],
         { cwd: web }, () => readReport(vitest, parseVitestReport)],
       ['Playwright', 'npx', ['playwright', 'test', '--project=preview', '--grep', 'landing|production surface', '--reporter=list,json'],
-        { cwd: web, env: { PLAYWRIGHT_JSON_OUTPUT_FILE: browser, SOURCELAB_TEST_REQUIRE_UNREAL: '1' } }, () => readReport(browser, parsePlaywrightReport)],
+        { cwd: web, env: { PLAYWRIGHT_JSON_OUTPUT_FILE: browser, SOURCELAB_TEST_REQUIRE_UNREAL_WASM: '1' } }, () => readReport(browser, parsePlaywrightReport)],
     ];
 
     const results = [];

@@ -33,11 +33,9 @@ exports or 128 values, no scalar comparison is shown. Long or control-character
 values and unsupported field types are not rendered as scalar changes.
 
 The supported first slice is versioned little-endian, uncompressed editor
-packages in the tested Unreal 5.1, 5.4, 5.6, 5.7 and 5.8 header layouts. Tested
-fixtures include an Unreal 5.1.0 editor map, editor assets saved by 5.4.4 and
-5.6.0, a verified UE5.7 data table that does not record a writer version,
-and a Blueprint package and map stamped UE 5.8.2. For that asset the numeric object version is shown, not a guessed
-editor release. Cooked, unversioned, unsupported-version, linked, damaged
+packages with supported Unreal 5.x header layouts. If the package does not
+record a writer version, the viewer shows the numeric object version rather
+than guessing an editor release. Cooked, unversioned, unsupported-version, linked, damaged
 or oversized files are not inspected. **Raw** and **Download original**
 still use the normal permission-checked repository paths.
 
