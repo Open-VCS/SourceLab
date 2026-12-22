@@ -70,3 +70,13 @@ test('partial and missing reports are not reported as zero completed tests', (t)
   assert.match(stdout, /Failed suites: Go, Tear \(trials\), Playwright/);
   assert.doesNotMatch(stdout, /All test suites passed/);
 });
+
+
+test('rejects old external Unreal fixture settings before starting any suite', (t) => {
+  for (const key of ['SOURCELAB_TEST_UNREAL_FIXTURES', 'SOURCELAB_TEST_NODE_CONFLICT_ASSETS', 'SOURCELAB_TEST_REQUIRE_UNREAL']) {
+    const { status, stdout, stderr } = runTestCommand(t, { [key]: 'retired' });
+    assert.notEqual(status, 0);
+    assert.match(stderr, /External Unreal fixture settings are no longer supported/);
+    assert.doesNotMatch(stdout, /Running Go tests/);
+  }
+});

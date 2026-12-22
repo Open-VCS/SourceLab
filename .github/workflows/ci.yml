@@ -122,7 +122,13 @@ jobs:
         run: |
           rustup toolchain install 1.91.1 --profile minimal --target wasm32-unknown-unknown
           ../../scripts/build-unreal-metadata-wasm.sh
-          cargo +1.91.1 test --locked --manifest-path ../../tools/unreal-metadata/Cargo.toml --lib
+          # The retired external-fixture tests return early without assets. Do
+          # not count them as passes. Require the in-memory check to execute.
+          test_name=material_instances::tests::identity_requires_exact_serialized_layer_or_global_index
+          set -o pipefail
+          cargo +1.91.1 test --locked --manifest-path ../../tools/unreal-metadata/Cargo.toml --lib \
+            -- --exact "$test_name" | tee "$RUNNER_TEMP/unreal-library-test.log"
+          grep -Fx "test $test_name ... ok" "$RUNNER_TEMP/unreal-library-test.log"
 
       - name: Type check
         run: npm run check

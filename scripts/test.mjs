@@ -34,6 +34,9 @@ async function readReport(path, parse) {
 }
 
 async function main() {
+  if (process.env.SOURCELAB_TEST_UNREAL_FIXTURES || process.env.SOURCELAB_TEST_NODE_CONFLICT_ASSETS || process.env.SOURCELAB_TEST_REQUIRE_UNREAL) {
+    throw new Error('External Unreal fixture settings are no longer supported. Unset the legacy fixture variables before running tests.');
+  }
   const dir = await mkdtemp(join(tmpdir(), 'sourcelab-test-reports-'));
   try {
     const go = goTestReport();

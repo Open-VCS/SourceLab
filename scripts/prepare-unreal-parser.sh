@@ -23,7 +23,7 @@ stage() {
         cp -- "$seed/$file" "$tmp" || { rm -f -- "$tmp"; return 1; }
     elif [[ "${CARGO_NET_OFFLINE:-false}" == true ]]; then
         rm -f -- "$tmp"; printf 'Offline build: prepare the parser library source first.\n' >&2; return 1
-    elif ! curl --proto '=https' --proto-redir '=https' --fail --silent --show-error --max-time 60 --retry 2 --max-filesize 1048576 "$base/$file" -o "$tmp"; then
+    elif ! curl -q --proto '=https' --proto-redir '=https' --fail --silent --show-error --max-time 60 --retry 2 --max-filesize 1048576 "$base/$file" -o "$tmp"; then
         rm -f -- "$tmp"; return 1
     fi
     if ! printf '%s  %s\n' "$digest" "$tmp" | sha256sum --check --status; then
