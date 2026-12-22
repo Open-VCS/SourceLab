@@ -356,18 +356,18 @@ func (f *fakeRunner) Run(_ context.Context, name string, args, env []string, _ i
 func TestDumpMySQLKeepsPasswordOutOfArguments(t *testing.T) {
 	runner := &fakeRunner{tools: map[string]string{"mysqldump": "/usr/bin/mysqldump"}}
 	databaseURL := fmt.Sprintf("%s://%s:%s@%s", "mysql", "user", "pw", "db.internal:3307/sourcelab?parseTime=true")
-	manifest, err := dumpDatabaseWithPackages(context.Background(), store.DialectMySQL,
-		databaseURL, t.TempDir(), runner, false)
+	manifest, err := dumpDatabase(context.Background(), store.DialectMySQL,
+		databaseURL, t.TempDir(), runner)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if manifest.Backend != BackendMySQL {
 		t.Fatalf("backend = %q", manifest.Backend)
 	}
-	if len(runner.calls) != 1 {
+	if len(runner.calls) != 2 || !slices.Equal(runner.calls[0].args, []string{"--version"}) || len(runner.calls[0].env) != 0 {
 		t.Fatalf("calls = %d", len(runner.calls))
 	}
-	call := runner.calls[0]
+	call := runner.calls[1]
 	if !slices.Contains(call.args, "--hex-blob") || !slices.Contains(call.args, "--max-allowed-packet=64M") {
 		t.Fatal("MySQL backup should preserve binary artifact payloads")
 	}

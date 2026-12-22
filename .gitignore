@@ -22,3 +22,4 @@ lcov.info
 # Generated optional Unreal metadata parser
 /apps/web/static/unreal-metadata.wasm
 /tools/unreal-metadata/target/
+/tools/unreal-metadata/.parser/

@@ -2,6 +2,7 @@
 # Build the optional browser asset; no native parser or Rust runtime is shipped.
 set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
+"$root/scripts/prepare-unreal-parser.sh"
 toolchain=1.91.1
 case "$(rustc +"$toolchain" --version)" in
     "rustc $toolchain "*) ;;

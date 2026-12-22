@@ -33,7 +33,7 @@ FROM --platform=$BUILDPLATFORM rust:1.91.1-bookworm AS unreal-preview-build
 WORKDIR /src
 RUN rustup target add --toolchain 1.91.1 wasm32-unknown-unknown
 COPY tools/unreal-metadata ./tools/unreal-metadata
-COPY scripts/build-unreal-metadata-wasm.sh ./scripts/
+COPY scripts/build-unreal-metadata-wasm.sh scripts/prepare-unreal-parser.sh ./scripts/
 RUN mkdir -p apps/web/static && scripts/build-unreal-metadata-wasm.sh
 
 # ---- Svelte static frontend ----------------------------------------------
