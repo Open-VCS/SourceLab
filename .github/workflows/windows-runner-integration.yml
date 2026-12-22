@@ -13,18 +13,62 @@ on:
       - 'internal/instanceconfig/**'
       - 'internal/cijob/models.go'
       - 'internal/repoapi/ci_queue.go'
-      - 'internal/repoapi/ci_windows_pipeline*.go'
+      - 'internal/repoapi/ci_windows_*.go'
       - 'internal/repoapi/ci_job_output.go'
       - 'internal/repoapi/ci_jobs_admin.go'
       - 'go.mod'
       - 'go.sum'
+      - 'cmd/sourcelab/ci_windows_queue_browser_test.go'
+      - 'internal/repoapi/branch_actions.go'
+      - 'internal/cijob/**'
+      - 'apps/web/src/lib/api/ci-runners.ts'
+      - 'apps/web/src/lib/api/branches.ts'
+      - 'apps/web/src/lib/api/branch-actions.ts'
+      - 'apps/web/scripts/native-windows-runner-queue-browser.mjs'
+      - 'apps/web/src/routes/*/*/settings/revision-status/**'
+      - 'scripts/lore-release-archives.sh'
+      - 'scripts/lore-version.sh'
 
 permissions:
   contents: read
 
 jobs:
+  scope:
+    name: Select Windows qualification jobs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    outputs:
+      installed: ${{ steps.paths.outputs.installed }}
+      browser: ${{ steps.paths.outputs.browser }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - id: paths
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Compare the tested PR merge with its base. On a missing parent or diff error,
+          # run the check rather than silently dropping qualification.
+          changed() { ! git diff --quiet --no-ext-diff --no-textconv HEAD^1 HEAD -- "$@"; }
+          common=(.github/workflows/windows-runner-integration.yml config/lore.version
+                  cmd/sourcelab/{integration_ports_test,authenticated_lore_mirror_integration_test,lore_e2e_test}.go
+                  internal/repoapi/ci_queue.go ':(glob)internal/repoapi/ci_windows_pipeline*.go' go.mod go.sum)
+          installed=false
+          if changed "${common[@]}" cmd/sourcelab/{lore_version_integration_test,ci_windows_native_integration_test}.go \
+            internal/instanceconfig internal/cijob/models.go ':(glob)internal/repoapi/ci_windows_*.go' \
+            internal/repoapi/{ci_job_output,ci_jobs_admin}.go; then installed=true; fi
+          browser=false
+          if changed "${common[@]}" cmd/sourcelab/ci_windows_queue_browser_test.go \
+            internal/cijob internal/repoapi/branch_actions.go scripts/lore-{release-archives,version}.sh \
+            apps/web/src/lib/api/{ci-runners,branches,branch-actions}.ts apps/web/scripts/native-windows-runner-queue-browser.mjs \
+            ':(literal)apps/web/src/routes/[username]/[reponame]/settings/revision-status'; then browser=true; fi
+          printf 'installed=%s\nbrowser=%s\n' "$installed" "$browser" >> "$GITHUB_OUTPUT"
+
   windows-runner:
-    if: github.event.pull_request.head.repo.full_name == github.repository
+    needs: scope
+    if: needs.scope.outputs.installed == 'true' && github.event.pull_request.head.repo.full_name == github.repository
     name: Verify exact SourceLab job pins in the installed Windows Runner
     runs-on: windows-2025
     timeout-minutes: 25
@@ -98,3 +142,42 @@ jobs:
           & (Join-Path $root 'runner/scripts/test-windows-workload-identity.ps1') -TestBinary $test `
             -InstalledRunner (Join-Path $installed 'bin/sourcelab-runner.exe') `
             -Lore (Join-Path $installed 'bin/lore.exe') -LoreServer (Join-Path $appLore 'loreserver.exe')
+
+  queue-browser:
+    name: Register and queue a Windows revision in desktop and mobile Chromium
+    needs: scope
+    if: needs.scope.outputs.browser == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          lfs: true
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Build the production frontend and install Chromium
+        working-directory: apps/web
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+          npx playwright install --with-deps chromium
+      - name: Verify registration, stale protection and exact-revision queuing with stock Lore
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s apps/web/build/index.html
+          fixture="$RUNNER_TEMP/windows-queue-browser"
+          scripts/lore-release-archives.sh download amd64 "$fixture/archives"
+          scripts/lore-release-archives.sh install amd64 "$fixture/archives" "$fixture/bin"
+          export SOURCELAB_TEST_LORE="$fixture/bin/lore" SOURCELAB_TEST_LORESERVER="$fixture/bin/loreserver"
+          export SOURCELAB_TEST_WINDOWS_QUEUE_WEB="$PWD/apps/web/build"
+          export SOURCELAB_TEST_WINDOWS_QUEUE_BROWSER="$PWD/apps/web/scripts/native-windows-runner-queue-browser.mjs"
+          go test -json -count=1 -run '^TestOfficialWindowsManualQueueBrowser$' ./cmd/sourcelab | tee "$fixture/queue.jsonl"
+          jq -es 'any(.[]; .Action == "pass" and .Test == "TestOfficialWindowsManualQueueBrowser/1440") and any(.[]; .Action == "pass" and .Test == "TestOfficialWindowsManualQueueBrowser/390")' "$fixture/queue.jsonl"
