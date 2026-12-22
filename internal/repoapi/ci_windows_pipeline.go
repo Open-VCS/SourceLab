@@ -18,6 +18,24 @@ import (
 // This protocol is separate from shared pools and never an implicit upgrade.
 const ciWindowsPipeline = "windows-dedicated-v1"
 const ciWindowsHeader = "X-SourceLab-Windows-Pipeline"
+const ciWindowsOutput = "windows-attachments-v1"
+const ciWindowsOutputHeader = "X-SourceLab-Windows-Output"
+const ciRevisionHeader = "X-SourceLab-CI-Revision"
+const ciPlanHeader = "X-SourceLab-CI-Pipeline-Digest"
+
+func exactCIHeader(r *http.Request, name, value string) bool {
+	vs := r.Header.Values(name)
+	return len(vs) == 1 && vs[0] == value
+}
+func matchesWindowsOutput(r *http.Request, runner cijob.Runner) bool {
+	if runner.PipelineOutput == "" {
+		return len(r.Header.Values(ciWindowsOutputHeader)) == 0
+	}
+	return runner.PipelineProtocol == ciWindowsPipeline && runner.PipelineOutput == ciWindowsOutput && exactCIHeader(r, ciWindowsOutputHeader, ciWindowsOutput)
+}
+func windowsOutputVisible(state, kind string) bool {
+	return state == "success" || (state == "failure" && kind == "log")
+}
 
 var windowsActionName = regexp.MustCompile("^[a-z][a-z0-9_-]{0,31}$")
 
@@ -217,7 +235,7 @@ func (s *Server) checkWindowsAttempt(ctx context.Context, db *gorm.DB, row cijob
 	if err != nil {
 		return j, false, err
 	}
-	if action == "finish" && j.State == "success" && j.Finished != 0 {
+	if action == "finish" && (j.State == "success" || (j.State == "failure" && row.PipelineOutput == ciWindowsOutput)) && j.Finished != 0 {
 		return j, true, nil
 	}
 	if action != "claim" && (j.Finished != 0 || j.LeaseUntil <= now) {

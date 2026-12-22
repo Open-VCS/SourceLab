@@ -57,7 +57,8 @@ func TestWindowsPipelineUsesOnlyOperatorActionNames(t *testing.T) {
 
 // Exercise real HTTP handlers, migrated SQLite and native Lore on an isolated
 // daemon. This is protocol qualification, not a claim of Windows execution.
-func TestOfficialWindowsPipelineManualProtectedRevision(t *testing.T) {
+func windowsNativeRunnerFixture(t *testing.T) (ciSharedAdminFixture, nativeMergeTrial, string) {
+	t.Helper()
 	native := newNativeMergeTrial(t)
 	t.Setenv("HOME", native.home)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(native.home, ".config"))
@@ -83,6 +84,11 @@ func TestOfficialWindowsPipelineManualProtectedRevision(t *testing.T) {
 		t.Fatal(e)
 	}
 	f.exec(t, "UPDATE repositories SET storage_id=?,lore_repository_id=?,lore_remote_name='owner/native-merge' WHERE id=?", storage, hex.EncodeToString(raw), f.repoID)
+	return f, native, work
+}
+
+func TestOfficialWindowsPipelineManualProtectedRevision(t *testing.T) {
+	f, native, work := windowsNativeRunnerFixture(t)
 	const plan = "version: 1\nsteps:\n  - [build]\n  - [test]\n"
 	native.commit(work, ".sourcelab-ci.yml", plan)
 	tip := native.get(work, "main", true)

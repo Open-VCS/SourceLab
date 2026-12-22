@@ -103,8 +103,13 @@ func (s *Server) registerCIRunner(w http.ResponseWriter, r *http.Request) {
 		Days             int    `json:"expires_in_days"`
 		PullRequests     bool   `json:"pull_requests"`
 		PipelineProtocol string `json:"pipeline_protocol,omitempty"`
+		PipelineOutput   string `json:"pipeline_output,omitempty"`
 	}
 	if !decodeStatusRequest(w, r, &in) {
+		return
+	}
+	if in.PipelineOutput != "" && (in.PipelineProtocol != ciWindowsPipeline || in.PipelineOutput != ciWindowsOutput) {
+		fail(w, r, 422, "hosted Windows output requires the protected Windows attachment capability")
 		return
 	}
 	if in.PipelineProtocol != "" && (in.PipelineProtocol != ciWindowsPipeline || in.PullRequests) {
@@ -136,7 +141,7 @@ func (s *Server) registerCIRunner(w http.ResponseWriter, r *http.Request) {
 	}
 	now := time.Now().Unix()
 	row := cijob.Runner{ID: id, Digest: digest, RepositoryID: repo.ID, ActorID: actor, NativeID: *repo.LoreRepositoryID,
-		PipelineProtocol: in.PipelineProtocol, Branch: in.Branch, Context: in.Context, PullRequests: in.PullRequests, ExpiresAt: now + int64(in.Days)*86400, NextScan: now + 60, LastRevision: rev}
+		PipelineOutput: in.PipelineOutput, PipelineProtocol: in.PipelineProtocol, Branch: in.Branch, Context: in.Context, PullRequests: in.PullRequests, ExpiresAt: now + int64(in.Days)*86400, NextScan: now + 60, LastRevision: rev}
 	err = s.auditMutation(ctx, actor, repo.ID, "register_ci_runner", func(t *Server) error {
 		if _, e := s.ciScope(ctx, t.orm, row, true); e != nil {
 			return e
@@ -322,13 +327,14 @@ func (s *Server) ciWorker(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, 422, "invalid job action")
 		return
 	}
-	if !matchesWindowsProtocol(r, row.PipelineProtocol) {
+	if !matchesWindowsProtocol(r, row.PipelineProtocol) || !matchesWindowsOutput(r, row) {
 		fail(w, r, 409, "dedicated runner pipeline capability does not match registration")
 		return
 	}
 	var checked cijob.Job
 	var protected bool
-	if row.PipelineProtocol == ciWindowsPipeline && (in.Action == "claim" || in.Action == "heartbeat" || in.Action == "finish" && in.Result == "success") {
+	reportsProtectedOutput := in.Action == "finish" && (in.Result == "success" || (row.PipelineOutput == ciWindowsOutput && in.Result == "failure"))
+	if row.PipelineProtocol == ciWindowsPipeline && (in.Action == "claim" || in.Action == "heartbeat" || reportsProtectedOutput) {
 		if in.Action == "claim" && s.ciRunnerClaimsPaused() {
 			w.WriteHeader(204)
 			return
@@ -371,6 +377,7 @@ func (s *Server) ciWorker(w http.ResponseWriter, r *http.Request) {
 		if _, err := s.ciScope(ctx, tx, row, true); err != nil {
 			return err
 		}
+		now = time.Now().Unix()
 		if in.Action == "claim" {
 			if s.ciRunnerClaimsPaused() {
 				return nil
@@ -465,7 +472,7 @@ func (s *Server) ciWorker(w http.ResponseWriter, r *http.Request) {
 		if j.Finished != 0 || j.LeaseUntil <= now {
 			return &apiError{409, "job lease no longer valid"}
 		}
-		if row.PipelineProtocol == ciWindowsPipeline && (in.Action == "heartbeat" || in.Result == "success") {
+		if row.PipelineProtocol == ciWindowsPipeline && (in.Action == "heartbeat" || reportsProtectedOutput) {
 			allowed, e := s.windowsQueueActorAuthorized(ctx, tx, row, j)
 			if e != nil {
 				return e
@@ -477,6 +484,25 @@ func (s *Server) ciWorker(w http.ResponseWriter, r *http.Request) {
 		query := tx.Model(&cijob.Job{}).Where("id=? AND lease=? AND lease_until>? AND finished=0", j.ID, in.Lease, now)
 		if in.Action == "heartbeat" {
 			return query.Update("lease_until", now+ciLeaseSeconds).Error
+		}
+		if row.PipelineOutput == ciWindowsOutput && in.Result == "success" {
+			var available int64
+			if err := tx.Model(&cijob.Output{}).Where("job_id=? AND lease=? AND repository_id=? AND expires_at>? AND size_bytes>0 AND source_revision=? AND plan_digest=? AND kind IN ?", j.ID, j.Lease, row.RepositoryID, now, j.Revision, j.PipelineDigest, []string{"log", "artifact"}).Count(&available).Error; err != nil {
+				return err
+			}
+			if available != 2 {
+				return &apiError{409, "successful Windows job requires both accepted outputs from this lease"}
+			}
+		}
+		if row.PipelineOutput == ciWindowsOutput && in.Result != "success" {
+			// Never retain a failed attempt's artifacts or any canceled output.
+			cleanup := tx.Where("job_id=? AND lease=?", j.ID, j.Lease)
+			if in.Result == "failure" {
+				cleanup = cleanup.Where("kind=?", "artifact")
+			}
+			if err := cleanup.Delete(&cijob.Output{}).Error; err != nil {
+				return err
+			}
 		}
 		result := query.Updates(map[string]any{"state": in.Result, "finished": now})
 		if result.Error != nil {
@@ -505,7 +531,7 @@ func (s *Server) ciWorker(w http.ResponseWriter, r *http.Request) {
 	} // migrated jobs predate exact source branch fields
 	output := ciOutputCapability
 	if row.PipelineProtocol == ciWindowsPipeline {
-		output = ""
+		output = row.PipelineOutput
 	}
 	writeJSON(w, 200, struct {
 		PipelineProtocol string `json:"pipeline_protocol,omitempty"`

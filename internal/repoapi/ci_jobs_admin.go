@@ -51,13 +51,13 @@ func (s *Server) listCIJobs(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(ids) != 0 {
 		var available []cijob.Output
-		if err := db.Select("job_id", "lease", "kind").Where("repository_id=? AND job_id IN ? AND expires_at>?", repo.ID, ids, now).Find(&available).Error; err != nil {
+		if err := db.Select("job_id", "lease", "kind", "source_revision", "plan_digest").Where("repository_id=? AND job_id IN ? AND expires_at>?", repo.ID, ids, now).Find(&available).Error; err != nil {
 			fail(w, r, 503, "could not list job outputs")
 			return
 		}
 		for _, entry := range available {
 			for i := range out {
-				if out[i].ID == entry.JobID && out[i].Lease == entry.Lease {
+				if out[i].ID == entry.JobID && out[i].Lease == entry.Lease && ((runner.PipelineProtocol == "" && runner.PipelineOutput == "" && entry.PlanDigest == "") || (runner.PipelineProtocol == ciWindowsPipeline && runner.PipelineOutput == ciWindowsOutput && entry.PlanDigest == out[i].PipelineDigest && entry.SourceRevision == out[i].Revision && windowsOutputVisible(out[i].State, entry.Kind))) {
 					if entry.Kind == "log" {
 						out[i].Log = true
 					} else if entry.Kind == "artifact" {
