@@ -60,28 +60,11 @@ Rust 1.91.1 with `wasm32-unknown-unknown`, run
 The module is generated and ignored by Git. The opt-in setting is
 `[preview_plugins] unreal = true` or `SOURCELAB_PREVIEW_UNREAL=true`.
 
-The parser is [rust-uasset 0.2.1](https://docs.rs/rust-uasset/0.2.1/rust_uasset/)
-(MIT-0), pinned with checksums in Cargo.lock. Local fixture tests use the
-author's crate-supplied data tables and the MIT-licensed
-[MassSample](https://github.com/Megafunk/MassSample/blob/ca9825861f35ab4f8e152351de2adb893b51ca70/LICENSE)
-project's empty editor map and Mass asset. The UE 5.8.2 fixtures are the
-original GRT manager Blueprint and startup map from the MIT-licensed
-[RealtimeTerrain project](https://github.com/manndevani/RealtimeTerrain/blob/c279f5f2500bdac6e5a9cdcf7c453a0869539010/LICENSE).
-Download only the pinned
-SHA-256-verified fixtures with
-`scripts/fetch-unreal-metadata-fixtures.sh /absolute/disposable/directory`.
-Set `SOURCELAB_TEST_UNREAL_FIXTURES` to that directory for the browser checks
-and the native Lore integration test. To run the compiled file view against
-the real repository API, set the native Lore binary variables and run from
-the repository root after building the WASM and web app:
-
-```sh
-SOURCELAB_TEST_UNREAL_WEB_ROOT="$PWD/apps/web/build" \
-SOURCELAB_TEST_UNREAL_BROWSER="$PWD/apps/web/scripts/native-unreal-file-browser.mjs" \
-go test ./internal/repoapi -run TestOfficialUnrealPreviewOwnExactRevision -v
-```
-
-No fixture binaries are committed to SourceLab.
+The parser is rust-uasset 0.2.1 (MIT-0). The build fetches an allowlist of
+Rust library source files, the manifest and licence from the pinned upstream
+revision. Each is verified against the committed SHA-256 manifest. The crate
+archive, upstream tests, Unreal assets, and external project fixtures are
+not build or test inputs. Tests must use SourceLab-authored data only.
 
 ## Editor graphs and authored material overrides
 
@@ -120,14 +103,7 @@ packages may have no graphs or a partial result. The existing raw/download
 paths remain available. When a node lacks an editor position, the visualizer
 places it for display without recording or comparing a guessed coordinate.
 
-The test fixture script downloads hash-pinned authored packages and their
-licences to a temporary directory. It does not add binary assets to Git.
-Coverage includes UE 5.7.1/5.8.2 versions of the same Blueprint changing a
-saved default without changing its wires, real 5.8.2 material expression
-wiring and overrides, two revisions of a UE 5.0.3 MetaSound with stored node moves,
-a UE 5.8.0 MetaSound Source, a UE 5.8.4 Animation Blueprint, and an
-uncooked UE 5.0.3 Widget Blueprint event graph. Graph support is verified for those fixtures, not all editor or
-custom-plugin serialization versions.
+The default tests do not qualify real Unreal Editor packages or specific engine versions.
 
 ## UMG widget hierarchy
 
@@ -141,9 +117,7 @@ only where a valid authored root is available.
 
 SourceLab does not render the Designer canvas or resolve custom widget classes,
 layout defaults, styles, bindings or assets. The current tree is a single
-revision view, not a hierarchy diff. The first tested panel fixture is the
-MIT Concordia `TackPlayer_HUD` UE 5.0.3 Widget Blueprint, with a Canvas Panel,
-a nested Horizontal Box and 12 ordered child widgets. The plugin ID `unreal`,
+revision view, not a hierarchy diff. The plugin ID `unreal`,
 configuration key, environment variable and existing enablement are unchanged.
 
 ### Blueprint graph conflicts in pull requests

@@ -122,9 +122,6 @@ jobs:
         run: |
           rustup toolchain install 1.91.1 --profile minimal --target wasm32-unknown-unknown
           ../../scripts/build-unreal-metadata-wasm.sh
-          ../../scripts/fetch-unreal-metadata-fixtures.sh "$RUNNER_TEMP/unreal-metadata-fixtures"
-          export SOURCELAB_TEST_UNREAL_FIXTURES="$RUNNER_TEMP/unreal-metadata-fixtures"
-          echo "SOURCELAB_TEST_UNREAL_FIXTURES=$SOURCELAB_TEST_UNREAL_FIXTURES" >> "$GITHUB_ENV"
           cargo +1.91.1 test --locked --manifest-path ../../tools/unreal-metadata/Cargo.toml --lib
 
       - name: Type check
@@ -524,8 +521,8 @@ jobs:
             SOURCELAB_BUILD_REVISION=${{ steps.build-identity.outputs.revision }}
           tags: ${{ steps.build-identity.outputs.stable != 'true' && steps.meta.outputs.tags || '' }}
           labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: type=gha,scope=sourcelab-source-only-v1
+          cache-to: type=gha,scope=sourcelab-source-only-v1,mode=max
 
   stable-candidate:
     name: Attest and record the tested Stable candidate
