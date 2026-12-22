@@ -35,8 +35,6 @@ dependencies = [
 [[package]]
 name = "rust-uasset"
 version = "0.2.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0c9c2eb72aa822fb933b47cc49d1b41f798a54e3cf54c3f37d04ec9d9b4f02b2"
 dependencies = [
  "thiserror",
 ]
