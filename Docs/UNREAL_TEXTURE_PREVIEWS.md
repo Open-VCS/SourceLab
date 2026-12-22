@@ -17,11 +17,6 @@ missing thumbnails leave verified texture properties and original download
 available. Cooked, unversioned and unsupported package versions remain outside
 the inspector's existing boundaries.
 
-The fixture script fetches an original MIT GASam Texture2D from Unreal 5.6.1
-and the original MIT RealtimeTerrain brush Texture2D from pinned Unreal 5.7.1
-and 5.8.2 revisions. It checks each SHA-256 and writes assets only to disposable
-test storage.
-
 ## Blueprint editor thumbnails
 
 SourceLab can also show a saved thumbnail for a top-level Blueprint when the

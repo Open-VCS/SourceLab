@@ -28,7 +28,7 @@ exit "$MOCK_TEAR_EXIT"`,
     npm: `for arg in "$@"; do case "$arg" in --outputFile.json=*) out="${'$'}{arg#*=}";; esac; done
 test -n "$out" || exit 2
 printf '%s\\n' ' { "numPassedTests": 5, "numFailedTests": 0, "numPendingTests": 2, "numTodoTests": 1, "numTotalTests": 8, "testResults": [] }' > "$out"`,
-    npx: `test "$SOURCELAB_TEST_REQUIRE_UNREAL" = "1" || exit 2
+    npx: `test "$SOURCELAB_TEST_REQUIRE_UNREAL_WASM" = "1" || exit 2
 if [ "$MOCK_PLAYWRIGHT_EXIT" = "0" ]; then
   printf '%s\\n' '{"stats":{"expected":2,"unexpected":0,"skipped":3,"flaky":1},"suites":[]}' > "$PLAYWRIGHT_JSON_OUTPUT_FILE"
 else
@@ -69,4 +69,14 @@ test('partial and missing reports are not reported as zero completed tests', (t)
   assert.match(stdout, /\[preview\] setup\.spec\.ts › loads/);
   assert.match(stdout, /Failed suites: Go, Tear \(trials\), Playwright/);
   assert.doesNotMatch(stdout, /All test suites passed/);
+});
+
+
+test('rejects old external Unreal fixture settings before starting any suite', (t) => {
+  for (const key of ['SOURCELAB_TEST_UNREAL_FIXTURES', 'SOURCELAB_TEST_NODE_CONFLICT_ASSETS', 'SOURCELAB_TEST_REQUIRE_UNREAL']) {
+    const { status, stdout, stderr } = runTestCommand(t, { [key]: 'retired' });
+    assert.notEqual(status, 0);
+    assert.match(stderr, /External Unreal fixture settings are no longer supported/);
+    assert.doesNotMatch(stdout, /Running Go tests/);
+  }
 });

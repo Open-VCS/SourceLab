@@ -25,6 +25,7 @@ offline build:
 GOTOOLCHAIN=local go mod download
 PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm --prefix apps/web ci --no-audit --no-fund
 rustup target add --toolchain 1.91.1 wasm32-unknown-unknown
+scripts/prepare-unreal-parser.sh
 cargo +1.91.1 fetch --locked --target wasm32-unknown-unknown \
   --manifest-path tools/unreal-metadata/Cargo.toml
 ```

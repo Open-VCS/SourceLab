@@ -34,10 +34,7 @@ Playwright starts and stops its own
 Vite server and does not require a running backend. Install Playwright Chromium
 from `apps/web` with `npx playwright install chromium` and prepare the pinned Rust
 toolchain with `rustup toolchain install 1.91.1 --profile minimal --target wasm32-unknown-unknown`.
-The tests build Unreal WASM and fetch checksum-pinned fixtures into
-`${XDG_CACHE_HOME:-$HOME/.cache}/sourcelab/unreal-test-fixtures`. Later runs verify
-and reuse that cache. CI and offline setups can supply the absolute path to a
-prepared fixture directory using `SOURCELAB_TEST_UNREAL_FIXTURES`.
+Unreal tests must not download or use third-party Unreal assets. The WASM build fetches only the pinned parser’s verified library sources, manifest and licence; it never fetches the upstream package archive.
 
 ### Reading the results
 

@@ -34,6 +34,9 @@ async function readReport(path, parse) {
 }
 
 async function main() {
+  if (process.env.SOURCELAB_TEST_UNREAL_FIXTURES || process.env.SOURCELAB_TEST_NODE_CONFLICT_ASSETS || process.env.SOURCELAB_TEST_REQUIRE_UNREAL) {
+    throw new Error('External Unreal fixture settings are no longer supported. Unset the legacy fixture variables before running tests.');
+  }
   const dir = await mkdtemp(join(tmpdir(), 'sourcelab-test-reports-'));
   try {
     const go = goTestReport();
@@ -47,7 +50,7 @@ async function main() {
       ['Vitest', 'npm', ['run', 'test', '--', '--reporter=verbose', '--reporter=json', `--outputFile.json=${vitest}`],
         { cwd: web }, () => readReport(vitest, parseVitestReport)],
       ['Playwright', 'npx', ['playwright', 'test', '--project=preview', '--grep', 'landing|production surface', '--reporter=list,json'],
-        { cwd: web, env: { PLAYWRIGHT_JSON_OUTPUT_FILE: browser, SOURCELAB_TEST_REQUIRE_UNREAL: '1' } }, () => readReport(browser, parsePlaywrightReport)],
+        { cwd: web, env: { PLAYWRIGHT_JSON_OUTPUT_FILE: browser, SOURCELAB_TEST_REQUIRE_UNREAL_WASM: '1' } }, () => readReport(browser, parsePlaywrightReport)],
     ];
 
     const results = [];

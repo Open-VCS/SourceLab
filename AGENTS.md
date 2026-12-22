@@ -21,7 +21,7 @@ Prerequisites: Go 1.27.5, Node 24, `just`, and the official Lore `lore` and `lor
 - `just check` — `go build ./...` plus `npm --prefix apps/web run check`.
 - `just lint` — `go vet ./...` plus `npm --prefix apps/web run lint` (Biome). Its formatter is disabled in that script; CI separately enforces `just fmt-check` (`gofmt -l cmd config internal`).
 - `just fmt` / `just fmt-check` — format/check Go files in `cmd`, `config`, `internal`.
-- `just test` — Go tests, Tear model tests (100 runs, seed 31415), Vitest and Playwright preview smoke with a summary. Needs Playwright Chromium (`cd apps/web && npx playwright install chromium`), Rust 1.91.1 with `wasm32-unknown-unknown` to build `apps/web/static/unreal-metadata.wasm` (512 KiB cap), and pinned Unreal fixtures (cached under `${XDG_CACHE_HOME:-$HOME/.cache}/sourcelab/unreal-test-fixtures`; set absolute `SOURCELAB_TEST_UNREAL_FIXTURES` to reuse a prepared cache).
+- `just test` — Go tests, Tear model tests (100 runs, seed 31415), Vitest and Playwright preview smoke with a summary. Needs Playwright Chromium (`cd apps/web && npx playwright install chromium`), Rust 1.91.1 with `wasm32-unknown-unknown` to build `apps/web/static/unreal-metadata.wasm` (512 KiB cap). Never download or use third-party Unreal assets, including for tests.
 - `just smoke` — isolated end-to-end smoke test with temp SQLite and dynamic ports (`/health`, `/ready`, UI).
 - Focused runs: `go test ./internal/<pkg> -run '^TestName$'`; `npm --prefix apps/web run test -- tests/<file>.test.ts`; from `apps/web`, `npx playwright test ... --project=preview|api`.
 - API e2e: `just build` first, then `node apps/web/scripts/run-api-e2e.mjs` starts the built server on port 18080 and runs Vitest API contract plus Playwright `api` tests.

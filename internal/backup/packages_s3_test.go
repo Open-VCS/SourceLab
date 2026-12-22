@@ -7,12 +7,9 @@ import (
 	"context"
 	"errors"
 	"io"
-	"net"
-	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -28,24 +25,10 @@ func TestS3PackagesArchivingAndRecovery(t *testing.T) {
 	s3PackageArchiveAndRecovery(t, "", "", "")
 }
 
-var fixturePostgresDB = regexp.MustCompile(`^/sourcelab_fixture_[a-z0-9_]+$`)
-
-// Require a closed set of URI components so neither pgx nor libpq can be
-// redirected with host, hostaddr, service or search_path query parameters.
-func s3RecoveryFixtureDatabase(raw string) (*url.URL, bool) {
-	u, err := url.Parse(raw)
-	if err != nil || u.Scheme != "postgres" || !net.ParseIP(u.Hostname()).IsLoopback() || u.Port() == "" ||
-		u.User == nil || u.User.Username() != "sourcelab_fixture" || !fixturePostgresDB.MatchString(u.Path) ||
-		u.RawPath != "" || u.Fragment != "" || u.RawQuery != "sslmode=disable" {
-		return nil, false
-	}
-	return u, true
-}
-
 func TestS3RecoveryFixtureDatabaseRefusesAmbiguousTargets(t *testing.T) {
 	const prefix = "postgres://sourcelab_fixture:fixture@"
 	for _, address := range []string{"127.0.0.1:5432", "[::1]:5432"} {
-		if _, ok := s3RecoveryFixtureDatabase(prefix + address + "/sourcelab_fixture_db?sslmode=disable"); !ok {
+		if _, ok := testfixture.PostgresFixtureURL(prefix + address + "/sourcelab_fixture_db?sslmode=disable"); !ok {
 			t.Errorf("did not accept explicit loopback address %q", address)
 		}
 	}
@@ -56,7 +39,7 @@ func TestS3RecoveryFixtureDatabaseRefusesAmbiguousTargets(t *testing.T) {
 		prefix + "127.0.0.1:5432/sourcelab_fixture_db?sslmode=disable&host=192.0.2.1",
 		prefix + "127.0.0.1:5432/sourcelab_fixture_db?sslmode=disable&options=-csearch_path%3Delsewhere",
 	} {
-		if _, ok := s3RecoveryFixtureDatabase(target); ok {
+		if _, ok := testfixture.PostgresFixtureURL(target); ok {
 			t.Error("accepted a non-disposable database target")
 		}
 	}
@@ -81,31 +64,16 @@ func TestS3PackagesPostgresArchivingAndRecovery(t *testing.T) {
 	}
 	names := make(map[string]bool)
 	for _, raw := range []string{source, full, standalone} {
-		u, ok := s3RecoveryFixtureDatabase(raw)
+		u, ok := testfixture.PostgresFixtureURL(raw)
 		if !ok || names[u.Path] {
 			t.Fatal("use three distinctly named sourcelab_fixture_* PostgreSQL databases with the disposable role on explicit loopback ports")
 		}
 		names[u.Path] = true
 	}
 	for _, raw := range []string{source, full, standalone} {
-		assertExternalRecoveryDatabaseEmpty(t, raw)
+		testfixture.RequireEmptyPostgres(t, raw)
 	}
 	s3PackageArchiveAndRecovery(t, source, full, standalone)
-}
-
-func assertExternalRecoveryDatabaseEmpty(t *testing.T, dsn string) {
-	t.Helper()
-	db, err := store.Open(t.Context(), dsn)
-	if err != nil {
-		t.Fatal("could not open the disposable PostgreSQL database")
-	}
-	defer db.Close()
-	var n int
-	err = db.QueryRowContext(t.Context(), `SELECT COUNT(*) FROM information_schema.tables
-		WHERE table_schema NOT IN ('pg_catalog', 'information_schema')`).Scan(&n)
-	if err != nil || n != 0 {
-		t.Fatalf("disposable PostgreSQL database must have an empty user schema, got %d tables", n)
-	}
 }
 
 func s3PackageArchiveAndRecovery(t *testing.T, sourceDB, fullDB, sqlDB string) {
@@ -195,7 +163,7 @@ func s3PackageArchiveAndRecovery(t *testing.T, sourceDB, fullDB, sqlDB string) {
 		t.Fatalf("dry run of complete S3 archive: %v", err)
 	}
 	if sourceDB != "" {
-		assertExternalRecoveryDatabaseEmpty(t, fullDB)
+		testfixture.RequireEmptyPostgres(t, fullDB)
 	}
 	if err := remoteDest.CheckObject(ctx, obj.ID, obj.Size, obj.SHA256); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("dry run wrote destination S3 object or could not check absence: %v", err)
@@ -259,7 +227,7 @@ func s3PackageArchiveAndRecovery(t *testing.T, sourceDB, fullDB, sqlDB string) {
 		t.Fatalf("missing S3 data did not stop database restore: %v", err)
 	}
 	if sourceDB != "" {
-		assertExternalRecoveryDatabaseEmpty(t, sqlDB)
+		testfixture.RequireEmptyPostgres(t, sqlDB)
 	} else if _, err := os.Stat(sqlTargetPath); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("database installed before object verification: %v", err)
 	}

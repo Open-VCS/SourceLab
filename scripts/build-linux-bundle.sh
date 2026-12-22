@@ -64,9 +64,10 @@ done
 )
 
 # Use the same build entry points and inputs as the production image.
-cp -- "$root/scripts/build-unreal-metadata-wasm.sh" "$work/scripts/"
+cp -- "$root/scripts/"{build-unreal-metadata-wasm,prepare-unreal-parser}.sh "$work/scripts/"
 mkdir "$work/tools/unreal-metadata"
-cp -a -- "$root/tools/unreal-metadata/"{Cargo.toml,Cargo.lock,src} "$work/tools/unreal-metadata/"
+cp -a -- "$root/tools/unreal-metadata/"{Cargo.toml,Cargo.lock,parser-source.sha256,src} "$work/tools/unreal-metadata/"
+bash "$work/scripts/prepare-unreal-parser.sh" "$root/tools/unreal-metadata/.parser"
 cp -a -- "$root/apps/web/"{package.json,package-lock.json,sveltekit-options.ts,tsconfig.json,vite.config.ts,vite-glb-frame.ts,src,static} "$work/apps/web/"
 CARGO_TARGET_DIR="$work/cargo-target" bash "$work/scripts/build-unreal-metadata-wasm.sh"
 (

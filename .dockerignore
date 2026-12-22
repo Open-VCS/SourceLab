@@ -21,3 +21,4 @@ tools/unreal-metadata/target/
 # Skip OS junk
 .DS_Store
 Thumbs.db
+tools/unreal-metadata/.parser/
